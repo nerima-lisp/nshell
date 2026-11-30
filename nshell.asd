@@ -617,6 +617,7 @@
    (:file "unit/test-builtins-core-io")
    (:file "unit/test-builtins-core-string")
    (:file "unit/test-builtins-string-pbt")
+   (:file "unit/test-pbt-foundation")
    (:file "unit/test-builtins-core-shell")
    (:file "unit/test-builtins-core-complete")
    (:file "unit/test-builtins-source")

@@ -1,3 +1,4 @@
+;;; Example tests kept: they run real batch/main child processes and check the inherited environment and /dev/null stdin, so the expected values are not a function of generated input.
 (in-package #:nshell/test)
 
 ;;; ux/U6 「非対話で詰まらないように」 and proposal/02 「非対話時は決定的に」:

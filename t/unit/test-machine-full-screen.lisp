@@ -1,3 +1,4 @@
+;;; Example tests kept: they start stand-in programs, run real child processes, or watch the alternate screen, so their expectations are not a function of generated input; the pure FULL-SCREEN-PROGRAM-KIND spelling check is now a property matching +FULL-SCREEN-PROGRAMS+.
 (in-package #:nshell/test)
 
 ;;; ux/U6: under --json a full-screen program stops the run with
@@ -296,7 +297,42 @@ seconds the run took, and whether the sh process is gone afterwards."
                        ("top" "-o" "cpu")))
       (expect (nshell.feature.machine:full-screen-program-kind
                (first command) (rest command))
-              :to-be-truthy))))
+              :to-be-truthy)))
+
+  (it "matches +full-screen-programs+ for every noninteractive and interactive spelling"
+    (dolist (entry nshell.feature.machine::+full-screen-programs+)
+      (destructuring-bind (name kind &rest patterns) entry
+        ;; --version runs every program without a terminal.
+        (expect (nshell.feature.machine:full-screen-program-kind name '("--version"))
+                :to-be-null)
+        ;; Each noninteractive spelling: a string is one whole argument; a list
+        ;; is its argument strings in order.
+        (dolist (pattern patterns)
+          (let ((arguments (if (listp pattern) pattern (list pattern))))
+            (expect (nshell.feature.machine:full-screen-program-kind name arguments)
+                    :to-be-null)))
+        ;; An argument no pattern matches, and no arguments at all, keep the
+        ;; program interactive and return its KIND.
+        (expect (nshell.feature.machine:full-screen-program-kind name '("NOTES.txt"))
+                :to-equal kind)
+        (expect (nshell.feature.machine:full-screen-program-kind name '())
+                :to-equal kind)))
+    ;; Names absent from the table are not full-screen programs.
+    (dolist (name '("cat" "echo" "ls" "git" "sed" "awk"))
+      (expect (nshell.feature.machine:full-screen-program-kind name '("NOTES.txt"))
+              :to-be-null))
+    ;; Regression spellings from the removed examples, each still interactive
+    ;; and returning its program's KIND.
+    (dolist (spelling '((("vim" "-e" "NOTES.txt") :editor)
+                        (("vim" "-s" "keys.vim" "NOTES.txt") :editor)
+                        (("vim" "-s" "-e") :editor)
+                        (("emacs" "-nw" "NOTES.txt") :editor)
+                        (("emacs" "--batchless") :editor)
+                        (("man" "ls") :manual)
+                        (("top" "-o" "cpu") :top)))
+      (destructuring-bind (command kind) spelling
+        (expect (nshell.feature.machine:full-screen-program-kind (first command) (rest command))
+                :to-equal kind)))))
 
 (defun %copy-failure-batch-run (line)
   "Run LINE through the --command batch path; return its standard output,

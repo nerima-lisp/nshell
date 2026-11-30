@@ -1,3 +1,4 @@
+;;; Example tests kept: the store creates directories, opens descriptors and prunes real files with ownership checks, so the expectations depend on the filesystem rather than on generated input.
 (in-package #:nshell/test)
 
 ;;; The full-output store of ux/U6: private session directories under a root,

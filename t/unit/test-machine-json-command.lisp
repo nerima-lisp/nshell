@@ -1,3 +1,4 @@
+;;; Example tests kept: RUN-JSON-COMMAND runs real commands with deadlines, process groups and the filesystem, so the expected envelopes are not a function of generated input. The pure NSHELL::%PARSE-TIMEOUT-SECONDS parser is a property; the process/filesystem/deadline integration stays as examples.
 (in-package #:nshell/test)
 
 ;;; `nshell --json --command INPUT`: RUN-JSON-COMMAND in process, and the
@@ -75,6 +76,27 @@ an orphan needs its new parent to reap it before kill 0 fails."
 
 (defun json-file-mode (path)
   (logand (sb-posix:stat-mode (sb-posix:lstat (string-right-trim "/" path))) #o7777))
+
+(defun machine-timeout-model (text)
+  "Return the positive number of seconds a decimal TEXT spells, or NIL: a
+non-empty whole part of ASCII digits, optionally a single #\\. and a non-empty
+fraction of ASCII digits, with a strictly positive value. This mirrors
+NSHELL::%PARSE-TIMEOUT-SECONDS without calling it; ENSURE-TIMEOUT-SECONDS is the
+identity for positive rationals, so the model needs no clamping."
+  (let ((dot (position #\. text)))
+    (let ((whole (subseq text 0 (or dot (length text))))
+          (fraction (if dot (subseq text (1+ dot)) "")))
+      (when (and (plusp (length whole))
+                 (every #'digit-char-p whole)
+                 (or (null dot)
+                     (and (plusp (length fraction))
+                          (every #'digit-char-p fraction))))
+        (let ((seconds (+ (parse-integer whole)
+                          (if dot
+                              (/ (parse-integer fraction)
+                                 (expt 10 (length fraction)))
+                              0))))
+          (and (plusp seconds) seconds))))))
 
 (describe "machine json command"
   (it "reports a successful command as an ok envelope"
@@ -483,10 +505,20 @@ an orphan needs its new parent to reap it before kill 0 fails."
       (expect (cl-cli:option-value invocation :json) :to-be-truthy)
       (expect (cl-cli:option-value invocation :timeout) :to-equal "2.5")
       (expect (cl-cli:option-value invocation :command) :to-equal "echo hi")
-      (expect (cl-cli:positional-value invocation :command-args) :to-equal '("arg")))
-    (expect (nshell::%parse-timeout-seconds "2.5") :to-equal 5/2)
-    (expect (nshell::%parse-timeout-seconds "120") :to-equal 120)
-    (dolist (text (list "0" "0.0" "-1" "abc" "1e3" "" "." "1." ".5"))
+      (expect (cl-cli:positional-value invocation :command-args) :to-equal '("arg"))))
+
+  (it "pbt-%parse-timeout-seconds-agrees-with-the-decimal-model"
+      "The pure timeout parser matches a decimal model for generated strings over digits and dot, and agrees with the fixed regression inputs."
+    (check-property (:trials 100)
+        ((text (gen-string :characters "0123456789.")))
+      (let ((actual (nshell::%parse-timeout-seconds text))
+            (expected (machine-timeout-model text)))
+        (or (and (null actual) (null expected))
+            (and (numberp actual) (numberp expected) (= actual expected)))))
+    (dolist (case '(("2.5" 5/2) ("120" 120)))
+      (destructuring-bind (text expected) case
+        (expect (nshell::%parse-timeout-seconds text) :to-equal expected)))
+    (dolist (text '("0" "0.0" "-1" "abc" "1e3" "" "." "1." ".5"))
       (expect (nshell::%parse-timeout-seconds text) :to-be-null)))
 
   (it "reports misused --json and --timeout as startup option errors"

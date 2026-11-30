@@ -1,3 +1,4 @@
+;;; Example tests kept: read_output opens real files through openat with symlink and ownership checks, so the expectations depend on the filesystem rather than on generated input.
 (in-package #:nshell/test)
 
 ;;; The read_output machine method (task P1-4, ux/U6): reading a saved output

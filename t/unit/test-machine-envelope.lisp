@@ -104,7 +104,38 @@ safe verdict and a cwd."
    :session "s_4b1"
    :seq 12))
 
+(defun machine-envelope-build-for-kind (kind status code)
+  "Return a valid envelope of KIND built from generated STATUS and CODE, routed
+through BUILD-ENVELOPE-RESPONSE (the dispatcher over +ENVELOPE-RESPONSE-KINDS+).
+For a child-status error code STATUS supplies the child's own failing status."
+  (ecase kind
+    (:result
+     (apply #'nshell.feature.machine:build-envelope-response kind
+            :status status (machine-envelope-parts)))
+    (:error
+     (let ((child-p (eq :child (nshell.domain.error-codes:error-code-exit-code
+                                 (nshell.domain.error-codes:find-error-code code)))))
+       (apply #'nshell.feature.machine:build-envelope-response kind code
+              (append (if child-p (list :status (max 1 status)) nil)
+                      (machine-envelope-parts)))))
+    (:explain
+     (apply #'nshell.feature.machine:build-envelope-response kind
+            (machine-envelope-explain-parts)))))
+
+(defun machine-envelope-ok-agrees-p (envelope expected-status)
+  "ENVELOPE's status is EXPECTED-STATUS, and its ok, in the struct and in the
+written JSON, is EXPECTED-STATUS being 0 with no error object."
+  (and (eql expected-status (nshell.feature.machine:envelope-status envelope))
+       (eq (nshell.feature.machine:envelope-ok-p envelope)
+           (and (eql 0 expected-status)
+                (null (nshell.feature.machine:envelope-error envelope))))
+       (let ((parsed (machine-envelope-parse envelope)))
+         (if (nshell.feature.machine:envelope-ok-p envelope)
+             (eq t (gethash "ok" parsed))
+             (json-kit:json-false-p (gethash "ok" parsed))))))
+
 (describe "machine-envelope-schema"
+  ;; Regression example: schema/table equality (error.code enum = E_ table).
   (it "schema-error-code-enum-equals-the-error-code-table"
     "error.code lists exactly the E_ codes of data/domain/error-codes-data.lisp."
     (let ((schema-codes (coerce (machine-envelope-schema-at
@@ -116,6 +147,7 @@ safe verdict and a cwd."
       (expect (set-difference table-codes schema-codes :test #'equal) :to-be-null)
       (expect schema-codes :to-equal table-codes)))
 
+  ;; Regression example: schema/table equality (warnings[].code enum = W_ table).
   (it "schema-warning-code-enum-equals-the-error-code-table"
     "warnings[].code lists exactly the W_ codes of the table."
     (let ((schema-codes (coerce (machine-envelope-schema-at
@@ -127,6 +159,7 @@ safe verdict and a cwd."
       (expect (machine-envelope-same-set-p schema-codes table-codes) :to-be-truthy)
       (expect schema-codes :to-equal table-codes)))
 
+  ;; Regression example: schema/table equality (enums = builder enums).
   (it "schema-enums-match-the-builder-enums"
     "effects[].kind and safety.level list exactly what the builders accept."
     (flet ((names (keywords)
@@ -141,6 +174,7 @@ safe verdict and a cwd."
                       'list)
               :to-equal (names nshell.feature.machine:+safety-levels+))))
 
+  ;; Regression example: exact required-key list and additionalProperties value.
   (it "schema-requires-the-nine-always-present-keys-and-allows-others"
     "D-70: nine required keys; the top level stays open."
     (expect (coerce (machine-envelope-schema-at "required") 'list)
@@ -149,63 +183,73 @@ safe verdict and a cwd."
     (expect (machine-envelope-schema-at "additionalProperties") :to-be t))
 
   (it "every-response-kind-has-a-schema-sample"
-    "The builders form a closed set and each one has a sample in this file."
+    "The sample table stays closed: each response kind has a sample entry."
+    ;; Regression example: table equality keeps +MACHINE-ENVELOPE-SAMPLES+ in
+    ;; sync with +ENVELOPE-RESPONSE-KINDS+; the per-kind schema validation is
+    ;; now the round-trip property below.
     (expect (machine-envelope-same-set-p
              (mapcar #'car nshell.feature.machine:+envelope-response-kinds+)
              (mapcar #'car +machine-envelope-samples+))
-            :to-be-truthy)
-    (dolist (entry nshell.feature.machine:+envelope-response-kinds+)
-      (let ((kind (car entry)))
-        (expect (list kind (machine-envelope-failures
-                            (machine-envelope-parse (machine-envelope-sample kind))))
-                :to-equal (list kind nil))
-        (expect (list kind (machine-envelope-failures
-                            (machine-envelope-parse
-                             (apply #'nshell.feature.machine:build-envelope-response
-                                    kind
-                                    (append
-                                     (if (eq kind :error) (list "E_PARSE") nil)
-                                     (if (eq kind :explain)
-                                         (machine-envelope-explain-parts)
-                                         (machine-envelope-parts)))))))
-                :to-equal (list kind nil)))))
+            :to-be-truthy))
 
-  (it "every-error-code-builds-a-valid-envelope-with-its-exit-status"
-    "Each E_ code gives ok false and the table's exit status."
-    (dolist (code (nshell.feature.machine:envelope-error-codes))
-      (let* ((child-p (eq :child (nshell.domain.error-codes:error-code-exit-code
-                                  (nshell.domain.error-codes:find-error-code code))))
-             (envelope (apply #'nshell.feature.machine:error-envelope code
-                              (append (if child-p (list :status 2) nil)
-                                      (machine-envelope-parts))))
+  (it "every-generated-response-kind-round-trips-to-schema-valid-json"
+    "An envelope built through build-envelope-response from generated valid
+parts validates after a write/parse round trip, and the dispatcher returns the
+right kind and content."
+    (check-property (:trials 50)
+        ((kind-index (gen-in-range 0 2))
+         (status (gen-in-range 0 255))
+         (code-index (gen-in-range
+                      0 (1- (length (nshell.feature.machine:envelope-error-codes))))))
+      (let* ((kind (nth kind-index '(:result :error :explain)))
+             (code (nth code-index (nshell.feature.machine:envelope-error-codes)))
+             (envelope (machine-envelope-build-for-kind kind status code)))
+        (and (ecase kind
+               (:result
+                (and (null (nshell.feature.machine:envelope-error envelope))
+                     (null (nshell.feature.machine:envelope-forms envelope))))
+               (:error
+                (and (nshell.feature.machine:envelope-error envelope)
+                     (string= code
+                              (nshell.feature.machine:envelope-error-code
+                               (nshell.feature.machine:envelope-error envelope)))))
+               (:explain
+                (and (nshell.feature.machine:envelope-forms envelope)
+                     (eql 0 (nshell.feature.machine:envelope-status envelope)))))
+             (null (machine-envelope-failures (machine-envelope-parse envelope)))))))
+
+  (it "envelope-ok-agrees-with-status-and-error"
+    "ok is true exactly when status is 0 and there is no error object."
+    (check-property (:trials 100)
+        ((status (gen-in-range -5 260))
+         (code-index (gen-in-range
+                      0 (1- (length (nshell.feature.machine:envelope-error-codes))))))
+      (let* ((code (nth code-index (nshell.feature.machine:envelope-error-codes)))
+             (result (apply #'nshell.feature.machine:result-envelope :status status
+                            (machine-envelope-parts)))
+             (error (machine-envelope-build-for-kind :error status code))
+             (error-parsed (machine-envelope-parse error)))
+        (and (machine-envelope-ok-agrees-p result status)
+             (null (nshell.feature.machine:envelope-ok-p error))
+             (json-kit:json-false-p (gethash "ok" error-parsed))))))
+
+  (it "error-envelope-reports-its-code-and-table-exit-status"
+    "An error envelope writes its own code and the table's exit status, with ok false."
+    (check-property (:trials 100)
+        ((code-index (gen-in-range
+                      0 (1- (length (nshell.feature.machine:envelope-error-codes)))))
+         (status (gen-in-range 1 255)))
+      (let* ((code (nth code-index (nshell.feature.machine:envelope-error-codes)))
+             (table-status (nshell.domain.error-codes:error-code-exit-code
+                            (nshell.domain.error-codes:find-error-code code)))
+             (child-p (eq :child table-status))
+             (envelope (machine-envelope-build-for-kind :error status code))
              (parsed (machine-envelope-parse envelope)))
-        (expect (list code (machine-envelope-failures parsed))
-                :to-equal (list code nil))
-        (expect (list code (gethash "status" parsed))
-                :to-equal
-                (list code (if child-p
-                               2
-                               (nshell.domain.error-codes:error-code-exit-code
-                                (nshell.domain.error-codes:find-error-code code)))))
-        (expect (json-kit:json-false-p (gethash "ok" parsed)) :to-be-truthy)
-        (expect (gethash "code" (gethash "error" parsed)) :to-equal code))))
+        (and (string= code (gethash "code" (gethash "error" parsed)))
+             (= (if child-p status table-status) (gethash "status" parsed))
+             (json-kit:json-false-p (gethash "ok" parsed))))))
 
-  (it "every-status-value-validates-and-sets-ok"
-    "ok is true exactly when status is 0 and there is no error."
-    (let ((statuses (remove-duplicates
-                     (append '(0 1 2 124 126 127 130 255)
-                             (loop for entry in nshell.domain.error-codes:+error-codes+
-                                   for status = (nshell.domain.error-codes:error-code-exit-code entry)
-                                   when (integerp status) collect status)))))
-      (dolist (status statuses)
-        (let ((parsed (machine-envelope-parse
-                       (apply #'nshell.feature.machine:result-envelope
-                              :status status (machine-envelope-parts)))))
-          (expect (list status (machine-envelope-failures parsed))
-                  :to-equal (list status nil))
-          (expect (list status (eq t (gethash "ok" parsed)))
-                  :to-equal (list status (zerop status)))))))
-
+  ;; Regression example: exact zero-count output for empty output.
   (it "empty-output-is-written-with-zero-counts"
     "Empty stdout and stderr still carry text, bytes and lines."
     (let ((parsed (machine-envelope-parse (machine-envelope-sample :result))))
@@ -216,6 +260,7 @@ safe verdict and a cwd."
                         (json-kit:json-false-p (gethash "truncated" output)))
                   :to-equal (list key "" 0 0 t))))))
 
+  ;; Regression example: exact JSON key order.
   (it "optional-keys-are-absent-unless-given"
     "A minimal envelope writes only the always-present keys, in U6 order."
     (expect (mapcar #'car (json-kit:parse
@@ -225,6 +270,7 @@ safe verdict and a cwd."
             :to-equal '("nshell_api" "ok" "status" "duration_ms" "stdout"
                         "stderr" "effects" "safety" "state")))
 
+  ;; Regression example: exact JSON key order and exact output strings.
   (it "optional-keys-are-present-and-valid-when-given"
     "Every optional key, all W_ codes, and non-ASCII text pass the schema."
     (let* ((envelope (machine-envelope-full-sample))
@@ -247,6 +293,7 @@ safe verdict and a cwd."
       (expect (gethash "size" (aref (gethash "effects" parsed) 0)) :to-equal "1.2 GB")
       (expect (gethash "size" (aref (gethash "effects" parsed) 1)) :to-equal 4096)))
 
+  ;; Regression example: exact output (null rule, null value).
   (it "explain-forms-write-a-null-rule-and-value-may-be-null"
     "P1 explain writes rule as null; a JSON null value is still a value."
     (let* ((explain (machine-envelope-parse (machine-envelope-sample :explain)))
@@ -261,6 +308,7 @@ safe verdict and a cwd."
       (expect (nth-value 1 (gethash "value" with-value)) :to-be-truthy)
       (expect (json-kit:json-null-p (gethash "value" with-value)) :to-be-truthy)))
 
+  ;; Regression example: fixed design JSON documents.
   (it "design-examples-with-every-required-key-validate"
     "The ux/U6 build example and the proposal/02 --json example pass."
     (dolist (text
@@ -283,6 +331,7 @@ safe verdict and a cwd."
       (expect (machine-envelope-failures (json-kit:parse text)) :to-be-null))))
 
 (describe "machine-envelope-schema-rejections"
+  ;; Regression example: exact additionalProperties acceptance behavior.
   (it "unknown-top-level-keys-are-accepted"
     "additionalProperties is true at the top level, as for U7's approval."
     (let ((parsed (machine-envelope-parse (machine-envelope-sample :error)))
@@ -292,6 +341,7 @@ safe verdict and a cwd."
             (gethash "x_future" parsed) 1)
       (expect (machine-envelope-failures parsed) :to-be-null)))
 
+  ;; Regression example: exact rejection paths for each required key.
   (it "each-missing-required-key-is-rejected"
     "Removing any one always-present key fails at that key."
     (dolist (key (coerce (machine-envelope-schema-at "required") 'list))
@@ -304,6 +354,7 @@ safe verdict and a cwd."
                                t))
                 :to-equal (list key t)))))
 
+  ;; Regression example: exact error-code rejection and builder errors.
   (it "unknown-or-warning-error-codes-are-rejected"
     "error.code outside the E_ list fails, in the schema and in the builder."
     (dolist (code '("E_NO_SUCH_CODE" "W_NO_MATCH" "e_parse" ""))
@@ -323,6 +374,7 @@ safe verdict and a cwd."
                       (machine-envelope-parts))))
             :to-throw 'nshell.feature.machine:invalid-envelope))
 
+  ;; Regression example: exact type rejections.
   (it "inconsistent-ok-and-wrong-types-are-rejected"
     "ok true needs status 0 and no error; values must have their U6 types."
     (flet ((rejected-p (mutate)
@@ -350,6 +402,7 @@ safe verdict and a cwd."
       (expect (rejected-p (lambda (p) (remhash "bytes" (gethash "stdout" p))))
               :to-be-truthy)))
 
+  ;; Regression example: exact oneOf-reason text.
   (it "ok-agrees-with-status-and-error-through-the-one-of"
     "ok is true exactly when status is 0 and there is no error. A
 disagreement fails the top-level oneOf and nothing else; a failure with ok
@@ -413,6 +466,7 @@ false needs only a non-zero status or an error, not both."
                                                 (gethash "error" p) json-kit:+json-null+))))
                   :to-equal (list status nil))))))
 
+  ;; Regression example: exact builder INVALID-ENVELOPE errors.
   (it "builders-reject-malformed-parts"
     "Builders and the JSON conversion signal INVALID-ENVELOPE instead of
 writing JSON the schema would reject."

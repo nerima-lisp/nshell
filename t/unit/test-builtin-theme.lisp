@@ -1,5 +1,7 @@
 (in-package #:nshell/test)
 
+;;; Examples kept: the "theme" builtin exercises the application-layer *THEME-APPLY-HANDLER* hook and the literal error wording ("unknown theme", "unknown role", "unknown token"), which T0 keeps as examples.  The pure functions behind it are covered in test-theme-style.lisp: find-theme-preset by the fixed example presets-resolve-by-name-and-share-the-role-set, and theme-set-color by the property pbt-theme-set-color-round-trips.
+
 (describe "builtin-theme-tests"
   (it "theme-list-shows-every-preset-and-marks-the-current-one"
     (with-builtins-context (context)

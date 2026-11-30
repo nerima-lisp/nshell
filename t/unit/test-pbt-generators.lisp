@@ -10,6 +10,7 @@
   "Each entry is (NAME GENERATOR PROJECTION), like PBT-FOUNDATION-GENERATOR-CASES."
   (list (list "shell-quoted-word" (gen-shell-quoted-word) #'identity)
         (list "shell-word-list" (gen-shell-word-list) #'identity)
+        (list "shell-command-list" (gen-shell-command-list) #'identity)
         (list "sexp-form" (gen-sexp-form) #'identity)
         (list "sexp-source" (gen-sexp-source) #'identity)
         (list "key-event" (gen-key-event :include-paste-p t) #'pbt-key-event-spec)
@@ -66,6 +67,47 @@ payload %PBT-PARSE-QUOTED-WORD reads from it."
     (check-property (:trials 100) ((words (gen-shell-word-list :min-words 1 :max-words 4)))
       (and (<= 1 (length words) 4)
            (every (lambda (word) (and (stringp word) (plusp (length word)))) words))))
+
+  (it "pbt-shell-command-list-respects-its-bounds-and-shrinks-within-them"
+    ;; A draw is a list of 1..6 lines; each line is a list of 1..4 unquoted words.
+    (let ((samples (pbt-sample (gen-shell-command-list :min-lines 1 :max-lines 6)
+                               50 :seed 1)))
+      (expect (every (lambda (lines)
+                       (and (<= 1 (length lines) 6)
+                            (every (lambda (words)
+                                     (and (listp words)
+                                          (<= 1 (length words) 4)
+                                          (every #'stringp words)))
+                                   lines)))
+                     samples)
+              :to-be-truthy))
+    (let ((shrink (cl-weave::property-generator-shrink
+                   (pbt-weave-generator
+                    (gen-shell-command-list :min-lines 1 :max-lines 6)))))
+      (check-property (:trials 50)
+          ((lines (gen-shell-command-list :min-lines 1 :max-lines 6)))
+        (every (lambda (candidate)
+                 (and (<= 1 (length candidate) 6)
+                      (every (lambda (words)
+                               (and (listp words)
+                                    (<= 1 (length words) 4)
+                                    (every #'stringp words)))
+                             candidate)))
+               (funcall shrink lines)))))
+
+  (it "pbt-shell-command-list-shrinks-by-dropping-a-line-and-shrinking-a-line"
+    (let* ((shrink (cl-weave::property-generator-shrink
+                    (pbt-weave-generator
+                     (gen-shell-command-list :min-lines 1 :max-lines 6))))
+           (lines '(("aa" "bb") ("cc" "dd") ("ee" "ff")))
+           (candidates (funcall shrink lines)))
+      (expect candidates :to-be-truthy)
+      (expect (member '(("cc" "dd") ("ee" "ff")) candidates :test #'equal)
+              :to-be-truthy)
+      (expect (some (lambda (candidate)
+                      (some (lambda (words) (< (length words) 2)) candidate))
+                    candidates)
+              :to-be-truthy)))
 
   (it "pbt-quoted-word-alphabet-leaves-out-expansion-characters"
     "The docstring of *PBT-QUOTED-WORD-CHARACTERS* states these exclusions."

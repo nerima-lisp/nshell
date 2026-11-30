@@ -158,6 +158,17 @@ shrunk word stays one valid word (see GEN-SHELL-QUOTED-WORD for its alphabet)."
                 (cl-weave::property-shrink-candidates quoted text)))
      :min-length min-words :max-length max-words :name :shell-word-list)))
 
+(defun gen-shell-command-list (&key (min-lines 0) (max-lines 6)
+                                    (min-words 1) (max-words 4))
+  "Return a generator for a list of shell command lines, each one a list of
+MIN-WORDS..MAX-WORDS unquoted words (see GEN-SHELL-WORD-LIST).  Reuses
+%PBT-LIST-OF over GEN-SHELL-WORD-LIST, so shrinking drops whole lines and
+shrinks each line by dropping or shrinking its words."
+  (%pbt-list-of
+   (pbt-weave-generator (gen-shell-word-list :min-words min-words :max-words max-words
+                                              :quoted-probability 0))
+   :min-length min-lines :max-length max-lines :name :shell-command-list))
+
 ;;; ------------------------------------------------------------------
 ;;; S-expressions
 ;;; ------------------------------------------------------------------

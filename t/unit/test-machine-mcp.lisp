@@ -1,3 +1,4 @@
+;;; Example tests kept: RUN-MCP-SERVER is a stateful in-process protocol loop over real command execution and the elicitation state machine, so the expected responses are not a function of generated input.  MCP-VISIBLE-TEXT is a property.
 (in-package #:nshell/test)
 
 ;;; `nshell --mcp` (task P1-6): RUN-MCP-SERVER in process on string streams.
@@ -595,6 +596,23 @@ envelope, and isError is set exactly when the envelope is not ok."
             (expect path :to-equal (format nil "~A~A/2.txt" root (json-at envelope "session")))
             (expect (probe-file path) :to-be-truthy)))))))
 
+(defparameter +mcp-visible-text-dangerous+
+  (coerce (append (loop for code from #x00 to #x1F collect (code-char code))
+                  (loop for code from #x80 to #x9F collect (code-char code))
+                  (list (code-char #x7F)
+                        (code-char #x202A) (code-char #x202B) (code-char #x202C)
+                        (code-char #x202D) (code-char #x202E)
+                        (code-char #x2066) (code-char #x2067) (code-char #x2068)
+                        (code-char #x2069)
+                        (code-char #x200B)
+                        (code-char #x2028) (code-char #x2029)
+                        (code-char #xE000) (code-char #x378)))
+          'string)
+  "Control, format, separator, private-use and unassigned code points that
+MCP-VISIBLE-TEXT must escape: every C0 and C1 control, DEL, the bidi overrides,
+the zero-width space, the line and paragraph separators, one private-use code
+point and one unassigned code point.")
+
 (describe "machine mcp approval message"
   (it "shows the input quoted with its control and format characters escaped"
     (with-json-cache-home (root)
@@ -620,4 +638,13 @@ envelope, and isError is set exactly when the envelope is not ok."
                                message)
                 :to-equal "")
         (expect (find (code-char #x2028) input) :to-be-truthy)
-        (expect (find (code-char #x2028) message) :to-be-null)))))
+        (expect (find (code-char #x2028) message) :to-be-null))))
+  (it "escapes every control, format, separator, private-use and unassigned character in generated text"
+    (check-property (:trials 100)
+        ((text (gen-string :characters
+                           (concatenate 'string "abcXYZ019 _.-\\\"" +mcp-visible-text-dangerous+)
+                           :max-length 24)))
+      (notany (lambda (c) (find c +mcp-visible-text-dangerous+))
+              (nshell.feature.machine::mcp-visible-text text)))
+    (expect (string= (nshell.feature.machine::mcp-visible-text "plain") "plain")
+            :to-be-truthy)))

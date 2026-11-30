@@ -1,3 +1,4 @@
+;;; Example tests kept: the shell-context/classifier integration, the CLI `nshell explain` subcommand, initialize/policy, and the autoload/reader-branch integration (verdicts and effects are not a function of generated input).  The Enter-classifier reference match and source-span are now properties.
 (in-package #:nshell/test)
 
 ;;; The machine methods explain, initialize and policy (task P1-4). Every
@@ -81,8 +82,24 @@ schema accepts it."
 
   (it "gives the verdict of the Enter classifier"
     ;; explain reuses classify-ast with the executor's resolver; it has no
-    ;; rules of its own, so both give the same level and reasons.
+    ;; rules of its own, so both give the same level and reasons.  Property
+    ;; over generated commands, plus the regression fixed inputs.
     (let ((context (make-test-shell-context)))
+      (check-property (:trials 50) ((text (gen-shell-command :min-words 1)))
+        (let* ((verdict (nshell.feature.assistant:classify-ast
+                         (nshell.domain.parsing:read-submission text)
+                         :resolve (nshell.application:assistant-command-resolver
+                                   context)))
+               (parsed (%machine-parsed (%machine-explain text context))))
+          (and (string= (gethash "level" (gethash "safety" parsed))
+                        (string-downcase
+                         (symbol-name
+                          (nshell.feature.assistant:assistant-safety-result-classification
+                           verdict))))
+               (equal (%machine-reason-rules parsed)
+                      (mapcar #'car
+                              (nshell.feature.assistant:assistant-safety-result-reasons
+                               verdict))))))
       (dolist (text '("git status" "ls | grep foo > out.txt" "ls; rm -r build"
                       "(sort data.txt)" "(ls) (pwd)" "curl -o p http://x"
                       "rm -r /" "echo $(rm -r /)"))
@@ -137,6 +154,25 @@ schema accepts it."
       (expect nshell.application:*execution-approval* :to-be nil)
       (expect nshell.application:*execution-gate-stopped-p* :to-be nil)
       (expect nshell.application:*execution-origin* :to-be :proposal))))
+
+(describe "machine source-span"
+  (it "reports the line, column and end of the independent model"
+    (check-property (:trials 50)
+        ((source (gen-output-text :max-length 40 :control-probability 0.3)))
+      (let* ((start (funcall (gen-in-range 0 (length source))))
+             (end (funcall (gen-in-range start (length source))))
+             (start (max 0 (min start (length source))))
+             (end (max start (min end (length source))))
+             (line-start (let ((newline (position #\Newline source :end start
+                                                                  :from-end t)))
+                           (if newline (1+ newline) 0)))
+             (line (1+ (count #\Newline source :end start)))
+             (column (1+ (- start line-start)))
+             (span-end (+ column (- end start)))
+             (span (nshell.feature.machine::source-span source start end)))
+        (and (= (nshell.feature.machine:envelope-span-line span) line)
+             (= (nshell.feature.machine:envelope-span-column span) column)
+             (= (nshell.feature.machine:envelope-span-end span) span-end))))))
 
 (describe "machine explain examples"
   (it "matches the explain example of proposal/02"

@@ -499,3 +499,51 @@ shrinks keep that guarantee."
                              (remove (list buffer cursor kill-ring suggestion)
                                      (nreverse candidates) :test #'equal))))))
      :name :input-state)))
+
+;;; ------------------------------------------------------------------
+;;; Machine output text
+;;; ------------------------------------------------------------------
+
+(defparameter *pbt-output-text-characters*
+  (concatenate 'string
+               "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+               " .,:;()[]{}<>/\"'`~!@#$%^&*-_=+|\\?"
+               "あいうえお漢字")
+  "Printable single-width and wide characters in generated machine output.
+The ellipsis '…' is left out on purpose so the truncation marker \"… N units
+omitted …\" is the only occurrence of '…' in generated text.")
+
+(defparameter *pbt-output-text-control-characters*
+  (coerce (list #\Newline #\Tab #\Return #\Escape
+                (code-char #x00) (code-char #x07) (code-char #x08)
+                (code-char #x7f) (code-char #x85) (code-char #x9b))
+          'string)
+  "Control characters in generated machine output.  The newline and tab are
+the ones cleaning keeps; CR, ESC and the C0/C1 controls are the ones it removes
+or interprets.")
+
+(defun gen-output-text (&key (min-length 0) (max-length 24)
+                             (control-probability 0.3))
+  "Return a generator for arbitrary captured output: printable ASCII and wide
+characters mixed, with CONTROL-PROBABILITY (0..1) of a control character from
+*PBT-OUTPUT-TEXT-CONTROL-CHARACTERS* (newline, tab, CR, ESC and C0/C1
+controls).  Shrinks to shorter strings of the same alphabets, never below
+MIN-LENGTH."
+  (let ((span (1+ (- max-length min-length)))
+        (printable-size (length *pbt-output-text-characters*))
+        (control-size (length *pbt-output-text-control-characters*))
+        (threshold (round (* 100 control-probability))))
+    (make-pbt-generator
+     (lambda (rng)
+       (let ((text (make-string (+ min-length (pbt-random-below rng span)))))
+         (dotimes (index (length text) text)
+           (setf (char text index)
+                 (if (< (pbt-random-below rng 100) threshold)
+                     (char *pbt-output-text-control-characters*
+                           (pbt-random-below rng control-size))
+                     (char *pbt-output-text-characters*
+                           (pbt-random-below rng printable-size)))))))
+     :shrink (lambda (text)
+               (when (stringp text)
+                 (%pbt-string-shrinks text min-length)))
+     :name :output-text)))

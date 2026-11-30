@@ -23,6 +23,7 @@ AI 支援の接続先を 3 つから選べるようにします。既定は Clau
 - 受け取る形は 1 つの JSON Schema (command・説明・前提)。合わなければ 1 回だけ再要求し、だめなら失敗として表示。
 - ? ・ Ctrl-] ・ ai why ・ ai explain ・ agent はすべてのプロバイダで使える。
 - --private のときは transcript を残さない (codex は --ephemeral)。
+- 外部エージェントを ACP でホストするときの実行と書き込みの委譲は、11 章にまとめています。
 
 ## 3 つのプロバイダの違い
 

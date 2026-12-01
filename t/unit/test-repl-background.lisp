@@ -1,6 +1,7 @@
 (in-package #:nshell/test)
 
 (describe "repl-tests"
+  ;; Retained: NIL process and unsupported node are distinct validation boundaries.
   (it "background-stage-boundaries-handle-unavailable-pids-and-invalid-nodes"
     "Background execution keeps process registration optional and rejects unsupported AST nodes."
     (expect nil :to-equal
@@ -12,6 +13,7 @@
       (expect "nshell: cannot run construct in background~%" :to-equal message)
       (expect 1 :to-equal code)))
 
+  ;; Retained: this checks expansion through an actual background process.
   (it "repl-background-execution-expands-command-position-word"
     "Background execution expands the command word before spawning."
     (with-repl-test-state
@@ -34,6 +36,7 @@
               (expect "true bg-word" :to-equal (nshell.domain.execution:job-command-display-string
                             job))))))))
 
+  ;; Retained: exact diagnostic text and empty expansion are public error cases.
   (it "repl-background-execution-rejects-ambiguous-command-position-expansion"
     "Background execution rejects empty or multi-field command name expansion."
     (dolist (case '(("" 0)
@@ -56,6 +59,7 @@
                   (expect (collect-monitor-entries
                              nshell.application:*job-monitor*) :to-be-null)))))))))
 
+  ;; Retained: this checks process redirection and resulting file contents.
   (it "repl-background-command-applies-redirections"
     "Background commands should apply redirects before spawning the process."
     (with-repl-test-state
@@ -80,6 +84,7 @@
               (expect (probe-file output) :to-be-truthy)
               (expect "bg" :to-equal (host-kit:read-file-string output)))))))
 
+  ;; Retained: this checks actual pipeline processes and redirected output.
   (it "repl-background-pipeline-registers-processes-and-applies-redirections"
     "Background pipelines should spawn every stage and keep their redirects."
     (with-repl-test-state
@@ -111,6 +116,7 @@
               (expect (probe-file output) :to-be-truthy)
               (expect "bg-pipe" :to-equal (host-kit:read-file-string output)))))))
 
+  ;; Retained: exact notifications and wait consumption form an integration scenario.
   (it "reap-background-jobs-notifies-and-retains-completed-status"
     "Reaping notifies once, then wait can read and consume the saved status."
     (with-repl-test-state
@@ -178,6 +184,7 @@
                 (expect (format nil "[2] Created sleep~%") :to-equal jobs-output)
                 (expect 0 :to-equal jobs-code))))))))
 
+  ;; Retained: mixed live and completed process lists exercise lifecycle ordering.
   (it "reap-background-jobs-handles-process-lists"
     "Reaping should treat process lists as a single background job entry."
     (with-repl-test-state
@@ -217,6 +224,7 @@
             (expect 23 :to-equal (nshell.domain.execution:job-exit-code completed-job))
             (expect :created :to-be (nshell.domain.execution:job-state alive-job))))))
 
+  ;; Retained: the exact wait and status call order is the contract.
   (it "reap-background-jobs-waits-before-reading-exit-status"
     "Reaping should collect each completed process before reading its status."
     (with-repl-test-state
@@ -248,7 +256,34 @@
                     (nreverse events))
             (expect 23 :to-equal (nshell.domain.execution:job-exit-code job))))))
 
+  ;; Generated signal numbers exercise SBCL process status normalization.
   (it "reap-background-jobs-normalizes-signaled-process-status"
+    "Completed background jobs store shell-compatible signal exit statuses."
+    ;; Synthetic SBCL process states exercise generated signal numbers.
+    (flet ((signaled-status-p (signal)
+             (with-repl-test-state
+               (let* ((monitor (nshell.domain.job-control:make-job-monitor))
+                      (job (make-test-job 0 "signaled"))
+                      (job-id (nshell.domain.job-control:monitor-add-job monitor job))
+                      (proc (sb-impl::make-process :pid 0 :%status :signaled :%exit-code signal :cookie (cons nil nil)))
+                      (nshell.application:*job-monitor* monitor)
+                      (nshell.presentation::*background-proc-alive-p*
+                        (lambda (process) (declare (ignore process)) nil))
+                      (nshell.presentation::*background-proc-wait*
+                        (lambda (process) (declare (ignore process)))))
+                 (repl-test-register-process-entry job-id proc)
+                 (let ((*standard-output* (make-broadcast-stream)))
+                   (nshell.presentation::reap-background-jobs))
+                 (and (null (repl-test-process-entry job-id))
+                      (eq :completed (nshell.domain.execution:job-state job))
+                      (= 128 (- (nshell.domain.execution:job-exit-code job) signal)))))))
+      ;; Preserve SIGTERM as the original fixed input.
+      (expect (signaled-status-p 15) :to-be-truthy)
+      (check-property (:trials 50) ((signal (gen-in-range 1 127)))
+        (signaled-status-p signal))))
+
+  ;; Retained: a real SIGTERM process verifies SBCL status through background reaping.
+  (it "reap-background-jobs-reaps-real-sigterm-process"
     "Completed background jobs should store shell-compatible signal exit statuses."
     (with-repl-test-state
         (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -270,33 +305,27 @@
               (sb-ext:process-kill proc 15))))))
   (it "reap-background-jobs-applies-pipefail-to-completed-pipelines"
     "Asynchronous reaping should preserve the pipeline pipefail policy."
-    (with-repl-test-state
-      (let* ((monitor (nshell.domain.job-control:make-job-monitor))
-             (job (make-test-job 0 "false | true"))
-             (first-proc :first)
-             (last-proc :last)
-             (job-id (nshell.domain.job-control:monitor-add-job monitor job)))
-        (setf (nshell.domain.execution:job-pipefail-p job) t)
-        (let ((nshell.application:*job-monitor* monitor))
-          (repl-test-register-process-entry
-           job-id
-           (list first-proc last-proc))
-          (let ((nshell.presentation::*background-proc-alive-p*
-                  (lambda (proc)
-                    (declare (ignore proc))
-                    nil))
-                (nshell.presentation::*background-proc-wait*
-                  (lambda (proc)
-                    (declare (ignore proc))))
-                (nshell.presentation::*background-proc-exit-code*
-                  (lambda (proc)
-                    (case proc
-                      (:first 7)
-                      (:last 0)
-                      (t 0)))))
-            (nshell.presentation::reap-background-jobs))
-          (expect (repl-test-process-entry job-id) :to-be-null)
-          (expect :completed :to-be
-                  (nshell.domain.execution:job-state job))
-          (expect 7 :to-equal
-                  (nshell.domain.execution:job-exit-code job)))))))
+    ;; Generated nonzero statuses replace the single failing first-stage value.
+    (flet ((pipefail-status-p (status)
+             (with-repl-test-state
+               (let* ((monitor (nshell.domain.job-control:make-job-monitor))
+                      (job (make-test-job 0 "false | true"))
+                      (job-id (nshell.domain.job-control:monitor-add-job monitor job))
+                      (nshell.application:*job-monitor* monitor)
+                      (nshell.presentation::*background-proc-alive-p*
+                        (lambda (proc) (declare (ignore proc)) nil))
+                      (nshell.presentation::*background-proc-wait*
+                        (lambda (proc) (declare (ignore proc))))
+                      (nshell.presentation::*background-proc-exit-code*
+                        (lambda (proc) (if (eq proc :first) status 0))))
+                 (setf (nshell.domain.execution:job-pipefail-p job) t)
+                 (repl-test-register-process-entry job-id (list :first :last))
+                 (let ((*standard-output* (make-broadcast-stream)))
+                   (nshell.presentation::reap-background-jobs))
+                 (and (null (repl-test-process-entry job-id))
+                      (eq :completed (nshell.domain.execution:job-state job))
+                      (= status (nshell.domain.execution:job-exit-code job)))))))
+      ;; Preserve the original status as a fixed input.
+      (expect (pipefail-status-p 7) :to-be-truthy)
+      (check-property (:trials 50) ((status (gen-in-range 1 255)))
+        (pipefail-status-p status)))))

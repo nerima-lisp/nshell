@@ -1,12 +1,14 @@
 (in-package #:nshell/test)
 
 (describe "job-control-domain-tests"
+  ;; Retained: a new monitor is empty and reports 1 as its next job ID.
   (it "job-monitor-construction-exposes-aggregate-facts"
     (let ((monitor (nshell.domain.job-control:make-job-monitor)))
       (expect (nshell.domain.job-control:job-monitor-p monitor) :to-be-truthy)
       (expect (nshell.domain.job-control:monitor-empty-p monitor) :to-be-truthy)
       (expect 1 :to-equal (nshell.domain.job-control:monitor-next-job-id monitor))))
 
+  ;; Retained: constructor visibility and the ordered two-job traversal define the API.
   (it "monitor-collection-shape-is-internal-boundary"
     "Job monitor exposes ordered traversal, not hash-table or alist shape."
     (dolist (name '("MONITOR-JOBS" "MONITOR-ENTRIES"
@@ -29,6 +31,7 @@
       (expect (list second-id first-id) :to-equal (mapcar #'test-monitor-entry-job-id entries))
       (expect (list second-job first-job) :to-equal (mapcar #'test-monitor-entry-job entries))))
 
+  ;; Retained: removing the second of three jobs during traversal must skip it.
   (it "monitor-map-jobs-uses-stable-id-snapshot"
     "Monitor traversal is ordered by a stable id snapshot and skips jobs removed before visitation."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -49,44 +52,52 @@
       (expect (list first-id third-id) :to-equal (nreverse visited))))
 
   (it "monitor-creates-jobs"
-    (let* ((monitor (nshell.domain.job-control:make-job-monitor))
-           (cmd (nshell.domain.execution:make-command "ls"))
-           (pipe (nshell.domain.execution:make-pipeline cmd))
-           (job (nshell.domain.execution:make-job 1 pipe))
-       (id (nshell.domain.job-control:monitor-add-job monitor job)))
-      (expect 1 :to-equal id)
-      (expect (nshell.domain.job-control:monitor-find-job monitor id) :to-be-truthy)))
+    ;; A generated sequence replaces the one-job allocation example.
+    (check-property (:trials 50) ((count (gen-in-range 1 12)))
+      (let ((monitor (nshell.domain.job-control:make-job-monitor)))
+        (loop for expected from 1 to count
+              for job = (make-test-job 0 "ls")
+              for id = (nshell.domain.job-control:monitor-add-job monitor job)
+              always (and (= expected id)
+                          (eq job (nshell.domain.job-control:monitor-find-job monitor id)))))))
 
   (it "monitor-add-background-job-initializes-tracked-job"
-    "Background job registration owns the job aggregate initialization."
-    (let* ((monitor (nshell.domain.job-control:make-job-monitor))
-           (id (nshell.domain.job-control:monitor-add-background-job
-                monitor '(4321 4322) "left | right"))
-           (job (nshell.domain.job-control:monitor-find-job monitor id)))
-      (expect 1 :to-equal id)
-      (expect '(4321 4322) :to-equal (nshell.domain.execution:job-pids job))
-      (expect 4321 :to-equal (nshell.domain.execution:job-pgid job))
-      (expect "left | right" :to-equal (nshell.domain.execution:job-command-line job))
-      (expect (nshell.domain.execution:job-background-p job) :to-be-truthy)
-      (expect :running :to-be (nshell.domain.execution:job-state job))))
+    ;; Generated PIDs and command text replace the fixed registration example.
+    (check-property (:trials 50)
+        ((first-pid (gen-in-range 1 100000))
+         (second-pid (gen-in-range 1 100000))
+         (command (gen-shell-word)))
+      (let* ((monitor (nshell.domain.job-control:make-job-monitor))
+             (pids (list first-pid second-pid))
+             (id (nshell.domain.job-control:monitor-add-background-job monitor pids command))
+             (job (nshell.domain.job-control:monitor-find-job monitor id)))
+        (and (eql 1 id)
+             (equal pids (nshell.domain.execution:job-pids job))
+             (eql first-pid (nshell.domain.execution:job-pgid job))
+             (equal command (nshell.domain.execution:job-command-line job))
+             (nshell.domain.execution:job-background-p job)
+             (eq :running (nshell.domain.execution:job-state job))))))
 
   (it "monitor-update-returns-nil-for-missing-job"
-    "Missing job IDs are outside the monitor aggregate and produce no update."
-    (let ((monitor (nshell.domain.job-control:make-job-monitor)))
-      (expect (nshell.domain.job-control:monitor-update monitor 404 :running) :to-be-null)))
+    ;; Generated positive IDs replace a single missing-ID example.
+    (check-property (:trials 50) ((id (gen-in-range 1 1000000)))
+      (let ((monitor (nshell.domain.job-control:make-job-monitor)))
+        (null (nshell.domain.job-control:monitor-update monitor id :running)))))
 
   (it "monitor-records-exit-code-only-for-terminal-jobs"
-    "Exit codes are facts about terminal jobs, not active monitor updates."
-    (let* ((monitor (nshell.domain.job-control:make-job-monitor))
-           (cmd (nshell.domain.execution:make-command "ls"))
-           (pipe (nshell.domain.execution:make-pipeline cmd))
-           (job (nshell.domain.execution:make-job 1 pipe))
-           (id (nshell.domain.job-control:monitor-add-job monitor job)))
-      (nshell.domain.job-control:monitor-update monitor id :running 7)
-      (expect (nshell.domain.execution:job-exit-code job) :to-be-null)
-      (nshell.domain.job-control:monitor-update monitor id :completed 0)
-      (expect 0 :to-equal (nshell.domain.execution:job-exit-code job))))
+    ;; Generated codes replace the two examples across active and terminal states.
+    (check-property (:trials 50)
+        ((active-code (gen-in-range 0 255)) (terminal-code (gen-in-range 0 255)))
+      (let* ((monitor (nshell.domain.job-control:make-job-monitor))
+             (job (make-test-job 0 "ls"))
+             (id (nshell.domain.job-control:monitor-add-job monitor job)))
+        (nshell.domain.job-control:monitor-update monitor id :running active-code)
+        (and (null (nshell.domain.execution:job-exit-code job))
+             (progn
+               (nshell.domain.job-control:monitor-update monitor id :completed terminal-code)
+               (eql terminal-code (nshell.domain.execution:job-exit-code job)))))))
 
+  ;; Retained: NIL completion status becomes zero, and an unknown ID returns NIL.
   (it "complete-job-owns-terminal-state-and-default-exit-code"
     "Job-control owns completion transitions and nil exit-code normalization."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -97,6 +108,7 @@
       (expect 0 :to-equal (nshell.domain.execution:job-exit-code job))
       (expect (nshell.domain.job-control:complete-job monitor 999 7) :to-be-null)))
 
+  ;; Retained: background then foreground changes both state and visibility in order.
   (it "foreground-and-background-job-own-visibility-flag"
     "Job-control owns foreground/background visibility changes."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -111,6 +123,7 @@
       (expect (nshell.domain.job-control:background-job monitor 999) :to-be-null)
       (expect (nshell.domain.job-control:foreground-job monitor 999) :to-be-null)))
 
+  ;; Retained: fixed job-spec spellings and current/previous transitions define the grammar.
   (it "tracks-current-and-previous-jobs-for-standard-job-specs"
     "Current and previous jobs follow the most recent active job."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))

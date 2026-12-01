@@ -66,20 +66,52 @@ and whose history-file reads are counted in READS."
 
 (describe "repl-history-refresh-tests"
   (it "history-prev-and-ctrl-r-keys-do-not-read-the-history-file"
-    "Repeated history-prev and Ctrl-R keys use the in-memory history only."
-    (with-history-refresh-session (reads)
-      (rewrite '("echo first" "echo second"))
-      (%history-refresh-new-prompt)
-      (expect 1 :to-equal reads)
-      (expect "echo second" :to-equal (%history-refresh-prev-key))
-      (expect "echo first" :to-equal (%history-refresh-prev-key))
-      (%history-refresh-search-key "")
-      (%history-refresh-search-key "sec")
-      (%history-refresh-search-key "fir")
-      (let ((*standard-output* (make-broadcast-stream)))
-        (nshell.presentation::%process-history-next-output-event))
-      (expect 1 :to-equal reads)))
+    ;; Property: distinct generated entries exercise navigation order and repeated keys without disk I/O.
+    (check-property (:trials 50)
+        ((older (gen-shell-word)) (newer (gen-shell-word)) (count (gen-in-range 1 5)))
+      (let ((reads 0)
+            (first-text (concatenate (quote string) "first " older))
+            (second-text (concatenate (quote string) "second " newer)))
+        (with-repl-test-state
+          (let ((nshell.presentation::*history-loading-enabled-p* t)
+                (nshell.presentation::*history-seen-command-texts* (make-hash-table :test (function equal)))
+                (nshell.presentation::*history-file-stamp* nil))
+            (with-temporary-functions
+                (((quote nshell.infrastructure.persistence:history-file-stamp) (lambda () 1))
+                 ((quote nshell.infrastructure.persistence:load-history-file)
+                  (lambda ()
+                    (incf reads)
+                    (values (list (nshell.infrastructure.persistence::%make-history-record-from-values
+                                   :text first-text :origin :typed)
+                                  (nshell.infrastructure.persistence::%make-history-record-from-values
+                                   :text second-text :origin :proposal))
+                            t))))
+              (%history-refresh-new-prompt)
+              (and (= reads 1)
+                   (string= second-text (%history-refresh-prev-key))
+                   (nshell.presentation::input-state-proposal-origin nshell.presentation::*input-state*)
+                   (string= first-text (%history-refresh-prev-key))
+                   (not (nshell.presentation::input-state-proposal-origin nshell.presentation::*input-state*))
+                   (progn
+                     (let ((*standard-output* (make-broadcast-stream)))
+                       (nshell.presentation::%process-history-next-output-event))
+                     (and (string= second-text (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+                          (nshell.presentation::input-state-proposal-origin nshell.presentation::*input-state*)))
+                   (progn
+                     (let ((*standard-output* (make-broadcast-stream)))
+                       (nshell.presentation::%process-history-next-output-event))
+                     (and (string= "" (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+                          (not (nshell.presentation::input-state-proposal-origin nshell.presentation::*input-state*))))
+                   (progn
+                     (dotimes (i count)
+                       (declare (ignorable i))
+                       (%history-refresh-search-key "")
+                       (%history-refresh-search-key older)
+                       (let ((*standard-output* (make-broadcast-stream)))
+                         (nshell.presentation::%process-history-next-output-event)))
+                     (= reads 1)))))))))
 
+  ;; Retained: real file stamp caching across repeated prompts.
   (it "an-unchanged-history-file-is-not-read-again-at-a-new-prompt"
     (with-history-refresh-session (reads)
       (rewrite '("echo only"))
@@ -88,6 +120,7 @@ and whose history-file reads are counted in READS."
       (%history-refresh-new-prompt)
       (expect 1 :to-equal reads)))
 
+  ;; Retained: external file append visibility across prompts.
   (it "an-external-append-is-visible-from-the-next-prompt"
     "Another process's append is not seen by keys of the current prompt and is
 merged when the next prompt is drawn."
@@ -102,6 +135,7 @@ merged when the next prompt is drawn."
       (expect '("echo external" "echo before") :to-equal (%history-refresh-texts))
       (expect 2 :to-equal reads)))
 
+  ;; Retained: execution and persistence integration.
   (it "an-own-execution-is-visible-to-the-next-history-prev-key"
     (with-history-refresh-session (reads)
       (rewrite '("echo older"))
@@ -118,6 +152,7 @@ merged when the next prompt is drawn."
         (expect "echo own-run" :to-equal (%history-refresh-prev-key))
         (expect reads-after-execution :to-equal reads))))
 
+  ;; Retained: real file replacement and stamp detection.
   (it "a-rewritten-history-file-adds-new-records-and-keeps-loaded-ones"
     "Truncation, rewrite, or rotation never removes entries already loaded in
 this session; records that are new in the replaced file are merged."
@@ -130,6 +165,7 @@ this session; records that are new in the replaced file are merged."
               :to-equal (%history-refresh-texts))
       (expect 2 :to-equal reads)))
 
+  ;; Retained: the lock-open failure and retry regression.
   (it "a-failed-history-read-is-retried-at-the-next-prompt"
     "A read that fails because the lock cannot be opened does not mark the
 unchanged file as merged: once the lock opens, the next prompt brings the
@@ -152,6 +188,7 @@ records in."
         (expect "echo recover" :to-equal (%history-refresh-prev-key))
         (expect contents :to-equal (uiop:read-file-string path)))))
 
+  ;; Retained: the same-size subsecond file timestamp regression.
   (it "a-same-size-rewrite-within-one-second-is-merged-at-the-next-prompt"
     "An in-place rewrite that keeps the inode and the size, with a modification
 time in the same second as the merged version, is still merged."

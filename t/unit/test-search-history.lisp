@@ -1,119 +1,236 @@
 (in-package #:nshell/test)
 
+(defun search-suggestion-equals-p (history input expected &key cwd)
+  (equal expected (nshell.application:history-suggestion history input :cwd cwd)))
+
+(defun search-results-equal-p (history query mode expected &key (exit-code :any))
+  (equal (sort (copy-list expected) (function string<))
+         (sort (history-kit:history-entry-texts
+                (nshell.application:search-history-use-case history query mode :exit-code exit-code))
+               (function string<))))
+
+(defun interactive-search-results-equal-p (history query expected &key unordered)
+  (let ((actual (history-kit:history-entry-texts
+                 (nshell.application:interactive-history-search-use-case history query))))
+    (if unordered
+        (equal (sort (copy-list expected) (function string<))
+               (sort actual (function string<)))
+        (equal expected actual))))
 (describe "search-history-service-tests"
+  ;; Retained: the multiline suffix spans a continuation boundary.
+  ;; Property: newest matching entry supplies its suffix.
   (it "history-suggestion-returns-suffix"
-    "Suggestions include the rest of a multiline entry after the matching prefix."
-    (with-history (history "git status" "git stash" "echo done")
-      (expect " stash" :to-equal (nshell.application:history-suggestion history "git")))
-    (with-history (history "if true
+  ;; Keep the multiline regression whose tail includes another complete line.
+  (with-history (history "if true
 echo I04_MULTILINE_TAIL
 end")
-      (expect (format nil " true~%echo I04_MULTILINE_TAIL~%end")
-              :to-equal
-              (nshell.application:history-suggestion history "if"))))
+    (expect (search-suggestion-equals-p history "if" (format nil " true~%echo I04_MULTILINE_TAIL~%end")) :to-be-truthy))
+  ;; Replaced: generated entries check suffix selection across multiple candidates.
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (expected (concatenate (quote string) " newer-" word)))
+      (history-kit:history-add history (concatenate (quote string) "git older-" word))
+      (history-kit:history-add history (concatenate (quote string) "git" expected))
+      (history-kit:history-add history (concatenate (quote string) "echo " word))
+      (search-suggestion-equals-p history "git" expected))))
 
+  ;; Replaced: generated histories cover the unmatched prefix across multiple entries.
+  ;; Property: unmatched prefixes have no suggestion.
   (it "history-suggestion-returns-nil-without-match"
-    "Suggestions are NIL when no command has the requested prefix."
-    (with-history (history "git status" "echo done")
-      (expect (nshell.application:history-suggestion history "make") :to-be-null)))
+    (check-property (:trials 100)
+        ((word (gen-shell-word)))
+      (let ((history (history-kit:make-history)))
+        (history-kit:history-add history (concatenate (quote string) "alpha " word))
+        (history-kit:history-add history (concatenate (quote string) "beta " word))
+        (search-suggestion-equals-p history "missing" nil))))
 
+  ;; Retained: an exact match has a zero-length suffix.
+  ;; Property: exact matches have no suffix.
   (it "history-suggestion-returns-nil-for-exact-match"
-    "Exact history matches should not produce a zero-length suggestion."
-    (with-history (history "git status" "echo done")
-      (expect (nshell.application:history-suggestion history "git status") :to-be-null)))
+  ;; Preserve the exact match boundary where the suffix has zero length.
+  (with-history (history "git status" "echo done")
+    (expect (search-suggestion-equals-p history "git status" nil) :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (exact (concatenate (quote string) "git " word)))
+      (history-kit:history-add history "echo unrelated")
+      (history-kit:history-add history exact)
+      (search-suggestion-equals-p history exact nil))))
 
-  (it "history-suggestion-prefers-successful-match-over-newer-failure"
-    "Autosuggestion should not prefer a recent failed typo over an older success."
-    (let ((history (history-kit:make-history)))
-      (history-kit:history-add history "git status" :exit-code 0)
-      (history-kit:history-add history "git stahs" :exit-code 1)
-      (expect "tus" :to-equal (nshell.application:history-suggestion history "git sta"))))
+  ;; Retained: the newer failed typo must lose to the older successful command.
+  ;; Property: successful candidates outrank newer failures.
+  (it "history-suggestion-ranks-success-before-recent-failure"
+  ;; The original typo regression remains alongside generated suffixes.
+  (let ((history (history-kit:make-history)))
+    (history-kit:history-add history "git status" :exit-code 0)
+    (history-kit:history-add history "git stahs" :exit-code 1)
+    (expect (search-suggestion-equals-p history "git sta" "tus") :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (expected (concatenate (quote string) " older-" word)))
+      (history-kit:history-add history (concatenate (quote string) "git" expected) :exit-code 0)
+      (history-kit:history-add history (concatenate (quote string) "git newer-" word) :exit-code 1)
+      (search-suggestion-equals-p history "git" expected))))
+  ;; Retained: cwd, success and recency compete across four entries.
+  ;; Property: cwd, success and recency rank candidates.
   (it "history-suggestion-ranks-current-cwd-before-other-cwds"
-    "The exact current cwd ranks first while success and recency remain ordered."
-    (let ((history (history-kit:make-history)))
-      (add-history-record history "git status --short" :cwd "/repo" :exit-code 0)
-      (add-history-record history "git status --porcelain" :cwd "/repo" :exit-code 0)
-      (add-history-record history "git status --verbose" :cwd "/repo" :exit-code 1)
-      (add-history-record history "git status --branch" :cwd "/elsewhere" :exit-code 0)
-      (expect " --porcelain"
-              :to-equal
-              (nshell.application:history-suggestion
-               history "git status" :cwd "/repo"))))
+  ;; Preserve the four-way success, recency and cwd ordering regression.
+  (let ((history (history-kit:make-history)))
+    (add-history-record history "git status --short" :cwd "/repo" :exit-code 0)
+    (add-history-record history "git status --porcelain" :cwd "/repo" :exit-code 0)
+    (add-history-record history "git status --verbose" :cwd "/repo" :exit-code 1)
+    (add-history-record history "git status --branch" :cwd "/elsewhere" :exit-code 0)
+    (expect (search-suggestion-equals-p history "git status" " --porcelain" :cwd "/repo") :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (expected (concatenate (quote string) " local-" word)))
+      (add-history-record history (concatenate (quote string) "git old-" word) :cwd "/repo" :exit-code 0)
+      (add-history-record history (concatenate (quote string) "git" expected) :cwd "/repo" :exit-code 0)
+      (add-history-record history (concatenate (quote string) "git failed-" word) :cwd "/repo" :exit-code 1)
+      (add-history-record history (concatenate (quote string) "git remote-" word) :cwd "/elsewhere" :exit-code 0)
+      (search-suggestion-equals-p history "git" expected :cwd "/repo"))))
+  ;; Retained: the current cwd has no matching metadata.
+  ;; Property: candidates in other directories remain available.
   (it "history-suggestion-falls-back-when-no-current-cwd-matches"
-    "Entries remain suggestible when none has exact cwd metadata for this prompt."
-    (let ((history (history-kit:make-history)))
-      (add-history-record history "git status --branch" :cwd "/elsewhere" :exit-code 0)
-      (expect " --branch"
-              :to-equal
-              (nshell.application:history-suggestion
-               history "git status" :cwd "/repo"))))
+  ;; Keep the absent-current-cwd regression; generated entries exercise ordering.
+  (let ((history (history-kit:make-history)))
+    (add-history-record history "git status --branch" :cwd "/elsewhere" :exit-code 0)
+    (expect (search-suggestion-equals-p history "git status" " --branch" :cwd "/repo") :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (expected (concatenate (quote string) " newer-" word)))
+      (add-history-record history (concatenate (quote string) "git older-" word)
+                          :cwd "/first" :exit-code 0)
+      (add-history-record history (concatenate (quote string) "git" expected)
+                          :cwd "/second" :exit-code 0)
+      (add-history-record history (concatenate (quote string) "git failed-" word)
+                          :cwd "/second" :exit-code 1)
+      (search-suggestion-equals-p history "git" expected :cwd "/missing"))))
 
+  ;; Retained: every matching entry has a nonzero exit status.
+  ;; Property: failed matches remain available.
   (it "history-suggestion-falls-back-to-failed-match"
-    "Failed entries remain suggestible when no non-failing match exists."
-    (let ((history (history-kit:make-history)))
-      (history-kit:history-add history "git stahs" :exit-code 1)
-      (expect "hs" :to-equal (nshell.application:history-suggestion history "git sta"))))
+  ;; Preserve the failed-command fallback regression.
+  (let ((history (history-kit:make-history)))
+    (history-kit:history-add history "git stahs" :exit-code 1)
+    (expect (search-suggestion-equals-p history "git sta" "hs") :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (expected (concatenate (quote string) " newer-" word)))
+      (history-kit:history-add history (concatenate (quote string) "git older-" word) :exit-code 1)
+      (history-kit:history-add history (concatenate (quote string) "git" expected) :exit-code 2)
+      (history-kit:history-add history (concatenate (quote string) "echo " word) :exit-code 0)
+      (search-suggestion-equals-p history "git" expected))))
 
+  ;; Retained: the prefix begins after a newline in the history entry.
+  ;; Property: continuation-line matches return only their suffix.
   (it "history-suggestion-uses-continuation-line-prefix"
-    "Autosuggestion can complete the current line from a multiline history entry."
-    (with-history (history "echo setup
-git status --short"
-                           "printf 'not a prefix git'")
-      (expect "atus --short" :to-equal (nshell.application:history-suggestion history "git st"))))
+  ;; Keep the continuation-line regression and incidental substring distractor.
+  (with-history (history "echo setup
+git status --short" "printf 'not a prefix git'")
+    (expect (search-suggestion-equals-p history "git st" "atus --short") :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (suffix (concatenate (quote string) " newer-" word))
+           (older (format nil "echo older~%git older-~a" word))
+           (newer (format nil "echo newer~%git~a" suffix)))
+      (history-kit:history-add history older)
+      (history-kit:history-add history newer)
+      (history-kit:history-add history (concatenate (quote string) "printf incidental-git-" word))
+      (search-suggestion-equals-p history "git" suffix))))
 
+  ;; Retained: a continuation-line match excludes text from the preceding line.
   (it "history-suggestion-does-not-return-prefix-before-continuation-line"
     "Continuation-line suggestions expose only the matching line suffix."
     (with-history (history "echo setup
 git status")
-      (expect " status" :to-equal (nshell.application:history-suggestion history "git"))))
+      (expect (search-suggestion-equals-p history "git" " status") :to-be-truthy)))
 
+  ;; Retained: an exact continuation-line match has an empty suffix.
+  ;; Property: an exact continuation-line match has no suffix.
   (it "history-suggestion-returns-nil-for-exact-continuation-line-match"
-    "Exact continuation-line matches should not produce a zero-length suggestion."
-    (with-history (history "echo setup
+  ;; Preserve the zero-length continuation suffix boundary.
+  (with-history (history "echo setup
 git status")
-      (expect (nshell.application:history-suggestion history "git status") :to-be-null)))
+    (expect (search-suggestion-equals-p history "git status" nil) :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (line (concatenate (quote string) "git " word)))
+      (history-kit:history-add history "echo unrelated")
+      (history-kit:history-add history (format nil "echo setup~%~a" line))
+      (search-suggestion-equals-p history line nil))))
 
+  ;; Retained: empty, whitespace and operator-only input produce no suggestion.
   (it "history-suggestion-ignores-blank-input"
     "Empty prompts should not ghost the newest command from history."
-    (with-history (history "git status" "echo done")
-      (expect (nshell.application:history-suggestion history "") :to-be-null)
-      (expect (nshell.application:history-suggestion history "   ") :to-be-null)
-      (expect (nshell.application:history-suggestion history "|") :to-be-null)
-      (expect (nshell.application:history-suggestion history "&&") :to-be-null)))
+    (with-history (history "git status" "echo done" "| trailing" "&& trailing")
+      (expect (search-suggestion-equals-p history "" nil) :to-be-truthy)
+      (expect (search-suggestion-equals-p history "   " nil) :to-be-truthy)
+      (expect (search-suggestion-equals-p history "|" nil) :to-be-truthy)
+      (expect (search-suggestion-equals-p history "&&" nil) :to-be-truthy)))
 
+  ;; Retained: the query ends one command and precedes a space in another.
+  ;; Property: contains mode returns all matching records.
   (it "search-history-use-case-delegates-mode"
-    "The search use case supports domain search modes."
-    (with-history (history "git status" "make test" "grep status log")
-      (let ((results (nshell.application:search-history-use-case
-                      history "status" :contains)))
-        (expect 2 :to-equal (length results))
-        (let ((matching 0))
-          (dolist (entry results)
-            (when (search "status" (history-kit:history-entry-text entry))
-              (incf matching)))
-          (expect 2 :to-equal matching)))))
+  ;; Preserve the original contains-mode example alongside generated records.
+  (with-history (history "git status" "make test" "grep status log")
+    (expect (search-results-equal-p history "status" :contains (list "git status" "grep status log")) :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (first-match (concatenate (quote string) "git status-" word))
+           (second-match (concatenate (quote string) "grep status-" word)))
+      (history-kit:history-add history first-match)
+      (history-kit:history-add history "echo unrelated")
+      (history-kit:history-add history second-match)
+      (search-results-equal-p history "status" :contains (list first-match second-match)))))
 
+  ;; Retained: typed success and agent failure carry distinct origins.
+  ;; Property: failed-status filtering selects nonzero exit codes.
   (it "search-history-use-case-filters-failed-records"
-    "The search use case can restrict results to nonzero exit codes."
-    (let ((history (history-kit:make-history)))
-      (add-history-record history "git status" :exit-code 0 :origin :typed)
-      (add-history-record history "git deploy" :exit-code 7 :origin :agent)
-      (expect '("git deploy")
-              :to-equal
-              (mapcar #'history-kit:history-entry-text
-                      (nshell.application:search-history-use-case
-                       history "git" :contains :exit-code :failed)))))
+  ;; Retain the nonzero-status filter regression.
+  (let ((history (history-kit:make-history)))
+    (add-history-record history "git status" :exit-code 0 :origin :typed)
+    (add-history-record history "git deploy" :exit-code 7 :origin :agent)
+    (expect (search-results-equal-p history "git" :contains (quote ("git deploy")) :exit-code :failed) :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (first-failure (concatenate (quote string) "git fail-a-" word))
+           (second-failure (concatenate (quote string) "git fail-b-" word)))
+      (add-history-record history first-failure :exit-code 1)
+      (add-history-record history (concatenate (quote string) "git success-" word) :exit-code 0)
+      (add-history-record history second-failure :exit-code 7)
+      (add-history-record history "echo failed" :exit-code 1)
+      (search-results-equal-p history "git" :contains (list first-failure second-failure) :exit-code :failed))))
 
+  ;; Retained: the status token selects a nonzero exit code.
+  ;; Property: the status token filters interactive results.
   (it "interactive-history-search-filters-failed-records"
-    "Ctrl-R query tokens can restrict matches by exit status."
-    (let ((history (history-kit:make-history)))
-      (add-history-record history "git status" :exit-code 0 :origin :typed)
-      (add-history-record history "git deploy" :exit-code 7 :origin :agent)
-      (expect '("git deploy")
-              :to-equal
-              (history-kit:history-entry-texts
-               (nshell.application:interactive-history-search-use-case
-                history "status:failed git")))))
+  ;; Keep the typed status token regression.
+  (let ((history (history-kit:make-history)))
+    (add-history-record history "git status" :exit-code 0 :origin :typed)
+    (add-history-record history "git deploy" :exit-code 7 :origin :agent)
+    (expect (interactive-search-results-equal-p history "status:failed git" (quote ("git deploy"))) :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (first-failure (concatenate (quote string) "git fail-a-" word))
+           (second-failure (concatenate (quote string) "git fail-b-" word)))
+      (add-history-record history first-failure :exit-code 1)
+      (add-history-record history (concatenate (quote string) "git success-" word) :exit-code 0)
+      (add-history-record history second-failure :exit-code 7)
+      (add-history-record history "echo failed" :exit-code 1)
+      (interactive-search-results-equal-p history "status:failed git" (list first-failure second-failure) :unordered t))))
+  ;; Retained: host matching and duration limits include both endpoints and reject missing values.
   (it "interactive-history-search-filters-host-and-duration-bounds"
     "Ctrl-R host and duration tokens use exact hosts and inclusive bounds."
     (let ((history (history-kit:make-history)))
@@ -131,17 +248,14 @@ git status")
                 (nshell.application:interactive-history-search-use-case
                  history "host:alpha duration-min:100 duration-max:150"))
                (function string<)))))
+  ;; Retained: quoted cwd values contain spaces and the last repeated filter wins.
   (it "interactive-history-search-supports-quoted-metadata-values"
     "Quoted token values preserve whitespace and combine with free-text terms."
     (let ((history (history-kit:make-history)))
       (add-history-record history "echo target" :cwd "/workspace/My Project")
       (add-history-record history "printf target" :cwd "/workspace/My Project")
       (add-history-record history "echo elsewhere" :cwd "/workspace/Other")
-      (expect '("echo target")
-              :to-equal
-              (history-kit:history-entry-texts
-               (nshell.application:interactive-history-search-use-case
-                history "cwd:\"/workspace/My Project\" echo")))
+      (expect (interactive-search-results-equal-p history "cwd:\"/workspace/My Project\" echo" '("echo target")) :to-be-truthy)
       (expect '("echo target" "printf target")
               :to-equal
               (sort
@@ -149,11 +263,8 @@ git status")
                 (nshell.application:interactive-history-search-use-case
                  history "cwd:\"/workspace/My Project\""))
                #'string<))
-      (expect '("echo elsewhere")
-              :to-equal
-              (history-kit:history-entry-texts
-               (nshell.application:interactive-history-search-use-case
-                history "cwd:\"/workspace/My Project\" cwd:/workspace/Other")))))
+      (expect (interactive-search-results-equal-p history "cwd:\"/workspace/My Project\" cwd:/workspace/Other" '("echo elsewhere")) :to-be-truthy)))
+  ;; Retained: UTC output and usage text are literal output contracts.
   (it "history-builtin-filters-metadata-and-renders-utc-timestamps"
     "The history builtin supports host and duration filters and displays UTC timestamps on request."
     (with-builtins-context (context)
@@ -189,19 +300,25 @@ git status")
          :code 1
          :contains (list "usage")))))
 
+  ;; Retained: a continuation-line prefix outranks an incidental substring.
+  ;; Property: line prefixes precede incidental substrings.
   (it "interactive-history-search-prefers-line-prefix-before-contains"
-    "Interactive reverse search ranks command-line starts before incidental substrings."
-    (with-history (history "echo setup
-git status"
-                           "printf 'not a prefix git'"
-                           "git push")
-      (let ((results (nshell.application:interactive-history-search-use-case
-                      history "git")))
-        (expect '("git push"
-                     "echo setup
-git status"
-                     "printf 'not a prefix git'") :to-equal (history-kit:history-entry-texts results)))))
+  ;; Preserve the continuation-line and incidental-substring ranking regression.
+  (with-history (history "echo setup
+git status" "printf 'not a prefix git'" "git push")
+    (expect (interactive-search-results-equal-p history "git" (list "git push" (format nil "echo setup~%git status") "printf 'not a prefix git'")) :to-be-truthy))
+  (check-property (:trials 100)
+      ((word (gen-shell-word)))
+    (let* ((history (history-kit:make-history))
+           (continuation (format nil "echo setup~%git old-~a" word))
+           (contains (concatenate (quote string) "printf prefix-git-" word))
+           (newest (concatenate (quote string) "git new-" word)))
+      (history-kit:history-add history continuation)
+      (history-kit:history-add history contains)
+      (history-kit:history-add history newest)
+      (interactive-search-results-equal-p history "git" (list newest continuation contains)))))
 
+  ;; Retained: the 4500-entry gapped history is a regression boundary.
   (it "interactive-history-search-handles-large-gapped-history"
     "Interactive reverse search keeps ranking with many nonmatching entries."
     (let ((history (history-kit:make-history :capacity 7000)))
@@ -221,20 +338,15 @@ git old")
             do (history-kit:history-add
                 history
                 (format nil "echo unrelated-~d" index)))
-      (expect '("git newest"
+      (expect (interactive-search-results-equal-p history "git" '("git newest"
                    "echo setup
 git old"
-                   "printf GIT middle") :to-equal (history-kit:history-entry-texts
-                  (nshell.application:interactive-history-search-use-case
-                   history
-                   "git")))))
+                   "printf GIT middle")) :to-be-truthy)))
 
+  ;; Retained: empty and operator-only searches do not select history.
   (it "interactive-history-search-ignores-blank-query"
     "Interactive reverse search should not preselect history before the user types."
-    (with-history (history "git status" "docker ps")
-      (expect (nshell.application:interactive-history-search-use-case
-                 history "") :to-be-null)
-      (expect (nshell.application:interactive-history-search-use-case
-                 history "|") :to-be-null)
-      (expect (nshell.application:interactive-history-search-use-case
-                 history "&&") :to-be-null))))
+    (with-history (history "git status" "docker ps" "| trailing" "&& trailing")
+      (expect (nshell.application:interactive-history-search-use-case history "") :to-be-null)
+      (expect (nshell.application:interactive-history-search-use-case history "|") :to-be-null)
+      (expect (nshell.application:interactive-history-search-use-case history "&&") :to-be-null))))

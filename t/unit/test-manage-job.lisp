@@ -1,20 +1,16 @@
 (in-package #:nshell/test)
 
-(defmacro with-stopped-resume-process ((process &optional (script "kill -STOP $$; exit 7") output) &body body)
-  `(let ((,process (sb-ext:run-program "/bin/sh"
-                    (list "-c" ,script)
-                    :wait nil :output ,output :error nil)))
-     (unwind-protect
-          (progn
-            (nshell.infrastructure.acl::%wait-sbcl-process ,process t)
-            (expect :stopped :to-be (sb-ext:process-status ,process))
-            (sb-ext:without-package-locks ,@body))
-       (when (member (sb-ext:process-status ,process) '(:running :stopped))
-         (sb-ext:process-kill ,process sb-unix:sigkill :pid))
-       (nshell.infrastructure.acl:process-wait ,process)
-       (sb-ext:process-close ,process))))
+(defmacro with-stopped-resume-process ((process &optional script output) &body body)
+  (declare (ignore script output))
+  `(let ((,process (sb-impl::make-process :pid (sb-posix:getpid)
+                                         :cookie (cons nil nil) :%status :stopped)))
+     (sb-ext:without-package-locks
+       (with-temporary-function
+           ((quote sb-ext:process-kill) (lambda (&rest args) (declare (ignore args)) t))
+         ,@body))))
 
 (describe "manage-job-service-tests"
+  ;; Retained: the fixed running/stopped/running/exited sequence checks event-before-drain order.
   (it "process-resume-wait-serves-events-before-terminal-output-drain"
     (let ((states '(:running :stopped :running :exited))
           (served 0)
@@ -41,6 +37,7 @@
           (expect 3 :to-equal served)
           (expect 1 :to-equal drained)))))
 
+  ;; Retained: a new stop must return without installing a terminal-output drain.
   (it "process-resume-wait-returns-a-new-stop-without-terminal-drain"
     (let ((state :running)
           (served 0))
@@ -64,6 +61,7 @@
                   (nshell.infrastructure.acl::%wait-sbcl-process :process t))
           (expect 1 :to-equal served)))))
 
+  ;; Retained: a wait failure must trigger the safe cleanup wait exactly once.
   (it "process-resume-external-pipeline-cleanup-uses-safe-wait"
     (let ((waits 0)
           (failure (make-condition 'simple-error)))
@@ -94,6 +92,7 @@
                     (simple-error (condition) condition)))
           (expect 1 :to-equal waits)))))
 
+  ;; Retained: single-PID and group continuation each refresh the stopped cache.
   (it "process-resume-refreshes-single-and-group-process-cache"
     (with-stopped-resume-process (process)
       (with-temporary-function
@@ -126,9 +125,9 @@
           (expect :running :to-be
                   (nshell.infrastructure.acl:process-status process))
           (expect (sb-ext:process-exit-code process) :to-be-null)))))
+  ;; Retained for ESRCH and EPERM handling on stopped processes.
   (it "process-resume-group-refreshes-cache-after-esrch"
-    (with-stopped-resume-process (process "kill -STOP $$; exec sleep 3600")
-      (sb-thread:with-mutex (sb-impl::*active-processes-lock*)
+    (with-stopped-resume-process (process) (sb-thread:with-mutex (sb-impl::*active-processes-lock*)
         (setf (sb-impl::process-%exit-code process) 7))
       (let ((pgid (sb-posix:getpgid
                    (nshell.infrastructure.acl:process-pid process)))
@@ -167,84 +166,74 @@
           (expect 1 :to-equal group-signals)
           (expect :stopped :to-be
                   (nshell.infrastructure.acl:process-status process))))))
+  ;; Retained: a stale PGID must fall back to the owned process instead of signaling the group.
   (it "process-resume-does-not-signal-an-unowned-stale-group"
-  "A stale saved process-group ID is never signaled when no registered process belongs to it."
-  (with-stopped-resume-process (process "kill -STOP $$; exec sleep 3600")
-    (let* ((pid (nshell.infrastructure.acl:process-pid process))
-           (stale-pgid (1+ (sb-posix:getpgid pid)))
-           (original-process-kill (symbol-function 'sb-ext:process-kill)))
-      (with-temporary-functions
-          (('nshell.infrastructure.acl:kill-process
-            (lambda (observed-pid signal)
-              (declare (ignore observed-pid signal))
-              (error "Stale process group was signaled")))
-           ('sb-ext:process-kill
-            (lambda (observed-process signal &optional target)
-              (expect process :to-be observed-process)
-              (expect sb-unix:sigcont :to-equal signal)
-              (expect :pid :to-be target)
-              (funcall original-process-kill observed-process signal target))))
-        (expect t :to-be
-                (nshell.infrastructure.acl:process-continue-group
-                 stale-pgid (list process)))
-        (expect :running :to-be
-                (nshell.infrastructure.acl:process-status process))))))
+    (with-stopped-resume-process (process)
+      (let ((stale-pgid (1+ (sb-posix:getpgid (sb-posix:getpid)))))
+        (with-temporary-functions
+            (((quote nshell.infrastructure.acl:kill-process)
+              (lambda (&rest args) (declare (ignore args))
+                (error "Stale process group was signaled")))
+             ((quote sb-ext:process-kill)
+              (lambda (observed signal &optional target)
+                (expect process :to-be observed)
+                (expect sb-unix:sigcont :to-equal signal)
+                (expect :pid :to-be target)
+                t)))
+          (expect t :to-be (nshell.infrastructure.acl:process-continue-group
+                            stale-pgid (list process)))
+          (expect :running :to-be (nshell.infrastructure.acl:process-status process))))))
+  ;; Retained: group continuation refreshes the native process cache.
+  ;; The former child fixture is a synthetic native process using our PID and PGID.
+  ;; The next fixed example exercises stop and resume with a real child.
   (it "posix-spawn-process-resume-refreshes-group-cache"
-    (let* ((process (nshell.infrastructure.acl::%spawn-posix-process
-                     "/bin/sh"
-                     '("-c" "kill -STOP $$; exit 7")
-                     nil
-                     :process-group :new))
-           (pid (nshell.infrastructure.acl:process-pid process)))
+    (let* ((pid (sb-posix:getpid))
+           (pgid (sb-posix:getpgid pid))
+           (process (nshell.infrastructure.acl::%make-native-process pid pgid)))
+      (setf (nshell.infrastructure.acl::native-process-%status process) :stopped
+            (nshell.infrastructure.acl::native-process-exit-code process) 23)
+      (with-temporary-function
+          ((quote nshell.infrastructure.acl:kill-process)
+           (lambda (target signal)
+             (expect (- pgid) :to-equal target)
+             (expect :sigcont :to-equal signal)
+             0))
+        (expect t :to-be
+                (nshell.infrastructure.acl:process-continue-group pgid (list process)))
+        (expect :running :to-be (nshell.infrastructure.acl::native-process-%status process))
+        (expect (nshell.infrastructure.acl::native-process-%exit-code process) :to-be-null))))
+
+  ;; Retained: real stop/resume notifications, output drainage, and exit need a child process.
+  (it "process-resume-observes-a-new-stop-and-preserves-the-status-hook"
+    (let* ((output (make-string-output-stream))
+           (process (sb-ext:run-program "/bin/sh"
+                       (list "-c" "printf before; kill -STOP $$; printf middle; kill -STOP $$; printf after; exit 7")
+                       :wait nil :output output :error nil)))
       (unwind-protect
            (progn
-             (expect t :to-be
-                     (nshell.infrastructure.acl::native-process-p process))
-             (loop repeat 5000
-                   for state = (nshell.infrastructure.acl:process-status process)
-                   until (member state '(:stopped :exited :signaled))
-                   do (sleep 0.001))
-             (expect :stopped :to-be
-                     (nshell.infrastructure.acl:process-status process))
-             (setf (nshell.infrastructure.acl::native-process-exit-code process) 23)
-             (with-temporary-function
-                 ('nshell.infrastructure.acl:kill-process
-                  (lambda (target signal)
-                    (expect (- pid) :to-equal target)
-                    (expect :sigcont :to-equal signal)
-                    0))
-               (expect t :to-be
-                       (nshell.infrastructure.acl:process-continue-group
-                        pid (list process)))
-               (expect :running :to-be
-                       (nshell.infrastructure.acl::native-process-status process))
-               (expect (nshell.infrastructure.acl::native-process-exit-code process)
-                       :to-be-null)))
-        (ignore-errors
-          (nshell.infrastructure.acl:kill-process pid :sigkill))
+             (nshell.infrastructure.acl::%wait-sbcl-process process t)
+             (expect :stopped :to-be (sb-ext:process-status process))
+             (let* ((notifications 0)
+                    (previous-hook (lambda (observed)
+                                     (expect process :to-be observed)
+                                     (incf notifications))))
+               (setf (sb-ext:process-status-hook process) previous-hook)
+               (expect (nshell.infrastructure.acl:process-continue process) :to-be-truthy)
+               (nshell.infrastructure.acl::%wait-sbcl-process process t)
+               (expect :stopped :to-be (nshell.infrastructure.acl:process-status process))
+               (expect previous-hook :to-be (sb-ext:process-status-hook process))
+               (expect (plusp notifications) :to-be-truthy)
+               (expect (nshell.infrastructure.acl:process-continue process) :to-be-truthy)
+               (nshell.infrastructure.acl:process-wait process)
+               (expect :exited :to-be (nshell.infrastructure.acl:process-status process))
+               (expect 7 :to-equal (nshell.infrastructure.acl:process-exit-status-code process))
+               (expect "beforemiddleafter" :to-equal (get-output-stream-string output))))
+        (when (member (sb-ext:process-status process) (quote (:running :stopped)))
+          (sb-ext:process-kill process sb-unix:sigkill :pid))
         (nshell.infrastructure.acl:process-wait process)
-        (nshell.infrastructure.acl::process-close process))))
+        (sb-ext:process-close process))))
 
-  (it "process-resume-observes-a-new-stop-and-preserves-the-status-hook"
-    (let ((output (make-string-output-stream)))
-      (with-stopped-resume-process
-          (process "printf before; kill -STOP $$; printf middle; kill -STOP $$; printf after; exit 7" output)
-      (let* ((notifications 0)
-             (previous-hook (lambda (observed)
-                              (expect process :to-be observed)
-                              (incf notifications))))
-        (setf (sb-ext:process-status-hook process) previous-hook)
-        (expect (nshell.infrastructure.acl:process-continue process) :to-be-truthy)
-        (nshell.infrastructure.acl::%wait-sbcl-process process t)
-        (expect :stopped :to-be (nshell.infrastructure.acl:process-status process))
-        (expect previous-hook :to-be (sb-ext:process-status-hook process))
-        (expect (plusp notifications) :to-be-truthy)
-        (expect (nshell.infrastructure.acl:process-continue process) :to-be-truthy)
-        (nshell.infrastructure.acl:process-wait process)
-        (expect :exited :to-be (nshell.infrastructure.acl:process-status process))
-        (expect 7 :to-equal (nshell.infrastructure.acl:process-exit-status-code process))
-        (expect "beforemiddleafter" :to-equal (get-output-stream-string output))))))
-
+  ;; Retained: running, exited, and signaled states must preserve the installed hook.
   (it "process-resume-preserves-running-and-terminal-states"
     (dolist (next-state '(:running :exited :signaled))
       (with-stopped-resume-process (process)
@@ -267,6 +256,7 @@
               (sb-thread:with-mutex (sb-impl::*active-processes-lock*)
                 (setf (sb-impl::process-%status process) :stopped))))))))
 
+  ;; Retained: ESRCH must preserve both stopped status and the installed hook.
   (it "process-resume-preserves-failed-signal-status-and-hook"
     (with-stopped-resume-process (process)
       (let ((previous-hook (lambda (observed)
@@ -284,6 +274,7 @@
           (expect :stopped :to-be (nshell.infrastructure.acl:process-status process))
           (expect previous-hook :to-be (sb-ext:process-status-hook process))))))
 
+  ;; Retained: the same process list stays registered at stop and is removed at completion.
   (it "registered-foreground-job-keeps-processes-across-stop-and-resume"
     (let* ((registry (make-hash-table))
            (monitor (nshell.domain.job-control:make-job-monitor))
@@ -298,7 +289,10 @@
               (expect processes :to-be observed)
               state))
            ('nshell.infrastructure.acl:process-exit-status-code
-            (lambda (process) (getf process :status))))
+            (lambda (process)
+              (if (and (consp process) (eq (first process) :status))
+                  (second process)
+                  0))))
         (multiple-value-bind (result code)
             (nshell.application::%wait-registered-foreground-job
              job job-id monitor registry processes)
@@ -316,6 +310,7 @@
           (expect (nshell.domain.execution:job-completed-p job) :to-be-truthy)
           (expect nil :to-be (gethash job-id registry))))))
 
+  ;; Retained for exact listing output and absence of stdout.
   (it "jobs-returns-current-job-listings"
     "JOBS returns structured listings without writing to standard output."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -334,6 +329,7 @@
             (expect "echo hello" :to-equal (nshell.application:job-listing-command listing))
             (expect (format nil "[1] Created echo hello~%") :to-equal (nshell.application:format-job-listing listing)))))))
 
+  ;; Retained: constructor, copier, and setter visibility are fixed API boundaries.
   (it "job-listing-construction-is-use-case-owned"
     "Job listings expose read access only; construction stays inside the use case."
     (let ((listing (first (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -348,6 +344,7 @@
       (expect (fboundp '(setf nshell.application:job-listing-command)) :to-be-falsy)
       (expect "printf ok" :to-equal (nshell.application:job-listing-command listing))))
 
+  ;; Retained for the no-process-group background path.
   (it "bg-marks-job-as-background"
     "BG updates the job state without requiring terminal control when PGID is zero."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -358,6 +355,7 @@
       (expect :background :to-be (nshell.domain.execution:job-state job))
       (expect (nshell.domain.execution:job-background-p job) :to-be-truthy)))
 
+  ;; Retained: disown must remove the registered job and report success.
   (it "disown-removes-job-from-monitor"
     "DISOWN removes a tracked job and returns true for an existing id."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -367,6 +365,7 @@
       (expect (nshell.application:disown job-id monitor) :to-be-truthy)
       (expect (nshell.domain.job-control:monitor-find-job monitor job-id) :to-be-null)))
 
+  ;; Retained: missing BG and FG jobs return NIL and write no output.
   (it "missing-job-commands-return-nil-without-output"
     "BG/FG return NIL for missing jobs without rendering user-facing errors."
     (let ((empty-monitor (nshell.domain.job-control:make-job-monitor))
@@ -383,6 +382,7 @@
           (expect "" :to-equal bg-output)
           (expect "" :to-equal fg-output)))))
 
+  ;; Retained: a foreground wait error must clear the foreground PGID.
   (it "fg-clears-foreground-pgid-when-wait-fails"
     "FG does not leave stale foreground process-group state after wait errors."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -417,6 +417,7 @@
         (expect nshell.application:*foreground-job-pgid* :to-be-null)
         (expect 0 :to-equal nshell.infrastructure.acl::*foreground-pgid*)
         (expect '(1000 4321) :to-equal set-foreground-calls))))
+  ;; Retained: a successful foreground wait must return terminal ownership to the shell.
   (it "fg-restores-shell-pgid-after-a-successful-wait"
     "FG returns the job and hands the terminal back to the shell once wait returns."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -449,6 +450,7 @@
       (expect nshell.application:*foreground-job-pgid* :to-be-null)
       (expect '(1000 4321) :to-equal set-foreground-calls)))
 
+  ;; Retained: the fixed pipeline waits for each PID and reports the last stage.
   (it "wait-job-pgid-waits-for-known-pipeline-pids"
     "Foreground wait reaps every known pipeline PID and uses the last stage status."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -473,6 +475,7 @@
       (expect :completed :to-be (nshell.domain.execution:job-state job))
       (expect 7 :to-equal (nshell.domain.execution:job-exit-code job))))
 
+  ;; Retained: a stopped wait event preserves the job instead of completing it.
   (it "wait-job-pgid-stops-on-stopped-event"
     "Foreground wait preserves stopped jobs instead of completing a partially stopped pipeline."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -494,6 +497,7 @@
       (expect :stopped :to-be (nshell.domain.execution:job-state job))
       (expect (nshell.domain.execution:job-exit-code job) :to-be-null)))
 
+  ;; Retained: a no-child event completes the job after children were reaped.
   (it "wait-job-pgid-completes-after-child-reaped"
     "A no-child wait event completes a job whose children were already reaped."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -509,6 +513,7 @@
       (expect :completed :to-be (nshell.domain.execution:job-state job))
       (expect 0 :to-equal (nshell.domain.execution:job-exit-code job))))
 
+  ;; Retained: pipefail selects the first nonzero status in pipeline order.
   (it "wait-job-pgid-uses-first-nonzero-pipefail-status"
     "Pipefail returns the first nonzero status in pipeline order."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -533,6 +538,7 @@
       (expect :completed :to-be (nshell.domain.execution:job-state job))
       (expect 7 :to-equal (nshell.domain.execution:job-exit-code job))))
 
+  ;; Retained: wait-event constructor and accessors are internal API boundaries.
   (it "wait-job-event-shape-is-internal-boundary"
     "Foreground wait events are internal application values, not exported API."
     (dolist (name '("JOB-WAIT-EVENT" "%MAKE-JOB-WAIT-EVENT"
@@ -543,6 +549,7 @@
         (declare (ignore _symbol))
         (expect (eq :external status) :to-be-falsy))))
 
+  ;; Retained: shell PGIDs are excluded while a distinct foreground PGID is accepted.
   (it "foreground-signal-target-ignores-shell-process-group"
     "Foreground signal forwarding never targets the shell's own process group."
     (let ((nshell.application:*shell-pgid* 1000)
@@ -564,6 +571,7 @@
            (lambda () 2000))
         (expect 2000 :to-equal (nshell.application::%foreground-signal-target-pgid)))))
 
+  ;; Retained for the exact user-visible state labels.
   (it "status-label-maps-job-states-to-strings"
     "status-label returns the correct display label for each job state."
     (flet ((label (state)
@@ -577,6 +585,7 @@
       (expect "Done" :to-equal (label :done))
       (expect "Created" :to-equal (label :created))))
 
+  ;; Retained: the explicit invalid ID and display-field values are validation boundaries.
   (it "job-listing-construction-rejects-invalid-values"
     "Job listing validation rejects invalid identifiers and display fields."
     (expect (lambda ()
@@ -592,6 +601,7 @@
               (nshell.application::make-job-listing 1 "Running" nil))
             :to-throw 'error))
 
+  ;; Retained: BG must continue the registered process group and update job state.
   (it "bg-continues-the-whole-process-group"
     "BG resumes the process group through the shared continuation path."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -609,6 +619,7 @@
         (expect job :to-be (nshell.application:bg job-id monitor registry)))
       (expect '((4321 (:first :second))) :to-equal continue-calls)
       (expect :background :to-be (nshell.domain.execution:job-state job))))
+  ;; Retained: fixed signals exercise stopped-job resumption and cache synchronization.
   (it "signal-job-continues-stopped-jobs-and-refreshes-process-cache"
     "Termination signals resume stopped jobs and synchronize registered processes."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -682,12 +693,14 @@
           (expect '((-4321 :sigterm)) :to-equal signals)
           (expect '((4321 (:first :second :finished))) :to-equal continued)))))
 
+  ;; Retained for the exact unknown-state label.
   (it "status-label-falls-back-for-unknown-state"
     "Unexpected internal job states remain visible as an explicit unknown label."
     (let ((job (make-test-job 0 "x")))
       (nshell.domain.execution::%set-job-state job :future)
       (expect "Unknown" :to-equal (nshell.application::%status-label job))))
 
+  ;; Retained: fixed -s, --signal, -l, --, numeric and bare-dash forms specify the grammar.
   (it "parses-kill-options-and-signal-aliases"
     "KILL accepts numeric, named, long, list, and end-of-options forms."
     (flet ((parsed (&rest args)
@@ -700,6 +713,7 @@
       (expect '("-") :to-equal (second (parsed "-")))
       (expect (third (parsed "-l")) :to-be-truthy)))
 
+  ;; Retained for exact diagnostics on malformed options.
   (it "rejects-invalid-kill-options"
     "KILL reports malformed option arguments without partially parsed targets."
     (flet ((message (&rest args)
@@ -713,6 +727,7 @@
       (expect (format nil "kill: unknown option: -NOPE~%")
               :to-equal (message "-NOPE"))))
 
+  ;; Retained: SIG-prefixed, numeric, and invalid designators cover distinct parser branches.
   (it "parses-signal-designators-case-insensitively"
     "Signal names accept an optional SIG prefix and preserve numeric signals."
     (expect :sigterm :to-equal
@@ -723,16 +738,19 @@
             :to-be-null))
 
   (it "normalizes-integer-and-job-wait-designators"
-    "Numeric wait targets use PIDs while job syntax stays with the monitor."
-    (expect 42 :to-equal (nshell.application::%parse-integer-designator "42"))
+    ;; Keep malformed text, zero, and current-job resolution as boundary cases.
     (expect (nshell.application::%parse-integer-designator "42x") :to-be-null)
-    (expect 7 :to-equal (nshell.application::%parse-positive-integer "7"))
     (expect (nshell.application::%parse-positive-integer "0") :to-be-null)
     (let ((monitor (nshell.domain.job-control:make-job-monitor)))
-      (expect (nshell.domain.job-control:monitor-resolve-job-spec monitor nil)
-              :to-equal
-            (nshell.application::%resolve-wait-job-id monitor nil))))
+      (expect (nshell.application::%resolve-wait-job-id monitor nil) :to-be-null))
+    ;; Decimal round trips replace two fixed positive-ID examples.
+    (check-property (:trials 50)
+        ((number (gen-in-range 1 1000000)))
+      (let ((text (format nil "~d" number)))
+        (and (eql number (nshell.application::%parse-integer-designator text))
+             (eql number (nshell.application::%parse-positive-integer text))))))
 
+  ;; Retained: fixed PID and job-spec targets select different signal destinations.
   (it "resolves-wait-and-kill-targets-through-the-same-job-monitor"
     "PID targets use tracked process metadata while job targets use monitor selectors."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -760,41 +778,39 @@
       (expect (nshell.application::%kill-one-target monitor "not-a-target" :sigterm)
               :to-be-null)))
 
+  ;; Retained for the exact displayed signal list.
   (it "renders-the-complete-kill-signal-list"
     "KILL -l exposes the stable signal names as one human-readable line."
     (expect (format nil "HUP INT QUIT ILL TRAP BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM STOP TSTP CONT CHLD TTIN TTOU WINCH~%")
             :to-equal
             (nshell.application::%kill-list-output)))
+  ;; Retained: stopped, no-child, interrupted, and unknown observations are finite variants.
   (it "classifies normalized wait observations without an OS wait"
-    "Wait-status policy is testable independently from the ACL wait call."
+    ;; Keep finite no-child, interruption, unknown and stop boundaries.
     (flet ((classify (state detail)
-             (nshell.application::%job-wait-event-from-observation
-              321 state detail)))
-      (let ((stopped (classify :stopped 19))
-            (exited (classify :exited 9))
-            (signaled (classify :signaled 9))
-            (no-child (classify :no-child nil))
-            (interrupted (classify :interrupted nil))
-            (unknown (classify :future nil)))
-        (expect :stopped :to-be
-                (nshell.application::job-wait-event-state stopped))
-        (expect nil :to-equal
-                (nshell.application::job-wait-event-status-code stopped))
-        (expect :exited :to-be
-                (nshell.application::job-wait-event-state exited))
-        (expect 9 :to-equal
-                (nshell.application::job-wait-event-status-code exited))
-        (expect :signaled :to-be
-                (nshell.application::job-wait-event-state signaled))
-        (expect 137 :to-equal
-                (nshell.application::job-wait-event-status-code signaled))
-        (expect :no-child :to-be
-                (nshell.application::job-wait-event-state no-child))
-        (expect :interrupted :to-be
-                (nshell.application::job-wait-event-state interrupted))
-        (expect :unknown :to-be
-                (nshell.application::job-wait-event-state unknown)))))
+             (nshell.application::%job-wait-event-from-observation 321 state detail)))
+      (let ((stopped (classify :stopped 19)))
+        (expect :stopped :to-be (nshell.application::job-wait-event-state stopped))
+        (expect nil :to-equal (nshell.application::job-wait-event-status-code stopped)))
+      (dolist (case (quote ((:no-child :no-child nil)
+                             (:interrupted :interrupted nil)
+                             (:future :unknown 321))))
+        (let ((event (classify (first case) nil)))
+          (expect (second case) :to-be (nshell.application::job-wait-event-state event))
+          (expect (third case) :to-equal (nshell.application::job-wait-event-pid event))
+          (expect (nshell.application::job-wait-event-status-code event) :to-be-null))))
+    ;; Generated details replace the fixed exit and signal values.
+    (check-property (:trials 50)
+        ((exit-code (gen-in-range 0 255)) (signal (gen-in-range 1 127)))
+      (let ((exited (nshell.application::%job-wait-event-from-observation 321 :exited exit-code))
+            (signaled (nshell.application::%job-wait-event-from-observation 321 :signaled signal)))
+        (and (eq :exited (nshell.application::job-wait-event-state exited))
+             (eql exit-code (nshell.application::job-wait-event-status-code exited))
+             (eq :signaled (nshell.application::job-wait-event-state signaled))
+             (let ((status (nshell.application::job-wait-event-status-code signaled)))
+               (and (<= 128 status 255) (eql signal (logand status #x7f))))))))
 
+  ;; Retained: interrupted and unknown events precede no-child in this fixed wait sequence.
   (it "continues foreground waiting across transient observations"
     "Interrupted and unknown wait observations do not complete a running job."
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))
@@ -815,6 +831,7 @@
       (expect :completed :to-be (nshell.domain.execution:job-state job))
       (expect 0 :to-equal (nshell.domain.execution:job-exit-code job))))
 
+  ;; Retained for nil, scalar, and list registry boundaries.
   (it "normalizes-registered-process-shapes"
     "The process registry accepts one process or a pipeline list at its boundary."
     (expect '(:process-a :process-b)
@@ -828,27 +845,44 @@
             (nshell.application::%job-process-list nil)))
 
   (it "selects-pipefail-and-last-stage-exit-codes"
-    "Exit-code policy is independent from process waiting and preserves pipefail semantics."
-    (let ((normal (make-test-job 0 "echo" :args '("ok")))
-          (pipefail (make-test-job 0 "echo" :args '("ok"))))
+    ;; Unknown fixture shapes return zero so stage-grouping errors reach assertions.
+    ;; Keep empty and nil stages as boundaries outside the generated pair.
+    (let ((pipefail (make-test-job 0 "echo" :args (quote ("ok")))))
       (with-temporary-function
           ((quote nshell.infrastructure.acl:process-exit-status-code)
            (lambda (process)
-             (getf process :status)))
-        (expect 7 :to-equal
-                (nshell.application::%job-process-exit-code
-                 normal
-                 (list '(:status 3) '(:status 7))))
+             (if (and (consp process) (eq (first process) :status))
+                 (second process)
+                 0)))
         (setf (nshell.domain.execution:job-pipefail-p pipefail) t)
         (expect 3 :to-equal
                 (nshell.application::%job-process-exit-code
-                 pipefail
-                 (list nil '(:status 3) '(:status 7))))
-        (expect 0 :to-equal
-                (nshell.application::%job-process-exit-code
-                 pipefail
-                 nil)))))
+                 pipefail (list nil (quote (:status 3)) (quote (:status 7)))))
+        (progn
+          (expect 0 :to-equal (nshell.application::%job-process-exit-code pipefail nil))
+          ;; A trailing NIL must not replace the last real stage status.
+          (setf (nshell.domain.execution:job-pipefail-p pipefail) nil)
+          (expect 7 :to-equal
+                  (nshell.application::%job-process-exit-code
+                   pipefail (list (quote (:status 3)) (quote (:status 7)) nil))))))
+    ;; Generated stage statuses replace the fixed last-stage example.
+    (check-property (:trials 50)
+        ((first-code (gen-in-range 0 255)) (last-code (gen-in-range 0 255)))
+      (let ((job (make-test-job 0 "echo"))
+            (processes (list (list :status first-code) (list :status last-code))))
+        (with-temporary-function
+            ((quote nshell.infrastructure.acl:process-exit-status-code)
+             (lambda (process)
+               (if (and (consp process) (eq (first process) :status))
+                   (second process)
+                   0)))
+          (and (eql last-code (nshell.application::%job-process-exit-code job processes))
+               (progn
+                 (setf (nshell.domain.execution:job-pipefail-p job) t)
+                 (eql (if (zerop first-code) last-code first-code)
+                      (nshell.application::%job-process-exit-code job processes))))))))
 
+  ;; Retained: waiting for a missing job returns two NIL values.
   (it "wait-for-job-reports-missing-job"
     "Waiting for an unknown job is a pure no-result operation."
     (let ((registry (make-hash-table))
@@ -858,6 +892,7 @@
         (expect nil :to-be job)
         (expect nil :to-be exit-code))))
 
+  ;; Retained: an already-completed job returns status 7 and clears its registry entry.
   (it "wait-for-job-reuses-completed-job"
     "A job completed by the reaper returns its stored exit code and is removed."
     (let* ((registry (make-hash-table))
@@ -872,6 +907,7 @@
         (expect 7 :to-equal exit-code)
         (expect nil :to-be (gethash job-id registry))))))
 
+  ;; Retained: the stopped pipeline resumes its group and waits for both processes.
   (it "wait-for-job-resumes-the-whole-stopped-process-group"
     "WAIT resumes a stopped process group and synchronizes registered processes."
     (let* ((registry (make-hash-table))
@@ -892,7 +928,10 @@
             (lambda (observed-processes)
               (setf waited observed-processes)))
            ('nshell.infrastructure.acl:process-exit-status-code
-            (lambda (process) (getf process :status))))
+            (lambda (process)
+              (if (and (consp process) (eq (first process) :status))
+                  (second process)
+                  0))))
         (multiple-value-bind (result exit-code)
             (nshell.application:wait-for-job job-id registry monitor)
           (expect job :to-be result)

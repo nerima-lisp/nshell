@@ -1,6 +1,225 @@
 (in-package #:nshell/test)
 
+;; Property: variable completion preserves generated names and their short values.
+;; The fixed examples below retain the brace-form prefix and the injected description values; the 40-column truncation boundary is covered by completion-braced-variable-properties.
+(describe "completion-variable-properties"
+  (it "generated-variable-prefixes-complete-with-their-values"
+    (check-property (:trials 50)
+        ((name (gen-shell-variable-name))
+         (value (gen-string :max-length 30)))
+      (let* ((prefix (subseq name 0 (ceiling (length name) 2)))
+             (text (concatenate 'string "$" name))
+             (candidates (nshell.domain.completion:complete
+                          (nshell.domain.completion:make-empty-knowledge-base)
+                          (concatenate 'string "echo $" prefix)
+                          :variable-names (list (cons name value))))
+             (candidate (completion-candidate-by-text text candidates)))
+        (and candidate
+             (eq :variable (nshell.domain.completion:candidate-kind candidate))
+             (equal value (nshell.domain.completion:candidate-description candidate)))))))
+
+;; Property: generated long values replace the fixed truncation example in both syntaxes.
+(describe "completion-braced-variable-properties"
+  (it "generated-variable-names-and-long-values"
+    (check-property (:trials 50)
+        ((name (gen-shell-variable-name))
+         (value (gen-string :min-length 41 :max-length 80)))
+      (every (lambda (lead-in)
+               (let* ((text (concatenate (quote string) lead-in name))
+                      (candidates
+                        (nshell.domain.completion:complete
+                         (nshell.domain.completion:make-empty-knowledge-base)
+                         (concatenate (quote string) "echo " text)
+                         :variable-names (list (cons name value))))
+                      (candidate (completion-candidate-by-text text candidates)))
+                 (and candidate
+                      (let ((description (nshell.domain.completion:candidate-description candidate)))
+                        (and (= 40 (length description))
+                             (string= description value :end2 40))))))
+             (list "$" "${")))))
+
+;; Property: generated prefixes replace the fixed case and substring examples.
+(describe "completion-candidate-prefix-properties"
+  (it "generated-prefixes-match-only-at-the-start"
+    (check-property (:trials 50)
+        ((prefix (gen-command-prefix :min-length 1 :max-length 8))
+         (suffix (gen-command-prefix :min-length 1 :max-length 8)))
+      (and (nshell.domain.completion:candidate-prefix-match-p
+            prefix
+            (nshell.domain.completion:make-candidate (concatenate 'string prefix suffix)))
+           (nshell.domain.completion:candidate-prefix-match-p
+            (string-upcase prefix)
+            (nshell.domain.completion:make-candidate (concatenate 'string prefix suffix)))
+           (not (nshell.domain.completion:candidate-prefix-match-p
+                 prefix
+                 (nshell.domain.completion:make-candidate (concatenate 'string "!" prefix suffix))))))))
+
+;; Property: a word without a dollar sign does not produce variable candidates.
+(describe "completion-unmarked-variable-properties"
+  (it "generated-unmarked-names-do-not-produce-variable-candidates"
+    (check-property (:trials 50)
+        ((name (gen-shell-variable-name)))
+      (let ((candidates (nshell.domain.completion:complete
+                         (nshell.domain.completion:make-empty-knowledge-base)
+                         (concatenate 'string "echo " name)
+                         :variable-names (list (cons name "value")))))
+        (notany (lambda (candidate)
+                  (eq :variable (nshell.domain.completion:candidate-kind candidate)))
+                candidates)))))
+
+;; Property: git branch completion projects matching lister names.
+(describe "completion-git-branch-properties"
+  (it "generated-branches-complete-from-the-lister"
+    (check-property (:trials 50)
+        ((stem (gen-command-prefix :min-length 1 :max-length 8)))
+      (nshell.domain.completion::%invalidate-git-dynamic-cache)
+      (let* ((prefix (concatenate 'string "zz" stem))
+             (branch (concatenate 'string prefix "-branch"))
+             (nshell.domain.completion::*git-branch-lister*
+               (lambda (directory)
+                 (declare (ignore directory))
+                 (list branch "unrelated"))))
+        (every (lambda (command)
+                 (let ((candidates
+                         (nshell.domain.completion:complete
+                          (nshell.domain.completion:make-empty-knowledge-base)
+                          (format nil "~a ~a" command prefix) :directory "/repo")))
+                   (equal (list branch) (completion-texts candidates))))
+               '("git checkout" "git branch -d"))))))
+
+;; Property: generated directory and file names replace the fixed directory-only case.
+(describe "completion-directory-only-properties"
+  (it "generated-directory-prefixes-exclude-files"
+    (check-property (:trials 50)
+        ((stem (gen-command-prefix :min-length 1 :max-length 8)))
+      (let ((directory (concatenate (quote string) stem "dir/"))
+            (file (concatenate (quote string) stem "file.txt")))
+        (with-test-file-filesystem
+            ((lambda (dir) (declare (ignore dir)) (list (pathname file) #p"!unrelated.txt"))
+             (lambda (dir) (declare (ignore dir)) (list (pathname directory))))
+          (every (lambda (command)
+                   (let ((candidates
+                           (nshell.domain.completion:complete
+                            (nshell.domain.completion:make-empty-knowledge-base)
+                            (format nil "~a ~a" command stem)
+                            :filesystem *completion-test-filesystem*)))
+                     (and (equal (list directory) (completion-texts candidates))
+                          (eq :directory (nshell.domain.completion:candidate-kind
+                                          (first candidates))))))
+                 (list "cd" "pushd" "popd" "rmdir")))))))
+
+;; Property: the best matching stage suppresses weaker runtime candidates.
+(describe "completion-runtime-ranking-properties"
+  (it "generated-exact-case-prefix-outranks-other-stages"
+    (check-property (:trials 50)
+        ((stem (gen-command-prefix :min-length 1 :max-length 8)))
+      (let* ((prefix (concatenate (quote string) "zz" stem))
+             (best (concatenate (quote string) prefix "a"))
+             (case-folded (concatenate (quote string) (string-upcase prefix) "b"))
+             (substring (concatenate (quote string) "a" prefix "c"))
+             (aliases (make-hash-table :test (function equal))))
+        (setf (gethash best aliases) t
+              (gethash case-folded aliases) t
+              (gethash substring aliases) t)
+        (equal (list best)
+               (completion-texts
+                (nshell.domain.completion:complete
+                 (nshell.domain.completion:make-empty-knowledge-base)
+                 prefix :alias-table aliases)))))))
+
+;; Property: git add projects modified paths matching the argument prefix.
+(progn
+(defun %git-add-path-property (prefix file)
+  (nshell.domain.completion::%invalidate-git-dynamic-cache)
+  (let* ((path (concatenate 'string prefix "/" file ".lisp"))
+         (nshell.domain.completion::*git-modified-path-lister*
+           (lambda (directory)
+             (declare (ignore directory))
+             (list path "README.md")))
+         (candidates
+           (nshell.domain.completion:complete
+            (nshell.domain.completion:make-empty-knowledge-base)
+            (format nil "git add ~a" prefix) :directory "/repo")))
+    (equal (list path) (completion-texts candidates))))
+(describe "completion-git-path-properties"
+  ;; Regression input for the modified-path property.
+  (it "git-add-completes-modified-paths-from-the-modified-path-lister-hook"
+    (expect (%git-add-path-property "src" "foo") :to-be-truthy))
+  (it "generated-modified-paths-complete-from-the-lister"
+    (check-property (:trials 50)
+        ((prefix (gen-command-prefix :min-length 1 :max-length 8))
+         (file (gen-command-prefix :min-length 1 :max-length 8)))
+      (%git-add-path-property prefix file)))))
+
+;; Property: tilde completion lists beneath the injected home and keeps tilde.
+(progn
+(defun %tilde-display-property (prefix directory)
+  (with-test-file-filesystem
+      ((lambda (dir) (declare (ignore dir)) nil)
+       (lambda (dir)
+         (when (search "/home/user" (namestring dir))
+           (list (pathname directory)))))
+    (let ((candidates
+            (nshell.domain.completion:complete
+             (nshell.domain.completion:make-empty-knowledge-base)
+             (concatenate 'string "ls ~/" prefix)
+             :filesystem *completion-test-filesystem*
+             :home-directory "/home/user")))
+      (equal (list (concatenate 'string "~/" directory))
+             (completion-texts candidates)))))
+(describe "completion-home-directory-properties"
+  ;; Regression input for the tilde display property.
+  (it "tilde-prefix-completion-expands-against-the-injected-home-directory"
+    "The mock subdirectories function only returns entries when handed a
+listing directory under /home/user, so this only passes if ~/ was actually
+expanded rather than listed literally."
+    (expect (%tilde-display-property "Doc" "Documents/") :to-be-truthy))
+  (it "generated-tilde-prefixes-preserve-display-form"
+    (check-property (:trials 50)
+        ((prefix (gen-shell-variable-name :min-length 1 :max-length 8)))
+      (%tilde-display-property prefix (concatenate 'string prefix "uments/"))))))
+
+;; Property: runtime aliases support a subsequence of the generated suffix.
+(progn
+(defun %alias-subsequence-property (alias)
+  (let ((aliases (make-hash-table :test (function equal))))
+    (setf (gethash alias aliases) t)
+    (member alias
+            (completion-texts
+             (nshell.domain.completion:complete
+              (nshell.domain.completion:make-empty-knowledge-base)
+              "dply" :alias-table aliases))
+            :test (function string=))))
+(describe "completion-alias-subsequence-properties"
+  ;; Regression input for the alias subsequence property.
+  (it "runtime-alias-completion-falls-back-to-fuzzy-subsequence-match"
+    (expect (%alias-subsequence-property "zz-mytool-deploy") :to-be-truthy))
+  (it "generated-aliases-complete-by-subsequence"
+    (check-property (:trials 50)
+        ((stem (gen-string :min-length 1 :max-length 8 :characters "abcxyz")))
+      (%alias-subsequence-property (concatenate 'string "zz-" stem "-deploy"))))))
+
+;; Property: runtime completion falls back through case, substring, and subsequence matches.
+(describe "completion-runtime-fallback-properties"
+  (it "generated-aliases-reach-each-fallback-stage"
+    (check-property (:trials 50)
+        ((stem (gen-command-prefix :min-length 1 :max-length 8)))
+      (let* ((prefix (concatenate (quote string) "zz" stem))
+             (aliases (list (concatenate (quote string) (string-upcase prefix) "x")
+                            (concatenate (quote string) "a" prefix "x")
+                            (format nil "~{~a-~}" (coerce prefix (quote list))))))
+        (every (lambda (alias)
+                 (let ((table (make-hash-table :test (function equal))))
+                   (setf (gethash alias table) t)
+                   (equal (list alias)
+                          (completion-texts
+                           (nshell.domain.completion:complete
+                            (nshell.domain.completion:make-empty-knowledge-base)
+                            prefix :alias-table table)))))
+               aliases)))))
+
 (describe "completion-dynamic-tests"
+  ;; Retained: two matching names exercise inclusion and descriptions together.
   (it "variable-completion-matches-dollar-prefix-and-shows-value"
     (let ((candidates (nshell.domain.completion:complete
                        (nshell.domain.completion:make-empty-knowledge-base)
@@ -11,6 +230,7 @@
         (expect :variable :to-be (nshell.domain.completion:candidate-kind home))
         (expect "/home/user" :to-equal (nshell.domain.completion:candidate-description home)))))
 
+  ;; Retained: the fixed partial brace prefix preserves the original example.
   (it "variable-completion-handles-the-brace-form"
     (let ((candidates (nshell.domain.completion:complete
                        (nshell.domain.completion:make-empty-knowledge-base)
@@ -18,16 +238,7 @@
                        :variable-names '(("HOME" . "/home/user")))))
       (assert-completion-texts-include candidates "${HOME")))
 
-  (it "variable-completion-truncates-the-description-to-40-columns"
-    (let* ((long-value (make-string 60 :initial-element #\x))
-           (candidates (nshell.domain.completion:complete
-                       (nshell.domain.completion:make-empty-knowledge-base)
-                       "echo $LONG"
-                       :variable-names (list (cons "LONGVAR" long-value)))))
-      (expect 40 :to-equal
-              (length (nshell.domain.completion:candidate-description
-                       (completion-candidate-by-text "$LONGVAR" candidates))))))
-
+  ;; Retained: the partial HO prefix excludes both marked and unmarked HOME.
   (it "variable-completion-does-not-fire-without-a-dollar-prefix"
     (let ((candidates (nshell.domain.completion:complete
                        (nshell.domain.completion:make-empty-knowledge-base)
@@ -35,35 +246,7 @@
                        :variable-names '(("HOME" . "/home/user")))))
       (assert-completion-texts-exclude candidates "$HOME" "HOME")))
 
-  (it "directory-only-completion-covers-cd-pushd-popd-and-rmdir"
-    (with-test-file-filesystem
-        ((lambda (dir) (declare (ignore dir)) (list #p"notes.txt"))
-         (lambda (dir) (declare (ignore dir)) (list #p"src/")))
-      (dolist (command '("cd" "pushd" "popd" "rmdir"))
-        (let ((candidates (nshell.domain.completion:complete
-                           (nshell.domain.completion:make-empty-knowledge-base)
-                           (format nil "~a s" command)
-                           :filesystem *completion-test-filesystem*)))
-          (expect '("src/") :to-equal (completion-texts candidates))
-          (expect :directory :to-be
-                  (nshell.domain.completion:candidate-kind (first candidates)))))))
-
-  (it "tilde-prefix-completion-expands-against-the-injected-home-directory"
-    "The mock subdirectories function only returns entries when handed a
-listing directory under /home/user, so this only passes if ~/ was actually
-expanded rather than listed literally."
-    (with-test-file-filesystem
-        ((lambda (dir) (declare (ignore dir)) nil)
-         (lambda (dir)
-           (when (search "/home/user" (namestring dir))
-             (list #p"Documents/"))))
-      (let ((candidates (nshell.domain.completion:complete
-                         (nshell.domain.completion:make-empty-knowledge-base)
-                         "ls ~/Doc"
-                         :filesystem *completion-test-filesystem*
-                         :home-directory "/home/user")))
-        (expect '("~/Documents/") :to-equal (completion-texts candidates)))))
-
+  ;; Retained: the missing home directory boundary is not generated.
   (it "tilde-prefix-completion-without-a-home-directory-does-not-expand"
     (with-test-file-filesystem
         ((lambda (dir) (declare (ignore dir)) nil)
@@ -76,6 +259,7 @@ expanded rather than listed literally."
                          :filesystem *completion-test-filesystem*)))
         (expect candidates :to-be-null))))
 
+  ;; Retained: orders its candidate list weakest-to-strongest ("digit" substring, "GitHub" case-insensitive prefix, "gitk" case-sensitive prefix), pinning that a later stage-0 match replaces the accumulated stage-2 set; the generated ranking property feeds candidates from a hash table, so it never fixes a stronger stage after weaker ones.
   (it "ranking-keeps-only-the-best-match-stage"
     (let* ((cs (nshell.domain.completion:make-candidate "gitk"))
            (ci (nshell.domain.completion:make-candidate "GitHub"))
@@ -84,6 +268,7 @@ expanded rather than listed literally."
                     "git" (list substring-only ci cs))))
       (expect (list "gitk") :to-equal (completion-texts ranked))))
 
+  ;; Retained: the mixed-case query "Git" matched against the lowercase "github-cli" pins the case-sensitive prefix stage winning over the case-insensitive one; the generated ranking property starts from a lowercase query and upcases only its case-folded candidate, so it never pairs a mixed-case query with a lowercase case-insensitive match.
   (it "ranking-keeps-case-sensitive-prefix-ahead-of-case-insensitive-prefix"
     (let* ((cs (nshell.domain.completion:make-candidate "GitHub"))
            (ci-only (nshell.domain.completion:make-candidate "github-cli"))
@@ -91,26 +276,7 @@ expanded rather than listed literally."
                     "Git" (list ci-only cs))))
       (expect (list "GitHub") :to-equal (completion-texts ranked))))
 
-  (it "candidate-prefix-match-p-accepts-case-insensitive-prefixes-but-not-substrings"
-    (let ((substring-only (nshell.domain.completion:make-candidate "digit"))
-          (real-prefix (nshell.domain.completion:make-candidate "gitk"))
-          (case-insensitive-prefix (nshell.domain.completion:make-candidate "GitHub")))
-      (expect (nshell.domain.completion:candidate-prefix-match-p "git" substring-only)
-              :to-be-falsy)
-      (expect (nshell.domain.completion:candidate-prefix-match-p "git" real-prefix)
-              :to-be-truthy)
-      (expect (nshell.domain.completion:candidate-prefix-match-p "git" case-insensitive-prefix)
-              :to-be-truthy)))
-
-  (it "runtime-alias-completion-falls-back-to-fuzzy-subsequence-match"
-    (let ((alias-table (make-hash-table :test (function equal))))
-      (setf (gethash "zz-mytool-deploy" alias-table) t)
-      (let ((candidates (nshell.domain.completion:complete
-                         (nshell.domain.completion:make-empty-knowledge-base)
-                         "dply"
-                         :alias-table alias-table)))
-        (assert-completion-texts-include candidates "zz-mytool-deploy"))))
-
+  ;; Retained: the fixed branch pair also checks the description and directory.
   (it "git-checkout-completes-branch-names-from-the-branch-lister-hook"
     (nshell.domain.completion::%invalidate-git-dynamic-cache)
     (let ((nshell.domain.completion::*git-branch-lister*
@@ -125,6 +291,7 @@ expanded rather than listed literally."
         (expect "branch" :to-equal
                 (nshell.domain.completion:candidate-description (first candidates))))))
 
+  ;; Retained: puts the matching branch-lister row "old-feature" behind the non-matching "main" for the "old" prefix under "git branch -d"; the generated branch property lists its matching zz-stem row first, so it never exercises a match that follows a non-matching row.
   (it "git-branch-completes-for-branch-dash-d"
     (nshell.domain.completion::%invalidate-git-dynamic-cache)
     (let ((nshell.domain.completion::*git-branch-lister*
@@ -135,18 +302,7 @@ expanded rather than listed literally."
                          :directory "/repo")))
         (expect '("old-feature") :to-equal (completion-texts candidates)))))
 
-  (it "git-add-completes-modified-paths-from-the-modified-path-lister-hook"
-    (nshell.domain.completion::%invalidate-git-dynamic-cache)
-    (let ((nshell.domain.completion::*git-modified-path-lister*
-            (lambda (directory)
-              (declare (ignore directory))
-              (list "src/foo.lisp" "README.md"))))
-      (let ((candidates (nshell.domain.completion:complete
-                         (nshell.domain.completion:make-empty-knowledge-base)
-                         "git add src"
-                         :directory "/repo")))
-        (expect '("src/foo.lisp") :to-equal (completion-texts candidates)))))
-
+  ;; Retained: pins the nil-directory guard of %git-dynamic-candidates: a bound branch lister would supply "main", yet "git checkout m" without :directory must produce no candidates; every generated git property passes :directory "/repo".
   (it "git-dynamic-candidates-do-nothing-without-a-directory"
     (nshell.domain.completion::%invalidate-git-dynamic-cache)
     (let ((nshell.domain.completion::*git-branch-lister*
@@ -156,6 +312,7 @@ expanded rather than listed literally."
                          "git checkout m")))
         (expect candidates :to-be-null))))
 
+  ;; Retained: the exact lister calls and cache timing are the observable contract.
   (it "git-branch-lister-is-cached-per-directory-within-the-ttl"
     (nshell.domain.completion::%invalidate-git-dynamic-cache)
     (let ((call-count 0)
@@ -173,6 +330,7 @@ expanded rather than listed literally."
          (nshell.domain.completion:make-empty-knowledge-base) "git checkout m" :directory "/repo")
         (expect 2 :to-equal call-count)))))
 (describe "third-party-completion-source-tests"
+  ;; Retained: literal SSH config and known-hosts syntax are format examples.
   (it "parses-literal-ssh-hosts-and-skips-patterns-and-hashed-known-hosts"
     (expect '("another-host" "config-host" "known-host" "other-host") :to-equal
             (nshell.domain.completion::%ssh-host-names-from-text
@@ -182,6 +340,7 @@ expanded rather than listed literally."
                "|1|hashed-host ssh-ed25519 placeholder-key"
                "@revoked |1|revoked-host ssh-ed25519 placeholder-key"))))
 
+  ;; Retained: these Makefile lines exercise distinct literal grammar forms.
   (it "parses-make-targets-without-recipes-phony-patterns-or-assignments"
     (expect '("build" "deploy" "scenario-test") :to-equal
             (nshell.domain.completion::%makefile-target-names
@@ -193,6 +352,7 @@ expanded rather than listed literally."
                "SOURCE := generated"
                "# ignored: comment"))))
 
+  ;; Retained: pins the lister argument contract and literal rows of the SSH and Make sources: the SSH lister receives the injected "scenario-home", the Make lister receives "/repo", and only the "scenario-" rows project; no generator builds those lister outputs.
   (it "completes-ssh-hosts-and-make-targets-from-their-listers"
     (let ((nshell.domain.completion::*ssh-host-lister*
             (lambda (home)
@@ -213,6 +373,7 @@ expanded rather than listed literally."
         (expect '("scenario-build-host") :to-equal (completion-texts ssh-candidates))
         (expect '("scenario-test") :to-equal (completion-texts make-candidates)))))
 
+  ;; Retained: pins the literal +kill-signal-names+ table for the prefix "-T" (exactly -TERM, -TSTP, -TTIN, -TTOU), the :process-ids prefix filter on "kill 12", and %username-completion-candidates' "~user/" directory form; the generated properties exercise only the variable, git, alias, tilde and directory sources.
   (it "completes-kill-signals-pids-and-usernames"
     (let ((signals
             (nshell.domain.completion:complete
@@ -229,6 +390,7 @@ expanded rather than listed literally."
       (expect '("123") :to-equal (completion-texts pids))
       (expect '("~scenario-user/") :to-equal (completion-texts users))))
 
+  ;; Retained: pins %unwrap-completion-context for wrapper-option shapes a generator never builds: "sudo -u 1234" skips the value-taking -u so kubectl becomes the command, and "sudo gi" plus "xargs cargo" clear the argument prefix and set command-position-p t because the inner command is the current token.
   (it "unwraps-wrapper-options-before-the-completion-target"
     (dolist (case '(("env cargo bu" "cargo" "bu" ("bu") nil)
                     ("sudo -u 1234 kubectl ge" "kubectl" "ge" ("ge") nil)
@@ -247,6 +409,7 @@ expanded rather than listed literally."
                   (nshell.domain.completion:completion-context-command-position-p context)))))))
 
 (describe "completion-match-stage-tests"
+  ;; Retained: places all four match stages in one candidate list, including the "s-t-a-t-u-s" subsequence row, so only the exact case-sensitive "status" survives; the generated ranking property competes only stages 0 to 2.
   (it "keeps-only-the-best-match-stage"
     (let* ((candidates (list (nshell.domain.completion:make-candidate "status")
                              (nshell.domain.completion:make-candidate "Status")
@@ -255,11 +418,13 @@ expanded rather than listed literally."
            (ranked (nshell.domain.completion::%rank-candidates "st" candidates)))
       (expect (list "status") :to-equal (completion-texts ranked))))
 
+  ;; Retained: the fixed Status case is outside the generated zz-prefixed names.
   (it "falls-back-to-case-insensitive-prefix-matches"
     (let* ((candidates (list (nshell.domain.completion:make-candidate "Status")
                              (nshell.domain.completion:make-candidate "the Status")))
            (ranked (nshell.domain.completion::%rank-candidates "st" candidates)))
       (expect (list "Status") :to-equal (completion-texts ranked))))
+  ;; Retained: pins the case-insensitive prefix fallback for the uppercase query STATUS; generated ranking queries come from lowercase gen-command-prefix values, and the generated variable query repeats its name's case in the candidate, so no generated ranking case depends on this fallback.
   (it "uppercase-query-falls-back-to-case-insensitive-prefix-match"
     (let ((ranked
             (nshell.domain.completion::%rank-candidates
@@ -267,18 +432,21 @@ expanded rather than listed literally."
              (list (nshell.domain.completion:make-candidate "status")))))
       (expect (list "status") :to-equal (completion-texts ranked))))
 
+  ;; Retained: the fixed mixed-case substring is outside the generated names.
   (it "falls-back-to-case-insensitive-substring-matches"
     (let* ((candidates (list (nshell.domain.completion:make-candidate "staTUs")
                              (nshell.domain.completion:make-candidate "t-u-s")))
            (ranked (nshell.domain.completion::%rank-candidates "tus" candidates)))
       (expect (list "staTUs") :to-equal (completion-texts ranked))))
 
+  ;; Retained: the mixed-case subsequence is outside the generated names.
   (it "falls-back-to-case-insensitive-subsequence-matches"
     (let* ((candidates (list (nshell.domain.completion:make-candidate "s-T-s")))
            (ranked (nshell.domain.completion::%rank-candidates "STS" candidates)))
       (expect (list "s-T-s") :to-equal (completion-texts ranked)))))
 
 (describe "completion-insertion-tests"
+  ;; Retained: pins apply-completion's whole-token replacement for the subsequence token "stt", which becomes "status" in "git status" instead of being extended; the generated subsequence property only checks candidate membership and never applies a candidate to a buffer.
   (it "replaces-input-token-when-inserting-a-subsequence-match"
     (let ((candidate (nshell.domain.completion:make-candidate "status" :kind :command)))
       (expect "git status"

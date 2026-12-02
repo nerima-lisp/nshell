@@ -1,6 +1,98 @@
 (in-package #:nshell/test)
 
+;; Property: the same runtime command in both tables produces one candidate.
+(describe "completion-runtime-command-properties"
+  (it "generated-alias-and-function-names-are-deduplicated"
+    (check-property (:trials 50)
+        ((suffix (gen-command-prefix :min-length 1 :max-length 8)))
+      (let* ((name (concatenate 'string "zz-runtime-" suffix))
+             (aliases (make-hash-table :test #'equal))
+             (functions (make-hash-table :test #'equal)))
+        (setf (gethash name aliases) t
+              (gethash name functions) t)
+        (let ((candidates
+                (nshell.domain.completion:complete
+                 (nshell.domain.completion:make-empty-knowledge-base)
+                 name :alias-table aliases :function-table functions)))
+          (equal (list name) (completion-texts candidates)))))))
+
+;; Property: runtime names are selected by prefix and retain their source.
+(describe "completion-runtime-source-properties"
+  (it "generated-runtime-names-are-filtered-and-described"
+    (check-property (:trials 50)
+        ((stem (gen-command-prefix :min-length 1 :max-length 8)))
+      (let* ((prefix (concatenate 'string "zz-runtime-" stem))
+             (alias (concatenate 'string prefix "-a"))
+             (function (concatenate 'string prefix "-b"))
+             (aliases (make-hash-table :test #'equal))
+             (functions (make-hash-table :test #'equal)))
+        (setf (gethash alias aliases) t
+              (gethash function functions) t
+              (gethash "zz-unrelated" functions) t)
+        (let ((candidates
+                (nshell.domain.completion:complete
+                 (nshell.domain.completion:make-empty-knowledge-base)
+                 prefix :alias-table aliases :function-table functions)))
+          (and (equal (list alias function) (completion-texts candidates))
+               (string= "alias" (nshell.domain.completion:candidate-description
+                                 (completion-candidate-by-text alias candidates)))
+               (string= "function" (nshell.domain.completion:candidate-description
+                                    (completion-candidate-by-text function candidates)))))))))
+
+;; Property: earlier assignments and pipeline segments do not alter rule results.
+(describe "completion-rule-context-properties"
+  (it "generated-rule-candidates-use-the-final-command"
+    (check-property (:trials 50)
+        ((stem (gen-command-prefix :min-length 1 :max-length 8))
+         (suffix (gen-command-prefix :min-length 1 :max-length 8)))
+      (let* ((command (concatenate 'string "zz" stem))
+             (option (concatenate 'string "opt" suffix))
+             (kb (make-empty-rule-kb)))
+        (nshell.domain.completion:assert-fact!
+         kb (nshell.domain.completion:make-fact
+             :predicate 'nshell.domain.completion::completes
+             :args (list command option)))
+        (every (lambda (line)
+                 (equal (list option)
+                        (completion-texts (nshell.domain.completion:rule-complete kb line))))
+               (list (format nil "~a ~a" command option)
+                     (format nil "FOO=bar ~a ~a" command option)
+                     (format nil "echo ignored | ~a ~a" command option)))))))
+
+;; Property: redirection targets are file candidates, not command options.
+(describe "completion-rule-redirection-properties"
+  (it "generated-redirection-prefixes-produce-file-candidates"
+    (check-property (:trials 50)
+        ((prefix (gen-command-prefix :min-length 0 :max-length 8)))
+      (every (lambda (operator)
+               (let ((candidates
+                       (nshell.domain.completion:rule-complete
+                        nshell.domain.completion::*built-in-rule-knowledge-base*
+                        (format nil "git ~a ~a" operator prefix))))
+                 (and (= 1 (length candidates))
+                      (string= prefix (nshell.domain.completion:candidate-text (first candidates)))
+                      (eq :file (nshell.domain.completion:candidate-kind (first candidates))))))
+             (list ">" ">>" "<")))))
+
+;; Property: multiple proofs of the same generated completion yield one candidate.
+(describe "completion-rule-proof-properties"
+  (it "generated-duplicate-proofs-produce-one-candidate"
+    (check-property (:trials 50)
+        ((command (gen-command-prefix :min-length 1 :max-length 8))
+         (option (gen-command-prefix :min-length 1 :max-length 8)))
+      (let* ((kb (make-empty-rule-kb))
+             (head (list (quote nshell.domain.completion::completes) command option)))
+        (nshell.domain.completion:assert-fact!
+         kb (nshell.domain.completion:make-fact
+             :predicate (first head) :args (rest head)))
+        (nshell.domain.completion:assert-rule!
+         kb (nshell.domain.completion:make-rule :head head :body nil))
+        (equal (list option)
+               (completion-texts (nshell.domain.completion:rule-complete
+                                  kb (format nil "~a ~a" command option))))))))
+
 (describe "completion-rules-tests"
+  ;; Retained: the built-in cd rule returns a directory placeholder without a filesystem.
   (it "cd-completes-directories-integration"
     (let ((candidates (nshell.domain.completion:rule-complete
                        nshell.domain.completion::*built-in-rule-knowledge-base*
@@ -8,12 +100,14 @@
       (expect 1 :to-equal (length candidates))
       (expect :directory :to-be (nshell.domain.completion:candidate-kind (first candidates)))))
 
+  ;; Retained: --help is a literal entry in the type command catalog.
   (it "command-flags-are-completed"
     (let ((candidates (nshell.domain.completion:rule-complete
                        nshell.domain.completion::*built-in-rule-knowledge-base*
                        "type --")))
       (assert-completion-texts-include candidates "--help")))
 
+  ;; Retained: the exact type flags are part of the builtin catalog.
   (it "type-command-flags-are-completed"
     (with-seeded-completion-knowledge-base (kb)
       (let ((candidates (nshell.domain.completion:complete
@@ -25,6 +119,7 @@
                          "type -")))
         (assert-completion-texts-include candidates "-q" "-t"))))
 
+  ;; Retained: these literal command names and options are catalog contracts.
   (it "builtin-command-metadata-follows-runtime-specs"
     (with-seeded-completion-knowledge-base (kb)
       (assert-completion-texts-include
@@ -50,6 +145,7 @@
           kb
           "type --color=a")))
 
+  ;; Retained: the exact complete flags are part of the builtin catalog.
   (it "complete-command-flags-are-completed"
     (with-seeded-completion-knowledge-base (kb)
       (let ((long-options (completion-texts
@@ -61,6 +157,7 @@
         (assert-texts-include short-options
           "-l" "-s" "-a" "-e"))))
 
+  ;; Retained: the type command description is literal catalog data.
   (it "command-completion-includes-type"
     (let ((candidates (nshell.domain.completion:rule-complete
                        nshell.domain.completion::*built-in-rule-knowledge-base*
@@ -70,6 +167,7 @@
                                    :kind :command
                                    :description "show command type")))
 
+  ;; Retained: builtin names and descriptions are fixed catalog data.
   (it "command-completion-includes-common-builtins"
     (dolist (case '(("he" "help" "show help")
                     ("his" "history" "show and manage command history")
@@ -99,6 +197,7 @@
                   prefix))
                 :to-be-null))))
 
+  ;; Retained: pins the one-letter prefix l matching alias ll (defined as "ls -l") and function local-tool (defined as "() { echo ok; }"), with both candidates kind :command and the stored definitions ignored; the generated names share a long zz-runtime- prefix and store T in every table, so neither the one-letter prefix nor non-boolean definition values are exercised.
   (it "command-completion-includes-runtime-aliases-and-functions"
     (let ((aliases (make-hash-table :test #'equal))
           (functions (make-hash-table :test #'equal)))
@@ -117,6 +216,7 @@
                                      :kind :command
                                      :description "function"))))
 
+  ;; Retained: pins cross-table ordering by candidate text: function zz-runtime-alpha must precede alias zz-runtime-zeta although the alias table is merged first; the generated property gives the alias the -a suffix and the function -b, so the alias already sorts first and merge order is indistinguishable from text order.
   (it "complete-includes-runtime-alias-and-function-candidates"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base))
           (alias-table (make-hash-table :test #'equal))
@@ -132,6 +232,7 @@
                 :alias-table alias-table
                 :function-table function-table)))))
 
+  ;; Retained: pins the single-candidate result for prefix zz-runtime-a, where alias zz-runtime-alpha matches and function zz-other-function does not; the generated property always matches a name in both tables and expects two candidates, so it never observes an alias-only match.
   (it "complete-filters-runtime-command-candidates-by-prefix"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base))
           (alias-table (make-hash-table :test #'equal))
@@ -147,6 +248,7 @@
                 :alias-table alias-table
                 :function-table function-table)))))
 
+  ;; Retained: a NIL alias table beside an empty function table must return NIL with no candidates, exercising the hash-table-p guard in %runtime-name-candidates that generated tables with entries never hit.
   (it "complete-ignores-empty-runtime-command-tables"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base))
           (empty-table (make-hash-table :test #'equal)))
@@ -157,6 +259,7 @@
                :function-table empty-table)
               :to-be-null)))
 
+  ;; Retained: the fixed case also checks deduplication against catalog commands.
   (it "complete-deduplicates-runtime-command-candidates"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base))
           (alias-table (make-hash-table :test #'equal))
@@ -188,6 +291,7 @@
                 (nshell.domain.completion:candidate-description
                  (first catalog-candidates))))))
 
+  ;; Retained: the git status description is literal catalog data.
   (it "rule-completion-candidates-carry-descriptions"
     (let* ((candidates (nshell.domain.completion:rule-complete
                         nshell.domain.completion::*built-in-rule-knowledge-base*
@@ -196,6 +300,7 @@
                                    :kind :option
                                    :description "show working tree status")))
 
+  ;; Retained: these external command names, flags, and descriptions are catalog data.
   (it "rule-completion-includes-common-external-command-metadata"
     (let* ((commands (nshell.domain.completion:rule-complete
                       nshell.domain.completion::*built-in-rule-knowledge-base*
@@ -229,6 +334,7 @@
       (assert-texts-include curl-flags "--request")
       (assert-texts-include rg-flags "--color")))
 
+  ;; Retained: these joined option values are fixed external catalog entries.
   (it "repl-completion-includes-common-external-option-values"
     (with-seeded-completion-knowledge-base (kb)
       (assert-completion-texts-cases kb
@@ -237,6 +343,7 @@
         (:input "curl --request=D" :expected ("--request=DELETE"))
         (:input "rg --color=a" :expected ("--color=always" "--color=ansi" "--color=auto")))))
 
+  ;; Retained: these separate option values are fixed external catalog entries.
   (it "repl-completion-includes-common-external-separate-option-values"
     (with-seeded-completion-knowledge-base (kb)
       (assert-completion-texts-cases kb
@@ -245,6 +352,7 @@
         (:input "curl -X D" :expected ("DELETE"))
         (:input "rg --color a" :expected ("always" "ansi" "auto")))))
 
+  ;; Retained: the literal help output exercises specific option syntax forms.
   (it "help-derived-command-metadata-feeds-knowledge-base-completion"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (nshell.domain.completion:kb-add-command-from-help
@@ -278,6 +386,7 @@
         (:input "zz-helped --color=a" :expected ("--color=always" "--color=auto"))
         (:input "zz-helped --color n" :expected ("never")))))
 
+  ;; Retained: fixed help syntax and fetch counts cover cache reuse across refreshes.
   (it "repl-completion-warms-catalogued-command-help-and-reuses-the-cache"
     (let ((help-text (format nil "Usage: cargo [OPTIONS]~%~
                                  Options:~%~
@@ -295,6 +404,7 @@
           (expect 1 :to-equal fetch-count)
           (assert-completion-texts-include candidates "always" "auto")))))
 
+  ;; Retained: the literal help line is a fixed external syntax example.
   (it "repl-completion-enriches-catalogued-external-command-help"
     (let ((help-text (format nil "Usage: git [OPTIONS] [COMMAND]~%~
                                  Options:~%~
@@ -306,6 +416,7 @@
           (expect 1 :to-equal fetch-count)
           (assert-completion-candidate "--dry-run" candidates :kind :option)))))
 
+  ;; Retained: both refreshes of zz-missing must leave the fetch count at 1, because the nonzero exit stores a missing help result that the second refresh reuses without starting another worker; the file's generated properties never drive the help cache.
   (it "repl-completion-caches-missing-command-help-lookups"
     (let ((catalog (make-hash-table :test #'equal)))
       (setf (gethash "zz-missing" catalog) t)
@@ -319,6 +430,7 @@
             (declare (ignore state candidates))
             (expect 1 :to-equal fetch-count))))))
 
+  ;; Retained: zz-uncatalogued is absent from *completion-help-catalog-command-cache* and admitted only by NSHELL_COMPLETION_HELP_ALLOWLIST, so the fetch count of 1 pins the allowlist branch of %completion-help-allowed-command-p; no generated property injects a fetcher or counts calls.
   (it "repl-completion-fetches-help-for-available-uncatalogued-commands"
     (with-repl-completion-help-fetcher
         (fetch-count
@@ -329,6 +441,7 @@
         (expect 1 :to-equal fetch-count)
         (assert-completion-candidate "--from-help" candidates :kind :option))))
 
+  ;; Retained: with *completion-help-max-output-chars* bound to 16, the 48-character help string must be rejected before kb-add-command-from-help adds any fact; no generated input in this file reaches the help-output validator.
   (it "repl-completion-rejects-oversized-help-output-before-parsing"
     (with-repl-test-state
       (let ((nshell.presentation::*completion-help-max-output-chars* 16)
@@ -341,6 +454,7 @@
           (nshell.domain.completion:kb-command-present-p
            nshell.presentation::*kb* "zz-large")))))
 
+  ;; Retained: default allowlist entries and accepted help shapes are fixed inputs.
   (it "completion-help-validates-command-help-shapes-and-allowlist"
     (with-repl-test-state
       (expect '("cargo" "curl" "docker" "find" "gh" "git" "go" "grep" "jq"
@@ -386,6 +500,7 @@
       (expect (nshell.presentation::%completion-help-text-p "Options: --verbose")
               :to-be-truthy)))
 
+  ;; Retained: exit code 1 and the integer output 42 are not cached, while a version-1 cache file with an unparsable encoded command field refetches, so the fetch count moves from 1 to 2; the file's generated properties never write or read a cache file.
   (it "completion-help-caches-only-successful-text"
     (with-repl-test-state
       (let ((command "zz-cache-policy")
@@ -446,6 +561,7 @@
               (expect help-text :to-equal output))
             (expect 2 :to-equal fetch-count))))))
 
+  ;; Retained: this checks actual filesystem symlink replacement and target contents.
   (it "completion-help-cache-writer-replaces-symlinks-without-changing-target"
     (with-repl-test-state
       (host-kit:with-temporary-directory (directory)
@@ -468,6 +584,7 @@
                   :to-equal
                   (nshell.presentation::%completion-help-read-cache
                    command resolved-path mtime directory))))))
+  ;; Retained: this exercises cache reads through an actual filesystem symlink.
   (it "completion-help-cache-reader-fetches-on-symlink"
     (with-repl-test-state
       (host-kit:with-temporary-directory (directory)
@@ -500,6 +617,7 @@
                   (nshell.presentation::%completion-help-read-cache
                    command resolved-path mtime directory))))))
 
+  ;; Retained: the fetcher's third value truncated-p must leave the status :missing with no cache file written and no KB fact added; no generator in t/support produces a truncated external-output tuple.
   (it "completion-help-rejects-truncated-output"
     (with-repl-test-state
       (let ((command "zz-truncated-help")
@@ -527,6 +645,7 @@
           (nshell.domain.completion:kb-command-present-p
            nshell.presentation::*kb* command)))))
 
+  ;; Retained: this exercises worker timing and invalidation across refreshes.
   (it "repl-completion-returns-before-delayed-help-and-invalidates-stale-facts"
     (with-repl-test-state
       (repl-test-set-env "NSHELL_COMPLETION_HELP_ALLOWLIST" "zz-delayed")
@@ -664,6 +783,7 @@
                      (assert-texts-exclude (flag-texts) "--third"))
                 (release-worker))))))))
 
+  ;; Retained: a NIL command-info result takes the no-worker branch of %warm-command-completion-help, so the fetch count is exactly 0; generated completion properties never drive the async help cache.
   (it "repl-completion-does-not-fetch-help-for-unavailable-commands"
     (with-repl-completion-help-fetcher
         (fetch-count "Usage: should-not-run"
@@ -677,6 +797,7 @@
         (declare (ignore state candidates))
         (expect 0 :to-equal fetch-count))))
 
+  ;; Retained: the escaped command word becomes "git -c alias.foo=!touch foo marker", keeping command-info and fetch at 0, and the argument-word carry stops at "origin status" for a resolver call count of 2; generated tokens have no backslashes or spaces.
   (it "repl-completion-ignores-escaped-command-and-subcommand-tokens"
     (with-repl-completion-help-fetcher
         (fetch-count "Usage: should-not-run")
@@ -717,6 +838,7 @@
             (expect 2 :to-equal resolver-call-count)
             (expect 0 :to-equal fetch-count))))))
 
+  ;; Retained: these mutually exclusive option pairs are literal catalog data.
   (it "repl-completion-hides-common-external-mutually-exclusive-options"
     (with-seeded-completion-knowledge-base (kb)
       (let ((after-quiet (completion-texts
@@ -729,6 +851,7 @@
         (assert-texts-exclude after-all-namespaces "--namespace")
         (assert-texts-include after-all-namespaces "--output"))))
 
+  ;; Retained: this checks the installed catalog facts and literal entries.
   (it "builtin-rule-facts-are-single-sourced-from-catalogs"
     (let ((seen (make-hash-table :test #'equal))
           (duplicates '()))
@@ -749,6 +872,7 @@
       (assert-texts-include git-status "status")
       (assert-texts-include type-help "--help")))
 
+  ;; Retained: pins that a completes fact and an identical empty-body rule for git/status produce the full solution text status for prefix st, not the typed prefix; the generated proof property types the whole option, so a candidate built from the typed prefix would coincide with it.
   (it "rule-completion-dedupes-multiple-proof-paths"
     (let ((kb (make-empty-rule-kb)))
       (nshell.domain.completion:assert-fact!
@@ -764,6 +888,7 @@
       (let ((candidates (nshell.domain.completion:rule-complete kb "git st")))
         (expect '("status") :to-equal (completion-texts candidates)))))
 
+  ;; Retained: a rule KB passed to complete is the only fact source, so the empty KB answers "zz-o" but returns NIL for "git st" even though the built-in KB knows it; a generated lookup in one KB cannot distinguish this from a merged fact source.
   (it "complete-uses-provided-rule-knowledge-base"
     (let ((kb (make-empty-rule-kb)))
       (nshell.domain.completion:assert-fact!
@@ -780,12 +905,14 @@
                   (nshell.domain.completion:complete kb "zz-only --")))
       (expect (nshell.domain.completion:complete kb "git st") :to-be-null)))
 
+  ;; Retained: pins the built-in catalog entry that completes git/status expanding the partial prefix st to status after the leading assignment word FOO=bar; the generated property asserts its own one-fact KB and types the full option, so a missing catalog entry or a candidate built from the prefix would not fail it.
   (it "rule-completion-skips-leading-assignment-words"
     (let ((candidates (nshell.domain.completion:rule-complete
                        nshell.domain.completion::*built-in-rule-knowledge-base*
                        "FOO=bar git st")))
       (assert-completion-texts-include candidates "status")))
 
+  ;; Retained: a leading assignment word leaves the command position, so prefix gi completes the command git; the generated rule-context property types the whole command word.
   (it "rule-completion-completes-command-after-leading-assignment-words"
     (let ((candidates (nshell.domain.completion:rule-complete
                        nshell.domain.completion::*built-in-rule-knowledge-base*
@@ -793,12 +920,14 @@
       (assert-completion-texts-include candidates "git")
       (assert-completion-texts-exclude candidates "status")))
 
+  ;; Retained: pins the pipeline split with echo ready before the | and the built-in catalog expanding git st to status after it; the generated property checks its own one-fact KB with the full option as the query, so neither a missing catalog entry nor a candidate that copies the typed prefix would fail it.
   (it "rule-completion-uses-current-pipeline-command"
     (let ((candidates (nshell.domain.completion:rule-complete
                        nshell.domain.completion::*built-in-rule-knowledge-base*
                        "echo ready | git st")))
       (assert-completion-texts-include candidates "status")))
 
+  ;; Retained: pins the > operator turning the redirection target st into one :file placeholder while the catalog option status, which st also prefixes, is suppressed; gen-command-prefix draws lowercase letters of length 0-8 here, so the generated property can draw the empty prefix (which matches every option) but does not guarantee a non-empty target like st that matches a catalog option.
   (it "rule-completion-treats-redirection-targets-as-files"
     (let ((candidates (nshell.domain.completion:rule-complete
                        nshell.domain.completion::*built-in-rule-knowledge-base*
@@ -808,6 +937,7 @@
       (expect :file :to-be (nshell.domain.completion:candidate-kind (first candidates)))
       (assert-completion-texts-exclude candidates "status")))
 
+  ;; Retained: an operator without trailing whitespace is outside the generator.
   (it "rule-completion-treats-empty-redirection-targets-as-files"
     (dolist (line '("git >" "git > " "git >> " "git < "))
       (let ((candidates (nshell.domain.completion:rule-complete
@@ -816,6 +946,7 @@
         (expect 1 :to-equal (length candidates))
         (expect :file :to-be (nshell.domain.completion:candidate-kind (first candidates))))))
 
+  ;; Retained: injected filesystem callbacks make prefix "st" yield exactly ("staging/" "stderr.log" "stdout.txt") with kinds (:directory :file :file), pinning directory-first scoring and the trailing slash that the rule-KB redirection property never exercises.
   (it "complete-redirection-targets-from-filesystem"
     (with-test-file-filesystem
         ((lambda (dir)
@@ -833,6 +964,7 @@
         (expect '("staging/" "stderr.log" "stdout.txt") :to-equal texts)
         (expect '(:directory :file :file) :to-equal kinds))))
 
+  ;; Retained: cd with prefix "s" must return both directories and no regular file, and every candidate kind must be :directory; the generated directory-only property supplies one directory and one matching file and asserts the full text list equals that directory, but it never supplies two directories and checks only the first candidate's kind.
   (it "complete-cd-targets-from-filesystem-directories-only"
     (with-test-file-filesystem
         ((lambda (dir)
@@ -850,6 +982,7 @@
         (expect '("sandbox/" "src/") :to-equal texts)
         (expect (every (lambda (kind) (eq kind :directory)) kinds) :to-be-truthy))))
 
+  ;; Retained: one example pins three prefix classes the generated properties never build: "src/m" with a path separator, ".e" matching only dotfiles, and "~c" keeping the literal tilde instead of expanding it.
   (it "complete-path-like-command-arguments-from-filesystem"
     (with-test-file-filesystem
         ((lambda (dir)
@@ -880,6 +1013,7 @@
         (expect '(".env") :to-equal dot-texts)
         (expect '("~config") :to-equal tilde-texts))))
 
+  ;; Retained: both source and the "." alias select files-and-directories mode, and prefix "in" must drop readme.md while listing included/ ahead of init.lisp and install.sh; generated command prefixes never use the "." command or the source mode.
   (it "complete-source-targets-from-filesystem"
     (with-test-file-filesystem
         ((lambda (dir)
@@ -896,6 +1030,7 @@
                        :filesystem *completion-test-filesystem*))))
           (expect '("included/" "init.lisp" "install.sh") :to-equal texts)))))
 
+  ;; Retained: a trailing space makes the argument prefix empty, so source and "." must list all four entries including readme.md; the generated property that can generate an empty prefix (redirection) never injects a filesystem or asserts a full listing.
   (it "complete-source-targets-from-filesystem-after-trailing-space"
     (with-test-file-filesystem
         ((lambda (dir)
@@ -912,18 +1047,21 @@
                        :filesystem *completion-test-filesystem*))))
           (expect '("included/" "init.lisp" "install.sh" "readme.md") :to-equal texts)))))
 
+  ;; Retained: --help is offered after a quoted argument; the file's generated properties use gen-command-prefix, which emits no quotes or spaces.
   (it "rule-completion-keeps-quoted-arguments-out-of-prefix"
     (let ((candidates (nshell.domain.completion:rule-complete
                        nshell.domain.completion::*built-in-rule-knowledge-base*
                        "git commit -m \"hello world\" --")))
       (assert-completion-texts-include candidates "--help")))
 
+  ;; Retained: status is offered after an argument with an escaped space; the file's generated properties use gen-command-prefix, which emits no backslash-escaped spaces.
   (it "rule-completion-keeps-escaped-arguments-out-of-prefix"
     (let ((candidates (nshell.domain.completion:rule-complete
                        nshell.domain.completion::*built-in-rule-knowledge-base*
                        "git add my\\ file st")))
       (assert-completion-texts-include candidates "status")))
 
+  ;; Retained: two candidates from the same (completes ?command "") facts must each keep their own describes entry ("version control", "graphical history browser"); the generated proof property supplies one option and asserts texts only.
   (it "rule-completion-preserves-descriptions-for-multiple-candidates"
     (let ((kb (make-empty-rule-kb)))
       (dolist (command (quote ("git" "gitk")))
@@ -948,6 +1086,7 @@
           (nshell.domain.completion:candidate-description (first candidates)))
         (expect "graphical history browser" :to-equal
           (nshell.domain.completion:candidate-description (second candidates))))))
+  ;; Retained: thread synchronization and worker overlap require a lifecycle example.
   (it "completion-help-worker-lifecycle-prevents-overlapping-learning"
   (with-repl-test-state
     (repl-test-set-env "NSHELL_COMPLETION_HELP_ALLOWLIST" "zz-worker-overlap")
@@ -1009,6 +1148,7 @@
             (dolist (thread (worker-threads))
               (sb-thread:join-thread thread))
             (nshell.presentation::%completion-help-drain-results)))))))
+  ;; Retained: REPL exit must wait for a live worker thread.
   (it "completion-help-worker-lifecycle-waits-for-worker-on-repl-exit"
   (with-repl-test-state
     (repl-test-set-env "NSHELL_COMPLETION_HELP_ALLOWLIST" "zz-worker-exit")

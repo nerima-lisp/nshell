@@ -1,6 +1,20 @@
 (in-package #:nshell/test)
 
+(defun %fresh-shift-tab-wraps-p (state)
+  (let ((candidates (nshell.presentation:input-state-last-candidates state)))
+    (multiple-value-bind (next-state next-output) (reduce-once state :shift-tab)
+      (and (eq :complete next-output)
+           (string= (car (last candidates))
+                    (nshell.presentation:input-state-buffer next-state))
+           (= (1- (length candidates))
+              (nshell.presentation:input-state-completion-index next-state))
+           (string= (nshell.presentation:input-state-buffer state)
+                    (nshell.presentation:input-state-completion-base-buffer next-state))
+           (= (nshell.presentation:input-state-cursor-pos state)
+              (nshell.presentation:input-state-completion-base-cursor next-state))))))
+
 (describe "input-state-tests"
+  ;; Retained: fboundp of %make-completion-cycle-selection/-edit and slot readers; an API boundary.
   (it "input-state-completion-cycle-edit-stays-behind-public-projections"
     "Completion cycling should commit an edit value, not raw apply-completion values."
     (let* ((state (input-state
@@ -48,6 +62,7 @@
                       :completion-base-buffer "git ch --dry-run"
                       :completion-base-cursor 6)))
 
+  ;; Retained: pins tab/tab/shift-tab over three candidates; gen-input-state leaves them nil.
   (it "input-state-tab-cycles-through-completion-candidates"
       (let ((state (input-state
                     :buffer "g"
@@ -70,20 +85,60 @@
                           :completion-index 0)
           (expect :complete :to-be reverse-output))))
 
-  (it "input-state-shift-tab-wraps-to-last-candidate-on-fresh-cycle"
-    (let ((state (input-state
-                  :buffer "g"
-                  :cursor-pos 1
-                  :completion-index -1
-                  :last-candidates '("git" "grep" "go"))))
-      (multiple-value-bind (next-state next-output) (reduce-once state :shift-tab)
-        (is-input-state next-state
-                        :buffer "go"
-                        :completion-index 2
-                        :completion-base-buffer "g"
-                        :completion-base-cursor 1)
-        (expect :complete :to-be next-output))))
+  ;; Property: Repeated completion preserves its original buffer and cursor.
+  (it "pbt-completion-cycle-retains-original-base"
+    (check-property (:trials 50)
+        ((prefix (gen-shell-word :max-length 6))
+         (tail (gen-shell-word :max-length 8)))
+      (let* ((first-candidate (concatenate (quote string) prefix "a" tail))
+             (second-candidate (concatenate (quote string) prefix "b" tail))
+             (cursor (length prefix))
+             (state (input-state :buffer prefix :cursor-pos cursor :completion-index -1
+                                 :last-candidates (list first-candidate second-candidate))))
+        (with-reduced-input-states state
+            (((first-state) :tab)
+             ((second-state) :tab))
+          (and (string= first-candidate (nshell.presentation:input-state-buffer first-state))
+               (string= second-candidate (nshell.presentation:input-state-buffer second-state))
+               (string= prefix (nshell.presentation:input-state-completion-base-buffer first-state))
+               (string= prefix
+                        (nshell.presentation:input-state-completion-base-buffer
+                         second-state))
+               (= cursor (nshell.presentation:input-state-completion-base-cursor first-state))
+               (= cursor (nshell.presentation:input-state-completion-base-cursor second-state)))))))
 
+  ;; Property: Generated candidates cover reverse selection, base state and forward wrap.
+  (it "pbt-input-state-reverse-completion-wraps"
+    (check-property (:trials 50)
+        ((prefix (gen-shell-word :max-length 6))
+         (first-candidate (gen-shell-word :max-length 10))
+         (middle-candidate (gen-shell-word :max-length 10))
+         (last-candidate (gen-shell-word :max-length 10)))
+      (let* ((candidates (list first-candidate middle-candidate last-candidate))
+             (state (input-state :buffer prefix :cursor-pos (length prefix)
+                                 :completion-index -1
+                                 :last-candidates candidates)))
+        (and (%fresh-shift-tab-wraps-p state)
+             (with-reduced-input-state (forward-state forward-output)
+                 (reduce-once state :tab)
+               (and (eq forward-output :complete)
+                    (string= first-candidate
+                             (nshell.presentation:input-state-buffer forward-state))
+                    (= 0 (nshell.presentation:input-state-completion-index
+                          forward-state))))))))
+
+  ;; Retained: fixed input for the fresh-cycle wrap regression; the selection mutation check
+  ;; kills 6 mutants (old 5K/1S, new 6K).
+  (it "input-state-shift-tab-wraps-to-last-candidate-on-fresh-cycle"
+    (expect t :to-be
+            (%fresh-shift-tab-wraps-p
+             (input-state
+              :buffer "g"
+              :cursor-pos 1
+              :completion-index -1
+              :last-candidates '("git" "grep" "go")))))
+
+  ;; Retained: pins completion-base-buffer 'git ch' across tab/tab/shift-tab; no base slot.
   (it "input-state-tab-completes-current-token-without-dropping-prefix"
       (let ((state (input-state
                     :buffer "git ch"
@@ -107,6 +162,7 @@
                           :completion-index 0)
           (expect :complete :to-be reverse-output))))
 
+  ;; Retained: pins mid-line cursor 6 and suffix ' --dry-run'; gen-input-state has no base slot.
   (it "input-state-tab-completes-token-at-cursor-without-dropping-suffix"
       (let ((state (input-state
                     :buffer "git ch --dry-run"
@@ -126,6 +182,30 @@
                           :buffer "git cherry-pick --dry-run"
                           :cursor-pos 15))))
 
+  ;; Property: Quoted completion preserves the delimiter and inserts spaces literally.
+  (it "pbt-input-state-completion-preserves-opening-quotes"
+    (check-property (:trials 50)
+        ((command (gen-shell-word :max-length 8))
+         (prefix (gen-shell-word :max-length 6))
+         (left (gen-shell-word :max-length 8))
+         (right (gen-shell-word :max-length 8)))
+      (let ((candidate (format nil "~a ~a" left right)))
+        (every (lambda (quote-char)
+                 (let* ((buffer (format nil "~a ~c~a" command quote-char prefix))
+                        (expected (format nil "~a ~c~a" command quote-char candidate))
+                        (state (input-state :buffer buffer :cursor-pos (length buffer)
+                                            :completion-index -1
+                                            :last-candidates (list candidate))))
+                   (multiple-value-bind (next output) (reduce-once state :tab)
+                     (and (eq output :complete)
+                          (string= expected (nshell.presentation:input-state-buffer next))
+                          (= (length expected) (nshell.presentation:input-state-cursor-pos next))
+                          (equal buffer
+                                 (nshell.presentation:input-state-completion-base-buffer
+                                  next))))))
+               (list #\" #\')))))
+
+  ;; Retained: fixes last-candidates and completion-base-*; gen-input-state never creates a session.
   (it "input-state-tab-completes-quoted-token-without-dropping-opening-quote"
     (let ((state (input-state
                   :buffer "echo \"he"
@@ -140,6 +220,7 @@
                         :completion-base-cursor 8)
         (expect :complete :to-be output))))
 
+  ;; Retained: fixes the closing-quote buffer and completion-base-cursor; no generated session.
   (it "input-state-tab-completes-closed-quoted-token-without-dropping-closing-quote"
     (let ((state (input-state
                   :buffer "echo \"he\""
@@ -154,6 +235,7 @@
                         :completion-base-cursor 9)
         (expect :complete :to-be output))))
 
+  ;; Retained: fixes the single-quote context and raw-space buffer; no generated session.
   (it "input-state-tab-completes-single-quoted-token-without-escaping-spaces"
     (let ((state (input-state
                   :buffer "echo 'he"
@@ -168,6 +250,7 @@
                         :completion-base-cursor 8)
         (expect :complete :to-be output))))
 
+  ;; Retained: pins make-candidate identity and descriptions; gen-shell-word yields plain strings.
   (it "input-state-tab-cycles-structured-completion-candidates"
       (let* ((status (nshell.domain.completion:make-candidate
                     "status"
@@ -206,6 +289,7 @@
                           :completion-index 0)
           (expect :complete :to-be reverse-output))))
 
+  ;; Retained: pins the literal escapes '\ ' and '\#'; gen-shell-word excludes space and #.
   (it "input-state-tab-shell-escapes-completion-candidate"
     (let ((state (input-state
                   :buffer "cat my"
@@ -224,6 +308,7 @@
                           :buffer "cat my\\#script"
                           :cursor-pos 14)))))
 
+  ;; Retained: pins a pre-escaped '\ ' in the token; gen-prompt-text's alphabet excludes backslash.
   (it "input-state-tab-replaces-token-with-escaped-space"
     (let ((state (input-state
                   :buffer "cat my\\ file"

@@ -1,30 +1,56 @@
 (in-package #:nshell/test)
 
+(defun check-entire-suggestion (buffer suggestion key)
+  (let ((state (input-state :buffer buffer :cursor-pos (length buffer)
+                            :suggestion suggestion))
+        (expected (concatenate (quote string) buffer suggestion)))
+    (multiple-value-bind (next output) (reduce-once state key)
+      (and (eq output :suggest-update)
+           (string= expected (nshell.presentation:input-state-buffer next))
+           (= (length expected) (nshell.presentation:input-state-cursor-pos next))
+           (null (nshell.presentation:input-state-suggestion next))))))
+
 (describe "input-state-tests"
+  ;; Property: All three end-of-line keys append and consume the suggestion.
+  (it "pbt-end-keys-accept-entire-suggestion"
+    (check-property (:trials 50)
+        ((buffer (gen-shell-word :min-length 0 :max-length 16))
+         (word (gen-shell-word :max-length 16))
+         (spaces (gen-integer :min 0 :max 1)))
+      (every (lambda (key)
+               (check-entire-suggestion buffer
+                                        (concatenate (quote string) (if (zerop spaces) "" " ") word)
+                                        key))
+             (list :right :end :ctrl-e))))
+
+  ;; Regression: a leading space is part of the accepted suggestion.
   (it "input-state-right-arrow-at-eol-accepts-suggestion"
-    (with-expected-suggestion-reduction (new-state output)
-        ("git" 3 " status" :right)
-        "git status"
-        10
-        nil
-        :suggest-update))
+    (expect t :to-be (check-entire-suggestion "git" " status" :right)))
 
   (it "input-state-end-at-eol-accepts-suggestion"
-    (with-expected-suggestion-reduction (new-state output)
-        ("git" 3 " status" :end)
-        "git status"
-        10
-        nil
-        :suggest-update))
+    (expect t :to-be (check-entire-suggestion "git" " status" :end)))
 
   (it "input-state-ctrl-e-at-eol-accepts-suggestion"
-    (with-expected-suggestion-reduction (new-state output)
-        ("git" 3 " status" :ctrl-e)
-        "git status"
-        10
-        nil
-        :suggest-update))
+    (expect t :to-be (check-entire-suggestion "git" " status" :ctrl-e)))
 
+  ;; Property: End before the line end moves without consuming the suggestion.
+  (it "pbt-end-before-eol-preserves-suggestion"
+    (check-property (:trials 50)
+        ((left (gen-shell-word :min-length 0 :max-length 8))
+         (right (gen-shell-word :max-length 8))
+         (suggestion (gen-shell-word :max-length 8)))
+      (let* ((buffer (concatenate (quote string) left right))
+             (state (input-state :buffer buffer :cursor-pos (length left)
+                                 :suggestion suggestion)))
+        (every (lambda (key)
+                 (multiple-value-bind (next output) (reduce-once state key)
+                   (and (eq output :redraw)
+                        (string= buffer (nshell.presentation:input-state-buffer next))
+                        (= (length buffer) (nshell.presentation:input-state-cursor-pos next))
+                        (equal suggestion (nshell.presentation:input-state-suggestion next)))))
+               (list :end :ctrl-e)))))
+
+  ;; Retained: end before EOL moves to EOL, keeping " --short"; gen-shell-word has no space.
   (it "input-state-end-before-eol-moves-to-line-end-without-accepting-suggestion"
     (with-expected-suggestion-reduction (new-state output)
         ("git status" 3 " --short" :end)
@@ -33,6 +59,7 @@
         " --short"
         :redraw))
 
+  ;; Retained: ctrl-e's own binding moves to EOL, keeping " --short"; gen-shell-word has no space.
   (it "input-state-ctrl-e-before-eol-moves-to-line-end-without-accepting-suggestion"
     (with-expected-suggestion-reduction (new-state output)
         ("git status" 3 " --short" :ctrl-e)
@@ -41,6 +68,7 @@
         " --short"
         :redraw))
 
+  ;; Retained: alt-right accepts one word of " status --short"; gen-shell-word has no space.
   (it "input-state-alt-right-at-eol-accepts-one-suggestion-word"
     (with-expected-suggestion-reduction (first-state first-output)
         ("git" 3 " status --short" :alt-right)
@@ -56,6 +84,7 @@
                         :suggestion nil)
         (expect :suggest-update :to-be second-output))))
 
+  ;; Retained: ctrl-right accepts one word via a separate binding; gen-shell-word has no space.
   (it "input-state-ctrl-right-at-eol-accepts-one-suggestion-word"
     (with-expected-suggestion-reduction (new-state output)
         ("git" 3 " status --short" :ctrl-right)
@@ -64,6 +93,7 @@
         " --short"
         :suggest-update))
 
+  ;; Retained: needs a quoted token with a space; gen-shell-word has neither quotes nor spaces.
   (it "input-state-alt-right-at-eol-accepts-one-quoted-suggestion-token"
     (with-expected-suggestion-reduction (new-state output)
         ("git commit -m" 13 " \"hello world\" --amend" :alt-right)
@@ -72,6 +102,7 @@
         " --amend"
         :suggest-update))
 
+  ;; Retained: alt-right keeps the "my\ file.txt" token whole; gen-shell-word has no backslash.
   (it "input-state-alt-right-at-eol-keeps-escaped-space-in-suggestion-token"
     (with-expected-suggestion-reduction (new-state output)
         ("cat" 3 " my\\ file.txt tail" :alt-right)
@@ -80,6 +111,7 @@
         " tail"
         :suggest-update))
 
+  ;; Retained: ctrl-right's own binding keeps that token whole; gen-shell-word has no backslash.
   (it "input-state-ctrl-right-at-eol-keeps-escaped-space-in-suggestion-token"
     (with-expected-suggestion-reduction (new-state output)
         ("cat" 3 " my\\ file.txt tail" :ctrl-right)
@@ -88,6 +120,7 @@
         " tail"
         :suggest-update))
 
+  ;; Retained: " | grep modified" needs a space and |, which gen-shell-word excludes.
   (it "input-state-alt-right-at-eol-accepts-pipeline-operator-before-next-command"
     (let ((state (input-state
                   :buffer "git status"
@@ -107,6 +140,7 @@
                           :suggestion " modified")
           (expect :suggest-update :to-be grep-output)))))
 
+  ;; Retained: " > out.txt" needs a space and >, which gen-shell-word excludes.
   (it "input-state-alt-right-at-eol-accepts-redirection-operator-before-target"
     (let ((state (input-state
                   :buffer "echo hi"
@@ -127,6 +161,7 @@
                           :suggestion nil)
           (expect :suggest-update :to-be target-output)))))
 
+  ;; Retained: " 2>&1 | less" needs &, >, | and spaces; gen-shell-word excludes them.
   (it "input-state-alt-right-at-eol-accepts-compact-fd-redirection"
     (with-expected-suggestion-reduction (new-state output)
         ("grep error log" 14 " 2>&1 | less" :alt-right)
@@ -134,6 +169,7 @@
         19
         " | less"
         :suggest-update))
+  ;; Retained: alt-right takes fd-file redirection "3>target" whole; gen-shell-word has no >.
   (it "input-state-alt-right-at-eol-accepts-compact-fd-file-redirection"
     (with-expected-suggestion-reduction (new-state output)
         ("grep error log" 14 " 3>target | less" :alt-right)
@@ -142,6 +178,7 @@
         " | less"
         :suggest-update))
 
+  ;; Retained: alt-right takes "2>&10" fd duplication as one segment; gen-shell-word has no &.
   (it "input-state-alt-right-at-eol-accepts-multi-digit-fd-redirection"
     (with-expected-suggestion-reduction (new-state output)
         ("grep error log" 14 " 2>&10 | less" :alt-right)
@@ -150,6 +187,7 @@
         " | less"
         :suggest-update))
 
+  ;; Retained: alt-right takes "2>&-" fd close as one segment; gen-shell-word has no &.
   (it "input-state-alt-right-at-eol-accepts-closed-fd-redirection"
     (with-expected-suggestion-reduction (new-state output)
         ("grep error log" 14 " 2>&- | less" :alt-right)
@@ -158,6 +196,7 @@
         " | less"
         :suggest-update))
 
+  ;; Retained: " >out.txt && cat out.txt" needs >, & and spaces; gen-shell-word excludes them.
   (it "input-state-alt-right-at-eol-accepts-attached-redirection-target"
     (with-expected-suggestion-reduction (new-state output)
         ("echo hi" 7 " >out.txt && cat out.txt" :alt-right)
@@ -165,6 +204,7 @@
         16
         " && cat out.txt"
         :suggest-update))
+  ;; Retained: " $(echo hi) | cat" needs $, (, ), | and spaces; gen-shell-word excludes them.
   (it "input-state-suggestion-accepts-command-substitution-as-one-scanner-segment"
     "Acceptance includes a command substitution through its scanner delimiter pair."
     (let ((acceptance
@@ -175,6 +215,7 @@
       (expect " | cat" :to-equal
               (nshell.presentation::suggestion-acceptance-remaining acceptance))))
 
+  ;; Retained: copy-input-state-with's :suggestion supplied-p distinction; a copy-function contract.
   (it "input-state-copy-explicit-nil-clears-suggestion"
     (let* ((state (input-state
                    :buffer "git"
@@ -185,6 +226,7 @@
                        :suggestion nil)))
       (is-input-state new-state :suggestion nil)))
 
+  ;; Retained: :clear handling across completion, search and kill-ring in copy-input-state-with.
   (it "input-state-copy-clear-overrides-reset-optional-session-values"
     (let* ((state (input-state
                    :buffer "git status"
@@ -213,6 +255,7 @@
                       :kill-ring nil)
       (expect 2 :to-equal (nshell.presentation:input-state-search-index new-state))))
 
+  ;; Retained: cursor 99, suggestion and completion-index; gen-input-state keeps cursor in range.
   (it "input-state-normalize-clamps-cursor-and-keeps-other-slots"
     (let ((state (input-state
                   :buffer "git"
@@ -228,6 +271,7 @@
                         :completion-index 2)
         (expect "g" :to-equal (nshell.presentation:input-state-search-query normalized)))))
 
+  ;; Retained: a suggestion with the cursor at 2 of 3 chars; gen-input-state only suggests at eol.
   (it "input-state-ctrl-g-cancels-visible-suggestion-without-editing"
     (with-expected-suggestion-reduction (new-state output)
         ("git" 2 " status" :ctrl-g)
@@ -236,6 +280,7 @@
         nil
         :redraw))
 
+  ;; Retained: asserts %make-suggestion-acceptance private and projections public; an API boundary.
   (it "input-state-suggestion-acceptance-stays-behind-public-projections"
     "Autosuggestion acceptance should expose value objects, not raw split indexes."
     (let* ((suggestion " status --short")
@@ -263,6 +308,7 @@
       (expect (nshell.presentation::%suggestion-acceptance-accepted acceptance) :to-equal (nshell.presentation::suggestion-acceptance-accepted acceptance))
       (expect (nshell.presentation::%suggestion-acceptance-remaining acceptance) :to-equal (nshell.presentation::suggestion-acceptance-remaining acceptance))))
 
+  ;; Retained: asserts %suggestion-append-edit/plan constructors are private; an API boundary.
   (it "input-state-suggestion-append-edit-stays-behind-public-projections"
     "Autosuggestion insertion should expose buffer, cursor, and remaining projections."
     (let* ((state (input-state
@@ -302,6 +348,7 @@
         (expect (nshell.presentation::suggestion-append-edit-remaining
                    finished-edit) :to-be-null))))
 
+  ;; Retained: buffer, cursor, suggestion and completion slots; gen-input-state resets completion.
   (it "input-state-suggestion-acceptance-commit-applies-state-transition"
     "Reducers should commit suggestion acceptance rather than assembling append edits inline."
     (let* ((state (completion-session-state
@@ -327,6 +374,7 @@
                       :completion-base-cursor nil
                       :last-candidates nil)))
 
+  ;; Retained: " $HOME/path tail" needs $ and spaces; gen-shell-word excludes them.
   (it "input-state-suggestion-accepts-dollar-prefix-with-contiguous-scanner-words"
     (let ((acceptance
             (nshell.presentation::next-suggestion-acceptance
@@ -336,6 +384,7 @@
       (expect " tail" :to-equal
               (nshell.presentation::suggestion-acceptance-remaining acceptance))))
 
+  ;; Retained: needs :string and :pipeline scan tokens; no shared generator produces scan tokens.
   (it "input-state-suggestion-word-like-token-p-uses-scanner-kinds"
     (let* ((tokens
              (nshell.domain.parsing:scan-result-tokens

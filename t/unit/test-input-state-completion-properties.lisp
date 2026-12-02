@@ -1,12 +1,12 @@
 (in-package #:nshell/test)
 
 (describe "input-state-tests"
+  ;; Property: Repeated word acceptance consumes the complete generated suggestion.
   (it "pbt-input-state-alt-right-eventually-accepts-suggestion"
     "Repeated word acceptance consumes the whole generated autosuggestion tail."
     (check-property (:trials 50)
-        ((buffer (gen-prompt-text :max-length 16) #'shrink-prompt-text)
-         (suggestion (gen-prompt-text :min-length 1 :max-length 16)
-                     #'shrink-prompt-text))
+        ((buffer (gen-prompt-text :max-length 16))
+         (suggestion (gen-prompt-text :min-length 1 :max-length 16)))
       (let ((state (input-state
                     :buffer buffer
                     :cursor-pos (length buffer)
@@ -20,12 +20,12 @@
                 (nshell.presentation:input-state-cursor-pos state))
              (null (nshell.presentation:input-state-suggestion state))))))
 
+  ;; Property: Ctrl-Right and Alt-Right agree on the first suggestion step.
   (it "pbt-input-state-ctrl-right-matches-alt-right-suggestion-step-at-eol"
     "Ctrl-Right and Alt-Right accept the same single autosuggestion step at EOL."
     (check-property (:trials 50)
-        ((buffer (gen-prompt-text :max-length 16) #'shrink-prompt-text)
-         (suggestion (gen-prompt-text :min-length 1 :max-length 16)
-                     #'shrink-prompt-text))
+        ((buffer (gen-prompt-text :max-length 16))
+         (suggestion (gen-prompt-text :min-length 1 :max-length 16)))
       (let ((state (input-state
                     :buffer buffer
                     :cursor-pos (length buffer)
@@ -41,16 +41,14 @@
                  (equal (nshell.presentation:input-state-suggestion alt-state)
                         (nshell.presentation:input-state-suggestion ctrl-state))))))))
 
+  ;; Property: An escaped space joins two generated words into one accepted token.
   (it "pbt-input-state-alt-right-accepts-escaped-space-suggestion-token"
     "Alt-Right treats a backslash-escaped separator as part of one suggestion token."
     (check-property (:trials 50)
-        ((buffer (gen-prompt-text :max-length 16) #'shrink-prompt-text)
-         (left (gen-shell-word :min-length 1 :max-length 8)
-               #'shrink-prompt-text)
-         (right (gen-shell-word :min-length 1 :max-length 8)
-                #'shrink-prompt-text)
-         (tail (gen-shell-word :min-length 1 :max-length 8)
-               #'shrink-prompt-text))
+        ((buffer (gen-prompt-text :max-length 16))
+         (left (gen-shell-word :min-length 1 :max-length 8))
+         (right (gen-shell-word :min-length 1 :max-length 8))
+         (tail (gen-shell-word :min-length 1 :max-length 8)))
       (let* ((accepted (format nil " ~a\\ ~a" left right))
              (remaining (format nil " ~a" tail))
              (state (input-state
@@ -66,13 +64,13 @@
                (string= remaining
                         (nshell.presentation:input-state-suggestion new-state)))))))
 
+  ;; Property: Each generated shell operator is accepted before its following word.
   (it "pbt-input-state-alt-right-accepts-shell-operators-before-next-word"
     "Alt-Right accepts parser operator tokens separately from following words."
     (check-property (:trials 50)
-        ((buffer (gen-prompt-text :max-length 16) #'shrink-prompt-text)
+        ((buffer (gen-prompt-text :max-length 16))
          (operator-index (gen-in-range 0 6))
-         (tail (gen-shell-word :min-length 1 :max-length 8)
-               #'shrink-prompt-text))
+         (tail (gen-shell-word :min-length 1 :max-length 8)))
       (let* ((operator (nth operator-index '("|" "&&" "||" ";" ">" ">>" "<")))
              (accepted (format nil " ~a" operator))
              (remaining (format nil " ~a" tail))
@@ -89,14 +87,13 @@
                (string= remaining
                         (nshell.presentation:input-state-suggestion new-state)))))))
 
+  ;; Property: Ctrl-G clears completion fields while preserving generated input.
   (it "pbt-input-state-ctrl-g-cancels-completion-session"
     "Ctrl-G cancels transient completion/suggestion state without changing text."
     (check-property (:trials 50)
-        ((buffer (gen-prompt-text :max-length 16) #'shrink-prompt-text)
-         (candidate (gen-shell-word :min-length 1 :max-length 12)
-                    #'shrink-prompt-text)
-         (suggestion (gen-prompt-text :min-length 1 :max-length 12)
-                    #'shrink-prompt-text))
+        ((buffer (gen-prompt-text :max-length 16))
+         (candidate (gen-shell-word :min-length 1 :max-length 12))
+         (suggestion (gen-prompt-text :min-length 1 :max-length 12)))
       (let* ((cursor (length buffer))
              (state (input-state
                      :buffer buffer
@@ -123,17 +120,14 @@
                (null
                 (nshell.presentation:input-state-last-candidates new-state)))))))
 
+  ;; Property: Cycling replaces only the token after the generated command prefix.
   (it "pbt-input-state-tab-cycling-preserves-command-prefix"
     "Completion cycling replaces only the generated token after the command prefix."
     (check-property (:trials 50)
-        ((command (gen-shell-word :min-length 1 :max-length 10)
-                  #'shrink-prompt-text)
-         (prefix (gen-shell-word :min-length 1 :max-length 6)
-                 #'shrink-prompt-text)
-         (first-candidate (gen-shell-word :min-length 1 :max-length 10)
-                          #'shrink-prompt-text)
-         (second-candidate (gen-shell-word :min-length 1 :max-length 10)
-                           #'shrink-prompt-text))
+        ((command (gen-shell-word :min-length 1 :max-length 10))
+         (prefix (gen-shell-word :min-length 1 :max-length 6))
+         (first-candidate (gen-shell-word :min-length 1 :max-length 10))
+         (second-candidate (gen-shell-word :min-length 1 :max-length 10)))
       (let* ((buffer (format nil "~a ~a" command prefix))
              (state (input-state
                      :buffer buffer
@@ -150,17 +144,15 @@
                (= (length (nshell.presentation:input-state-buffer second-state))
                   (nshell.presentation:input-state-cursor-pos second-state)))))))
 
+  ;; Property: Known shell separators have independently specified escaped forms.
   (it "pbt-input-state-tab-shell-escapes-special-completion-candidates"
     "Completion cycling inserts shell-escaped text for raw candidates with separators."
     (check-property (:trials 50)
-        ((command (gen-shell-word :min-length 1 :max-length 10)
-                  #'shrink-prompt-text)
-         (prefix (gen-shell-word :min-length 1 :max-length 6)
-                 #'shrink-prompt-text)
-         (tail (gen-shell-word :min-length 1 :max-length 10)
-               #'shrink-prompt-text))
+        ((command (gen-shell-word :min-length 1 :max-length 10))
+         (prefix (gen-shell-word :min-length 1 :max-length 6))
+         (tail (gen-shell-word :min-length 1 :max-length 10)))
       (let* ((candidate (format nil "~a ~a#~a" prefix tail tail))
-             (escaped (nshell.presentation::%completion-insertion-text candidate))
+             (escaped (format nil "~a\\ ~a\\#~a" prefix tail tail))
              (state (input-state
                      :buffer (format nil "~a ~a" command prefix)
                      :cursor-pos (+ (length command) 1 (length prefix))
@@ -172,23 +164,18 @@
                (= (+ (length command) 1 (length escaped))
                   (nshell.presentation:input-state-cursor-pos new-state)))))))
 
+  ;; Property: An escaped space remains in the token replaced by completion.
   (it "pbt-input-state-tab-replaces-escaped-space-token"
     "Escaped token separators remain part of the current completion token."
     (check-property (:trials 50)
-        ((command (gen-shell-word :min-length 1 :max-length 10)
-                  #'shrink-prompt-text)
-         (prefix (gen-shell-word :min-length 1 :max-length 6)
-                 #'shrink-prompt-text)
-         (tail (gen-shell-word :min-length 1 :max-length 6)
-               #'shrink-prompt-text)
-         (suffix (gen-shell-word :min-length 1 :max-length 6)
-                 #'shrink-prompt-text))
+        ((command (gen-shell-word :min-length 1 :max-length 10))
+         (prefix (gen-shell-word :min-length 1 :max-length 6))
+         (tail (gen-shell-word :min-length 1 :max-length 6))
+         (suffix (gen-shell-word :min-length 1 :max-length 6)))
       (let* ((typed-raw (format nil "~a ~a" prefix tail))
-             (typed-escaped
-               (nshell.presentation::%completion-insertion-text typed-raw))
+             (typed-escaped (format nil "~a\\ ~a" prefix tail))
              (candidate (concatenate 'string typed-raw suffix))
-             (escaped-candidate
-               (nshell.presentation::%completion-insertion-text candidate))
+             (escaped-candidate (format nil "~a\\ ~a~a" prefix tail suffix))
              (buffer (format nil "~a ~a" command typed-escaped))
              (state (input-state
                      :buffer buffer

@@ -1,6 +1,55 @@
 (in-package #:nshell/test)
 
 (describe "input-state-ask-mode-tests"
+  ;; Property: Entering ask mode preserves the editable buffer for arbitrary input.
+  (it "pbt-ask-entry-preserves-buffer"
+    (check-property (:trials 50)
+        ((buffer (gen-prompt-text :max-length 24)))
+      (let ((state (input-state :buffer buffer :cursor-pos (length buffer)
+                                :suggestion " suggestion")))
+        (multiple-value-bind (ask-state output)
+            (reduce-once state :ctrl-right-bracket)
+          (and (eq :ask (nshell.presentation:input-state-mode ask-state))
+               (eq :ask-start output)
+               (null (nshell.presentation:input-state-suggestion ask-state))
+               (string= buffer (nshell.presentation:input-state-buffer ask-state)))))))
+
+  ;; Property: Cancelling an ask edit restores the original input and position.
+  (it "pbt-ask-cancel-restores-input"
+    (check-property (:trials 50)
+        ((buffer (gen-prompt-text :max-length 24)))
+      (let* ((cursor (length buffer))
+             (state (input-state :buffer buffer :cursor-pos cursor)))
+        (multiple-value-bind (asking start-output) (reduce-once state :ctrl-right-bracket)
+          (multiple-value-bind (edited edit-output) (reduce-once asking :char #\!)
+            (multiple-value-bind (restored cancel-output) (reduce-once edited :ctrl-g)
+              (and (eq :ask-start start-output)
+                   (eq :redraw edit-output)
+                   (string= (concatenate 'string buffer "!")
+                            (nshell.presentation:input-state-buffer edited))
+                   (= (1+ cursor)
+                      (nshell.presentation:input-state-cursor-pos edited))
+                   (eq :ask (nshell.presentation:input-state-mode edited))
+                   (null (nshell.presentation:input-state-suggestion edited))
+                   (eq :ask-cancel cancel-output)
+                   (eq :insert (nshell.presentation:input-state-mode restored))
+                   (string= buffer (nshell.presentation:input-state-buffer restored))
+                   (= cursor (nshell.presentation:input-state-cursor-pos restored)))))))))
+
+  ;; Property: Submission waits, and cancelling a waiting turn keeps its input.
+  (it "pbt-ask-submit-and-cancel-turn"
+    (check-property (:trials 50)
+        ((buffer (gen-prompt-text :max-length 24)))
+      (let ((state (input-state :mode :ask :buffer buffer :cursor-pos (length buffer))))
+        (multiple-value-bind (waiting submit-output) (reduce-once state :enter)
+          (multiple-value-bind (cancelled cancel-output) (reduce-once waiting :ctrl-c)
+            (and (eq :ask-submit submit-output)
+                 (eq :ask-cancel-turn cancel-output)
+                 (eq :ask-waiting (nshell.presentation:input-state-mode cancelled))
+                 (string= buffer (nshell.presentation:input-state-buffer cancelled))
+                 (= (length buffer) (nshell.presentation:input-state-cursor-pos cancelled))))))))
+
+  ;; Retained: "git status"+expander pin ask: buffer kept, nil suggestion, :ask-start, no expansion.
   (it "enters-ask-mode-with-the-unbound-control-right-bracket-chord"
     (let ((state (input-state :buffer "git status"
                               :cursor-pos 10
@@ -16,6 +65,7 @@
         (expect "git status" :to-equal
                 (nshell.presentation:input-state-buffer ask-state)))))
 
+  ;; Retained: :ask mode and non-nil :abbreviation-expander are outside gen-input-state's defaults.
   (it "keeps-natural-language-editing-free-of-suggestions-abbreviations-and-history-expansion"
     (let ((state (input-state :mode :ask
                               :buffer "!!"
@@ -34,6 +84,7 @@
         (expect :ask-waiting :to-be (nshell.presentation:input-state-mode waiting))
         (expect :ask-submit :to-be output))))
 
+  ;; Retained: constructs :mode :ask and :mode :ask-waiting; gen-input-state is insert-only.
   (it "cancels-ask-input-with-control-g-and-cancels-a-waiting-turn-with-control-c"
     (let ((ask-state (input-state :mode :ask :buffer "question" :cursor-pos 8)))
       (multiple-value-bind (normal output)
@@ -48,6 +99,7 @@
         (expect :ask-waiting :to-be (nshell.presentation:input-state-mode waiting))
         (expect :ask-cancel-turn :to-be output))))
 
+  ;; Retained: needs *vi-mode-enabled* and ESC; gen-input-state never produces vi normal mode.
   (it "uses-the-same-chord-from-vi-normal-mode"
     (let ((*vi-mode-enabled* t))
       (let ((normal (reduce-once-state (input-state :buffer "echo hi"

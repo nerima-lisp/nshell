@@ -1,16 +1,19 @@
 (in-package #:nshell/test)
 
 (describe "input-state-tests"
+  ;; Retained: Terminal sizing is outside the reducer; 120 columns pass through unchanged.
   (it "terminal-width-preserves-positive-terminal-columns"
     (with-rebound-function (nshell.infrastructure.acl:get-terminal-size
                             (lambda () (values 24 120)))
       (expect 120 :to-equal (nshell.presentation::terminal-width))))
 
+  ;; Retained: terminal size 0 yields the fallback literal 80, not an input-state relation.
   (it "terminal-width-falls-back-for-zero-terminal-columns"
     (with-rebound-function (nshell.infrastructure.acl:get-terminal-size
                             (lambda () (values 24 0)))
       (expect 80 :to-equal (nshell.presentation::terminal-width))))
 
+  ;; Retained: pins ESC[7m and truecolor SGR literals; rendered output, not an input relation.
   (it "completion-rendering-highlights-selected-candidate"
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
       (let* ((candidates (list (nshell.domain.completion:make-candidate
@@ -44,6 +47,7 @@
         (expect (search (format nil "modifications  ~C[0m" #\Esc)
                     output) :to-be-truthy))))
 
+  ;; Retained: pins the truecolor SGR literal 38;2;95;175;255; theme colors are an output contract.
   (it "completion-rendering-colors-command-text-with-theme"
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
       (let* ((candidates (list (nshell.domain.completion:make-candidate
@@ -60,6 +64,7 @@
                         output)
                 :to-be-truthy))))
 
+  ;; Retained: pins the truecolor SGR literal 38;2;128;128;128; theme colors are an output contract.
   (it "completion-rendering-colors-description-with-theme"
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
       (let* ((candidates (list (nshell.domain.completion:make-candidate
@@ -76,6 +81,7 @@
                         output)
                 :to-be-truthy))))
 
+  ;; Retained: pins the literal trailing / and no double slash for :directory; an output contract.
   (it "completion-rendering-appends-trailing-slash-to-directory-candidates"
     (let* ((candidates (list (nshell.domain.completion:make-candidate
                               "beta" :kind :directory)
@@ -90,6 +96,7 @@
       (expect (search "gamma//" output) :to-be-falsy)
       (expect (search "gamma/" output) :to-be-truthy)))
 
+  ;; Retained: pins 0/2/2/65 rows for ASCII, wide chars and width 1; the layout table is fixed.
   (it "completion-render-line-count-uses-rendered-column-layout"
     (expect 0 :to-equal (nshell.presentation::completion-render-line-count nil
                                                                 :terminal-width 80))
@@ -104,6 +111,7 @@
                      collect (format nil "cmd~d" index))
                :terminal-width 1)))
 
+  ;; Retained: mocked terminal width 80 gives 1 row; the width source is the terminal, not input.
   (it "completion-default-terminal-width-uses-terminal-columns"
     (with-rebound-function (nshell.infrastructure.acl:get-terminal-size
                             (lambda () (values 24 80)))
@@ -113,12 +121,14 @@
                               "zzzzzzzzzzzzzzz"
                               "yyyyyyyyyyyyyyy")))))
 
+  ;; Retained: a terminal-size error falls back to one row; width 80 is pinned above.
   (it "completion-rendering-falls-back-when-terminal-size-fails"
     (with-rebound-function (nshell.infrastructure.acl:get-terminal-size
                             (lambda () (error "terminal size unavailable")))
       (expect 1 :to-equal (nshell.presentation::completion-render-line-count
                             '("fallback")))))
 
+  ;; Retained: pins the kind icons /, -, $ and · plus the bold SGR; an output contract.
   (it "completion-rendering-uses-all-candidate-kind-icons"
     (let* ((candidates (list
                         (nshell.domain.completion:make-candidate
@@ -145,6 +155,7 @@
       (expect (search "$  VARIABLE" output) :to-be-truthy)
       (expect (search "· unknown" output) :to-be-truthy)))
 
+  ;; Retained: candidate-100 shows and the '… and ' truncation marker is absent.
   (it "completion-rendering-renders-candidates-beyond-sixty-four"
     (let* ((candidates (loop for index from 1 to 100
                              collect (nshell.domain.completion:make-candidate
@@ -165,6 +176,7 @@
                 (nshell.presentation:render-completions
                  candidates
                  :terminal-width 80)))))
+  ;; Retained: pins pager rows 85..100, 6 newlines and footer 100/100; an output contract.
   (it "completion-rendering-bounds-rows-and-keeps-selection-visible"
     (let* ((candidates (loop for index from 1 to 100
                              collect (nshell.domain.completion:make-candidate
@@ -190,6 +202,7 @@
       (expect (search "candidate-100" output) :to-be-truthy)
       (expect (search "candidate-001" output) :to-be-falsy)
       (expect (search "100/100" output) :to-be-truthy)))
+  ;; Retained: max-rows 1 emits the selected row and drops the 1/1 footer; a row-budget contract.
   (it "completion-rendering-keeps-candidate-row-when-max-rows-is-one"
     (let* ((candidates (list (nshell.domain.completion:make-candidate
                               "alpha"
@@ -213,6 +226,7 @@
       (expect 1 :to-equal rendered-lines)
       (expect (search "alpha" output) :to-be-truthy)
       (expect (search "1/1" output) :to-be-falsy)))
+  ;; Retained: 30 candidates at 24x80 stay under 23 rows and do not page; height is not generated.
   (it "completion-rendering-keeps-fitting-list-nonmodal-on-24-row-terminal"
     (with-repl-test-state
       (let* ((candidates (loop for index from 1 to 30
@@ -236,6 +250,7 @@
         (expect (search "arrows move" output) :to-be-falsy)
         (expect (<= nshell.presentation::*completion-rendered-lines* 23)
                 :to-be-truthy))))
+  ;; Retained: 20000 candidates page before line-count runs; a stub counts 0 calls.
   (it "completion-event-pages-large-results-before-counting-rows"
     (with-repl-test-state
       (let* ((base-state
@@ -266,6 +281,7 @@
           (expect (nshell.presentation::input-state-completion-pager
                    nshell.presentation::*input-state*)
                   :to-be-truthy)))))
+  ;; Retained: preview comes from a temp file's exact body; no generator for file contents.
   (it "completion-rendering-previews-first-file-without-an-index"
     (host-kit:with-temporary-directory (directory)
       (let* ((path (merge-pathnames "preview.txt" directory))
@@ -291,6 +307,7 @@
             (expect (search "second body" output) :to-be-truthy)
             (expect (search (format nil "~C[7m∙ " #\Esc) output) :to-be-truthy)
             (expect (>= nshell.presentation::*completion-rendered-lines* 3) :to-be-truthy))))))
+  ;; Retained: 8-row terminal and 2-line preview pin grid <= budget < grid+2; no height generator.
   (it "completion-rendering-includes-preview-lines-in-pager-budget"
     (host-kit:with-temporary-directory (directory)
       (let* ((path (merge-pathnames "preview.txt" directory))
@@ -332,6 +349,7 @@
             (expect (<= nshell.presentation::*completion-rendered-lines*
                         row-budget)
                     :to-be-truthy))))))
+  ;; Retained: max-lines 2 and max-width 4 are literals; the UTF-8 byte input is fixed.
   (it "file-preview-formatting-bounds-lines-and-width"
     (let* ((bytes
              (sb-ext:string-to-octets
@@ -343,6 +361,7 @@
       (expect (every (lambda (line)
                        (<= (nshell.presentation::%string-visible-width line) 4))
                      lines) :to-be-truthy)))
+  ;; Retained: pins \u202e \u2066 \u2028 \u2029 escapes, no raw codepoints; not in prompt alphabet.
   (it "file-preview-formatting-escapes-bidi-and-line-separator-controls"
     (let* ((text
              (coerce
@@ -368,6 +387,7 @@
       (expect (loop for code in (list #x202e #x2066 #x2028 #x2029)
                     always (null (position (code-char code) line)))
               :to-be-truthy)))
+  ;; Retained: pins \x1b escape, tab-to-spaces, NUL rejection and five invalid UTF-8 inputs.
   (it "file-preview-formatting-escapes-controls-and-rejects-invalid-utf8"
     (let* ((control-bytes
              (make-array
@@ -430,6 +450,7 @@
                bytes :max-lines 3 :max-width 80)))
        :to-be-truthy)))
 
+  ;; Retained: preview-only-body must be absent for :command and :directory; a temp-file preview.
   (it "completion-rendering-skips-preview-for-command-and-directory"
     (host-kit:with-temporary-directory (directory)
       (let ((path (merge-pathnames "preview.txt" directory)))
@@ -452,6 +473,7 @@
                      (expect nil :to-equal
                              (search "preview-only-body" output))))))))
 
+  ;; Retained: exact output '∙ λ あ  ' pins display-width padding; candidates are the input.
   (it "completion-rendering-pads-wide-candidates-to-column-width"
     (let* ((candidates (list (nshell.domain.completion:make-candidate
                               "λ あ"
@@ -464,6 +486,7 @@
                                 (string #\Newline)
                                 "∙ λ あ  "
                                 (string #\Newline)) :to-equal output)))
+  ;; Retained: pins 12-column truncation to four 界; display width, not length, is the contract.
   (it "completion-rendering-truncates-wide-candidates-by-display-width"
     (let* ((wide-text (make-string 20 :initial-element #\界))
            (candidates (list (nshell.domain.completion:make-candidate
@@ -489,12 +512,14 @@
       (expect (search "∙ 界界界界" candidate-line) :to-be-truthy)
       (expect (search "界界界界界" candidate-line) :to-be-falsy)))
 
+  ;; Retained: return 2 for four names at width 12; the line-count return value is the contract.
   (it "completion-rendering-returns-rendered-line-count"
     (let ((*standard-output* (make-string-output-stream)))
       (expect 2 :to-equal (nshell.presentation:render-completions
                 '("a" "b" "c" "d")
                 :terminal-width 12))))
 
+  ;; Retained: descriptions must not enter the prefix; literal 'check' comes from the names.
   (it "completion-common-prefix-uses-candidate-text"
     (let ((candidates (list
                        (nshell.domain.completion:make-candidate
@@ -507,6 +532,7 @@
                         :description "debug ignores"))))
       (expect "check" :to-equal (nshell.presentation::completion-common-prefix candidates))))
 
+  ;; Retained: pins buffer/cursor pairs for midword and suffixed extension; a multi-slot state.
   (it "completion-common-prefix-extension-preserves-suffix-and-completes-midword"
     (let* ((state (input-state
                    :buffer "git ch --dry-run"
@@ -537,6 +563,7 @@
                         :completion-index -1
                         :suggestion nil))))
 
+  ;; Retained: pins the literal escape '\ ' in 'cat my\ file-'; gen-shell-word excludes space.
   (it "completion-common-prefix-extension-shell-escapes-insertion"
     (let* ((state (input-state
                    :buffer "cat my"
@@ -552,6 +579,7 @@
                         :completion-index -1
                         :suggestion nil))))
 
+  ;; Retained: pins 'cat 'my file-': spaces stay raw inside single quotes; the quote is input.
   (it "completion-common-prefix-extension-quoted-token-keeps-spaces-raw"
     (let* ((state (input-state
                    :buffer "cat 'my"
@@ -567,6 +595,7 @@
                         :completion-index -1
                         :suggestion nil))))
 
+  ;; Retained: pins 'cat 'my\ file-' with a raw backslash in single quotes; gen-shell-word has none.
   (it "completion-common-prefix-extension-single-quoted-token-keeps-backslash-raw"
     (let* ((state (input-state
                    :buffer "cat 'my\\ "
@@ -582,6 +611,7 @@
                         :completion-index -1
                         :suggestion nil))))
 
+  ;; Retained: pins 'cat "my file-"' with the closing quote; the quote is part of the input.
   (it "completion-common-prefix-extension-closed-quoted-token-keeps-closing-quote"
     (let* ((state (input-state
                    :buffer "cat \"my\""
@@ -597,6 +627,7 @@
                         :completion-index -1
                         :suggestion nil))))
 
+  ;; Retained: pins 'cat my\ file-' from an escaped token; gen-prompt-text has no backslash.
   (it "completion-common-prefix-extension-matches-escaped-token"
     (let* ((state (input-state
                    :buffer "cat my\\ "
@@ -612,6 +643,7 @@
                         :completion-index -1
                         :suggestion nil))))
 
+  ;; Retained: pins the no-op 'cat my"' with extended-p nil; a trailing quote stays literal.
   (it "completion-common-prefix-extension-keeps-unquoted-trailing-quote-literal"
     (let* ((state (input-state
                    :buffer "cat my\""
@@ -627,6 +659,7 @@
                         :completion-index -1
                         :suggestion nil))))
 
+  ;; Retained: pins %completion-insertion-text per quote context, with newline/tab/return escapes.
   (it "completion-insertion-text-escapes-by-quote-context"
     "insertion text preserves filename characters in each quote context."
     (flet ((ins (text &key (ctx nil))
@@ -676,6 +709,7 @@
                                          double-insertion
                                          "\""))))))
 
+  ;; Retained: pins 'foo\ bar' vs 'foo bar' per quote context; unescape follows the context table.
   (it "completion-unescape-token-strips-backslashes-by-context"
     "unescape-token strips \\ in unquoted/double only for escapable chars."
     (flet ((un (text &key (ctx nil))
@@ -689,6 +723,7 @@
       ;; single-quoted: backslash is never consumed
       (expect "foo\\bar" :to-equal (un "foo\\bar"  :ctx :single))))
 
+  ;; Retained: pins odd/even backslash parity at positions 2 and 3; the indices are the contract.
   (it "completion-escaped-position-p-counts-preceding-backslashes"
     "escaped-position-p detects an odd number of immediately preceding backslashes."
     (flet ((esc (input pos)
@@ -699,6 +734,7 @@
       ;; "a\\ " has chars a(0) \(1) \(2) space(3); position=3 looks back at 2 backslashes → even → not escaped
       (expect (esc "a\\\\ " 3) :to-be-falsy)))
 
+  ;; Retained: pins :single, :double and nil token starts; gen-prompt-text has no quote characters.
   (it "completion-quote-context-returns-quote-style-from-token-start"
     "quote-context returns :single/:double at quote char, nil for plain start."
     (flet ((ctx (input start &optional (end 99))
@@ -707,6 +743,7 @@
       (expect :double :to-be (ctx "\"foo" 0))
       (expect (ctx "foo"  0) :to-be-null)))
 
+  ;; Retained: pins bounds 5..14, body 6..13, empty 5..5; completion-token-slice-p stays unexported.
   (it "completion-token-bounds-return-slices"
     "completion token bounds are explicit slices; body bounds remove quote delimiters."
     (let* ((token-bounds (nshell.presentation::%completion-token-bounds
@@ -728,6 +765,7 @@
       (expect 5 :to-equal (nshell.presentation::completion-token-slice-start empty-bounds))
       (expect 5 :to-equal (nshell.presentation::completion-token-slice-end empty-bounds))))
 
+  ;; Retained: pins :single, raw 'my\ ' and body 5..9; %completion-token-context stays unexported.
   (it "completion-token-context-captures-raw-token-and-quote-state"
     "completion-token-context centralizes bounds, quote state, and raw token extraction."
     (let ((context (nshell.presentation::%completion-token-context "cat 'my\\ " 9)))
@@ -740,6 +778,7 @@
       (expect 9 :to-equal (nshell.presentation::completion-token-slice-end
                 (nshell.presentation::completion-token-context-body-bounds context)))))
 
+  ;; Retained: %completion-token-context-bounds vs the unexported slot reader; symbol identity.
   (it "completion-token-raw-accessors-stay-internal"
     "completion token structs expose explicit readers; generated slot readers remain internal."
     (let ((context (nshell.presentation::%completion-token-context "cat foo" 7)))
@@ -758,6 +797,7 @@
       (expect 7 :to-equal (nshell.presentation::completion-token-slice-end
               (nshell.presentation::completion-token-context-bounds context)))))
 
+  ;; Retained: pins the literal "", "check" and "abc" from %common-prefix-two.
   (it "common-prefix-two-finds-shared-leading-substring"
     "common-prefix-two returns the longest common prefix of two strings."
     (flet ((pre (a b) (nshell.presentation::%common-prefix-two a b)))
@@ -766,6 +806,7 @@
       (expect "check" :to-equal (pre "checkout" "check-ignore"))
       (expect "abc" :to-equal (pre "abc" "abc"))))
 
+  ;; Retained: pins the escape table: space $ * \ true, a - false; a literal dispatch table.
   (it "completion-escape-character-p-identifies-shell-special-chars"
     "escape-character-p returns true for chars requiring backslash in unquoted context."
     (flet ((esc (ch) (nshell.presentation::%completion-escape-character-p ch)))
@@ -776,6 +817,7 @@
       (expect (esc #\a) :to-be-falsy)
       (expect (esc #\-) :to-be-falsy)))
 
+  ;; Retained: pins delimiter pairs for closed/open single, double and unquoted; a fixed table.
   (it "completion-quote-delimiters-extracts-open-and-close-quote"
     "quote-delimiters returns the opening and closing quote strings for a token range."
     (flet ((delims (input start end)
@@ -790,6 +832,7 @@
       ;; unquoted token
       (expect '("" "") :to-equal (delims "foo" 0 3))))
 
+  ;; Retained: pins the splice results ("cat bar" 7) and ("cat 'bar'" 8); the range is fixed.
   (it "completion-splice-with-quote-context-inserts-replacement-at-range"
     "splice-with-quote-context replaces [start,end) with the replacement string."
     (flet ((splice (input start end replacement &key ctx)
@@ -802,6 +845,7 @@
       (expect '("cat 'bar'" 8) :to-equal (splice "cat 'foo'" 4 9 "bar" :ctx :single)))))
 
 (describe "completion-variable-insertion-tests"
+  ;; Retained: pins 'echo $HOME': a :variable candidate keeps the dollar sigil; a literal output.
   (it "variable-candidates-insert-their-sigil-unescaped"
     "A $VAR candidate must stay an expansion after insertion, not a literal."
     (let ((candidate (nshell.domain.completion:make-candidate
@@ -810,6 +854,7 @@
               :to-equal
               (nshell.presentation:apply-completion "echo $HO" candidate))))
 
+  ;; Retained: pins 'cat my\ file.txt': :file escapes the space; gen-shell-word has no space.
   (it "non-variable-candidates-keep-shell-escaping"
     (let ((candidate (nshell.domain.completion:make-candidate
                       "my file.txt" :kind :file)))
@@ -817,6 +862,7 @@
               :to-equal
               (nshell.presentation:apply-completion "cat my" candidate))))
 
+  ;; Retained: pins 'echo $XDG_C' from two $XDG_* variables; the dollar sigil is a literal.
   (it "variable-common-prefix-extension-keeps-the-sigil-unescaped"
     (let* ((state (input-state :buffer "echo $X" :cursor-pos 7))
            (candidates (list (nshell.domain.completion:make-candidate
@@ -827,6 +873,7 @@
           (nshell.presentation::maybe-extend-completion-common-prefix state candidates)
         (expect extended-p :to-be-truthy)
         (expect "echo $XDG_C" :to-equal (nshell.presentation:input-state-buffer new-state)))))
+  ;; Retained: pins 'cat $TARGET/file\ name.txt' and ${TARGET}; prefix kept, suffix escaped.
   (it "file-candidates-preserve-variable-directory-prefix-and-escape-suffix"
     (dolist (case '(("cat $TARGET/fi" "$TARGET/file name.txt"
                     "cat $TARGET/file\\ name.txt")

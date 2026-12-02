@@ -134,6 +134,7 @@ stubbed so no substitution runs."
                  (error () :unresolved))))))))
 
 (describe "safety classifier sees commands as the executor runs them"
+  ;; Retained: the fixed acceptance corpus must contain both execution paths and every R-P1-5 source.
   (it "compares a corpus that covers both execution paths and the R-P1-5 inputs"
     (let ((cases (%safety-view-cases)))
       (expect (> (length cases) 250) :to-be-truthy)
@@ -146,8 +147,10 @@ stubbed so no substitution runs."
                       (and (find source cases :key (lambda (case) (second (first case)))
                                               :test #'string=)
                            t))
-                :to-equal (list source t)))))
+                :to-equal (list source t)))
+      ))
 
+  ;; Fixed corpus nodes and generated commands share the classifier/executor comparison.
   (it "agrees on the assigned names, the command words, and the resolution"
     (let ((context (make-test-shell-context)))
       (with-temporary-function
@@ -155,10 +158,22 @@ stubbed so no substitution runs."
            (lambda (context arg &optional environment)
              (declare (ignore context environment))
              (list (nshell.domain.parsing:arg-value arg))))
-        (dolist (case (%safety-view-cases))
-          (destructuring-bind (label path node) case
-            (expect (list label (%safety-view-classifier path node))
-                    :to-equal (list label (%safety-view-executor context path node)))))))))
+        (flet ((agrees-p (path node)
+                 (equal (%safety-view-classifier path node)
+                        (%safety-view-executor context path node))))
+          (dolist (case (%safety-view-cases))
+            (destructuring-bind (label path node) case
+              (expect (list label t) :to-equal (list label (agrees-p path node)))))
+          (check-property (:trials 50)
+            ((word (gen-shell-variable-name)))
+            (let* ((source (format nil "ls -- ~a" word))
+                   (parsed (nshell.domain.parsing:parse-command-line source))
+                   (bare (nshell.domain.parsing:parse-result-ast parsed))
+                   (reader (first (%safety-view-reader-nodes source :auto))))
+              (and (nshell.domain.parsing:parse-complete-p parsed) bare reader
+                   (agrees-p :bare-line bare)
+                   (agrees-p :reader reader))))))))
+      )
 
 ;;; The gate classifies the node of a stage the executor is about to run: the
 ;;; expanded node on the bare-line path (%assistant-gate-expanded-node) and
@@ -259,6 +274,7 @@ when the executor dispatches no stage for it."
                             stage))))))))))
 
 (describe "safety classifier sees a stage at the gate as the executor runs it"
+  ;; Fixed corpus stages and generated commands share the gate/executor comparison.
   (it "agrees on the names, command words, redirects, and resolution of every gated stage"
     (let ((context (make-test-shell-context))
           (compared 0))
@@ -267,36 +283,47 @@ when the executor dispatches no stage for it."
            (lambda (context arg &optional environment)
              (declare (ignore context environment))
              (list (nshell.domain.parsing:arg-value arg))))
-        (dolist (case (%safety-view-cases))
-          (destructuring-bind (label path node) case
-            (let ((pair (%safety-view-gate-pair context path node)))
-              (when pair
-                (incf compared)
-                (expect (list label (first pair))
-                        :to-equal (list label (second pair))))))))
-      (expect (> compared 250) :to-be-truthy)))
+        (flet ((agrees-p (pair)
+                 (and pair (equal (first pair) (second pair)))))
+          (dolist (case (%safety-view-cases))
+            (destructuring-bind (label path node) case
+              (let ((pair (%safety-view-gate-pair context path node)))
+                (when pair
+                  (incf compared)
+                  (expect (list label t) :to-equal (list label (agrees-p pair)))))))
+          (expect (> compared 250) :to-be-truthy)
+          (check-property (:trials 50)
+            ((word (gen-shell-variable-name)))
+            (let* ((source (format nil "ls -- ~a" word))
+                   (parsed (nshell.domain.parsing:parse-command-line source))
+                   (bare (nshell.domain.parsing:parse-result-ast parsed))
+                   (reader (first (%safety-view-reader-nodes source :auto))))
+              (and (nshell.domain.parsing:parse-complete-p parsed) bare reader
+                   (agrees-p (%safety-view-gate-pair context :bare-line bare))
+                   (agrees-p (%safety-view-gate-pair context :reader reader)))))))))
 
   (it "confirms a reader stage whose argument only looks like a redirect"
     ;; The reader executor passes "2>&1" to git as a branch name.
-    (let* ((context (make-test-shell-context))
-           (result (first (nshell.domain.parsing:read-submission
-                           "(^git branch \"2>&1\")" :reader-context :auto)))
-           (node (nshell.domain.parsing:command-form->ast
-                  (nshell.domain.parsing:reader-result-source result)
-                  (nshell.domain.parsing:reader-result-form result)
-                  (nshell.domain.parsing:reader-result-form-span-map result)
-                  (lambda (head-source)
-                    (declare (ignore head-source))
-                    :command-island)))
-           (stage (nshell.application:evaluate-command-stage-in-context context node)))
-      (let ((nshell.application:*execution-origin* :proposal)
-            (nshell.application:*execution-approval* :safe)
-            (nshell.application::*execution-gate-parent-kind* nil)
-            (nshell.application:*execution-gate-stopped-p* nil))
-        (expect (second
-                 (nshell.application::%reader-gate-evaluated-stages
-                  context (list stage) nil))
-                :to-equal 3)))))
+    (flet ((confirms-p (source)
+             (let* ((context (make-test-shell-context))
+                    (result (first (nshell.domain.parsing:read-submission source :reader-context :auto)))
+                    (node (nshell.domain.parsing:command-form->ast
+                           (nshell.domain.parsing:reader-result-source result)
+                           (nshell.domain.parsing:reader-result-form result)
+                           (nshell.domain.parsing:reader-result-form-span-map result)
+                           (lambda (head-source) (declare (ignore head-source)) :command-island)))
+                    (stage (nshell.application:evaluate-command-stage-in-context context node)))
+               (let ((nshell.application:*execution-origin* :proposal)
+                     (nshell.application:*execution-approval* :safe)
+                     (nshell.application::*execution-gate-parent-kind* nil)
+                     (nshell.application:*execution-gate-stopped-p* nil))
+                 (eql 3 (second (nshell.application::%reader-gate-evaluated-stages
+                                 context (list stage) nil)))))))
+      (expect t :to-be (confirms-p "(^git branch \"2>&1\")"))
+      (check-property (:trials 50)
+        ((fd (gen-in-range 0 9)))
+        (confirms-p (format nil "(^git branch \"~d>&1\")" fd)))))
+      )
 
 ;;; R-P1-5: the executor runs a registered shell function or an alias before
 ;;; the builtin or external command of that name.  The classifier at Enter,
@@ -333,31 +360,66 @@ whether the gate stopped it."
                                  context result))))))))
     (values status nshell.application:*execution-gate-stopped-p*)))
 
-(describe "safety classifier resolves commands with the executor"
-  (it "does not run a shell function named echo on a safe approval"
-    (dolist (reader-context '(:bare-line :sexp))
-      (let* ((context (make-test-shell-context))
-             (ran (list nil))
-             (source (if (eq reader-context :sexp) "(echo hi)" "echo hi")))
-        (%safety-view-register-function context "echo" ran)
-        (multiple-value-bind (status stopped-p)
-            (%safety-view-run-ai-line context source reader-context :safe)
-          (expect (list source status stopped-p (car ran))
-                  :to-equal (list source 3 t nil))))))
+(defparameter +safety-view-quoted-target-characters+
+  "$`(){},*?~\\|;&<># \"[]"
+  "Payload characters for single-quoted query targets.  The alphabet includes
+the expansion and glob spellings a target can carry ($, braces, comma, *, ?,
+~) and the substitution markers (backtick and open parenthesis) whose
+conservative raw-word scan still refuses safe even inside single quotes.  It
+leaves out the single quote, '!', newline and tab so the generated source is
+always one well-formed single-quoted word.")
 
-  (it "does not run a shell function named echo on a safe approval on the AST path"
-    (let ((context (make-test-shell-context))
-          (ran (list nil)))
-      (%safety-view-register-function context "echo" ran)
-      (let ((nshell.application:*execution-origin* :proposal)
-            (nshell.application:*execution-approval* :safe)
-            (nshell.application:*execution-gate-stopped-p* nil))
-        (multiple-value-bind (output code)
-            (nshell.application:execute-ast-in-context
-             context (nshell.domain.parsing:make-command-node "echo" '("hi")))
-          (declare (ignore output))
-          (expect (list code nshell.application:*execution-gate-stopped-p* (car ran))
-                  :to-equal (list 3 t nil)))))))
+(describe "safety classifier resolves commands with the executor"
+  ;; Fixed echo and generated function names share the reader gate predicate.
+  (it "does not run a shell function named echo on a safe approval"
+    ;; A registered function is opaque to the line's approval whatever its
+    ;; name: safe must stop it and confirm must run it.
+    (flet ((gated-p (name bare-source sexp-source)
+             (let ((context (make-test-shell-context))
+                   (ran (list nil)))
+               (%safety-view-register-function context name ran)
+               (let* ((bare-safe (multiple-value-list
+                                  (%safety-view-run-ai-line context bare-source :bare-line :safe)))
+                      (bare-ran (car ran))
+                      (sexp-safe (multiple-value-list
+                                  (%safety-view-run-ai-line context sexp-source :sexp :safe)))
+                      (sexp-ran (car ran))
+                      (bare-confirm (multiple-value-list
+                                     (%safety-view-run-ai-line context bare-source :bare-line :confirm))))
+                 (and (equal (list 3 t nil)
+                             (list (first bare-safe) (second bare-safe) bare-ran))
+                      (equal (list 3 t nil)
+                             (list (first sexp-safe) (second sexp-safe) sexp-ran))
+                      (equal (list 0 nil (list name))
+                             (list (first bare-confirm) (second bare-confirm) (car ran))))))))
+      (expect t :to-be (gated-p "echo" "echo hi" "(echo hi)"))
+      (check-property (:trials 50)
+          ((suffix (gen-shell-variable-name :max-length 8)))
+        (let ((name (concatenate 'string "nsf_" suffix)))
+          (gated-p name name (format nil "(~a hi)" name))))))
+
+  ;; Fixed echo and generated function names share the two-level AST gate predicate.
+  (it "stops registered functions on the AST path until confirmed"
+    (flet ((stops-p (name)
+             (let ((context (make-test-shell-context))
+                   (ran (list nil)))
+               (%safety-view-register-function context name ran)
+               (flet ((ast-status (approval)
+                        (let ((nshell.application:*execution-origin* :proposal)
+                              (nshell.application:*execution-approval* approval)
+                              (nshell.application:*execution-gate-stopped-p* nil))
+                          (multiple-value-bind (output code)
+                              (nshell.application:execute-ast-in-context
+                               context (nshell.domain.parsing:make-command-node name '("hi")))
+                            (declare (ignore output))
+                            (list code nshell.application:*execution-gate-stopped-p* (car ran))))))
+                 (and (equal (list 3 t nil) (ast-status :safe))
+                      (equal (list 0 nil (list name)) (ast-status :confirm)))))))
+      (expect t :to-be (stops-p "echo"))
+      (check-property (:trials 50)
+          ((suffix (gen-shell-variable-name :max-length 8)))
+        (stops-p (concatenate 'string "nsf_" suffix)))))
+    )
 
 (defparameter +safety-view-resolution-sources+
   '((:bare "echo hi") (:bare "ls -la") (:bare "git status")
@@ -542,6 +604,7 @@ the gate, and the executor see them."
                         stages))))))
 
 (describe "safety classifier, gate, and executor resolve a command alike"
+  ;; Retained: real function files and global nshell.user definitions require executor and registry observations.
   (it "agrees with shell functions, aliases, and function files defined"
     ;; The classifier and the gate see a function file as a shell function
     ;; without loading it; the executor loads it and runs the function.
@@ -560,7 +623,8 @@ the gate, and the executor see them."
                 (incf compared)
                 (expect (list label reader source enter gate)
                         :to-equal (list label reader source executor executor)))))))
-      (expect compared :to-equal 152)))))))
+      (expect compared :to-equal 152))))))
+      )
 
 (describe "safety classification loads no function file"
   (it "leaves function files unread at Enter and at the gate"
@@ -590,7 +654,9 @@ the gate, and the executor see them."
                              (nshell.domain.parsing:make-command-node "echo" '("hi"))))
                     :to-equal 3))
           (expect (%safety-view-registered-count context) :to-equal 0))
-        (expect (probe-file marker) :to-be nil))))
+        (expect (probe-file marker) :to-be nil)))
+      ;; Retained: the real autoload marker and function registry must remain untouched at Enter and the gate.
+      )
 
   (it "lets the executor load and run the function after a confirm approval"
     (host-kit:with-temporary-directory (directory)
@@ -618,7 +684,9 @@ the gate, and the executor see them."
              context (nshell.domain.parsing:make-command-node "echo" nil))
             (expect nshell.application:*execution-gate-stopped-p* :to-be nil))
           (expect (and (probe-file marker) t) :to-be t)
-          (expect (%safety-view-registered-count context) :to-equal 1)))))))
+          (expect (%safety-view-registered-count context) :to-equal 1))))))
+      ;; Retained: the real function file must load only after confirm and register one function.
+      )
 
   (it "leaves function files unread on the reader path until the gate passes"
     (host-kit:with-temporary-directory (directory)
@@ -673,7 +741,9 @@ the gate, and the executor see them."
                 (%safety-view-run-ai-line context "rfe" :bare-line :confirm)
               (declare (ignore status))
               (expect stopped-p :to-be nil))
-            (expect (and (probe-file marker) t) :to-be t)))))))
+            (expect (and (probe-file marker) t) :to-be t))))))
+      ;; Retained: real autoload marker files expose whether each reader/approval path ran a function.
+      )
 
   (it "confirms command queries that would autoload a function without loading it"
     (host-kit:with-temporary-directory (directory)
@@ -704,8 +774,11 @@ the gate, and the executor see them."
                     :resolve resolve))
                   :to-be :safe)
           (expect (probe-file marker) :to-be nil)
-          (expect (%safety-view-registered-count context) :to-equal 1)))))
+          (expect (%safety-view-registered-count context) :to-equal 1))))
+      ;; Retained: a real autoload marker and registry distinguish querying from loading a function.
+      )
 
+  ;; Retained: the real autoload marker and registry must stay untouched while queries are gated.
   (it "confirms query targets requiring expansion at Enter and at the gate"
     (host-kit:with-temporary-directory (directory)
       (let ((marker (merge-pathnames "loaded" directory))
@@ -758,30 +831,42 @@ the gate, and the executor see them."
                 (expect (list source status stopped-p)
                         :to-equal (list source 3 t))))))
         (expect (probe-file marker) :to-be nil)
-        (expect (%safety-view-registered-count context) :to-equal 0))))
+        (expect (%safety-view-registered-count context) :to-equal 0)))
+      )
 
   (it "keeps quoted and escaped literal query targets safe"
     (let ((context (make-test-shell-context)))
-      (dolist (source '("command -v '$X'" "command -v '${X}'"
-                        "command -v '{foo,ls}'" "command -v 'f*'"
-                        "command -v \\$X" "command -v \\{foo,ls}"
-                        "command -v f\\*"))
-        (let* ((parsed (nshell.domain.parsing:parse-command-line source))
-               (ast (nshell.domain.parsing:parse-result-ast parsed)))
-          (expect (nshell.domain.parsing:parse-complete-p parsed) :to-be-truthy)
-          (multiple-value-bind (status stopped-p)
-              (%safety-view-run-ai-line context source :auto :safe)
-            (expect (list source status stopped-p)
-                    :to-equal (list source 1 nil)))
+      (flet ((query-p (source boundary-p expected-status)
+               (let* ((parsed (nshell.domain.parsing:parse-command-line source))
+                      (level (nshell.feature.assistant:assistant-safety-result-classification
+                              (nshell.feature.assistant:classify-ast
+                               (nshell.domain.parsing:parse-result-ast parsed)
+                               :resolve (nshell.application:assistant-command-resolver context))))
+                      (run (multiple-value-list
+                            (%safety-view-run-ai-line context source :auto :safe))))
+                 (and (nshell.domain.parsing:parse-complete-p parsed)
+                      (or (null expected-status) (= expected-status (first run)))
+                      (if boundary-p
+                          (and (not (eq level :safe))
+                               (second run)
+                               (member (first run) '(3 4)))
+                          (and (eq level :safe) (null (second run))))))))
+        (dolist (source '("command -v '$X'" "command -v '${X}'"
+                          "command -v '{foo,ls}'" "command -v 'f*'"
+                          "command -v \\$X" "command -v \\{foo,ls}"
+                          "command -v f\\*"))
+          (expect (list source t) :to-equal (list source (query-p source nil 1)))
           (with-repl-test-state
             (expect (list source (nshell.presentation::%assistant-proposal-level source))
-                    :to-equal (list source :safe)))
-          (expect
-           (list source
-                 (nshell.feature.assistant:assistant-safety-result-classification
-                  (nshell.feature.assistant:classify-ast
-                   ast :resolve (nshell.application:assistant-command-resolver context))))
-           :to-equal (list source :safe))))))
+                    :to-equal (list source :safe))))
+        ;; The raw-word scan checks substitution markers before it trusts the
+        ;; quoting, so a quoted payload with one is still refused safe.
+        (check-property (:trials 50)
+            ((payload (gen-string :min-length 1 :max-length 8
+                                  :characters +safety-view-quoted-target-characters+)))
+          (query-p (format nil "command -v '~a'" payload)
+                   (or (find #\` payload) (find #\( payload))
+                   nil)))))
 
   (it "confirms reader query value forms after literal operands"
     (host-kit:with-temporary-directory (directory)
@@ -791,37 +876,62 @@ the gate, and the executor see them."
         (setf (nshell.application:shell-context-environment context)
               (nshell.domain.environment:env-set
                (nshell.application:shell-context-environment context) "X" "foo" t))
-        (dolist (source '("command -v ls $X" "command -V ls \"$X\""
-                          "command -v -- $X" "command -v ls ${X}"))
-          (with-temporary-function
-              ('nshell.application::%expand-source-arg-in-context
-               (lambda (&rest arguments)
-                 (declare (ignore arguments))
-                 (error "classification must not expand query targets")))
-            (with-repl-test-state
-              (let ((nshell.presentation::*environment*
-                      (nshell.application:shell-context-environment context))
-                    (nshell.presentation::*functions*
-                      (nshell.application:shell-context-function-table context)))
-                (expect (list source (nshell.presentation::%assistant-proposal-level source))
-                        :to-equal (list source :confirm)))))
-          (let ((nshell.application:*execution-origin* :proposal)
-                (nshell.application:*execution-approval* :safe)
-                (nshell.application::*execution-gate-parent-kind* nil)
-                (nshell.application:*execution-gate-stopped-p* nil)
-                (ast (nshell.domain.parsing:parse-result-ast
-                      (nshell.domain.parsing:parse-command-line source))))
-            (expect (list source
-                          (nth-value 1 (nshell.application:execute-ast-in-context context ast))
-                          nshell.application:*execution-gate-stopped-p*)
-                    :to-equal (list source 3 t))))
-        (dolist (source '("command -v ls $X" "command -V ls \"$X\""
-                          "command -v -- $X"))
-          (multiple-value-bind (status stopped-p)
-              (%safety-view-run-ai-line context source :auto :safe)
-            (expect (list source status stopped-p) :to-equal (list source 3 t))))
-        (expect (probe-file marker) :to-be nil)
-        (expect (%safety-view-registered-count context) :to-equal 0))))
+        (flet ((gated-p (source)
+                 (and
+                  (with-temporary-function
+                      ('nshell.application::%expand-source-arg-in-context
+                       (lambda (&rest arguments)
+                         (declare (ignore arguments))
+                         (error "classification must not expand query targets")))
+                    (with-repl-test-state
+                      (let ((nshell.presentation::*environment*
+                              (nshell.application:shell-context-environment context))
+                            (nshell.presentation::*functions*
+                              (nshell.application:shell-context-function-table context)))
+                        (eq :confirm (nshell.presentation::%assistant-proposal-level source)))))
+                  (let ((nshell.application:*execution-origin* :proposal)
+                        (nshell.application:*execution-approval* :safe)
+                        (nshell.application::*execution-gate-parent-kind* nil)
+                        (nshell.application:*execution-gate-stopped-p* nil)
+                        (ast (nshell.domain.parsing:parse-result-ast
+                              (nshell.domain.parsing:parse-command-line source))))
+                    (and (= 3 (nth-value 1 (nshell.application:execute-ast-in-context context ast)))
+                         nshell.application:*execution-gate-stopped-p*))))
+               (runs-p (source)
+                 (multiple-value-bind (status stopped-p)
+                     (%safety-view-run-ai-line context source :auto :safe)
+                   (and (= 3 status) stopped-p))))
+          (dolist (source '("command -v ls $X" "command -V ls \"$X\""
+                            "command -v -- $X" "command -v ls ${X}"))
+            (expect (list source t) :to-equal (list source (gated-p source))))
+          (dolist (source '("command -v ls $X" "command -V ls \"$X\"" "command -v -- $X"))
+            (expect (list source t) :to-equal (list source (runs-p source))))
+          (progn
+            ;; T is a Lisp constant in the reader path, not the generated variable binding.
+            (let ((original (nshell.application:shell-context-environment context)))
+              (unwind-protect
+                   (progn
+                     (setf (nshell.application:shell-context-environment context)
+                           (nshell.domain.environment:env-set original "T" "foo" t))
+                     (expect t :to-be (gated-p "command -v ls $T"))
+                     (multiple-value-bind (status stopped-p)
+                         (%safety-view-run-ai-line context "command -v ls $T" :auto :safe)
+                       (expect (list 1 nil) :to-equal (list status stopped-p))))
+                (setf (nshell.application:shell-context-environment context) original)))
+            (check-property (:trials 50)
+                ((word (gen-shell-variable-name)))
+              (let* ((source (format nil "command -v ls $~a" word))
+                     (name (concatenate 'string "NSHELL_PBT_" word))
+                     (reader-source (format nil "command -v ls $~a" name))
+                     (original (nshell.application:shell-context-environment context)))
+                (unwind-protect
+                     (progn
+                       (setf (nshell.application:shell-context-environment context)
+                             (nshell.domain.environment:env-set original name "foo" t))
+                       (and (gated-p source) (gated-p reader-source) (runs-p reader-source)))
+                  (setf (nshell.application:shell-context-environment context) original)))))
+          (expect (probe-file marker) :to-be nil)
+          (expect (%safety-view-registered-count context) :to-equal 0)))))
 
   (it "confirms reader value forms that call Lisp in bare-line arguments"
     (host-kit:with-temporary-directory (directory)
@@ -849,29 +959,41 @@ the gate, and the executor see them."
           (with-repl-test-state
             (expect (list source (nshell.presentation::%assistant-proposal-level source))
                     :to-equal (list source :safe))))
-        (expect (probe-file marker) :to-be nil))))
+        (expect (probe-file marker) :to-be nil)))
+      ;; Retained: the four ,form spellings stay :confirm and status 3 with the
+      ;; marker file absent; ,HOME and ,"x" stay :safe.
+      )
 
   (it "uses runtime expansion rules for query argument values"
     (let ((context (make-test-shell-context)))
-      (dolist (case '(("command -v {a}" :safe)
-                      ("command -v fo?" :confirm)
-                      ("command -v '$X'" :safe)
-                      ("command -v \\$X" :safe)
-                      ("command -v \"$X\"" :confirm)
-                      ("command -v `x`" :confirm)
-                      ("command -v $(x)" :confirm)
-                      ("command -v ${X}" :confirm)))
-        (destructuring-bind (source expected) case
-          (let ((ast (nshell.domain.parsing:parse-result-ast
-                      (nshell.domain.parsing:parse-command-line source))))
-            (expect (list source
-                          (nshell.feature.assistant:assistant-safety-result-classification
-                           (nshell.feature.assistant:classify-ast
-                            ast :resolve (nshell.application:assistant-command-resolver context))))
-                    :to-equal (list source expected)))
-          (with-repl-test-state
-            (expect (list source (nshell.presentation::%assistant-proposal-level source))
-                    :to-equal (list source expected)))))))
+      (flet ((level-p (source expected)
+               (eq expected
+                   (nshell.feature.assistant:assistant-safety-result-classification
+                    (nshell.feature.assistant:classify-ast
+                     (nshell.domain.parsing:parse-result-ast
+                      (nshell.domain.parsing:parse-command-line source))
+                     :resolve (nshell.application:assistant-command-resolver context))))))
+        (dolist (case '(("command -v {a}" :safe)
+                        ("command -v fo?" :confirm)
+                        ("command -v '$X'" :safe)
+                        ("command -v \\$X" :safe)
+                        ("command -v \"$X\"" :confirm)
+                        ("command -v `x`" :confirm)
+                        ("command -v $(x)" :confirm)
+                        ("command -v ${X}" :confirm)))
+          (destructuring-bind (source expected) case
+            (expect (list source t) :to-equal (list source (level-p source expected)))
+            (with-repl-test-state
+              (expect (list source (nshell.presentation::%assistant-proposal-level source))
+                      :to-equal (list source expected)))))
+        (check-property (:trials 50)
+            ((word (gen-shell-variable-name)))
+          (and (level-p (format nil "command -v $~a" word) :confirm)
+               (level-p (format nil "command -v ${~a}" word) :confirm)
+               (level-p (format nil "command -v $(echo ~a)" word) :confirm)
+               (level-p (format nil "command -v `echo ~a`" word) :confirm)
+               (level-p (format nil "command -v ~a?" word) :confirm)
+               (level-p (format nil "command -v {~a}" word) :safe))))))
 
   (it "checks tilde query targets with the execution context environment"
     (let* ((context (make-test-shell-context))
@@ -882,28 +1004,37 @@ the gate, and the executor see them."
                          environment "USER" "query-user" t))
       (setf (nshell.application:shell-context-environment context) environment)
       (let ((resolve (nshell.application:assistant-command-resolver context)))
-        (dolist (case '(("~" t) ("~/tool" t) ("~query-user/tool" t)
-                        ("~other-user/tool" nil) ("prefix~" nil)))
-          (destructuring-bind (target changes-p) case
-            (expect (funcall resolve
-                             (nshell.domain.parsing:make-command-node target nil)
-                             :query-tilde)
-                    :to-be changes-p)
-            (let* ((source (format nil "command -v ~a" target))
-                   (expected (if changes-p :confirm :safe))
-                   (ast (nshell.domain.parsing:parse-result-ast
-                         (nshell.domain.parsing:parse-command-line source))))
-              (expect (list source
-                            (nshell.feature.assistant:assistant-safety-result-classification
-                             (nshell.feature.assistant:classify-ast ast :resolve resolve)))
-                      :to-equal (list source expected))
+        (flet ((target-p (target changes-p)
+                 (and (eql changes-p
+                           (funcall resolve (nshell.domain.parsing:make-command-node target nil)
+                                    :query-tilde))
+                      (eq (if changes-p :confirm :safe)
+                          (nshell.feature.assistant:assistant-safety-result-classification
+                           (nshell.feature.assistant:classify-ast
+                            (nshell.domain.parsing:parse-result-ast
+                             (nshell.domain.parsing:parse-command-line
+                              (format nil "command -v ~a" target)))
+                            :resolve resolve))))))
+          (dolist (case '(("~" t) ("~/tool" t) ("~query-user/tool" t)
+                          ("~other-user/tool" nil) ("prefix~" nil)))
+            (destructuring-bind (target changes-p) case
+              (expect (list target t) :to-equal (list target (target-p target changes-p)))
               (with-repl-test-state
-                (let ((nshell.presentation::*environment* environment))
+                (let ((nshell.presentation::*environment* environment)
+                      (source (format nil "command -v ~a" target)))
                   (expect (list source (nshell.presentation::%assistant-proposal-level source))
-                          :to-equal (list source expected))))))))))
+                          :to-equal (list source (if changes-p :confirm :safe)))))))
+          (check-property (:trials 50)
+              ((suffix (gen-shell-variable-name)))
+            (and (target-p (concatenate 'string "~" suffix) nil)
+                 (target-p (concatenate 'string "~" suffix "/tool") nil)
+                 (target-p (concatenate 'string "~/" suffix) t)
+                 (target-p (concatenate 'string "prefix~" suffix) nil)))))))
 
+  ;; Fixed and generated brace targets share classification without expansion.
   (it "classifies brace query targets without enumerating expansions"
-    (let ((calls 0))
+    (let ((calls 0)
+          (context (make-test-shell-context)))
       (with-temporary-function
           ('nshell.domain.expansion:expand-braces
            (lambda (&rest arguments)
@@ -916,9 +1047,23 @@ the gate, and the executor see them."
                (declare (ignore arguments))
                (incf calls)
                (error "classification must not enumerate brace ranges")))
-          (%closed-world-expect-levels
-           '(("command -v {1..100000000}" :confirm)
-             ("command -v {a}" :safe)
-             ("command -v {foo,ls}" :confirm)
-             ("command -v \\{a,b}" :safe)))))
+          (flet ((classifies-p (source expected)
+                   (let ((parsed (nshell.domain.parsing:parse-command-line source)))
+                     (and (nshell.domain.parsing:parse-complete-p parsed)
+                          (eq expected (%closed-world-level source))
+                          (eq expected
+                              (nshell.feature.assistant:assistant-safety-result-classification
+                               (nshell.feature.assistant:classify-ast
+                                (nshell.domain.parsing:parse-result-ast parsed)
+                                :resolve (nshell.application:assistant-command-resolver context))))
+                          (zerop calls)))))
+            (dolist (case '(("command -v {1..100000000}" :confirm)
+                            ("command -v {a}" :safe)
+                            ("command -v {foo,ls}" :confirm)
+                            ("command -v \\{a,b}" :safe)))
+              (expect (list (first case) t) :to-equal
+                      (list (first case) (classifies-p (first case) (second case)))))
+            (check-property (:trials 50)
+                ((upper (gen-in-range 1 100000000)))
+              (classifies-p (format nil "command -v {1..~d}" upper) :confirm)))))
       (expect calls :to-equal 0))))

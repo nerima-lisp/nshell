@@ -1,28 +1,45 @@
 (in-package #:nshell/test)
 
 (describe "input-state-tests"
-  (it "input-state-ctrl-r-enters-search-mode"
-    (with-reduced-input-state (new-state output)
-        (reduce-once (input-state :buffer "abc" :cursor-pos 3)
-                     :ctrl-r)
-      (is-search-state new-state
-                       :mode :search
-                       :query ""
-                       :original-buffer "abc"
-                       :index 0)
-      (expect :search-start :to-be output)))
+  ;; Property: Either search key saves the input and begins with an empty query.
+  (it "pbt-search-start-preserves-input"
+    (flet ((check-input (left right)
+             (let* ((buffer (concatenate (quote string) left right))
+                    (cursor (length left))
+                    (state (input-state :buffer buffer :cursor-pos cursor)))
+               (every (lambda (key)
+                        (multiple-value-bind (next output) (reduce-once state key)
+                          (and (eq :search-start output)
+                               (eq :search (nshell.presentation:input-state-mode next))
+                               (string= "" (nshell.presentation:input-state-search-query next))
+                               (string= buffer
+                                        (nshell.presentation:input-state-search-original-buffer next))
+                               (= cursor
+                                  (nshell.presentation:input-state-search-original-cursor next))
+                               (= 0 (nshell.presentation:input-state-search-index next)))))
+                      (quote (:ctrl-r :ctrl-s))))))
+      (expect t :to-be (check-input "abc" ""))
+      (check-property (:trials 50)
+          ((left (gen-prompt-text :max-length 12))
+           (right (gen-prompt-text :max-length 12)))
+        (check-input left right))))
 
-  (it "input-state-ctrl-s-enters-search-mode"
-    (with-reduced-input-state (new-state output)
-        (reduce-once (input-state :buffer "abc" :cursor-pos 3)
-                     :ctrl-s)
-      (is-search-state new-state
-                       :mode :search
-                       :query ""
-                       :original-buffer "abc"
-                       :index 0)
-      (expect :search-start :to-be output)))
+  ;; Property: Typing extends the query and preserves the selected input buffer.
+  (it "pbt-search-typing-extends-query"
+    (check-property (:trials 50)
+        ((query (gen-shell-word :min-length 1 :max-length 10))
+         (buffer (gen-prompt-text :max-length 24)))
+      (let ((state (history-search-state :buffer buffer :query query
+                                         :original-buffer buffer :index 2)))
+        (multiple-value-bind (next output) (reduce-once state :char #\X)
+          (and (eq :search-update output)
+               (eq :search (nshell.presentation:input-state-mode next))
+               (string= (concatenate (quote string) query "X")
+                        (nshell.presentation:input-state-search-query next))
+               (string= buffer (nshell.presentation:input-state-buffer next))
+               (= 0 (nshell.presentation:input-state-search-index next)))))))
 
+  ;; Retained: needs completion-index/last-candidates; gen-input-state resets them before search.
   (it "input-state-ctrl-r-clears-completion-session"
     (let ((state (input-state
                   :buffer "g"
@@ -36,6 +53,7 @@
                                                  :mode :search)
         (expect :search-start :to-be output))))
 
+  ;; Retained: zero completion-index/base-cursor differ from defaults; gen-input-state resets them.
   (it "input-state-history-search-state-preserves-zero-completion-metadata"
     (let ((state (history-search-state
                   :buffer "g"
@@ -57,6 +75,7 @@
                       :completion-base-cursor 0
                       :last-candidates '("git"))))
 
+  ;; Retained: fboundp pins make-input-session-clear privacy; API boundary over completion metadata.
   (it "input-history-search-session-clear-is-private-value"
     (let* ((state (input-state
                    :buffer "git"
@@ -88,11 +107,13 @@
       (expect (nshell.presentation:input-state-search-original-cursor cleared) :to-be-null)
       (expect 0 :to-equal (nshell.presentation:input-state-search-index cleared))))
 
+  ;; Retained: asserts a completion clear raises an error at the history-search clear boundary.
   (it "input-history-search-session-clear-rejects-completion-clear"
     (expect (lambda () (nshell.presentation::apply-history-search-session-clear
        (input-state)
        (nshell.presentation::completion-session-clear))) :to-throw 'error))
 
+  ;; Retained: needs completion-index, base-buffer and last-candidates; gen-input-state resets them.
   (it "input-state-history-search-input-clears-stale-completion-session"
     (let ((state (history-search-state
                   :buffer "git"
@@ -110,6 +131,7 @@
                                                  :index 0)
         (expect :search-update :to-be output))))
 
+  ;; Retained: pins %history-search-edit-plan kinds :query/:selection/:backspace and their deltas.
   (it "input-state-history-search-edit-boundary-commits-session-intent"
     (let ((state (history-search-state
                   :buffer "git"
@@ -175,6 +197,7 @@
                                                      :index 0)
             (expect :search-update :to-be backspace-output))))))
 
+  ;; Retained: the 65535-char query pins +max-input-buffer-size+; shared gen default 24.
   (it "input-state-history-search-query-insertion-truncates-to-buffer-limit"
     (let* ((limit nshell.presentation::+max-input-buffer-size+)
            (query (make-string (1- limit) :initial-element #\a))
@@ -194,6 +217,7 @@
       (expect (fboundp 'nshell.presentation::history-search-query-insertion-p) :to-be-falsy)
       (expect (fboundp 'nshell.presentation::make-history-search-query-insertion) :to-be-falsy)))
 
+  ;; Retained: nil, "" and a 65536-char query exercise +max-input-buffer-size+; gen default 24.
   (it "input-state-history-search-query-insertion-ignores-invalid-or-full-input"
     (let* ((limit nshell.presentation::+max-input-buffer-size+)
            (full-query (make-string limit :initial-element #\q)))
@@ -212,6 +236,7 @@
             (expect query :to-equal (nshell.presentation::history-search-query-insertion-query
                           insertion)))))))
 
+  ;; Retained: pins :execute and :suggest-update transition outputs plus their commit effects.
   (it "input-state-history-search-transition-commits-finish-and-cancel"
     "History-search finish/cancel output should pass through a typed transition boundary."
     (let ((state (history-search-state
@@ -254,6 +279,7 @@
           (expect "" :to-equal (nshell.presentation:input-state-search-query
                         cancelled-state))))))
 
+  ;; Retained: fboundp pins make-history-search-key-command privacy; query/paste/enter are fixed.
   (it "input-state-history-search-key-command-is-private-value"
     "History-search key events should translate to typed commands before mutation."
     (let ((typed (nshell.presentation::history-search-key-command-for-event
@@ -280,6 +306,7 @@
       (expect :execute :to-be (nshell.presentation::history-search-key-command-output
                execute))))
 
+  ;; Retained: the ctrl-r, s, t, backspace sequence pins query "s" with buffer "git" unchanged.
   (it "input-state-history-search-edits-query-not-buffer"
     (with-reduced-input-state (search-state)
         (reduce-once (input-state :buffer "git" :cursor-pos 3)
@@ -297,6 +324,7 @@
             (expect "s" :to-equal (nshell.presentation:input-state-search-query back-state))
             (expect :search-update :to-be back-output))))))
 
+  ;; Retained: insert-only generator; :search paste edits query, not buffer, clears completion.
   (it "input-state-history-search-paste-edits-query-not-buffer"
     (let ((state (history-search-state
                   :buffer "git"
@@ -319,6 +347,7 @@
         (expect "git" :to-equal (nshell.presentation:input-state-buffer new-state))
         (expect :search-update :to-be output))))
 
+  ;; Retained: the fixed matches list pins ctrl-r clamping at index 2 without wrapping to newest.
   (it "input-state-history-search-selection-clamps-at-oldest-match"
     "Repeated Ctrl-R past the oldest match holds the selection there instead of wrapping to the newest."
     (let* ((state (history-search-state
@@ -351,6 +380,7 @@
         (expect 0 :to-equal (nshell.presentation:input-state-search-index newer))
         (expect :search-update :to-be newer-output))))
 
+  ;; Retained: the fixed matches list pins ctrl-s clamping at -1 without wrapping to oldest.
   (it "input-state-history-search-selection-clamps-at-newest-match"
     "Repeated Ctrl-S past the newest match holds the selection at the first match instead of wrapping to the oldest."
     (let* ((state (history-search-state
@@ -378,6 +408,7 @@
               (expect 0 :to-equal
                       (nshell.presentation:input-state-search-index clamped-again))))))))
 
+  ;; Retained: the mixed '(42 "git status" :ignored "git log") list is the non-string filter input.
   (it "input-state-history-search-ignores-non-string-results"
     (let ((state (history-search-state
                   :query "git"
@@ -394,6 +425,7 @@
                          :original-buffer "g"
                          :index 1))))
 
+  ;; Retained: pins the insert-mode no-op with buffer "git" and cursor 3; input is fixed.
   (it "input-state-history-search-leaves-non-search-state-unchanged"
     (let ((state (input-state :buffer "git" :cursor-pos 3)))
       (let ((applied
@@ -403,6 +435,7 @@
         (expect "git" :to-equal (nshell.presentation:input-state-buffer applied))
         (expect 3 :to-equal (nshell.presentation:input-state-cursor-pos applied)))))
 
+  ;; Retained: index 2 -> 1 on ctrl-s pins the decrement; gen-input-state never sets search-index.
   (it "input-state-history-search-ctrl-s-moves-to-newer-result"
     (let ((state (history-search-state
                   :buffer "git status"
@@ -413,6 +446,7 @@
         (expect 1 :to-equal (nshell.presentation:input-state-search-index newer))
         (expect :search-update :to-be output))))
 
+  ;; Retained: empty results with original-cursor 4 pin the restore path; gen sets no search fields.
   (it "input-state-history-search-empty-results-restore-original-cursor"
     (let ((state (history-search-state
                   :buffer "git status"

@@ -1,13 +1,12 @@
 (in-package #:nshell/test)
 
 (describe "input-state-tests"
+  ;; Property: Applying nonempty results selects a member and places the cursor at its end.
   (it "pbt-input-state-history-search-result-selection-is-always-a-match"
     "Applying generated search results always selects one result at the cursor end."
     (check-property (:trials 50)
-        ((first-line (gen-prompt-text :min-length 1 :max-length 16)
-                     #'shrink-prompt-text)
-         (second-line (gen-prompt-text :min-length 1 :max-length 16)
-                      #'shrink-prompt-text)
+        ((first-line (gen-prompt-text :min-length 1 :max-length 16))
+         (second-line (gen-prompt-text :min-length 1 :max-length 16))
          (index (gen-in-range 0 32) nil))
       (let* ((results (list first-line second-line))
              (state (history-search-state
@@ -23,13 +22,12 @@
              (= (length (nshell.presentation:input-state-buffer applied))
                 (nshell.presentation:input-state-cursor-pos applied))))))
 
+  ;; Property: Out-of-range indices select the closest endpoint.
   (it "pbt-input-state-history-search-selection-clamps-without-wrapping"
     "An out-of-range search-index selects the nearest boundary match rather than wrapping to the other end."
     (check-property (:trials 50)
-        ((first-line (gen-prompt-text :min-length 1 :max-length 16)
-                     #'shrink-prompt-text)
-         (second-line (gen-prompt-text :min-length 1 :max-length 16)
-                      #'shrink-prompt-text)
+        ((first-line (gen-prompt-text :min-length 1 :max-length 16))
+         (second-line (gen-prompt-text :min-length 1 :max-length 16))
          (over-index (gen-in-range 2 40) nil)
          (under-index (gen-in-range -40 -1) nil))
       (let ((results (list first-line second-line)))
@@ -44,25 +42,19 @@
           (and (string= second-line (buffer-for over-index))
                (string= first-line (buffer-for under-index)))))))
 
+  ;; Property: Clear-screen preserves search and completion session state.
   (it "pbt-input-state-history-search-ctrl-l-preserves-session-state"
     "Ctrl-L in reverse search must only request a redraw and preserve the active search session."
     (check-property (:trials 50)
-        ((selected (gen-prompt-text :min-length 0 :max-length 24)
-                   #'shrink-prompt-text)
-         (original (gen-prompt-text :min-length 0 :max-length 24)
-                   #'shrink-prompt-text)
-         (query (gen-prompt-text :min-length 1 :max-length 12)
-                #'shrink-prompt-text)
+        ((selected (gen-prompt-text :min-length 0 :max-length 24))
+         (original (gen-prompt-text :min-length 0 :max-length 24))
+         (query (gen-prompt-text :min-length 1 :max-length 12))
          (cursor-seed (gen-in-range 0 24) nil)
          (search-index (gen-in-range 0 32) nil)
-         (suggestion (gen-prompt-text :min-length 1 :max-length 12)
-                     #'shrink-prompt-text)
-         (candidate-a (gen-shell-word :min-length 1 :max-length 8)
-                      #'shrink-shell-word)
-         (candidate-b (gen-shell-word :min-length 1 :max-length 8)
-                      #'shrink-shell-word)
-         (candidate-c (gen-shell-word :min-length 1 :max-length 8)
-                      #'shrink-shell-word)
+         (suggestion (gen-prompt-text :min-length 1 :max-length 12))
+         (candidate-a (gen-shell-word :min-length 1 :max-length 8))
+         (candidate-b (gen-shell-word :min-length 1 :max-length 8))
+         (candidate-c (gen-shell-word :min-length 1 :max-length 8))
          (completion-index (gen-in-range 0 2) nil)
          (original-cursor-seed (gen-in-range 0 24) nil))
       (let* ((cursor (min cursor-seed (length selected)))
@@ -107,13 +99,12 @@
                (equal suggestion
                       (nshell.presentation:input-state-suggestion new-state)))))))
 
+  ;; Property: Empty results restore the saved input and cursor.
   (it "pbt-input-state-history-search-empty-results-restore-original-cursor"
     "Empty history-search results restore the saved buffer and cursor."
     (check-property (:trials 50)
-        ((selected (gen-prompt-text :min-length 0 :max-length 24)
-                   #'shrink-prompt-text)
-         (original (gen-prompt-text :min-length 0 :max-length 24)
-                   #'shrink-prompt-text)
+        ((selected (gen-prompt-text :min-length 0 :max-length 24))
+         (original (gen-prompt-text :min-length 0 :max-length 24))
          (cursor (gen-in-range 0 32) nil)
          (index (gen-in-range 0 32) nil))
       (let* ((saved-cursor (min cursor (length original)))
@@ -138,13 +129,12 @@
                (= saved-cursor
                   (nshell.presentation:input-state-cursor-pos applied)))))))
 
+  ;; Property: Paste and typing the same text produce the same search query.
   (it "pbt-input-state-history-search-paste-matches-typed-query"
     "Bracketed paste in reverse search edits the query like typing the same text."
     (check-property (:trials 50)
-        ((query (gen-prompt-text :min-length 1 :max-length 16)
-                #'shrink-prompt-text)
-         (original (gen-prompt-text :min-length 0 :max-length 12)
-                   #'shrink-prompt-text))
+        ((query (gen-prompt-text :min-length 1 :max-length 16))
+         (original (gen-prompt-text :min-length 0 :max-length 12)))
       (let* ((base (history-search-state
                     :buffer original
                     :query ""

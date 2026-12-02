@@ -1,6 +1,56 @@
 (in-package #:nshell/test)
 
 (describe "input-state-tests"
+  ;; Property: Cancelling a search restores its saved buffer and cursor.
+  (it "pbt-search-cancel-restores-saved-input"
+    (check-property (:trials 50)
+        ((left (gen-prompt-text :max-length 12))
+         (right (gen-prompt-text :max-length 12))
+         (selected (gen-prompt-text :max-length 24)))
+      (let* ((original (concatenate (quote string) left right))
+             (state (history-search-state :buffer selected :query "query"
+                                          :original-buffer original
+                                          :original-cursor (length left))))
+        (multiple-value-bind (restored output) (reduce-once state :ctrl-g)
+          (and (eq :suggest-update output)
+               (eq :insert (nshell.presentation:input-state-mode restored))
+               (string= original (nshell.presentation:input-state-buffer restored))
+               (= (length left) (nshell.presentation:input-state-cursor-pos restored)))))))
+
+  ;; Property: Accepting a selected result keeps its text for execute or edit.
+  (it "pbt-search-accept-preserves-selection"
+    (check-property (:trials 50)
+        ((selected (gen-shell-word :min-length 1 :max-length 16))
+         (original (gen-prompt-text :max-length 12)))
+      (let ((state (history-search-state :buffer selected :query "q"
+                                         :original-buffer original :index 1)))
+        (every (lambda (case)
+                 (multiple-value-bind (accepted output) (reduce-once state (first case))
+                   (and (eq (second case) output)
+                        (eq :insert (nshell.presentation:input-state-mode accepted))
+                        (string= selected (nshell.presentation:input-state-buffer accepted))
+                        (= (length selected)
+                           (nshell.presentation:input-state-cursor-pos accepted)))))
+               (quote ((:enter :execute) (:right :suggest-update)
+                       (:ctrl-f :suggest-update)))))))
+
+  ;; Property: Ctrl-C clears arbitrary input in both insert and search modes.
+  (it "pbt-ctrl-c-clears-input-in-insert-and-search"
+    (check-property (:trials 50)
+        ((buffer (gen-prompt-text :max-length 24))
+         (query (gen-prompt-text :min-length 1 :max-length 12)))
+      (let ((states (list (input-state :buffer buffer :cursor-pos (length buffer))
+                          (history-search-state :buffer buffer :query query
+                                                :original-buffer buffer))))
+        (every (lambda (state)
+                 (multiple-value-bind (next output) (reduce-once state :ctrl-c)
+                   (and (eq :redraw output)
+                        (eq :insert (nshell.presentation:input-state-mode next))
+                        (string= "" (nshell.presentation:input-state-buffer next))
+                        (= 0 (nshell.presentation:input-state-cursor-pos next)))))
+               states))))
+
+  ;; Retained: ctrl-g cancel pins clearing search-query/original/index; gen sets no search fields.
   (it "input-state-history-search-escape-restores-original-buffer"
     (let ((state (history-search-state
                   :buffer "git status"
@@ -13,6 +63,7 @@
         (is-search-session-cleared restored)
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: the interior original-cursor 4 case pins ctrl-g restore; gen sets no search fields.
   (it "input-state-history-search-escape-restores-original-cursor-position"
     (let ((state (history-search-state
                   :buffer "git status"
@@ -26,6 +77,7 @@
         (is-search-session-cleared restored)
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: needs an empty query plus completion-index/base/candidates; gen resets completion.
   (it "input-state-history-search-backspace-empty-query-restores-original-buffer"
     (let ((state (history-search-state
                   :buffer "git status"
@@ -43,6 +95,7 @@
         (is-search-session-with-completion-cleared restored)
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: :enter on fixed "git status" pins the :execute output and session clear; input fixed.
   (it "input-state-history-search-enter-executes-selected-buffer"
     (let ((state (history-search-state
                   :buffer "git status"
@@ -54,6 +107,7 @@
         (is-search-session-cleared finished)
         (expect :execute :to-be output))))
 
+  ;; Retained: the fixed matches list pins ctrl-r moving to "git log" before :enter executes it.
   (it "input-state-history-search-enter-executes-navigated-selection-not-the-first-match"
     "Enter after moving the selection with Ctrl-R accepts the currently selected match, not the newest one."
     (let* ((state (history-search-state
@@ -73,6 +127,7 @@
             (is-search-session-cleared finished)
             (expect :execute :to-be output))))))
 
+  ;; Retained: pins ctrl-g restoring "git" after ctrl-r moved the selection to "git log".
   (it "input-state-history-search-escape-restores-original-buffer-after-navigating-selection"
     "Escape restores the pre-search buffer even after Ctrl-R moved the selection away from the newest match."
     (let* ((state (history-search-state
@@ -90,6 +145,7 @@
             (is-search-session-cleared restored)
             (expect :suggest-update :to-be output))))))
 
+  ;; Retained: needs completion-index/base/candidates plus a following :char edit; gen resets them.
   (it "input-state-history-search-right-accepts-selected-buffer-for-editing"
     (let ((state (history-search-state
                   :buffer "git status"
@@ -110,6 +166,7 @@
           (expect "git status!" :to-equal (nshell.presentation:input-state-buffer edited))
           (expect :suggest-update :to-be edit-output)))))
 
+  ;; Retained: ctrl-f on fixed "docker ps" pins the accept output and session clear; input fixed.
   (it "input-state-history-search-ctrl-f-accepts-selected-buffer-for-editing"
     (let ((state (history-search-state
                   :buffer "docker ps"
@@ -121,6 +178,7 @@
         (is-search-session-cleared accepted)
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: pins the -1/nil completion reset and :redraw; gen-input-state resets completion.
   (it "input-state-ctrl-c-clears-buffer"
     (let ((state (input-state
                   :buffer "abc"
@@ -140,6 +198,7 @@
         (expect (nshell.presentation:input-state-suggestion new-state) :to-be-null)
         (expect :redraw :to-be output))))
 
+  ;; Retained: search-mode ctrl-c pins -1/nil completion plus search clear; gen resets both.
   (it "input-state-history-search-ctrl-c-clears-and-exits-search-mode"
     (let ((state (history-search-state
                   :buffer "git status"
@@ -162,6 +221,7 @@
         (expect (nshell.presentation:input-state-suggestion new-state) :to-be-null)
         (expect :redraw :to-be output))))
 
+  ;; Retained: ctrl-l keeps completion-index 1 and suggestion "def"; :clear-screen is literal.
   (it "input-state-ctrl-l-requests-screen-clear-without-editing"
     (let ((state (input-state
                   :buffer "abc"
@@ -175,6 +235,7 @@
         (expect "def" :to-equal (nshell.presentation:input-state-suggestion new-state))
         (expect :clear-screen :to-be output))))
 
+  ;; Retained: search-mode ctrl-l pins query/original/index and suggestion " --short" unchanged.
   (it "input-state-history-search-ctrl-l-clears-screen-without-editing"
     (let ((state (history-search-state
                   :buffer "git status"

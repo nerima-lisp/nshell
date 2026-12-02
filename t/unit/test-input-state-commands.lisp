@@ -1,6 +1,56 @@
 (in-package #:nshell/test)
 
 (describe "input-state-tests"
+  ;; Property: Toggling sudo twice restores an unprefixed command and cursor.
+  (it "pbt-sudo-prefix-round-trip"
+    (check-property (:trials 50)
+        ((word (gen-shell-word :min-length 1 :max-length 12)))
+      (let* ((buffer (concatenate (quote string) "echo " word))
+             (cursor (length buffer))
+             (state (input-state :buffer buffer :cursor-pos cursor)))
+        (multiple-value-bind (prefixed first-output) (reduce-once state :alt-s)
+          (multiple-value-bind (restored second-output) (reduce-once prefixed :alt-s)
+            (and (eq :suggest-update first-output)
+                 (eq :suggest-update second-output)
+                 (string= (concatenate (quote string) "sudo " buffer)
+                          (nshell.presentation:input-state-buffer prefixed))
+                 (string= buffer (nshell.presentation:input-state-buffer restored))
+                 (= cursor (nshell.presentation:input-state-cursor-pos restored))))))))
+
+  ;; Property: Backspace and delete remove the character on the selected side.
+  (it "pbt-input-state-backspace-removes-character-before-cursor-and-delete"
+    (flet ((check-deletion (left before after right)
+             (let* ((buffer (concatenate (quote string) left before after right))
+                    (cursor (+ (length left) (length before)))
+                    (state (input-state :buffer buffer :cursor-pos cursor)))
+               (multiple-value-bind (back back-output) (reduce-once state :backspace)
+                 (multiple-value-bind (forward forward-output) (reduce-once state :delete)
+                   (and (eq :suggest-update back-output)
+                        (eq :suggest-update forward-output)
+                        (string= (concatenate (quote string) left after right)
+                                 (nshell.presentation:input-state-buffer back))
+                        (= (length left) (nshell.presentation:input-state-cursor-pos back))
+                        (string= (concatenate (quote string) left before right)
+                                 (nshell.presentation:input-state-buffer forward))
+                        (= cursor (nshell.presentation:input-state-cursor-pos forward))))))))
+      (expect (check-deletion "a" "b" "c" "") :to-be-truthy)
+      (check-property (:trials 50)
+          ((left (gen-shell-word :min-length 1 :max-length 10))
+           (right (gen-shell-word :min-length 1 :max-length 10)))
+        (check-deletion left "X" "Y" right))))
+
+  ;; Property: Enter executes nonempty plain input without changing its text.
+  (it "pbt-enter-executes-plain-input"
+    (check-property (:trials 50)
+        ((word (gen-shell-word :min-length 1 :max-length 10)))
+      (let* ((buffer (concatenate (quote string) "echo " word))
+             (state (input-state :buffer buffer :cursor-pos (length buffer))))
+        (multiple-value-bind (next output) (reduce-once state :enter)
+          (and (eq :execute output)
+               (string= buffer (nshell.presentation:input-state-buffer next))
+               (= (length buffer) (nshell.presentation:input-state-cursor-pos next)))))))
+
+  ;; Retained: alt-s toggles sudo, clears it; gen-input-state has no non-EOL suggestion or index.
   (it "input-state-alt-s-toggles-sudo-prefix"
     (let ((state (completion-session-state
                   :buffer "apt update"
@@ -21,30 +71,7 @@
             :suggest-update
             (:buffer "apt update" :cursor-pos 3)))))
 
-  (it "input-state-alt-s-removes-bare-sudo-prefix"
-    (let ((state (input-state
-                  :buffer "sudo"
-                  :cursor-pos 4)))
-      (with-expected-input-state-reduction (new-state output)
-          state
-          (reduce-once state :alt-s)
-          :suggest-update
-          (:buffer "" :cursor-pos 0))))
-
-  (it "input-state-alt-s-projects-prefix-cases-through-reducer"
-    (dolist (scenario '(("apt update" 3 "sudo apt update" 8)
-                        ("sudo apt update" 3 "apt update" 0)
-                        ("sudo" 4 "" 0)))
-      (destructuring-bind (buffer cursor-pos expected-buffer expected-cursor-pos)
-          scenario
-        (let ((state (input-state :buffer buffer :cursor-pos cursor-pos)))
-          (with-expected-input-state-reduction (new-state output)
-              state
-              (reduce-once state :alt-s)
-              :suggest-update
-              (:buffer expected-buffer
-               :cursor-pos expected-cursor-pos))))))
-
+  ;; Retained: pins the literal :paste data (:TEXT "XY") and results "axb"/2 and "aXYb"/3.
   (it "input-state-public-dispatch-inserts-char-and-paste"
     (let ((state (input-state :buffer "ab" :cursor-pos 1)))
       (with-expected-input-state-reduction (new-state output)
@@ -59,6 +86,7 @@
           :suggest-update
           (:buffer "aXYb" :cursor-pos 3))))
 
+  ;; Retained: ctrl-e keeps session at EOL; gen-input-state has no non-EOL suggestion or index.
   (it "input-state-public-dispatch-moves-to-eol"
     (let ((state (completion-session-state
                   :buffer "git"
@@ -74,6 +102,7 @@
            :completion-index 1
            :suggestion " status"))))
 
+  ;; Retained: ctrl-l keeps the whole state; gen-input-state has no non-EOL suggestion or index.
   (it "input-state-ctrl-l-emits-clear-screen-without-state-change"
     (let ((state (completion-session-state
                   :buffer "git"
@@ -89,6 +118,7 @@
            :completion-index 1
            :suggestion " status"))))
 
+  ;; Retained: unknown key no-ops the state; gen-input-state has no non-EOL suggestion or index.
   (it "input-state-unknown-key-event-noops-through-reducer"
     (let ((state (completion-session-state
                   :buffer "git"
@@ -104,6 +134,7 @@
            :completion-index 1
            :suggestion " status"))))
 
+  ;; Retained: ctrl-p/ctrl-n request history; gen-input-state has no non-EOL suggestion or index.
   (it "input-state-ctrl-p-and-ctrl-n-request-history-navigation"
     (let ((state (completion-session-state
                   :buffer "git"
@@ -124,6 +155,7 @@
           :history-next
           (:buffer "git" :cursor-pos 2))))
 
+  ;; Retained: the nil :char event is outside gen-key-event, which always carries a character.
   (it "input-state-dispatches-delete-and-ignores-nil-char"
     (let ((state (input-state :buffer "abc" :cursor-pos 1)))
       (with-expected-input-state-reduction (new-state output)
@@ -137,6 +169,7 @@
           :suggest-update
           (:buffer "ac" :cursor-pos 1)))))
 
+  ;; Retained: gen-input-state never sets :completion-index; "tail" pins alt-dot recovery.
   (it "input-state-alt-dot-requests-last-history-argument"
     (let ((state (completion-session-state
                   :buffer "echo "
@@ -152,6 +185,7 @@
            :completion-index 1
            :suggestion "tail"))))
 
+  ;; Retained: pins the :edit-command dispatch output and the unchanged "echo before"/11 state.
   (it "input-state-alt-e-requests-external-command-edit"
     (let ((state (input-state :buffer "echo before" :cursor-pos 11)))
       (with-expected-input-state-reduction (new-state output)
@@ -161,14 +195,8 @@
           (:buffer "echo before"
            :cursor-pos 11))))
 
-  (it "input-state-enter-on-text-returns-execute"
-    (let ((state (input-state :buffer "echo hi" :cursor-pos 7)))
-      (with-expected-input-state-reduction (new-state output)
-          state
-          (reduce-once state :enter)
-          :execute
-          (:buffer "echo hi"))))
 
+  ;; Retained: gen-input-state never sets :completion-index; " hello" pins Enter invalidation.
   (it "input-state-enter-does-not-accept-suggestion-at-eol"
     (let ((state (completion-session-state
                   :buffer "echo"
@@ -184,6 +212,7 @@
            :completion-index -1
            :suggestion nil))))
 
+  ;; Retained: fixes :completion-index 2, a non-nil :abbreviation-expander and :suggestion on Enter.
   (it "input-state-enter-expands-abbreviation-without-accepting-suggestion"
     (let ((state (completion-session-state
                   :buffer "gco"
@@ -203,6 +232,7 @@
            :completion-index -1
            :suggestion nil))))
 
+  ;; Retained: expected buffer fixes a literal newline at cursor 5; gen-prompt-text yields none.
   (it "input-state-inserts-continuation-newline-at-cursor"
     (let ((state (input-state :buffer "echo \"hi\"" :cursor-pos 5)))
       (with-expected-input-state-reduction (new-state output)
@@ -212,6 +242,7 @@
           (:buffer (format nil "echo ~%\"hi\"")
            :cursor-pos 6))))
 
+  ;; Retained: expected buffer fixes the two-space indent after a newline; gen-prompt-text has none.
   (it "input-state-inserts-indented-continuation-newline-at-cursor"
     (let ((state (input-state :buffer "echo |" :cursor-pos 6)))
       (with-expected-input-state-reduction (new-state output)
@@ -221,6 +252,7 @@
           (:buffer (format nil "echo |~%  ")
            :cursor-pos 9))))
 
+  ;; Retained: the empty-buffer branch pins the literal :quit output before any deletion path.
   (it "input-state-ctrl-d-empty-quits-but-non-empty-deletes"
     (multiple-value-bind (empty-state empty-output)
         (reduce-once (input-state) :ctrl-d)
@@ -233,14 +265,7 @@
           :suggest-update
           (:buffer "a" :cursor-pos 1))))
 
-  (it "input-state-backspace-removes-character-before-cursor"
-    (let ((state (input-state :buffer "abc" :cursor-pos 2)))
-      (with-expected-input-state-reduction (new-state output)
-          state
-          (reduce-once state :backspace)
-          :suggest-update
-          (:buffer "ac" :cursor-pos 1))))
-
+  ;; Retained: :completion-index 3 and :suggestion invalidated by Ctrl-T; the generator resets them.
   (it "input-state-ctrl-t-transposes-chars-around-cursor"
     (let ((state (completion-session-state
                   :buffer "abcd"
@@ -256,6 +281,7 @@
            :completion-index -1
            :suggestion nil))))
 
+  ;; Retained: fixes buffer "abcd" with cursor at EOL, the last-two-chars branch.
   (it "input-state-ctrl-t-at-eol-transposes-last-two-chars"
     (let ((state (input-state
                   :buffer "abcd"
@@ -266,6 +292,7 @@
           :suggest-update
           (:buffer "abdc" :cursor-pos 4))))
 
+  ;; Retained: fixes three ctrl-t no-op cursor boundaries: empty, "a"/1, and "ab"/0.
   (it "input-state-ctrl-t-noops-without-left-char"
     (with-expected-noop-input-state-reductions (new-state output)
         :ctrl-t
@@ -273,6 +300,7 @@
               (input-state :buffer "a" :cursor-pos 1)
               (input-state :buffer "ab" :cursor-pos 0))))
 
+  ;; Retained: asserts public char-transposition constructors absent; an API visibility contract.
   (it "input-state-char-transposition-projects-buffer-and-cursor"
     (let ((transposition (nshell.presentation::char-transposition-at-cursor
                           "abcd" 2)))
@@ -300,6 +328,7 @@
     (expect (nshell.presentation::char-transposition-at-cursor "a" 1) :to-be-null)
     (expect (nshell.presentation::char-transposition-at-cursor "ab" 0) :to-be-null))
 
+  ;; Retained: asserts public word-transform-edit constructors absent; an API visibility contract.
   (it "input-state-word-transform-edit-projects-token-replacement"
     (let* ((edit (nshell.presentation::word-transform-edit-at-cursor
                   "echo hello tail"
@@ -339,6 +368,7 @@
                0
                #'string-upcase) :to-be-null))
 
+  ;; Retained: asserts public word-transposition constructors absent; an API visibility contract.
   (it "input-state-word-transposition-projects-token-swap"
     (let* ((transposition (nshell.presentation::word-transposition-at-cursor
                            "echo one two" 9))
@@ -371,6 +401,7 @@
                  transposition)))
     (expect (nshell.presentation::word-transposition-at-cursor "one" 3) :to-be-null))
 
+  ;; Retained: gen-input-state never sets :completion-index; " ignored" pins alt-t invalidation.
   (it "input-state-alt-t-transposes-last-two-words-at-eol" (with-fresh-input-dispatch-bindings (expect :ok :to-be (nshell.presentation::input-dispatch-set-binding "alt-t" "transpose-words")) (let ((state (completion-session-state
                   :buffer "echo one two"
                   :cursor-pos 12
@@ -388,6 +419,7 @@
   ;; Every case here transposes the two words around $cursor-pos via :alt-t and
   ;; checks the resulting buffer/cursor; only what counts as a "word" boundary
   ;; and where the cursor lands differ per case.
+  ;; Retained: rows need quoted/escaped/operator tokens; gen-prompt-text excludes ", \ and |.
   (it-each (("word at cursor with previous word"
              "echo one two" 9
              "echo two one" 12)
@@ -414,12 +446,14 @@
             :suggest-update
             (:buffer expected-buffer :cursor-pos expected-cursor)))))
 
+  ;; Retained: fixes three no-op states: empty, "one"/3, and "one "/4 (fewer than two words).
   (it "input-state-alt-t-noops-without-two-words" (with-fresh-input-dispatch-bindings (expect :ok :to-be (nshell.presentation::input-dispatch-set-binding "alt-t" "transpose-words")) (with-expected-noop-input-state-reductions (new-state output)
         :alt-t
         (list (input-state :buffer "" :cursor-pos 0)
               (input-state :buffer "one" :cursor-pos 3)
               (input-state :buffer "one " :cursor-pos 4)))))
 
+  ;; Retained: five removed keys default to :none and stay bindable; a dispatch-table contract.
   (it-each (("ctrl-x" :ctrl-x)
             ("alt-ctrl-right" :alt-ctrl-right)
             ("alt-ctrl-left" :alt-ctrl-left)

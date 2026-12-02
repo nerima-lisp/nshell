@@ -4,15 +4,40 @@
 ;;; *VI-MODE-ENABLED* is true. Most tests start from a command-mode fixture.
 
 (describe "input-state-tests"
+  ;; Property: Escape enters command mode at the preceding character.
+  (it "pbt-vi-escape-enters-command-mode"
+    (check-property (:trials 50)
+        ((buffer (gen-shell-word :max-length 16)))
+      (with-vi-command-state (next (input-state :buffer buffer :cursor-pos (length buffer)))
+        (and (eq :vi-command (nshell.presentation:input-state-mode next))
+             (string= buffer (nshell.presentation:input-state-buffer next))
+             (= (1- (length buffer)) (nshell.presentation:input-state-cursor-pos next))))))
+
+  ;; Retained: fixed "echo hi" at cursor 7; ESC enters :vi-command mode at cursor 6.
   (it "vi-escape-enters-command-mode-and-moves-left"
     (with-vi-command-state (cmd (input-state :buffer "echo hi" :cursor-pos 7))
       (is-vi-command-state cmd :cursor-pos 6)))
 
+  ;; Retained: pins *vi-mode-enabled* NIL; gen-input-state never binds that global flag.
   (it "vi-escape-is-inert-without-vi-mode"
     (let ((state (input-state :buffer "echo hi" :cursor-pos 7)))
       (with-reduced-input-state (after) (reduce-once state :escape)
         (is-input-state after :mode :insert :cursor-pos 7))))
 
+  ;; Property: Right then left returns to the first character for nontrivial lines.
+  (it "pbt-vi-hl-round-trip"
+    (check-property (:trials 50)
+        ((buffer (gen-shell-word :min-length 2 :max-length 16)))
+      (with-vi-command-state (command (input-state :buffer buffer :cursor-pos 1))
+        (multiple-value-bind (right right-output) (reduce-once command :char #\l)
+          (multiple-value-bind (left left-output) (reduce-once right :char #\h)
+            (and (eq right-output :redraw)
+                 (eq left-output :redraw)
+                 (= 1 (nshell.presentation:input-state-cursor-pos right))
+                 (= 0 (nshell.presentation:input-state-cursor-pos left))
+                 (string= buffer (nshell.presentation:input-state-buffer left))))))))
+
+  ;; Retained: :vi-command plus clamping at the last column; gen-input-state is insert-only.
   (it "vi-hl-motion-and-bounds"
     (with-vi-command-state (cmd (input-state :buffer "abc" :cursor-pos 1))
       ;; ESC moved cursor 1 -> 0; l advances, h retreats, both clamped.
@@ -23,9 +48,10 @@
           ;; last column for "abc" in command mode is 2; cannot pass it.
           (with-reduced-input-state (r3) (reduce-once r2 :char #\l)
             (is-input-state r3 :cursor-pos 2)
-          (with-reduced-input-state (r4) (reduce-once r3 :char #\h)
+            (with-reduced-input-state (r4) (reduce-once r3 :char #\h)
               (is-input-state r4 :cursor-pos 1)))))))
 
+  ;; Retained: 2 then 0 builds count 20; gen-input-state never produces :vi-count or :vi-command.
   (it "vi-line-jumps-0-and-dollar"
     (with-vi-command-state (cmd (input-state :buffer "hello" :cursor-pos 2))
       (with-reduced-input-state (s0) (reduce-once cmd :char #\0)
@@ -38,6 +64,7 @@
       (with-reduced-input-state (se) (reduce-once cmd :char #\$)
         (is-input-state se :cursor-pos 4))))
 
+  ;; Retained: i inserts at the cursor, A appends at line end; :vi-command is not generated.
   (it "vi-i-returns-to-insert-mode"
     (with-vi-command-state (cmd (input-state :buffer "abc" :cursor-pos 0))
       (with-reduced-input-state (ins) (reduce-once cmd :char #\i)
@@ -46,11 +73,24 @@
       (with-reduced-input-state (app) (reduce-once cmd :char #\A)
         (is-input-state app :mode :insert :cursor-pos 3))))
 
+  ;; Property: Vi x removes the leading character and keeps the remaining text.
+  (it "pbt-vi-x-deletes-leading-character"
+    (check-property (:trials 50)
+        ((buffer (gen-shell-word :min-length 2 :max-length 16)))
+      (with-vi-command-state (command (input-state :buffer buffer :cursor-pos 0))
+        (multiple-value-bind (next output) (reduce-once command :char #\x)
+          (declare (ignore output))
+          (and (eq :vi-command (nshell.presentation:input-state-mode next))
+               (string= (subseq buffer 1) (nshell.presentation:input-state-buffer next))
+               (= 0 (nshell.presentation:input-state-cursor-pos next)))))))
+
+  ;; Retained: pins exact "abc" at cursor 0 -> "bc" in :vi-command mode.
   (it "vi-x-deletes-character-under-cursor"
     (with-vi-command-state (cmd (input-state :buffer "abc" :cursor-pos 0))
       (with-reduced-input-state (del) (reduce-once cmd :char #\x)
         (is-input-state del :buffer "bc" :mode :vi-command))))
 
+  ;; Retained: 3l, 2h and 3x need :vi-count; gen-input-state resets vi-count and mode.
   (it "vi-counted-motion-and-delete"
     (with-vi-command-state (cmd (input-state :buffer "abcdef" :cursor-pos 1))
       ;; ESC moved cursor 1 -> 0; 3l advances three columns and 2h retreats two.
@@ -67,6 +107,7 @@
                         :cursor-pos 0
                         :mode :vi-command))))
 
+  ;; Retained: 2w and 2dw need :vi-count and the :vi-d pending mode; gen-input-state resets both.
   (it "vi-counted-word-motion-and-operator"
     (with-vi-command-state (cmd (input-state :buffer "one two three four"
                                               :cursor-pos 1))
@@ -81,6 +122,7 @@
                         :cursor-pos 0
                         :mode :vi-command))))
 
+  ;; Retained: dd ends in :vi-command, cc in :insert; both need :vi-d/:vi-c pending modes.
   (it "vi-dd-clears-line-and-cc-enters-insert"
     (with-vi-command-state (cmd (input-state :buffer "hello world" :cursor-pos 3))
       ;; dd : two keystrokes delete the whole line.
@@ -93,6 +135,7 @@
         (with-reduced-input-state (changed) (reduce-once cpend :char #\c)
           (is-input-state changed :buffer "" :mode :insert)))))
 
+  ;; Retained: asserts %make-vi-operator-edit private, plain constructor absent; an API boundary.
   (it "vi-operator-edit-projects-motion-plan"
     (let* ((state (nshell.presentation::copy-input-state-with
                    (input-state :buffer "one two three" :cursor-pos 4)
@@ -108,6 +151,7 @@
       (expect 4 :to-equal (nshell.presentation::vi-operator-edit-cursor edit))
       (expect :vi-command :to-be (nshell.presentation::vi-operator-edit-end-mode edit))))
 
+  ;; Retained: the edit is a private %vi-operator-edit value, not a generator input.
   (it "vi-operator-edit-commit-applies-change-end-mode"
     (let* ((state (input-state :buffer "one two" :cursor-pos 4))
            (edit (nshell.presentation::vi-operator-edit-for-motion
@@ -121,6 +165,7 @@
                         :mode :insert
                         :kill-ring '("two")))))
 
+  ;; Retained: D needs :vi-command and a kill-ring write; gen-input-state never produces vi mode.
   (it "vi-D-kills-to-end-of-line"
     (let* ((base (input-state :buffer "hello world" :cursor-pos 6))
            ;; ESC moves cursor 6 -> 5 (the space); place it on 'w' via l.
@@ -130,6 +175,7 @@
         (with-reduced-input-state (killed) (reduce-once on-w :char #\D)
           (is-vi-command-state killed :buffer "hello ")))))
 
+  ;; Retained: j and k emit :history-prev/:history-next in :vi-command, not in insert mode.
   (it "vi-j-k-emit-history-navigation"
     (with-vi-command-state (cmd (input-state :buffer "x" :cursor-pos 0))
       (multiple-value-bind (s out) (reduce-once cmd :char #\k)
@@ -139,12 +185,14 @@
         (declare (ignore s))
         (expect :history-next :to-be out))))
 
+  ;; Retained: v must set :vi-visual-anchor; gen-input-state has no :vi-visual mode or anchor.
   (it "vi-v-enters-visual-mode-with-anchor"
     (with-vi-visual-state (cmd (input-state :buffer "abcdef" :cursor-pos 1) visual)
       (is-vi-visual-state visual
                           :cursor-pos 0
                           :vi-visual-anchor 0)))
 
+  ;; Retained: escape must nil :vi-visual-anchor; gen-input-state never produces visual state.
   (it "vi-visual-motion-and-escape-clears-anchor"
     (with-vi-visual-state (cmd (input-state :buffer "abcdef" :cursor-pos 1) visual)
       (with-reduced-input-states visual (((counted) :char #\2)
@@ -157,6 +205,7 @@
                              :cursor-pos 2
                              :vi-visual-anchor nil))))
 
+  ;; Retained: visual d kills both endpoints into kill-ring; gen-input-state has no visual anchor.
   (it "vi-visual-delete-is-inclusive-and-populates-kill-ring"
     (with-vi-visual-state (cmd (input-state :buffer "abcdef" :cursor-pos 1) visual)
       (with-reduced-input-states visual (((counted) :char #\2)
@@ -169,6 +218,7 @@
                         :vi-visual-anchor nil
                         :kill-ring '("abc")))))
 
+  ;; Retained: visual c deletes selection into kill-ring, enters :insert; gen has no visual mode.
   (it "vi-visual-change-enters-insert-mode"
     (with-vi-visual-state (cmd (input-state :buffer "abcdef" :cursor-pos 1) visual)
       (with-reduced-input-states visual (((moved) :char #\l)
@@ -180,6 +230,7 @@
                         :vi-visual-anchor nil
                         :kill-ring '("ab")))))
 
+  ;; Retained: visual y keeps the buffer, fills kill-ring, exits visual; gen has no visual mode.
   (it "vi-visual-yank-preserves-buffer-and-exits"
     (with-vi-visual-state (cmd (input-state :buffer "abcdef" :cursor-pos 1) visual)
       (with-reduced-input-states visual (((counted) :char #\2)
@@ -193,6 +244,7 @@
                         :vi-visual-anchor nil
                         :kill-ring '("abc")))))
 
+  ;; Retained: 2l then o swaps cursor and anchor; gen-input-state never produces vi-count or anchor.
   (it "vi-visual-o-swaps-anchor-and-cursor"
     (with-vi-visual-state (cmd (input-state :buffer "abcdef" :cursor-pos 1) visual)
       (with-reduced-input-states visual (((counted) :char #\2)
@@ -202,6 +254,7 @@
                             :cursor-pos 0
                             :vi-visual-anchor 2))))
 
+  ;; Retained: a, I, C and s pin four boundaries in :vi-command; gen-input-state has no vi mode.
   (it "vi-a-I-C-s-enter-insert-or-change"
     "a appends after cursor, I inserts at line start, C changes to end, s substitutes."
     ;; ESC on cursor-pos 2 moves it to 1 (pos=1 throughout this test).
@@ -219,6 +272,7 @@
       (with-reduced-input-state (sub) (reduce-once cmd :char #\s)
         (is-input-state sub :buffer "acdef" :mode :insert :cursor-pos 1))))
 
+  ;; Retained: e and ^ plus NFD marks in :vi-command; gen-prompt-text has no combining chars.
   (it "vi-e-and-caret-motions"
     "e moves to word ends on grapheme boundaries; ^ moves to column 0."
     (with-vi-command-state (cmd (input-state :buffer "one two three" :cursor-pos 0))
@@ -248,6 +302,7 @@
         (expect 0 :to-equal
                 (nshell.presentation:input-state-cursor-pos backward)))))
 
+  ;; Retained: i/a in visual mode clear the anchor then enter :insert; gen has no visual mode.
   (it "vi-visual-insert-exits-visual-before-entering-insert"
     "i and a in visual mode cancel the selection and enter insert mode."
     (with-vi-visual-state (cmd (input-state :buffer "abcdef" :cursor-pos 1) visual)
@@ -260,28 +315,37 @@
                                          ((appended) :char #\a))
         (is-input-state appended :mode :insert :vi-visual-anchor nil))))
 
+  ;; Property: each fixed or generated step is applied exactly COUNT times.
   (it "vi-counted-position-applies-step-n-times"
-    "vi-counted-position applies the step function COUNT times to the initial position."
-    (flet ((cnt (pos count step)
-             (nshell.presentation::%vi-counted-position pos count step)))
-      (expect 5 :to-equal (cnt 0 5 #'1+))
-      (expect 0 :to-equal (cnt 5 5 #'1-))
-      (expect 3 :to-equal (cnt 3 0 #'1+))
-      (expect 7 :to-equal (cnt 3 2 (lambda (p) (+ p 2))))))
+    (flet ((valid-p (pos count delta)
+             (= (+ pos (* count delta))
+                (nshell.presentation::%vi-counted-position
+                 pos count (lambda (p) (+ p delta))))))
+      (dolist (case '((0 5 1) (5 5 -1) (3 0 1) (3 2 2)))
+        (expect (apply #'valid-p case) :to-be-truthy))
+      (check-property (:trials 50)
+          ((pos (gen-in-range 0 30))
+           (count (gen-in-range 0 20))
+           (delta (gen-in-range -2 2)))
+        (valid-p pos count delta))))
 
+  ;; Property: every digit extends the decimal repeat count.
   (it "vi-accumulate-count-builds-multi-digit-repeat-count"
-    "vi-accumulate-count prefixes existing count with new digit (like typing 12 = 1 then 2)."
-    (flet ((accum (state digit)
-             (nshell.presentation::input-state-vi-count
-              (nshell.presentation::%vi-accumulate-count state digit))))
-      (let ((base (input-state :buffer "")))
-        (expect 3 :to-equal (accum base #\3))
-        (expect 31 :to-equal (accum (nshell.presentation::%vi-accumulate-count base #\3) #\1))
-        (expect 312 :to-equal (accum (nshell.presentation::%vi-accumulate-count
-                           (nshell.presentation::%vi-accumulate-count base #\3)
-                          #\1)
-                         #\2)))))
+    (flet ((valid-p (digits)
+             (loop with state = (input-state :buffer "")
+                   with expected = 0
+                   for digit across digits
+                   do (setf expected (+ (* 10 expected) (digit-char-p digit))
+                            state (nshell.presentation::%vi-accumulate-count state digit))
+                   always (= expected (nshell.presentation::input-state-vi-count state)))))
+      (expect (valid-p "312") :to-be-truthy)
+      (check-property (:trials 50)
+          ((first (gen-in-range 1 9))
+           (second (gen-in-range 0 9))
+           (third (gen-in-range 0 9)))
+        (valid-p (format nil "~d~d~d" first second third)))))
 
+  ;; Retained: %make-vi-input-transition is private, plain constructor absent; an API boundary.
   (it "vi-input-transition-clears-count-before-commit"
     "Vi reducer output should pass through a typed transition boundary before multiple values."
     (let* ((state (input-state :buffer "abcdef"
@@ -305,6 +369,7 @@
                              :cursor-pos 3)
         (expect (nshell.presentation::input-state-vi-count committed) :to-be-null))))
 
+  ;; Retained: %make-vi-visual-selection is private, plain constructor absent; an API boundary.
   (it "vi-visual-selection-projects-inclusive-anchor-range"
     (let* ((state (input-state :buffer "abcdef"
                                :cursor-pos 1
@@ -319,6 +384,7 @@
       (expect 5 :to-equal (nshell.presentation::vi-visual-selection-end selection))
       (expect 1 :to-equal (nshell.presentation::vi-visual-selection-cursor selection))))
 
+  ;; Retained: pins kill-ring plus four completion fields; gen-input-state never has a session.
   (it "vi-visual-selection-kill-commit-uses-selection-cursor"
     (let* ((state (input-state :buffer "abcdef"
                                :cursor-pos 4
@@ -341,6 +407,7 @@
                              :kill-ring '("bcde" "old"))
         (is-completion-session-cleared committed))))
 
+  ;; Retained: pins kill-ring and four completion fields; gen-input-state resets those fields.
   (it "vi-visual-yank-edit-projects-selection-through-commit"
     (let* ((state (input-state :buffer "abcdef"
                                :cursor-pos 2
@@ -368,6 +435,7 @@
                              :kill-ring '("abc" "old"))
         (is-completion-session-cleared committed))))
 
+  ;; Retained: anchor 3 equal to cursor 3 must keep kill-ring "old"; gen has no visual anchor.
   (it "vi-visual-yank-edit-empty-selection-preserves-kill-ring"
     (let* ((state (input-state :buffer "abcdef"
                                :cursor-pos 3
@@ -384,6 +452,7 @@
                              :cursor-pos 3
                              :kill-ring '("old")))))
 
+  ;; Retained: %make-vi-visual-anchor-swap-edit private, plain constructor absent; an API boundary.
   (it "vi-visual-anchor-swap-edit-projects-cursor-and-anchor-through-commit"
     (let* ((state (input-state :buffer "abcdef"
                                :cursor-pos 4
@@ -406,6 +475,7 @@
                             :vi-visual-anchor 4)
         (expect (nshell.presentation::input-state-vi-count committed) :to-be-null))))
 
+  ;; Retained: nil :vi-visual-anchor falls back to the cursor; gen-input-state has no anchor.
   (it "vi-visual-anchor-swap-edit-uses-cursor-when-anchor-is-missing"
     (let* ((state (input-state :buffer "abcdef"
                                :cursor-pos 3
@@ -422,6 +492,7 @@
                             :cursor-pos 3
                             :vi-visual-anchor 3)))))
 (describe "vi G02 behavior"
+  ;; Retained: 2f, ;, , T and F need :vi-count and :vi-command; gen-input-state resets both.
   (it "repeats counted character-find motions and their reverse"
     (let ((state (input-state :buffer "abacaba"
                               :cursor-pos 0
@@ -447,6 +518,7 @@
         (expect 1 :to-equal (nshell.presentation:input-state-cursor-pos found))
         (expect 0 :to-equal (nshell.presentation:input-state-cursor-pos back-found)))))
 
+  ;; Retained: needs :vi-command and newline; gen-input-state makes newlines only with multiline-p.
   (it "keeps find motions on the current physical line"
     (let ((state (input-state :buffer "abc
 def"
@@ -457,6 +529,7 @@ def"
         (expect 0 :to-equal (nshell.presentation:input-state-cursor-pos not-found))
         (expect :vi-command :to-be (nshell.presentation:input-state-mode not-found)))))
 
+  ;; Retained: 2gg and G on a 3-line buffer need :vi-count, :vi-command and multiline input.
   (it "moves to counted and default physical lines with gg and G"
     (let ((state (input-state :buffer "one
 two
@@ -473,6 +546,7 @@ three"
                                         ((second) :char #\g))
         (expect 4 :to-equal (nshell.presentation:input-state-cursor-pos second)))))
 
+  ;; Retained: yw/yy/p/P pin kill-ring and newline output; gen-input-state never yields vi mode.
   (it "yanks, deletes, and puts characterwise and linewise text"
     (let ((state (input-state :buffer "one two"
                               :cursor-pos 1
@@ -501,6 +575,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
       (with-reduced-input-state (pasted) (reduce-once state :char #\P)
         (expect "Xab" :to-equal (nshell.presentation:input-state-buffer pasted)))))
 
+  ;; Retained: diw, daw and di( need :vi-d/:vi-c pending modes, which gen-input-state never makes.
   (it "applies inner and around word and paired text objects"
     (let ((state (input-state :buffer "one two"
                               :cursor-pos 1
@@ -523,6 +598,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
         (expect "say (X) now" :to-equal (nshell.presentation:input-state-buffer inserted))
         (expect :insert :to-be (nshell.presentation:input-state-mode inserted)))))
 
+  ;; Retained: ZWJ family emoji and NFD marks are absent from gen-prompt-text's alphabet.
   (it "replaces whole graphemes and keeps vi cursors on grapheme boundaries"
     (let* ((family "👨‍👩‍👧‍👦")
            (buffer (concatenate 'string "a" family "b"))
@@ -537,6 +613,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
                                         ((replaced) :char #\X))
         (expect "Xx" :to-equal (nshell.presentation:input-state-buffer replaced)))))
 
+  ;; Retained: undo, redo and dot repeat need :vi-command and a *vi-mode-enabled* binding.
   (it "groups insert changes for undo, redo, and dot repeat"
     (let ((nshell.presentation::*vi-mode-enabled* t)
           (state (input-state :buffer "ab" :cursor-pos 0 :mode :vi-command)))
@@ -558,6 +635,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
         (expect "c" :to-equal (nshell.presentation:input-state-buffer repeated))
         (expect "bc" :to-equal (nshell.presentation:input-state-buffer undone)))))
 
+  ;; Retained: binds *vi-mode-handler* and asserts its (nil t) calls; an external callback.
   (it "routes runtime vi mode toggles through the registered application callback"
     (let* ((context (nshell.application:make-shell-context))
           (calls nil)
@@ -572,6 +650,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
         (expect 0 :to-equal status))
       (expect '(nil t) :to-equal calls)))
 
+  ;; Retained: the exact ANSI cursor-shape sequences are literals, not a function of input.
   (it "emits mode cursor shapes and a terminal default reset"
     (let ((bar (with-output-to-string (stream)
                  (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape t stream)))
@@ -582,6 +661,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
       (expect (cl-tty-kit:ansi-set-cursor-style :steady-block) :to-equal block)
       (expect (format nil "~c[0 q" #\Esc) :to-equal default))))
 
+  ;; Retained: the 4/8, 0/8, 0 range table and NIL for ? are a dispatch contract, not input.
   (it "vi-operator-motions-cover-word-back-line-start-and-unknown"
     (let* ((state (input-state :buffer "one two three"
                                :cursor-pos 8
@@ -607,6 +687,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
                state #\? :d)
               :to-be-null)))
 
+  ;; Retained: nil-char and :unknown events are absent from gen-key-event; no visual mode either.
   (it "vi-reducer-covers-visual-exit-eol-edit-and-unknown-events"
     (let ((command-state (input-state :buffer "abc"
                                       :cursor-pos 0
@@ -649,6 +730,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
         (is-vi-command-state state :buffer "abc" :cursor-pos 0)
         (expect :none :to-be output))))
 
+  ;; Retained: :vi-d pending plus ? cancel to :vi-command; gen-input-state never produces :vi-d.
   (it "vi-operator-unknown-motion-cancels-to-command-mode"
     (let ((state (input-state :buffer "abc"
                               :cursor-pos 1

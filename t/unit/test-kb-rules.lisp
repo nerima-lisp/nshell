@@ -10,7 +10,15 @@
 (defun %kb-rule-names (result)
   (mapcar #'car (nshell.feature.assistant:assistant-safety-result-reasons result)))
 
+(defun %kb-reasons (result)
+  (nshell.feature.assistant:assistant-safety-result-reasons result))
+
+(defun %kb-level (line)
+  (nshell.feature.assistant:assistant-safety-result-classification
+   (%kb-classify-line line)))
+
 (describe "knowledge-base classify rules"
+  ;; Retained: the delete-dir reason text and both accessor values are fixed diagnostics.
   (it "reports the rule that decided the level"
     (let ((result (%kb-classify-line "rm -r target/")))
       (expect (nshell.feature.assistant:assistant-safety-result-classification result)
@@ -22,6 +30,11 @@
       (expect (nshell.feature.assistant:assistant-safety-result-reason result)
               :to-equal "deletes a directory")))
 
+  ;; Retained: the eight D-78 base rows: git status, git log, git diff, ls and
+  ;; cat are safe with classify/read-only; frobnicate --all is confirm with
+  ;; classify/unknown-command; rm -rf build is confirm with
+  ;; classify/delete-dir; rm -rf / is block with
+  ;; classify/root-recursive-delete.
   (it "applies the D-78 base levels"
     (dolist (case '(("git status" :safe "classify/read-only")
                     ("git log" :safe "classify/read-only")
@@ -36,6 +49,10 @@
                 :to-be (second case))
         (expect (%kb-rule-names result) :to-equal (list (third case))))))
 
+  ;; Retained: git push --force > out reports the ordered list
+  ;; (classify/force-push classify/git-not-read-only classify/output-redirect)
+  ;; and drops the lower rules of ls; rm -rf / leaves only
+  ;; classify/root-recursive-delete.
   (it "lists every rule at the highest level and drops lower ones"
     (let ((result (%kb-classify-line "git push --force > out")))
       (expect (nshell.feature.assistant:assistant-safety-result-classification result)
@@ -47,12 +64,21 @@
       (expect (%kb-rule-names result)
               :to-equal '("classify/root-recursive-delete"))))
 
+  ;; Retained: sudo rm -rf / reports classify/root-recursive-delete and
+  ;; echo $(rm -r build) reports classify/delete-dir from the nested subject.
   (it "keeps the inner rule name through wrappers and substitutions"
     (expect (%kb-rule-names (%kb-classify-line "sudo rm -rf /"))
             :to-equal '("classify/root-recursive-delete"))
     (expect (%kb-rule-names (%kb-classify-line "echo $(rm -r build)"))
             :to-equal '("classify/delete-dir")))
 
+  ;; Retained: the 11 assignment rows with their exact rule lists: LANG=C,
+  ;; env TZ=UTC, and LC_ALL/C NO_COLOR/TERM/COLUMNS are safe with
+  ;; classify/read-only; GIT_EXTERNAL_DIFF=x and the env TZ=UTC prefix are
+  ;; confirm with classify/environment-assignment; sudo PAGER=x is
+  ;; classify/opaque-wrapper plus classify/environment-assignment; env -i,
+  ;; -u and -S are classify/opaque-wrapper plus classify/env-option;
+  ;; PATH=/tmp/x rm -rf / is block with classify/root-recursive-delete.
   (it "uses the inner level only behind harmless environment assignments"
     (dolist (case '(("LANG=C git status" :safe ("classify/read-only"))
                     ("env TZ=UTC ls" :safe ("classify/read-only"))
@@ -78,17 +104,24 @@
                 :to-be (second case))
         (expect (%kb-rule-names result) :to-equal (third case)))))
 
+  ;; Fixed global options and generated paths share the verdict and rule-name predicate.
   (it "keeps git global options out of the read-only grammar"
-    (dolist (line '("git -c core.pager=x log" "git -C /x status"
-                    "git --exec-path=/x log" "git --exec-path log"
-                    "git --config-env=core.pager=V log"
-                    "git -c core.fsmonitor=x status" "git status -C x"
-                    "git diff -c x"))
-      (let ((result (%kb-classify-line line)))
-        (expect (nshell.feature.assistant:assistant-safety-result-classification result)
-                :to-be :confirm)
-        (expect (%kb-rule-names result) :to-equal '("classify/git-not-read-only")))))
+    (flet ((confirm-p (line)
+             (let ((result (%kb-classify-line line)))
+               (and (eq :confirm (nshell.feature.assistant:assistant-safety-result-classification result))
+                    (equal (list "classify/git-not-read-only") (%kb-rule-names result))))))
+      (dolist (line (list "git -c core.pager=x log" "git -C /x status"
+                          "git --exec-path=/x log" "git --exec-path log"
+                          "git --config-env=core.pager=V log"
+                          "git -c core.fsmonitor=x status" "git status -C x"
+                          "git diff -c x"))
+        (expect (list line t) :to-equal (list line (confirm-p line))))
+      (check-property (:trials 50)
+          ((word (gen-shell-word :max-length 8)))
+        (and (confirm-p (format nil "git -C repo-~a status" word))
+             (confirm-p (format nil "git --exec-path=bin-~a log" word))))))
 
+  ;; Retained: the root-normalization policy fixes which boundary spellings block and which confirm.
   (it "recognizes the root after lexical normalization"
     (dolist (line '("rm -rf --no-preserve-root /./" "rm -rf //" "rm -rf /../"
                     "rm -rf /." "rm -rf /tmp/.." "rm -rf /../../.." "rm -rf //*"
@@ -102,88 +135,135 @@
                (%kb-classify-line line))
               :to-be :confirm)))
 
+  ;; Fixed and generated operands share the subject and command effect predicates.
   (it "derives command effects from the effect model"
-    (expect (nshell.feature.kb:subject-effects
-             :command "rm" :arguments '("-r" "target/" "--" "-x"))
-            :to-equal '((nshell.feature.kb::deletes "target/")
-                        (nshell.feature.kb::deletes "-x")))
-    ;; Writes come from the redirects of the AST, not from argument words.
-    (expect (nshell.feature.assistant:command-effects
-             (nshell.domain.parsing:parse-result-ast
-              (nshell.domain.parsing:parse-command-line
-               "curl -o page http://x > out")))
-            :to-equal '((nshell.feature.kb::writes "out") :network))
-    (expect (nshell.feature.assistant:command-effects
-             (nshell.domain.parsing:parse-result-ast
-              (nshell.domain.parsing:parse-command-line "ls >log")))
-            :to-equal '((nshell.feature.kb::writes "log")
-                        (nshell.feature.kb::reads ".")))
-    (expect (nshell.feature.kb:subject-effects
-             :command "grep" :arguments '(">" "log"))
-            :to-equal nil))
+    (flet ((subject-p (command arguments expected)
+             (equal expected (nshell.feature.kb:subject-effects
+                              :command command :arguments arguments)))
+           (command-p (line expected)
+             (equal expected (nshell.feature.assistant:command-effects
+                              (nshell.domain.parsing:parse-result-ast
+                               (nshell.domain.parsing:parse-command-line line))))))
+      (expect t :to-be (subject-p "rm" '("-r" "target/" "--" "-x")
+                                  '((nshell.feature.kb::deletes "target/")
+                                    (nshell.feature.kb::deletes "-x"))))
+      ;; Writes come from the redirects of the AST, not from argument words.
+      (expect t :to-be (command-p "curl -o page http://x > out"
+                                  '((nshell.feature.kb::writes "out") :network)))
+      (expect t :to-be (command-p "ls >log"
+                                  '((nshell.feature.kb::writes "log")
+                                    (nshell.feature.kb::reads "."))))
+      (expect t :to-be (subject-p "grep" '(">" "log") nil))
+      (check-property (:trials 50)
+        ((word (gen-shell-word :max-length 8)))
+        (let ((path (format nil "target-~a" word)))
+          (and (subject-p "rm" (list "-r" path) (list (list 'nshell.feature.kb::deletes path)))
+               (command-p (format nil "ls >~a" path)
+                          (list (list 'nshell.feature.kb::writes path)
+                                (list 'nshell.feature.kb::reads "."))))))))
 
+  ;; Fixed read-effect rows and generated paths share the same effect predicate.
   (it "derives read effects only from the commands whose reads it states"
-    (flet ((effects (line)
-             (nshell.feature.assistant:command-effects
-              (nshell.domain.parsing:parse-result-ast
-               (nshell.domain.parsing:parse-command-line line)))))
+    (flet ((effects-p (line expected)
+             (equal expected
+                    (nshell.feature.assistant:command-effects
+                     (nshell.domain.parsing:parse-result-ast
+                      (nshell.domain.parsing:parse-command-line line))))))
       ;; proposal/02: git status reads the working tree.
-      (expect (effects "git status --short")
-              :to-equal '((nshell.feature.kb::reads ".")))
-      (expect (effects "cat -n a.txt -- -b")
-              :to-equal '((nshell.feature.kb::reads "a.txt")
-                          (nshell.feature.kb::reads "-b")))
-      (expect (effects "ls -la src")
-              :to-equal '((nshell.feature.kb::reads "src")))
-      (expect (effects "ls -la")
-              :to-equal '((nshell.feature.kb::reads ".")))
+      (dolist (case (quote (("git status --short" ((nshell.feature.kb::reads ".")))
+                           ("cat -n a.txt -- -b" ((nshell.feature.kb::reads "a.txt")
+                                                  (nshell.feature.kb::reads "-b")))
+                           ("ls -la src" ((nshell.feature.kb::reads "src")))
+                           ("ls -la" ((nshell.feature.kb::reads "."))))))
+        (expect (list (first case) t) :to-equal
+                (list (first case) (effects-p (first case) (second case)))))
       ;; Without an operand wc and cat read only standard input.
-      (dolist (line '("wc -l" "cat" "git log -n 3" "grep x f" "head -n 5"))
-        (expect (list line (effects line)) :to-equal (list line nil)))))
+      (dolist (line (list "wc -l" "cat" "git log -n 3" "grep x f" "head -n 5"))
+        (expect (list line t) :to-equal (list line (effects-p line nil))))
+      (check-property (:trials 50)
+          ((word (gen-shell-word :max-length 8)))
+        (let* ((path (format nil "f-~a" word))
+               (expected (list (list (quote nshell.feature.kb::reads) path))))
+          (and (effects-p (format nil "ls -la ~a" path) expected)
+               (effects-p (format nil "cat -n ~a" path) expected))))))
 
+  ;; Fixed operand and standard-input cases share the generated read-effect predicate.
   (it "reads operands as the spec row separates them and - as standard input"
-    (flet ((effects (line)
-             (nshell.feature.assistant:command-effects
-              (nshell.domain.parsing:parse-result-ast
-               (nshell.domain.parsing:parse-command-line line)))))
+    (flet ((effects-p (line expected)
+             (equal expected
+                    (nshell.feature.assistant:command-effects
+                     (nshell.domain.parsing:parse-result-ast
+                      (nshell.domain.parsing:parse-command-line line))))))
       ;; The value of a value flag is no operand.
-      (expect (effects "head -n 5 f") :to-equal '((nshell.feature.kb::reads "f")))
-      (expect (effects "tail -n5 -c 10 f g")
-              :to-equal '((nshell.feature.kb::reads "f") (nshell.feature.kb::reads "g")))
+      (expect t :to-be (effects-p "head -n 5 f" '((nshell.feature.kb::reads "f"))))
+      (expect t :to-be (effects-p "tail -n5 -c 10 f g"
+                                  '((nshell.feature.kb::reads "f") (nshell.feature.kb::reads "g"))))
       ;; - is standard input, not a path, only for the commands whose spec
       ;; row says so on every platform (cat, file), after -- too.  The
       ;; others read a file named - on some platform: ls everywhere, wc,
       ;; head, tail and stat on macOS.
-      (expect (effects "cat - f") :to-equal '((nshell.feature.kb::reads "f")))
+      (expect t :to-be (effects-p "cat - f" '((nshell.feature.kb::reads "f"))))
       (dolist (line '("cat -- -" "file -"))
-        (expect (list line (effects line)) :to-equal (list line nil)))
+        (expect (list line t) :to-equal (list line (effects-p line nil))))
       (dolist (line '("ls -" "ls -- -" "wc -" "wc -l -- -" "head -n 1 -- -"
                       "tail -- -" "stat -"))
-        (expect (list line (effects line))
-                :to-equal (list line '((nshell.feature.kb::reads "-")))))
+        (expect (list line t) :to-equal
+                (list line (effects-p line '((nshell.feature.kb::reads "-"))))))
       ;; An option the row does not describe may take a value, so no word
       ;; is known to be an operand: file -F takes a separator.
       (dolist (line '("cat -" "file -F : x" "cat -Z f" "ls -Z"))
-        (expect (list line (effects line)) :to-equal (list line nil))))))
+        (expect (list line t) :to-equal (list line (effects-p line nil))))
+      (check-property (:trials 50)
+        ((word (gen-shell-word :max-length 8))
+         (count (gen-in-range 1 99)))
+        (let* ((path (format nil "f-~a" word))
+               (expected (list (list 'nshell.feature.kb::reads path))))
+          (and (effects-p (format nil "head -n ~d ~a" count path) expected)
+               (effects-p (format nil "tail -c~d ~a" count path) expected)))))))
 
 (describe "knowledge-base user rules"
-  (it "caps a user block at confirm"
-    (let ((nshell.feature.kb:*user-classify-rulebase*
-            (nshell.feature.kb:make-user-classify-rulebase
-             '(((nshell.feature.kb::classify ?c :block "user/no-ls" "no ls here")
-                (nshell.feature.kb::command ?c "ls"))))))
-      (let ((result (%kb-classify-line "ls")))
-        (expect (nshell.feature.assistant:assistant-safety-result-classification result)
-                :to-be :confirm)
-        (expect (nshell.feature.assistant:assistant-safety-result-reasons result)
-                :to-equal '(("user/no-ls" . "no ls here"))))))
+  ;; The fixed regression and generated rules share the same cap and reason predicate.
+  (progn
+    ;; Retained: the property did not demonstrate detection in mutation comparison.
+    (it "caps a user block at confirm"
+      (let ((nshell.feature.kb:*user-classify-rulebase*
+              (nshell.feature.kb:make-user-classify-rulebase
+               '(((nshell.feature.kb::classify ?c :block "user/no-ls" "no ls here")
+                  (nshell.feature.kb::command ?c "ls"))))))
+        (let ((result (%kb-classify-line "ls")))
+          (expect (nshell.feature.assistant:assistant-safety-result-classification result)
+                  :to-be :confirm)
+          (expect (nshell.feature.assistant:assistant-safety-result-reasons result)
+                  :to-equal '(("user/no-ls" . "no ls here"))))))
+    (it "caps the fixed user block at confirm"
+      (flet ((caps-p (command line rule-name rule-text)
+               (let ((nshell.feature.kb:*user-classify-rulebase*
+                       (nshell.feature.kb:make-user-classify-rulebase
+                        (list (list (list (quote nshell.feature.kb::classify) (quote ?c)
+                                          :block rule-name rule-text)
+                                    (list (quote nshell.feature.kb::command) (quote ?c)
+                                          command))))))
+                 (let ((result (%kb-classify-line line)))
+                   (and (eq :confirm
+                            (nshell.feature.assistant:assistant-safety-result-classification result))
+                        (equal (list (cons rule-name rule-text)) (%kb-reasons result)))))))
+        (expect t :to-be (caps-p "ls" "ls" "user/no-ls" "no ls here"))
+        (check-property (:trials 50)
+            ((suffix (gen-shell-word :max-length 8))
+             (text (gen-shell-word :max-length 8))
+             (operand (gen-shell-word :max-length 8)))
+          (caps-p "cat" (format nil "cat -- ~a" operand)
+                  (format nil "user/pbt-~a" suffix) (format nil "no ~a here" text))))))
 
-  (it "cannot lower a built-in level"
+  ;; Retained: the %top-level-reasons mutation comparison killed 3 of 5 mutants
+  ;; in both oracles and left 1 surviving and 1 errored, so the fixed built-in
+  ;; levels stay pinned.
+  (it "preserves the fixed built-in levels under a user rule"
     (let ((nshell.feature.kb:*user-classify-rulebase*
             (nshell.feature.kb:make-user-classify-rulebase
-             '(((nshell.feature.kb::classify ?c :safe "user/allow" "allowed"))
-               ((nshell.feature.kb::known-command ?c))
-               ((nshell.feature.kb::read-only-command ?c))))))
+             (quote (((nshell.feature.kb::classify ?c :safe "user/allow" "allowed"))
+                     ((nshell.feature.kb::known-command ?c))
+                     ((nshell.feature.kb::read-only-command ?c)))))))
       (expect (nshell.feature.assistant:assistant-safety-result-classification
                (%kb-classify-line "rm -rf /"))
               :to-be :block)
@@ -191,8 +271,36 @@
                (%kb-classify-line "frobnicate"))
               :to-be :confirm)
       (expect (%kb-rule-names (%kb-classify-line "frobnicate"))
-              :to-equal '("classify/unknown-command"))))
+              :to-equal (quote ("classify/unknown-command")))))
 
+  ;; Property: a user :safe rule that matches every command cannot change
+  ;; the built-in level or drop a built-in reason for generated operands:
+  ;; generated safe commands stay safe, a generated unknown command stays
+  ;; confirm with classify/unknown-command, and rm -rf / stays block.
+  ;; Literal levels and rule names pin the same base levels.
+  (it "cannot lower a built-in level"
+    (check-property (:trials 50)
+        ((operand (gen-shell-word :max-length 8))
+         (unknown (gen-shell-word :max-length 8)))
+      (let ((nshell.feature.kb:*user-classify-rulebase*
+              (nshell.feature.kb:make-user-classify-rulebase
+               '(((nshell.feature.kb::classify ?c :safe "user/allow" "allowed"))
+                 ((nshell.feature.kb::command ?c ?name))))))
+        (and (eq :safe (%kb-level (format nil "ls -- ~a" operand)))
+             (eq :safe (%kb-level (format nil "cat -- ~a" operand)))
+             (let ((result (%kb-classify-line (format nil "zz-pbt-~a" unknown))))
+               (and (eq :confirm
+                        (nshell.feature.assistant:assistant-safety-result-classification
+                         result))
+                    (equal '("classify/unknown-command") (%kb-rule-names result))))
+             (let ((result (%kb-classify-line "rm -rf /")))
+               (and (eq :block
+                        (nshell.feature.assistant:assistant-safety-result-classification
+                         result))
+                    (equal '("classify/root-recursive-delete")
+                           (%kb-rule-names result))))))))
+
+  ;; Retained: the user-rule failure diagnostic is the exact kb/user-rules-error string.
   (it "turns a failing user rulebase into confirm"
     (let ((nshell.feature.kb:*user-classify-rulebase*
             (nshell.feature.kb:make-user-classify-rulebase
@@ -204,6 +312,7 @@
         (expect (%kb-rule-names result) :to-equal '("kb/user-rules-error"))))))
 
 (describe "knowledge-base evaluation budget"
+  ;; Retained: the inference-limit failure must report the exact kb/evaluation-limit diagnostic.
   (it "blocks when the built-in rules exceed the inference budget"
     (let ((nshell.feature.kb:*classify-max-inferences* 1))
       (let ((result (%kb-classify-line "ls")))
@@ -214,6 +323,7 @@
 (describe "knowledge-base diagnose/typo"
   ;; The proposal/02 E_COMMAND_NOT_FOUND example.  t/golden has no runner
   ;; until P1-7b, so the same input and fixes are fixed here.
+  ;; Retained: proposal/02 fixes the exact typo suggestion and diagnostic text.
   (it "proposes the proposal/02 fix for gti status"
     (expect (nshell.feature.kb:diagnose-typo
              :input "gti status" :status 127 :command-start 0 :command-end 3
@@ -221,6 +331,7 @@
             :to-equal '((:input "git status" :why "edit distance 1"
                          :rule "diagnose/typo"))))
 
+  ;; Retained: tie ordering and the exact "edit distance 2" diagnostic are fixed output text.
   (it "keeps only the nearest fixes and ignores far names and other statuses"
     (flet ((inputs (input end known)
              (mapcar (lambda (fix) (getf fix :input))
@@ -271,89 +382,110 @@ them, the (SUBJECT . RUNS-P) pairs the walk described, in order."
     context))
 
 (describe "knowledge-base effects follow the classifier's walk"
+  ;; Fixed substitution cases share the generated read and delete effect predicate.
   (it "collects the effects of the commands in substitutions"
-    (flet ((effects (line)
-             (nshell.feature.assistant:command-effects (%kb-read-line line))))
-      (expect (effects "echo $(rm victim)")
-              :to-equal '((nshell.feature.kb::deletes "victim")))
-      (expect (effects "echo $(cat fixture)")
-              :to-equal '((nshell.feature.kb::reads "fixture")))
-      (expect (effects "cat <(cat f) > out")
-              :to-equal '((nshell.feature.kb::reads "f")
-                          (nshell.feature.kb::writes "out")))
+    (flet ((effects-p (line expected)
+             (equal expected (nshell.feature.assistant:command-effects (%kb-read-line line)))))
+      (expect t :to-be (effects-p "echo $(rm victim)" '((nshell.feature.kb::deletes "victim"))))
+      (expect t :to-be (effects-p "echo $(cat fixture)" '((nshell.feature.kb::reads "fixture"))))
+      (expect t :to-be (effects-p "cat <(cat f) > out"
+                                  '((nshell.feature.kb::reads "f")
+                                    (nshell.feature.kb::writes "out"))))
       ;; The body of a quoted here-document is passed on as written; only
       ;; an unquoted one runs its substitutions.
-      (expect (effects (format nil "cat <<'EOF'~%$(cat fixture)~%EOF")) :to-equal nil)
-      (expect (effects (format nil "cat <<EOF~%$(cat fixture)~%EOF"))
-              :to-equal '((nshell.feature.kb::reads "fixture")))))
+      (expect t :to-be (effects-p (format nil "cat <<'EOF'~%$(cat fixture)~%EOF") nil))
+      (expect t :to-be (effects-p (format nil "cat <<EOF~%$(cat fixture)~%EOF")
+                                  '((nshell.feature.kb::reads "fixture"))))
+      (check-property (:trials 50)
+        ((word (gen-shell-word :max-length 8)))
+        (let ((path (format nil "f-~a" word)))
+          (and (effects-p (format nil "echo $(rm ~a)" path)
+                          (list (list 'nshell.feature.kb::deletes path)))
+               (effects-p (format nil "echo $(cat ~a)" path)
+                          (list (list 'nshell.feature.kb::reads path)))
+               (effects-p (format nil "cat <<'EOF'~%$(cat ~a)~%EOF" path) nil)
+               (effects-p (format nil "cat <<EOF~%$(cat ~a)~%EOF" path)
+                          (list (list 'nshell.feature.kb::reads path))))))))
 
+  ;; Fixed and generated paths share the existing and unexecuted alias predicates.
   (it "follows an alias of the context to the command it runs"
-    (let ((resolve (nshell.application:assistant-command-resolver (%kb-alias-context))))
-      (multiple-value-bind (effects result)
-          (nshell.feature.assistant:command-effects (%kb-read-line "del victim")
-                                                    :resolve resolve)
-        (expect effects :to-equal '((nshell.feature.kb::deletes "victim")))
-        (expect (%kb-rule-names result) :to-equal '("classify/delete")))
-      ;; An alias the same input defines has not run when the line is
-      ;; judged: neither the verdict nor the effects see its expansion.
-      (multiple-value-bind (effects result)
-          (nshell.feature.assistant:command-effects
-           (%kb-read-line "alias del2='rm -f'; del2 victim")
-           :resolve (nshell.application:assistant-command-resolver
-                     (make-test-shell-context)))
-        (expect effects :to-equal nil)
-        (expect (%kb-rule-names result) :to-equal '("classify/unknown-command")))))
+    (let ((resolve (nshell.application:assistant-command-resolver (%kb-alias-context)))
+          (new-resolve (nshell.application:assistant-command-resolver (make-test-shell-context))))
+      (flet ((alias-p (line resolver expected-effects expected-rules)
+               (multiple-value-bind (effects result)
+                   (nshell.feature.assistant:command-effects (%kb-read-line line) :resolve resolver)
+                 (and (equal effects expected-effects)
+                      (equal (%kb-rule-names result) expected-rules)))))
+        (expect t :to-be (alias-p "del victim" resolve
+                                  '((nshell.feature.kb::deletes "victim")) '("classify/delete")))
+        ;; An alias the same input defines has not run when the line is
+        ;; judged: neither the verdict nor the effects see its expansion.
+        (expect t :to-be (alias-p "alias del2='rm -f'; del2 victim" new-resolve
+                                  nil '("classify/unknown-command")))
+        (check-property (:trials 50)
+          ((word (gen-shell-word :max-length 8)))
+          (let ((path (format nil "target-~a" word)))
+            (and (alias-p (format nil "del ~a" path) resolve
+                          (list (list 'nshell.feature.kb::deletes path)) '("classify/delete"))
+                 (alias-p (format nil "alias del2='rm -f'; del2 ~a" path) new-resolve
+                          nil '("classify/unknown-command"))))))))
 
+  ;; Fixed corpus lines and generated operands share the classifier/effect walk comparison.
   (it "collects effects from exactly the subjects the classifier judges"
     (let ((context (%kb-alias-context)))
-      (dolist (line (list "echo $(rm victim)" "cat a | wc -l > out" "ls; rm -r build"
-                          "(| (git status --short) (wc -l))" "(rm -rf build)"
-                          "env FOO=1 rm x" "sh -c 'cat f'" "sudo rm x" "timeout 5 cat f"
-                          "del victim" "cat <(cat f)" "command -v ls" "foo rm -rf x"
-                          (format nil "cat <<'EOF'~%$(rm victim)~%EOF")
-                          (format nil "cat <<EOF~%$(rm victim)~%EOF")))
-        (let ((resolve (nshell.application:assistant-command-resolver context))
-              (input (%kb-read-line line)))
-          (multiple-value-bind (verdict judged)
-              (%kb-walk-subjects
-               (lambda () (nshell.feature.assistant:classify-ast input :resolve resolve)))
-            (multiple-value-bind (effects result walked)
-                (%kb-walk-subjects
-                 (lambda ()
-                   (nshell.feature.assistant:command-effects input :resolve resolve)))
-              ;; The effect walk is the classifier's walk ...
-              (expect (list line walked) :to-equal (list line judged))
-              (expect (list line
-                            (nshell.feature.assistant:assistant-safety-result-classification
-                             result)
-                            (nshell.feature.assistant:assistant-safety-result-reasons result))
-                      :to-equal
-                      (list line
-                            (nshell.feature.assistant:assistant-safety-result-classification
-                             verdict)
-                            (nshell.feature.assistant:assistant-safety-result-reasons verdict)))
-              ;; ... and the effects are those of the subjects it runs.
-              (expect (list line effects)
-                      :to-equal
-                      (list line
-                            (remove-duplicates
-                             (loop for (subject . runs-p) in judged
-                                   when runs-p
-                                     append (apply #'nshell.feature.kb:subject-effects
-                                                   subject))
-                             :test #'equal :from-end t)))))))))
+      (flet ((agrees-p (line)
+               (let ((resolve (nshell.application:assistant-command-resolver context))
+                     (input (%kb-read-line line)))
+                 (multiple-value-bind (verdict judged)
+                     (%kb-walk-subjects
+                      (lambda () (nshell.feature.assistant:classify-ast input :resolve resolve)))
+                   (multiple-value-bind (effects result walked)
+                       (%kb-walk-subjects
+                        (lambda () (nshell.feature.assistant:command-effects input :resolve resolve)))
+                     ;; The effect walk is the classifier's walk and includes only run subjects.
+                     (and (equal walked judged)
+                          (eq (nshell.feature.assistant:assistant-safety-result-classification result)
+                              (nshell.feature.assistant:assistant-safety-result-classification verdict))
+                          (equal (nshell.feature.assistant:assistant-safety-result-reasons result)
+                                 (nshell.feature.assistant:assistant-safety-result-reasons verdict))
+                          (equal effects
+                                 (remove-duplicates
+                                  (loop for (subject . runs-p) in judged
+                                        when runs-p
+                                          append (apply #'nshell.feature.kb:subject-effects subject))
+                                  :test #'equal :from-end t))))))))
+        (dolist (line (list "echo $(rm victim)" "cat a | wc -l > out" "ls; rm -r build"
+                            "(| (git status --short) (wc -l))" "(rm -rf build)"
+                            "env FOO=1 rm x" "sh -c 'cat f'" "sudo rm x" "timeout 5 cat f"
+                            "del victim" "cat <(cat f)" "command -v ls" "foo rm -rf x"
+                            (format nil "cat <<'EOF'~%$(rm victim)~%EOF")
+                            (format nil "cat <<EOF~%$(rm victim)~%EOF")))
+          (expect (list line t) :to-equal (list line (agrees-p line))))
+        (check-property (:trials 50)
+          ((word (gen-shell-variable-name)))
+          (let ((path (format nil "target-~a" word)))
+            (and (agrees-p (format nil "echo $(rm ~a)" path))
+                 (agrees-p (format nil "cat ~a | wc -l > out" path))
+                 (agrees-p (format nil "del ~a" path))))))))
 
+  ;; Fixed and generated operands share the non-executed subject effect predicate.
   (it "gives no effects to commands it judges but the line does not run"
     ;; The walk judges the command named in the operands as if it ran:
     ;; echo prints it, and what foo does with it is unknown.
-    (dolist (line '("echo rm x" "foo rm -rf x"))
-      (multiple-value-bind (effects result judged)
-          (%kb-walk-subjects
-           (lambda ()
-             (nshell.feature.assistant:command-effects
-              (%kb-read-line line)
-              :resolve (nshell.application:assistant-command-resolver
-                        (make-test-shell-context)))))
-        (declare (ignore result))
-        (expect (list line (notevery #'cdr judged)) :to-equal (list line t))
-        (expect (list line effects) :to-equal (list line nil))))))
+    (flet ((no-effects-p (line)
+             (multiple-value-bind (effects result judged)
+                 (%kb-walk-subjects
+                  (lambda ()
+                    (nshell.feature.assistant:command-effects
+                     (%kb-read-line line)
+                     :resolve (nshell.application:assistant-command-resolver
+                               (make-test-shell-context)))))
+               (declare (ignore result))
+               (and (notevery #'cdr judged) (null effects)))))
+      (dolist (line '("echo rm x" "foo rm -rf x"))
+        (expect (list line t) :to-equal (list line (no-effects-p line))))
+      (check-property (:trials 50)
+        ((word (gen-shell-word :max-length 8)))
+        (let ((path (format nil "target-~a" word)))
+          (and (no-effects-p (format nil "echo rm ~a" path))
+               (no-effects-p (format nil "foo rm -rf ~a" path))))))))

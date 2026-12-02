@@ -1,6 +1,7 @@
 (in-package #:nshell/test)
 
 (describe "e03-input-continuation"
+  ;; Retained: e03: cursor 12 inside "echo $(echo tail" plus the 8-space indent are the regression.
   (it "e03-enter-inserts-scanner-indentation-at-the-current-cursor"
       (let* ((source "echo $(echo tail")
              (cursor 12)
@@ -28,6 +29,7 @@
                   (nshell.presentation:input-state-buffer continued-state))
           (expect (+ cursor 1 indent) :to-equal
                   (nshell.presentation:input-state-cursor-pos continued-state)))))
+  ;; Retained: K04 fixes the incomplete-command then cancellation sequence.
   (it "K04-incomplete-parenthesis-enters-continuation-before-cancel"
     (cl-weave:expect-assertions 7)
     (let* ((source "(touch K04_SHOULD_NOT_EXIST")
@@ -59,6 +61,7 @@
             (expect 0 :to-equal
                     (nshell.presentation:input-state-cursor-pos cancelled-state))))))
 
+  ;; Retained: needs '>' in the buffer; gen-shell-word's alphabet has no operator characters.
   (it "e03-complete-and-invalid-enter-leave-buffer-for-execute-handler"
     (dolist (case '(("echo > out" :complete)
                     ("echo >" :invalid)))
@@ -81,6 +84,7 @@
             (expect cursor :to-equal
                     (nshell.presentation:input-state-cursor-pos next-state)))))))
 
+  ;; Retained: preferred column 4 drives the second up onto "abcdef"; down returns to 9/14.
   (it "e03-vertical-motion-keeps-a-preferred-visual-column-across-short-lines"
     (let ((state (input-state :buffer (format nil "abcdef~%xy~%abcdef") :cursor-pos 14)))
       (multiple-value-bind (short-line up-output)
@@ -108,6 +112,7 @@
               (expect 14 :to-equal
                       (nshell.presentation:input-state-cursor-pos last-line))))))))
 
+  ;; Retained: Tab is absent from gen-prompt-text's alphabet; only CJK wide chars are generated.
   (it "e03-vertical-motion-uses-terminal-cells-for-wide-graphemes-and-tabs"
     (multiple-value-bind (wide-target wide-output)
         (reduce-once (input-state :buffer (format nil "あx~%1") :cursor-pos 4) :up)
@@ -120,6 +125,7 @@
       (expect 3 :to-equal
               (nshell.presentation:input-state-cursor-pos tab-target))))
 
+  ;; Retained: :preferred-visual-column clears at both endpoints; gen-input-state resets it.
   (it "e03-vertical-motion-passes-history-at-multiline-endpoints"
     (let ((first-line (input-state :buffer (format nil "one~%two")
                                    :cursor-pos 1
@@ -148,6 +154,7 @@
         (expect 2 :to-equal
                 (nshell.presentation:input-state-cursor-pos same-state)))))
 
+  ;; Retained: :preferred-visual-column 5 clears after an edit and after :left; gen resets it.
   (it "e03-editing-resets-the-preferred-visual-column"
     (let ((state (input-state :buffer (format nil "one~%two") :cursor-pos 2 :preferred-visual-column 5)))
       (multiple-value-bind (edited-state output)
@@ -161,6 +168,7 @@
         (expect nil :to-equal
                 (nshell.presentation::input-state-preferred-visual-column moved-state)))))
 
+  ;; Retained: the ctrl-e property starts mid-line only; these pin single-line and last-line ends.
   (it "e03-ctrl-e-moves-to-the-physical-line-end-and-keeps-single-line-behavior"
     (multiple-value-bind (multiline-state multiline-output)
         (reduce-once (input-state :buffer (format nil "one~%two tail") :cursor-pos 5) :ctrl-e)
@@ -173,6 +181,7 @@
       (expect 3 :to-equal
               (nshell.presentation:input-state-cursor-pos single-line-state))))
 
+  ;; Retained: the exact spans ((8 9) (15 16)) and ((6 7) (17 18)) are a rendering literal.
   (it "e03-matching-delimiter-spans-follow-the-nested-shell-group-at-point"
     (let ((source "echo $( (echo X) )"))
       (let ((nshell.presentation::*input-state*
@@ -185,6 +194,7 @@
         (expect (list (list 6 7) (list 17 18))
                 :to-equal
                 (nshell.presentation::%active-matching-delimiter-spans)))))
+  ;; Retained: the "ESC[7m(...ESC[0m" reverse-video markers are exact rendering literals.
   (it "e03-matching-delimiters-use-the-stable-reverse-video-marker"
     (with-repl-test-state
       (let* ((source "echo $( (echo X) )")
@@ -203,3 +213,18 @@
         (expect output :to-contain open-marker)
         (expect output :to-contain close-marker))))
 )
+
+(describe "input-continuation-properties"
+  ;; Property: Ctrl-E moves to the end of the current physical line for varied lines.
+  (it "pbt-ctrl-e-stops-at-current-physical-line-end"
+    (check-property (:trials 50)
+        ((before (gen-shell-word :min-length 1 :max-length 12))
+         (current (gen-shell-word :min-length 1 :max-length 12))
+         (after (gen-shell-word :min-length 1 :max-length 12)))
+      (let* ((buffer (format nil "~a~%~a~%~a" before current after))
+             (state (input-state :buffer buffer :cursor-pos (1+ (length before)))))
+        (multiple-value-bind (result output) (reduce-once state :ctrl-e)
+          (and (eq output :redraw)
+               (string= buffer (nshell.presentation:input-state-buffer result))
+               (= (+ (length before) 1 (length current))
+                  (nshell.presentation:input-state-cursor-pos result))))))))

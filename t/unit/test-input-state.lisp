@@ -1,6 +1,7 @@
 (in-package #:nshell/test)
 
 (describe "key-event-value-tests"
+  ;; Retained: asserts make-key-event's :char default and :paste payload; a constructor contract.
   (it "constructs decoded events with defaults and structured payloads"
     (let ((default (nshell.domain.input:make-key-event :char))
           (character (nshell.domain.input:make-key-event :char #\x))
@@ -19,6 +20,7 @@
       (expect '(:text "pasted") :to-equal
               (nshell.domain.input:key-event-data event))))
 
+  ;; Retained: make-key-event must signal type-error for a non-character :char payload.
   (it "rejects non-character key payloads"
     (let ((invalid-value (read-from-string "\"x\"")))
       (expect (lambda ()
@@ -26,6 +28,7 @@
               :to-throw 'type-error))))
 
 (describe "input-state-tests"
+  ;; Retained: asserts define-input-state-constructor's expansion text; a macro contract, not input.
   (it "input-state-constructor-macro-expands-defaults-and-keywords"
     (let ((expansion
             (macroexpand-1
@@ -39,6 +42,7 @@
               '(nshell.presentation::%make-input-state
                 :alpha alpha :beta beta))))
 
+  ;; Retained: pins 24 make-input-state fields and their accessors; gen-input-state sets four.
   (it "input-state-constructor-preserves-the-complete-data-record"
     (let ((expander (lambda (text) (concatenate 'string text "!")))
           (values '((:buffer . "line")
@@ -88,6 +92,7 @@
         (expect "" :to-equal (nshell.presentation:input-state-search-query defaults))
         (expect 0 :to-equal (nshell.presentation:input-state-search-index defaults)))))
 
+  ;; Retained: %make-input-state is the private raw constructor; asserts it and its defaults.
   (it "input-state-raw-constructor-is-internal-boundary"
     (let ((state (nshell.presentation:make-input-state :buffer "abc" :cursor-pos 2)))
       (expect (nshell.presentation:input-state-p state) :to-be-truthy)
@@ -96,18 +101,24 @@
       (expect :insert :to-be (nshell.presentation:input-state-mode state))
       (expect (fboundp 'nshell.presentation::%make-input-state) :to-be-truthy)))
 
-  (it "input-state-normalization-clamps-cursor-to-buffer"
-    (dolist (case '(("abc" . -1) ("abc" . 99) ("" . 4)))
-      (let* ((buffer (car case))
-             (cursor (cdr case))
-             (state (nshell.presentation:make-input-state
-                     :buffer buffer :cursor-pos cursor))
-             (normalized (nshell.presentation::normalize-input-state state)))
-        (expect buffer :to-equal
-                (nshell.presentation:input-state-buffer normalized))
-        (expect (max 0 (min cursor (length buffer))) :to-equal
-                (nshell.presentation:input-state-cursor-pos normalized)))))
+  ;; Property: Normalization maps positions outside either edge to that edge.
+  (it "pbt-input-state-normalization-clamps-cursor-to-buffer"
+    (flet ((check-normalization (buffer cursor)
+             (let ((normalized (nshell.presentation::normalize-input-state
+                                (nshell.presentation:make-input-state
+                                 :buffer buffer :cursor-pos cursor))))
+               (and (string= buffer (nshell.presentation:input-state-buffer normalized))
+                    (= (max 0 (min cursor (length buffer)))
+                       (nshell.presentation:input-state-cursor-pos normalized))))))
+      (dolist (case (quote (("abc" . -1) ("abc" . 99) ("" . 4))))
+        (expect (check-normalization (car case) (cdr case)) :to-be-truthy))
+      (check-property (:trials 50)
+          ((buffer (gen-prompt-text :max-length 32))
+           (distance (gen-in-range 1 32)))
+        (and (check-normalization buffer (- distance))
+             (check-normalization buffer (+ (length buffer) distance))))))
 
+  ;; Retained: asserts 16 removed copy symbols stay absent and 11 helpers present; an API boundary.
   (it "input-state-copy-groups-resolve-overrides-into-initargs"
     "The copy machinery is exactly override helpers plus per-group initarg
 builders: it resolves each (SUPPLIED-P VALUE) override against the current state
@@ -150,6 +161,7 @@ and returns MAKE-INPUT-STATE plists directly, with no intermediate value record.
                               "INPUT-STATE-COPY-ANCHOR-OVERRIDE-RESOLVE"))
         (expect (present-p present-name) :to-be-truthy))))
 
+  ;; Retained: pins :current/:clear/:value sentinels and an :acceptp function, neither generated.
   (it "input-state-copy-override-values-resolve-copy-decisions"
     (let ((current (nshell.presentation::input-state-copy-override-for nil "ignored"))
           (clear (nshell.presentation::input-state-copy-override-for t :clear))
@@ -199,6 +211,7 @@ and returns MAKE-INPUT-STATE plists directly, with no intermediate value record.
                            nil
                            "abc"))))
 
+  ;; Retained: pins 24 overridable fields in one copy; gen-input-state sets only four.
   (it "input-state-copy-with-assembles-all-overridable-fields"
     "Every overridable field handed to COPY-INPUT-STATE-WITH flows through to the
 rebuilt state, so the completion, transient, and session groups each assemble.
@@ -257,6 +270,20 @@ rebuilt state, so the completion, transient, and session groups each assemble.
       (expect '(:undo) :to-equal (nshell.presentation::input-state-undo-stack copy))
       (expect '(:redo) :to-equal (nshell.presentation::input-state-redo-stack copy))))
 
+  ;; Property: Copying preserves the buffer while clearing only the suggestion.
+  (it "pbt-input-state-copy-clears-suggestion"
+    (check-property (:trials 50)
+        ((buffer (gen-prompt-text :max-length 16))
+         (suggestion (gen-prompt-text :min-length 1 :max-length 16)))
+      (let* ((cursor (length buffer))
+             (state (input-state :buffer buffer :cursor-pos cursor :suggestion suggestion))
+             (copy (nshell.presentation::copy-input-state-with state :suggestion :clear)))
+        (and (string= buffer (nshell.presentation:input-state-buffer copy))
+             (= cursor (nshell.presentation:input-state-cursor-pos copy))
+             (null (nshell.presentation:input-state-suggestion copy))
+             (string= suggestion (nshell.presentation:input-state-suggestion state))))))
+
+  ;; Retained: pins nine :clear overrides and preserved values together; gen never sends :clear.
   (it "input-state-copy-with-preserves-and-clears-optional-fields"
     (let ((state (input-state
                   :buffer "abc"
@@ -318,6 +345,7 @@ rebuilt state, so the completion, transient, and session groups each assemble.
                         :search-original-cursor nil
                         :search-index 9))))
 
+  ;; Retained: :completion-index -1 clears base-buffer/base-cursor; gen-input-state resets them.
   (it "input-state-copy-with-resets-completion-state"
     (let* ((expander (lambda (text) text))
            (state (input-state
@@ -340,6 +368,7 @@ rebuilt state, so the completion, transient, and session groups each assemble.
       (expect expander :to-be
               (nshell.presentation::input-state-abbreviation-expander copy))))
 
+  ;; Retained: mistyped overrides fall back to the old value; gen-input-state never mistypes a slot.
   (it "input-state-copy-with-rejects-invalid-typed-overrides"
     (let* ((expander (lambda (text) text))
            (state (input-state
@@ -365,6 +394,7 @@ rebuilt state, so the completion, transient, and session groups each assemble.
       (expect expander :to-be
               (nshell.presentation::input-state-abbreviation-expander copy))))
 
+  ;; Retained: input-edit-snapshot is private, not a list, read by %-accessors; an API boundary.
   (it "input-edit-snapshot-is-private-value"
     (let* ((state (nshell.presentation:make-input-state :buffer "abc"
                                                         :cursor-pos 2))
@@ -374,6 +404,7 @@ rebuilt state, so the completion, transient, and session groups each assemble.
       (expect "abc" :to-equal (nshell.presentation::%input-edit-snapshot-buffer snapshot))
       (expect 2 :to-equal (nshell.presentation::%input-edit-snapshot-cursor-pos snapshot))))
 
+  ;; Retained: %undo-stack-step is a private struct, not a list; asserts its stack push contract.
   (it "input-undo-stack-step-is-private-value"
     (let* ((base (nshell.presentation:make-input-state :buffer "ab"
                                                        :cursor-pos 2))
@@ -414,6 +445,7 @@ rebuilt state, so the completion, transient, and session groups each assemble.
       (expect (nshell.presentation::%undo-stack-step-redo-stack redo-step) :to-be-null)
       (expect (fboundp 'nshell.presentation::make-undo-stack-step) :to-be-falsy)))
 
+  ;; Retained: %undo-recording-transition/-step are private structs; asserts two stack pushes.
   (it "input-undo-recording-step-is-private-value"
     (let* ((old-state (nshell.presentation:make-input-state :buffer "ab"
                                                             :cursor-pos 2))
@@ -467,6 +499,7 @@ rebuilt state, so the completion, transient, and session groups each assemble.
       (expect ignored :to-be-null)
       (expect (fboundp 'nshell.presentation::make-undo-recording-transition) :to-be-falsy)
       (expect (fboundp 'nshell.presentation::make-undo-recording-step) :to-be-falsy)))
+  ;; Retained: pins make-input-state's literal defaults (:insert, -1, "") and a fresh copy.
   (it "input-state-defaults-are-stable"
     "Calling the public constructor and copy operation without overrides supplies a usable empty editing state."
     (let* ((state (nshell.presentation:make-input-state))

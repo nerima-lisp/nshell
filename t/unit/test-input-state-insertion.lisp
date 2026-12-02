@@ -1,6 +1,7 @@
 (in-package #:nshell/test)
 
 (describe "input-state-tests"
+  ;; Retained: insert-char-at-cursor's empty-buffer contract: "a" at cursor 1 and :suggest-update.
   (it "input-state-inserting-char-updates-buffer"
     (with-expected-input-state-reduction (new-state output)
         (input-state)
@@ -8,6 +9,7 @@
         :suggest-update
         (:buffer "a" :cursor-pos 1)))
 
+  ;; Retained: direct domain key-event reducer example lacks a demonstrated replacement mutation.
   (it "input-state-reducer-accepts-domain-key-events-directly"
     (let ((event (nshell.domain.input:make-key-event :char #\x)))
       (with-expected-input-state-reduction (new-state output)
@@ -16,6 +18,46 @@
           :suggest-update
           (:buffer "x" :cursor-pos 1))))
 
+  ;; Property: A generated character key-event inserts its char and clears the completion session.
+  (it "pbt-input-state-char-event-inserts-at-cursor"
+    (check-property (:trials 50)
+        ((state (gen-input-state))
+         (completion-index (gen-in-range 0 3))
+         (completion-base-buffer (gen-prompt-text :max-length 8))
+         (completion-base-cursor (gen-in-range 0 8))
+         (candidates (gen-shell-word-list :min-words 1 :max-words 2))
+         (suggestion (gen-prompt-text :min-length 1 :max-length 8))
+         (event (gen-key-event :char-probability 1.0)))
+      (flet ((with-completion-session (base)
+               (input-state :buffer (nshell.presentation:input-state-buffer base)
+                            :cursor-pos (nshell.presentation:input-state-cursor-pos base)
+                            :completion-index completion-index
+                            :completion-base-buffer completion-base-buffer
+                            :completion-base-cursor completion-base-cursor
+                            :last-candidates candidates
+                            :suggestion suggestion)))
+        (let* ((state (with-completion-session state))
+               (ch (nshell.domain.input:key-event-char event))
+               (buffer (nshell.presentation:input-state-buffer state))
+               (cursor (nshell.presentation:input-state-cursor-pos state))
+               (expected (concatenate 'string
+                                      (subseq buffer 0 cursor)
+                                      (string ch)
+                                      (subseq buffer cursor))))
+          (multiple-value-bind (next output)
+              (nshell.presentation:reduce-input-state state event)
+            (and (eq :suggest-update output)
+                 (string= expected (nshell.presentation:input-state-buffer next))
+                 (= (1+ cursor)
+                    (nshell.presentation:input-state-cursor-pos next))
+                 (eq :insert (nshell.presentation:input-state-mode next))
+                 (null (nshell.presentation:input-state-suggestion next))
+                 (= -1 (nshell.presentation:input-state-completion-index next))
+                 (null (nshell.presentation:input-state-completion-base-buffer next))
+                 (null (nshell.presentation:input-state-completion-base-cursor next))
+                 (null (nshell.presentation:input-state-last-candidates next))))))))
+
+  ;; Retained: make-key-event public and %make-key-event/copy-key-event absent; API boundary.
   (it "key-event-constructor-exposes-the-value-contract"
     (let ((event (nshell.domain.input:make-key-event :char #\x)))
       (expect (nshell.domain.input:key-event-p event) :to-be-truthy)
@@ -25,6 +67,7 @@
       (expect (fboundp 'nshell.domain.input::%make-key-event) :to-be-falsy)
       (expect (fboundp 'nshell.domain.input::copy-key-event) :to-be-falsy)))
 
+  ;; Retained: pins make-key-event's nil defaults for char, number and data; a constructor contract.
   (it "key-event-constructor-applies-data-defaults"
     (let ((event (nshell.domain.input:make-key-event :char nil)))
       (expect :char :to-be (nshell.domain.input:key-event-type event))
@@ -32,6 +75,7 @@
       (expect nil :to-be (nshell.domain.input:key-event-number event))
       (expect nil :to-be (nshell.domain.input:key-event-data event))))
 
+  ;; Retained: pins make-key-event's type contract: bad char and number arguments signal type-error.
   (it "key-event-constructor-validates-optional-value-types"
     (expect (lambda ()
               (let ((bad-value (read-from-string "\"x\"")))
@@ -42,6 +86,7 @@
                 (funcall #'nshell.domain.input:make-key-event :paste nil bad-value)))
             :to-throw 'type-error))
 
+  ;; Retained: pins key-event-data round-trips a list through make-key-event; an accessor contract.
   (it "key-event-preserves-structured-payload"
     (let ((event (nshell.domain.input:make-key-event
                   :paste nil 7 '(:text "pasted"))))
@@ -51,6 +96,7 @@
               :to-equal
               (nshell.domain.input:key-event-data event))))
 
+  ;; Retained: wide-character insertion at cursor 1 of "xy": "xあy" at cursor 2, :suggest-update.
   (it "input-state-inserting-unicode-char-updates-buffer"
     (let ((state (input-state :buffer "xy" :cursor-pos 1))
           (ch (char "あ" 0)))
@@ -60,16 +106,19 @@
           :suggest-update
           (:buffer "xあy" :cursor-pos 2))))
 
+  ;; Retained: buffer-splice-result/-cursor-pos on a fixed %buffer-splice; an accessor contract.
   (it "input-state-buffer-splice-projects-insertion-result-and-cursor"
     (let ((splice (nshell.presentation::make-buffer-splice 5 5 "hello ")))
       (expect "echo hello done" :to-equal (nshell.presentation::buffer-splice-result splice "echo done"))
       (expect 11 :to-equal (nshell.presentation::buffer-splice-cursor-pos splice))))
 
+  ;; Retained: buffer-splice-result and -cursor-pos for a deleting splice; an accessor contract.
   (it "input-state-buffer-splice-projects-deletion-result-and-cursor"
     (let ((splice (nshell.presentation::make-buffer-splice 4 8)))
       (expect "git main" :to-equal (nshell.presentation::buffer-splice-result splice "git old main"))
       (expect 4 :to-equal (nshell.presentation::buffer-splice-cursor-pos splice))))
 
+  ;; Retained: pins make-input-state round-trip and nil kill-ring default; a constructor contract.
   (it "input-state-constructor-retains-data-fields-and-defaults"
     (let ((state (input-state :buffer "echo"
                               :cursor-pos 2
@@ -84,20 +133,21 @@
                               :search-index 1
                               :undo-stack '(:before)
                               :redo-stack '(:after))))
-      (expect "echo" :to-be (nshell.presentation:input-state-buffer state))
+      (expect "echo" :to-equal (nshell.presentation:input-state-buffer state))
       (expect 2 :to-be (nshell.presentation:input-state-cursor-pos state))
       (expect 1 :to-be (nshell.presentation:input-state-completion-index state))
-      (expect "ec" :to-be (nshell.presentation:input-state-completion-base-buffer state))
+      (expect "ec" :to-equal (nshell.presentation:input-state-completion-base-buffer state))
       (expect 2 :to-be (nshell.presentation:input-state-completion-base-cursor state))
       (expect '("echo") :to-equal (nshell.presentation:input-state-last-candidates state))
       (expect :vi-c :to-be (nshell.presentation:input-state-mode state))
       (expect 3 :to-be (nshell.presentation::input-state-vi-count state))
-      (expect "ec" :to-be (nshell.presentation:input-state-search-query state))
+      (expect "ec" :to-equal (nshell.presentation:input-state-search-query state))
       (expect 1 :to-be (nshell.presentation:input-state-search-index state))
       (expect '(:before) :to-equal (nshell.presentation::input-state-undo-stack state))
       (expect '(:after) :to-equal (nshell.presentation::input-state-redo-stack state))
       (expect nil :to-be (nshell.presentation:input-state-kill-ring state))))
 
+  ;; Retained: pins the +max-input-buffer-size+ cap and private plan constructors; an API boundary.
   (it "input-state-buffer-insertion-projects-capped-result-and-cursor"
     (let* ((buffer "echo  done")
            (insertion (nshell.presentation::buffer-insertion-at-cursor
@@ -131,6 +181,7 @@
       (expect limit :to-equal (nshell.presentation::buffer-insertion-cursor-pos
                     insertion))))
 
+  ;; Retained: +max-input-buffer-size+ buffer and non-string text; gen-input-state caps at 24 chars.
   (it "input-state-buffer-insertion-rejects-non-insertions"
     (let ((buffer (make-string nshell.presentation::+max-input-buffer-size+ :initial-element #\x)))
       (expect (nshell.presentation::buffer-insertion-at-cursor
@@ -140,6 +191,7 @@
       (expect (nshell.presentation::buffer-insertion-at-cursor
                  buffer nshell.presentation::+max-input-buffer-size+ "x") :to-be-null)))
 
+  ;; Retained: private buffer-deletion request/plan constructors and projections; an API boundary.
   (it "input-state-buffer-deletion-projects-result-and-cursor"
     (let* ((buffer "abcd")
            (before-request
@@ -192,6 +244,7 @@
       (expect "acd" :to-equal (nshell.presentation::buffer-deletion-result at buffer))
       (expect 1 :to-equal (nshell.presentation::buffer-deletion-cursor-pos at))))
 
+  ;; Retained: no shared generator makes deletion requests; the empty-range guard needs fixed ones.
   (it "input-state-buffer-deletion-rejects-empty-ranges"
     (expect (nshell.presentation::buffer-deletion-for-request
                (nshell.presentation::buffer-deletion-request-before-cursor 0)
@@ -203,6 +256,7 @@
                (nshell.presentation::buffer-deletion-request-at-cursor 3)
                "abc") :to-be-null))
 
+  ;; Retained: cursor 99 and ZWJ family grapheme; gen-input-state has no ZWJ, keeps cursor in range.
   (it "input-state-cursor-move-edit-projects-position-through-commit"
     (let* ((state (input-state :buffer "abcdef"
                                :cursor-pos 3
@@ -268,6 +322,7 @@
                       :cursor-pos (+ 1 (length family))
                       :suggestion nil)))
 
+  ;; Retained: search mode, visual anchor and completion fields; gen-input-state defaults all three.
   (it "input-state-buffer-clear-edit-resets-editing-session"
     (let* ((state (completion-session-state
                    :buffer "abcdef"
@@ -318,6 +373,7 @@
       (expect (nshell.presentation::input-state-vi-count committed) :to-be-null)
       (is-search-session-cleared committed)))
 
+  ;; Retained: abbreviation-expander plus completion session; gen-input-state defaults both.
   (it "input-state-space-expands-abbreviation-before-cursor"
     (let ((state (completion-session-state
                   :buffer "gco"
@@ -337,6 +393,7 @@
                                                 :buffer "git checkout "
                                                 :cursor-pos 13))))
 
+  ;; Retained: quoted token plus expander; gen-shell-word has no quotes and the field is nil.
   (it "input-state-space-keeps-quoted-abbreviation-literal"
     (let ((state (input-state
                   :buffer "echo \"gco\""
@@ -351,6 +408,7 @@
           :suggest-update
           (:buffer "echo \"gco\" " :cursor-pos 11))))
 
+  ;; Retained: operator boundary plus abbreviation-expander; gen-input-state leaves expander nil.
   (it "input-state-operator-expands-abbreviation-before-cursor"
     (let ((state (input-state
                   :buffer "gco"
@@ -365,6 +423,7 @@
           :suggest-update
           (:buffer "git checkout|" :cursor-pos 13))))
 
+  ;; Retained: | inside the buffer plus abbreviation-expander; gen-prompt-text cannot emit |.
   (it "input-state-abbreviation-expansion-treats-operators-as-token-boundaries"
     (let ((state (input-state
                   :buffer "echo|ec"
@@ -379,20 +438,8 @@
           :suggest-update
           (:buffer "echo|echo " :cursor-pos 10))))
 
-  (it "input-state-abbreviation-expansion-targets-current-token-only"
-    (let ((state (input-state
-                  :buffer "echo gco tail"
-                  :cursor-pos 8
-                  :abbreviation-expander
-                  (lambda (token)
-                    (when (string= token "gco")
-                      "git checkout")))))
-      (with-expected-input-state-reduction (new-state output)
-          state
-          (reduce-once state :char #\Space)
-          :suggest-update
-          (:buffer "echo git checkout  tail" :cursor-pos 18))))
 
+  ;; Retained: backslash-escaped space plus abbreviation-expander; gen-prompt-text has no backslash.
   (it "input-state-abbreviation-expansion-respects-escaped-space-token"
     (let ((state (input-state
                   :buffer "echo foo\\ gco"
@@ -407,34 +454,31 @@
           :suggest-update
           (:buffer "echo foo\\ gco " :cursor-pos 14))))
 
+  ;; Property: generated tokens test expansion of the current token only.
   (it "pbt-input-state-space-expands-current-abbreviation-token-only"
-    (check-property (:trials 50)
-        ((token (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word)
-         (tail (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word))
-      (let* ((prefix "echo ")
-             (suffix (concatenate 'string " --" tail))
-             (expansion (concatenate 'string "expanded-" token))
-             (buffer (concatenate 'string prefix token suffix))
-             (cursor (+ (length prefix) (length token)))
-              (state (completion-session-state
-                      :buffer buffer
-                      :cursor-pos cursor
-                      :completion-index 2
-                     :suggestion " ignored"
-                     :abbreviation-expander
-                     (lambda (candidate)
-                       (when (string= candidate token)
-                         expansion)))))
-         (with-expected-input-state-reduction (new-state output)
-             state
-             (reduce-once state :char #\Space)
-             :suggest-update
-             (:buffer (concatenate 'string prefix expansion " " suffix)
-              :cursor-pos (+ (length prefix) (length expansion) 1))
-           (progn
-             (is-completion-session-cleared new-state)
-             t)))))
+    (flet ((check-expansion (token suffix expansion)
+             (let* ((prefix "echo ")
+                    (buffer (concatenate (quote string) prefix token suffix))
+                    (cursor (+ (length prefix) (length token)))
+                    (state (completion-session-state
+                            :buffer buffer :cursor-pos cursor :completion-index 2
+                            :suggestion " ignored"
+                            :abbreviation-expander
+                            (lambda (candidate)
+                              (when (string= candidate token) expansion)))))
+               (with-expected-input-state-reduction (new-state output)
+                   state (reduce-once state :char #\Space) :suggest-update
+                   (:buffer (concatenate (quote string) prefix expansion " " suffix)
+                    :cursor-pos (+ (length prefix) (length expansion) 1))
+                 (progn (is-completion-session-cleared new-state) t)))))
+      (expect (check-expansion "gco" " tail" "git checkout") :to-be-truthy)
+      (check-property (:trials 50)
+          ((token (gen-shell-word :min-length 1 :max-length 8))
+           (tail (gen-shell-word :min-length 1 :max-length 8)))
+        (check-expansion token (concatenate (quote string) " --" tail)
+                         (concatenate (quote string) "expanded-" token)))))
 
+  ;; Retained: multiline paste + mid-buffer suggestion/index; generated paste has no newline.
   (it "input-state-paste-inserts-text-at-cursor"
     (let ((state (completion-session-state
                   :buffer "echo  done"
@@ -453,6 +497,7 @@
                                                 :buffer (format nil "echo hello~%world done")
                                                 :cursor-pos 16))))
 
+  ;; Retained: CR and CRLF in one paste; gen-key-sequence paste text has no control characters.
   (it "input-state-paste-normalizes-crlf-and-cr-newlines"
     (let* ((paste-text (format nil "git status~C~Cpwd~Cls"
                                #\Return #\Newline #\Return))
@@ -465,6 +510,7 @@
           (:buffer (format nil "echo git status~%pwd~%ls done")
            :cursor-pos 22))))
 
+  ;; Retained: expander + paste + undo pin that a paste skips expansion and undoes in one step.
   (it "input-state-paste-does-not-expand-abbreviation-and-undoes-once"
     (let ((state (input-state
                   :buffer "echo "
@@ -483,6 +529,7 @@
           (is-input-state undone :buffer "echo " :cursor-pos 5)
           (expect :suggest-update :to-be undo-output)))))
 
+  ;; Retained: nil, non-string and trailing-CRLF inputs; gen-prompt-text yields only plain strings.
   (it "normalize-paste-text-normalizes-line-endings"
     (let ((text (format nil "a~C~Cb~Cc~C"
                         #\Return #\Newline #\Return #\Newline)))
@@ -490,14 +537,13 @@
       (expect (nshell.presentation::normalize-paste-text nil) :to-be-null)
       (expect (nshell.presentation::normalize-paste-text :not-a-string) :to-be-null)))
 
+  ;; Property: generated paste text checks each line-ending form at the cursor.
   (it "pbt-input-state-paste-normalizes-newlines-at-cursor"
     (check-property (:trials 50)
-        ((prefix (gen-prompt-text :max-length 16) #'shrink-prompt-text)
-         (suffix (gen-prompt-text :max-length 16) #'shrink-prompt-text)
-         (left (gen-shell-word :min-length 1 :max-length 8)
-               #'shrink-shell-word)
-         (right (gen-shell-word :min-length 1 :max-length 8)
-                #'shrink-shell-word)
+        ((prefix (gen-prompt-text :max-length 16))
+         (suffix (gen-prompt-text :max-length 16))
+         (left (gen-shell-word :min-length 1 :max-length 8))
+         (right (gen-shell-word :min-length 1 :max-length 8))
          (separator-seed (gen-in-range 0 2) nil))
       (let* ((separator (case separator-seed
                           (0 (format nil "~C~C" #\Return #\Newline))
@@ -520,6 +566,7 @@
                (= (+ (length prefix) (length normalized-paste))
                   (nshell.presentation:input-state-cursor-pos new-state)))))))
 
+  ;; Retained: size-limit buffer and a :bracketed paste; gen-input-state caps buffers at 24.
   (it "input-state-paste-is-capped-at-buffer-limit"
     (let* ((limit nshell.presentation::+max-input-buffer-size+)
            (buffer (make-string (- limit 2) :initial-element #\x))
@@ -534,6 +581,7 @@
           (:buffer (concatenate 'string buffer "ab")
            :cursor-pos limit)
         (expect limit :to-equal (length (nshell.presentation:input-state-buffer new-state))))))
+  ;; Retained: a registered %-marker function abbreviation; no generator supplies *abbreviations*.
   (it "input-state-function-abbreviation-expands-and-sets-cursor"
     (let ((nshell.presentation::*abbreviations* (make-hash-table :test #'equal))
           (nshell.presentation::*repl-abbreviation-function-invoker*
@@ -555,16 +603,19 @@
             :suggest-update
             (:buffer "echo  tail" :cursor-pos 6))))))
 (describe "alt-enter-input-tests"
+  ;; Retained: the exact terminal byte sequence is part of the key protocol.
   (it "decodes-esc-carriage-return-as-alt-enter"
     (let ((event (single-key-event-from-string
                   (format nil "~c~c" (code-char 27) (code-char 13)))))
       (expect :alt-enter :to-be
               (nshell.infrastructure.terminal:key-event-type event))))
+  ;; Retained: the exact terminal byte sequence is part of the key protocol.
   (it "decodes-esc-line-feed-as-alt-enter"
     (let ((event (single-key-event-from-string
                   (format nil "~c~c" (code-char 27) (code-char 10)))))
       (expect :alt-enter :to-be
               (nshell.infrastructure.terminal:key-event-type event))))
+  ;; Retained: process-output-event stubs show execution-count 0; generators drive only the reducer.
   (it "alt-enter-inserts-newline-at-cursor-without-executing"
     (with-repl-test-state
       (setf nshell.presentation::*input-state*

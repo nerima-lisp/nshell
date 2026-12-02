@@ -1,6 +1,7 @@
 (in-package #:nshell/test)
 
 (describe "input-state-tests"
+  ;; Retained: fboundp pins %make-kill-edit-plan and kill-edit-start privacy; API boundary.
   (it "input-state-kill-edit-projects-buffer-and-killed-text"
     (let* ((plan (nshell.presentation::%make-kill-edit-plan 5 10 5))
            (edit (nshell.presentation::%make-kill-edit plan))
@@ -22,11 +23,13 @@
       (expect "hello" :to-equal (nshell.presentation::kill-edit-killed-text edit buffer))
       (expect "echo  world" :to-equal (nshell.presentation::kill-edit-buffer edit buffer))))
 
+  ;; Retained: pins the literal 3/3 zero-width plan for kill-edit-empty-p; an accessor contract.
   (it "input-state-kill-edit-detects-empty-range"
     (expect (nshell.presentation::kill-edit-empty-p
          (nshell.presentation::%make-kill-edit
           (nshell.presentation::%make-kill-edit-plan 3 3 3))) :to-be-truthy))
 
+  ;; Retained: empty kill ring returns nil and %make-kill-ring-selection stays private.
   (it "input-state-kill-ring-selection-projects-entry-boundary"
     (let* ((state (input-state :kill-ring '("one" "two")))
            (selection (nshell.presentation::kill-ring-first-selection state))
@@ -48,6 +51,7 @@
                 (input-state :kill-ring nil)) :to-be-falsy)
       (expect (nshell.presentation::kill-ring-selection-at nil 0) :to-be-falsy)))
 
+  ;; Retained: gen-input-state sets :completion-index -1; the suggestion pins yank clearing.
   (it "input-state-yank-edit-commits-insertion-and-yank-metadata"
     (let* ((state (completion-session-state
                    :buffer "echo "
@@ -83,6 +87,7 @@
         (expect 0 :to-equal (nshell.presentation::input-state-last-yank-index new-state))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: gen-input-state sets :completion-index -1; the suggestion pins kill clearing.
   (it "input-state-ctrl-w-kills-previous-word-into-kill-ring"
     (let ((state (completion-session-state
                   :buffer "git checkout main"
@@ -97,6 +102,7 @@
          :kill-ring '("main"))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: fixes kill ring "foo   " and buffer "echo "; needs a whitespace-word oracle.
   (it "input-state-ctrl-w-preserves-trailing-whitespace-in-kill-ring"
     (let ((state (input-state
                   :buffer "echo foo   "
@@ -109,6 +115,7 @@
          :kill-ring '("foo   "))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: gen-input-state sets :completion-index -1; suggestion pins alt-backspace clearing.
   (it "input-state-alt-backspace-kills-previous-word"
     (let ((state (completion-session-state
                   :buffer "git checkout main"
@@ -123,6 +130,7 @@
          :kill-ring '("main"))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: fixes "echo one|two"; needs an independent operator-boundary oracle.
   (it "input-state-alt-backspace-treats-shell-operators-as-word-boundaries"
     (let ((state (input-state
                   :buffer "echo one|two"
@@ -135,6 +143,7 @@
          :kill-ring '("two"))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: ^W on "echo my\\ file.txt tail" keeps the escaped space; input is fixed.
   (it "input-state-ctrl-w-treats-escaped-space-as-token-content"
     (let ((state (input-state
                   :buffer "echo my\\ file.txt tail"
@@ -147,6 +156,7 @@
          :kill-ring '("my\\ file.txt "))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: alt-backspace on "echo \"hello world\" tail" keeps the quoted space.
   (it "input-state-alt-backspace-treats-quoted-space-as-token-content"
     (let ((state (input-state
                   :buffer "echo \"hello world\" tail"
@@ -159,6 +169,7 @@
          :kill-ring '("\"hello world\" "))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: completion-index plus leading-space and mid-word cases; gen-input-state resets it.
   (it "input-state-alt-d-kills-next-word"
     (let ((state (completion-session-state
                   :buffer "echo   hello world"
@@ -183,6 +194,7 @@
          :kill-ring '("llo"))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: alt-d on "echo one|two" at 8 pins the "|two" operator kill; input fixed.
   (it "input-state-alt-d-includes-shell-operator-before-next-word"
     (let ((state (input-state
                   :buffer "echo one|two"
@@ -195,6 +207,7 @@
          :kill-ring '("|two"))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: alt-d on "echo my\\ file.txt tail" at 4 pins the escaped-token kill; fixed input.
   (it "input-state-alt-d-treats-escaped-space-as-token-content"
     (let ((state (input-state
                   :buffer "echo my\\ file.txt tail"
@@ -207,6 +220,7 @@
          :kill-ring '(" my\\ file.txt"))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: alt-d on "echo \"hello world\" tail" at 4 keeps the quoted token; fixed input.
   (it "input-state-alt-d-treats-quoted-space-as-token-content"
     (let ((state (input-state
                   :buffer "echo \"hello world\" tail"
@@ -219,6 +233,7 @@
          :kill-ring '(" \"hello world\""))
         (expect :suggest-update :to-be output))))
 
+  ;; Retained: fixed ctrl-k at 5 and ctrl-u at 11 pin the intermediate kill-ring contents.
   (it "input-state-kill-and-yank-restores-killed-text"
     (let ((state (input-state
                   :buffer "echo hello world"
@@ -243,6 +258,7 @@
          :kill-ring '("echo hello "))
         (is-input-state yanked-left :buffer "echo hello world" :cursor-pos 11))))
 
+  ;; Retained: the fixed ctrl-w, ctrl-w, ctrl-y, alt-y, alt-y sequence pins ring wraparound.
   (it "input-state-alt-y-cycles-kill-ring-after-yank"
     (let ((state (input-state
                   :buffer "echo one two three"
@@ -261,6 +277,7 @@
         (is-input-state popped :buffer "echo one three" :cursor-pos 14)
         (is-input-state cycled :buffer "echo one two " :cursor-pos 13))))
 
+  ;; Retained: fboundp pins make-yank-pop-edit-plan privacy; API boundary, not input relation.
   (it "input-state-yank-pop-edit-validates-recorded-yank"
     (let* ((state (input-state
                    :buffer "echo one"
@@ -290,6 +307,7 @@
         (expect (fboundp 'nshell.presentation::yank-pop-edit-next-index) :to-be-falsy)
         (expect (fboundp 'nshell.presentation::yank-pop-edit-replacement) :to-be-falsy))))
 
+  ;; Retained: needs last-yank-start/end/index; gen-input-state resets them, so metadata is fixed.
   (it "input-state-yank-pop-edit-rejects-stale-yank-metadata"
     (expect (nshell.presentation::yank-pop-edit-for-state
                (input-state
@@ -300,6 +318,7 @@
                 :last-yank-end 10
                 :last-yank-index 0)) :to-be-null))
 
+  ;; Retained: the ctrl-w, ctrl-y, :char, alt-y sequence pins that a non-yank edit blocks yank-pop.
   (it "input-state-alt-y-noops-after-non-yank-edit"
     (let ((state (input-state
                   :buffer "echo one two"
@@ -317,6 +336,7 @@
         (expect :none :to-be output)
         (expect (nshell.presentation:input-state-buffer edited) :to-equal (nshell.presentation:input-state-buffer popped)))))
 
+  ;; Retained: needs last-yank-start/end/index; gen-input-state resets them, so metadata is fixed.
   (it "input-state-alt-y-noops-when-yank-metadata-is-stale"
     (let ((state (input-state
                   :buffer "echo other"
@@ -328,3 +348,18 @@
       (with-reduced-input-state (popped output) (reduce-once state :alt-y)
         (expect :none :to-be output)
         (is-input-state popped :buffer "echo other" :cursor-pos 10)))))
+
+(describe "input-state-kill-word-properties"
+  ;; Property: Ctrl-W removes the current word and records it for generated words.
+  (it "pbt-ctrl-w-kills-final-word"
+    (check-property (:trials 50)
+        ((first (gen-shell-word :min-length 1 :max-length 12))
+         (last (gen-shell-word :min-length 1 :max-length 12)))
+      (let* ((prefix (concatenate 'string first " "))
+             (buffer (concatenate 'string prefix last))
+             (state (input-state :buffer buffer :cursor-pos (length buffer))))
+        (multiple-value-bind (result output) (reduce-once state :ctrl-w)
+          (and (eq output :suggest-update)
+               (string= prefix (nshell.presentation:input-state-buffer result))
+               (= (length prefix) (nshell.presentation:input-state-cursor-pos result))
+               (equal (list last) (nshell.presentation:input-state-kill-ring result))))))))

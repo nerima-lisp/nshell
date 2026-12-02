@@ -1,47 +1,486 @@
 (in-package #:nshell/test)
 
-(describe "completion-rules-tests"
+;; Property: adding duplicate option values leaves both completion syntaxes unchanged.
+(progn
+(defun %option-value-deduplication-property (option-values prefix attached separate)
+  (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
+    (nshell.domain.completion:kb-add-command
+     kb "tool" :flags '("--mode") :option-values option-values)
+    (and (equal separate
+                (completion-texts
+                 (nshell.domain.completion:complete
+                  kb (format nil "tool --mode ~A" prefix))))
+         (equal attached
+                (completion-texts
+                 (nshell.domain.completion:complete
+                  kb (format nil "tool --mode=~A" prefix)))))))
+(describe "completion-option-value-properties"
+  ;; Regression input for the option-value deduplication property.
   (it "knowledge-base-option-value-completion-dedupes-duplicates"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command
-       kb "tool"
-       :flags '("--mode")
-       :option-values '(("--mode" "auto" "auto" "always" "always" "never")))
-      (expect '("--mode=always" "--mode=auto") :to-equal (completion-texts
-                  (nshell.domain.completion:complete kb "tool --mode=a")))
-      (expect '("always" "auto") :to-equal (completion-texts
-                  (nshell.domain.completion:complete kb "tool --mode a")))))
+    (expect (%option-value-deduplication-property
+             '(("--mode" "auto" "auto" "always" "always" "never"))
+             "a"
+             '("--mode=always" "--mode=auto")
+             '("always" "auto"))
+            :to-be-truthy))
+  (it "pbt-option-values-deduplicate-for-attached-and-separate-input"
+    (check-property (:trials 50)
+        ((left (gen-shell-word :min-length 1 :max-length 8))
+         (right (gen-shell-word :min-length 1 :max-length 8)))
+      (let ((a (concatenate 'string "a" left))
+            (b (concatenate 'string "b" right)))
+        (%option-value-deduplication-property
+         (list (list "--mode" b a a b))
+         ""
+         (list (concatenate 'string "--mode=" a)
+               (concatenate 'string "--mode=" b))
+         (list a b)))))))
 
+;; Property: repeated option additions preserve all distinct values.
+(describe "completion-incremental-option-properties"
+  (it "pbt-option-values-merge-across-additions"
+    (check-property (:trials 50)
+        ((left (gen-shell-word :min-length 1 :max-length 8))
+         (right (gen-shell-word :min-length 1 :max-length 8)))
+      (let* ((a (concatenate 'string "a" left))
+             (b (concatenate 'string "b" right))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-option kb "tool" "--mode"
+                                                :values (list a a))
+        (nshell.domain.completion:kb-add-option kb "tool" "--mode"
+                                                :values (list b b))
+        (and (equal (list a b)
+                    (completion-texts
+                     (nshell.domain.completion:complete kb "tool --mode ")))
+             (equal (list (concatenate 'string "--mode=" a)
+                          (concatenate 'string "--mode=" b))
+                    (completion-texts
+                     (nshell.domain.completion:complete kb "tool --mode="))))))))
+
+;; Property: splitting values across repeated option specs preserves the result.
+(describe "completion-option-spec-properties"
+  ;; Regression input for the option-value deduplication property.
   (it "knowledge-base-option-value-completion-merges-duplicate-option-specs"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command
-       kb "tool"
-       :flags '("--mode")
-       :option-values '(("--mode" "auto")
-                        ("--mode" "always" "auto")
-                        ("--other" "ignored")))
-      (expect '("--mode=always" "--mode=auto") :to-equal (completion-texts
-                  (nshell.domain.completion:complete kb "tool --mode=a")))
-      (expect '("always" "auto") :to-equal (completion-texts
-                  (nshell.domain.completion:complete kb "tool --mode a")))))
+    (expect (%option-value-deduplication-property
+             '(("--mode" "auto")
+               ("--mode" "always" "auto")
+               ("--other" "ignored"))
+             "a"
+             '("--mode=always" "--mode=auto")
+             '("always" "auto"))
+            :to-be-truthy))
+  (it "pbt-repeated-option-specs-merge-values"
+    (check-property (:trials 50)
+        ((left (gen-shell-word :min-length 1 :max-length 8))
+         (right (gen-shell-word :min-length 1 :max-length 8)))
+      (let ((a (concatenate 'string "a" left))
+            (b (concatenate 'string "b" right)))
+        (%option-value-deduplication-property
+         (list (list "--mode" b) (list "--mode" a b))
+         ""
+         (list (concatenate 'string "--mode=" a)
+               (concatenate 'string "--mode=" b))
+         (list a b))))))
 
-  (it "knowledge-base-option-values-can-be-added-incrementally"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command kb "tool")
-      (nshell.domain.completion:kb-add-option kb "tool" "--mode"
-                                              :values '("fast" "safe"))
-      (expect '("--mode=fast") :to-equal (completion-texts
-                  (nshell.domain.completion:complete kb "tool --mode=f")))))
+;; Property: both option-value syntaxes select only values matching the prefix.
+(describe "completion-option-prefix-properties"
+  (it "pbt-option-value-prefixes-filter-after-registration-and-merge"
+    (check-property (:trials 50)
+        ((left (gen-shell-word :min-length 1 :max-length 8))
+         (right (gen-shell-word :min-length 1 :max-length 8)))
+      (let* ((a (concatenate 'string "f" left))
+             (b (concatenate 'string "s" right))
+             (direct (nshell.domain.completion:make-empty-knowledge-base))
+             (split (nshell.domain.completion:make-empty-knowledge-base))
+             (incremental (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command
+         direct "tool" :flags '("--mode")
+         :option-values (list (list "--mode" b a a)))
+        (nshell.domain.completion:kb-add-command
+         split "tool" :flags '("--mode")
+         :option-values (list (list "--mode" b) (list "--mode" a b)))
+        (nshell.domain.completion:kb-add-option incremental "tool" "--mode"
+                                                :values (list a))
+        (nshell.domain.completion:kb-add-option incremental "tool" "--mode"
+                                                :values (list b))
+        (every (lambda (kb)
+                 (every (lambda (pair)
+                          (let ((prefix (first pair))
+                                (value (second pair)))
+                            (and (equal (list value)
+                                        (completion-texts
+                                         (nshell.domain.completion:complete
+                                          kb (format nil "tool --mode ~A" prefix))))
+                                 (equal (list (concatenate (quote string) "--mode=" value))
+                                        (completion-texts
+                                         (nshell.domain.completion:complete
+                                          kb (format nil "tool --mode=~A" prefix)))))))
+                        (list (list "f" a) (list "s" b))))
+               (list direct split incremental))))))
 
-  (it "knowledge-base-add-option-creates-command-entry"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-option kb "tool" "--mode"
-                                              :values '("fast" "safe"))
-      (expect '("--mode") :to-equal (completion-texts
-                  (nshell.domain.completion:complete kb "tool --")))
-      (expect '("--mode=fast") :to-equal (completion-texts
-                  (nshell.domain.completion:complete kb "tool --mode=f")))))
+;; Property: a prefix returns every matching value once, even across option specs.
+(describe "completion-multiple-option-prefix-properties"
+  (it "pbt-prefix-selects-all-distinct-option-values"
+    (check-property (:trials 50)
+        ((left (gen-shell-word :min-length 1 :max-length 8))
+         (right (gen-shell-word :min-length 1 :max-length 8)))
+      (let* ((a1 (concatenate (quote string) "aa" left))
+             (a2 (concatenate (quote string) "ab" right))
+             (s1 (concatenate (quote string) "sa" left))
+             (s2 (concatenate (quote string) "sb" right))
+             (direct (nshell.domain.completion:make-empty-knowledge-base))
+             (split (nshell.domain.completion:make-empty-knowledge-base))
+             (incremental (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command
+         direct "tool" :flags (quote ("--mode"))
+         :option-values (list (list "--mode" a1 a1 a2 a2 s1 s2)))
+        (nshell.domain.completion:kb-add-command
+         split "tool" :flags (quote ("--mode"))
+         :option-values (list (list "--mode" s2 a2 a1)
+                              (list "--other" "ignored")
+                              (list "--mode" s1 a2 s2)))
+        (nshell.domain.completion:kb-add-option incremental "tool" "--mode"
+                                                :values (list a1 s1))
+        (nshell.domain.completion:kb-add-option incremental "tool" "--mode"
+                                                :values (list a2 s2))
+        (every (lambda (kb)
+                 (every (lambda (case)
+                          (let ((prefix (first case)) (values (rest case)))
+                            (and (equal values
+                                        (completion-texts
+                                         (nshell.domain.completion:complete
+                                          kb (format nil "tool --mode ~A" prefix))))
+                                 (equal (mapcar (lambda (value)
+                                                  (concatenate (quote string) "--mode=" value))
+                                                values)
+                                        (completion-texts
+                                         (nshell.domain.completion:complete
+                                          kb (format nil "tool --mode=~A" prefix)))))))
+                        (list (list "a" a1 a2) (list "s" s1 s2))))
+               (list direct split incremental))))))
 
+;; Property: repeated command registrations merge distinct facts without losing metadata.
+(describe "completion-command-merge-properties"
+  (it "pbt-command-registrations-merge-facts"
+    (check-property (:trials 50)
+        ((number (gen-in-range 1 9999)))
+      (let* ((first-subcommand (format nil "a~D" number))
+             (second-subcommand (format nil "b~D" number))
+             (first-flag (format nil "--a~D" number))
+             (second-flag (format nil "--b~D" number))
+             (first-value (format nil "a~D" number))
+             (second-value (format nil "b~D" number))
+             (first-group (list "--one" "--two"))
+             (second-group (list "--three" "--four"))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command
+         kb "tool" :subcommands (list first-subcommand) :flags (list first-flag)
+         :option-values (list (list first-flag first-value))
+         :exclusive-options (list first-group) :description "source")
+        (nshell.domain.completion:kb-add-command
+         kb "tool" :subcommands (list second-subcommand first-subcommand)
+         :flags (list second-flag first-flag)
+         :option-values (list (list first-flag second-value first-value)
+                              (list second-flag "json"))
+         :exclusive-options (list first-group second-group))
+        (and (equal (list first-subcommand second-subcommand)
+                    (nshell.domain.completion:kb-command-subcommands kb "tool"))
+             (equal (list first-flag second-flag)
+                    (nshell.domain.completion:kb-command-flags kb "tool"))
+             (equal (list (list first-flag first-value second-value)
+                          (list second-flag "json"))
+                    (nshell.domain.completion:kb-command-option-values kb "tool"))
+             (equal (list first-group second-group)
+                    (nshell.domain.completion:kb-command-exclusive-options kb "tool"))
+             (equal "source"
+                    (nshell.domain.completion:kb-command-description kb "tool")))))))
+
+;; Property: completing a child command uses the longest registered command.
+(progn
+(defun %hierarchical-command-property (root child sibling nested root-flags
+                                       nested-subcommands nested-flags
+                                       nested-flag-query nested-flag-expected)
+  (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
+    (nshell.domain.completion:kb-add-command
+     kb root :subcommands (list child sibling) :flags root-flags)
+    (nshell.domain.completion:kb-add-command
+     kb nested :subcommands nested-subcommands :flags nested-flags)
+    (and (equal (list root)
+                (completion-texts (nshell.domain.completion:complete kb root)))
+         (equal (list child sibling)
+                (completion-texts
+                 (nshell.domain.completion:complete
+                  kb (format nil "~A ~A" root (subseq child 0 1)))))
+         (equal (sort (copy-list (append nested-subcommands nested-flags)) #'string<)
+                (completion-texts
+                 (nshell.domain.completion:complete kb (format nil "~A " nested))))
+         (equal nested-flag-expected
+                (completion-texts
+                 (nshell.domain.completion:complete
+                  kb (format nil "~A ~A" nested nested-flag-query)))))))
+(describe "completion-hierarchical-command-properties"
+  ;; Regression input for the longest-command property.
+  (it "knowledge-base-completion-resolves-longest-hierarchical-command"
+    (expect (%hierarchical-command-property
+             "git" "status" "switch" "git status"
+             '("--global") '("show") '("--branch" "--porcelain")
+             "--p" '("--porcelain"))
+            :to-be-truthy))
+  (it "pbt-hierarchical-completion-uses-child-facts"
+    (check-property (:trials 50)
+        ((number (gen-in-range 1 9999)))
+      (let* ((root (format nil "zzroot~D" number))
+             (child (format nil "aa~D" number))
+             (sibling (format nil "ab~D" number))
+             (nested (format nil "~A ~A" root child)))
+        (%hierarchical-command-property
+         root child sibling nested
+         '("--parent") '("run") '("--child" "--delta")
+         "--c" '("--child")))))))
+
+;; Property: updating command and flag descriptions replaces their visible metadata.
+;; Generated updates replace the fixed description-update example.
+(describe "completion-description-update-properties"
+  (it "pbt-command-and-option-descriptions-update"
+    (check-property (:trials 50)
+        ((suffix (gen-prompt-text :min-length 1 :max-length 12)))
+      (let* ((first-description (concatenate 'string "first-" suffix))
+             (next-description (concatenate 'string "next-" suffix))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command
+         kb "tool" :flags '("--verbose") :description first-description
+         :option-descriptions (list (list "--verbose" first-description)))
+        (nshell.domain.completion:kb-add-command
+         kb "tool" :flags '("--verbose") :description next-description
+         :option-descriptions (list (list "--verbose" next-description)))
+        (let ((command (completion-candidate-by-text
+                        "tool" (nshell.domain.completion:complete kb "tool")))
+              (option (completion-candidate-by-text
+                       "--verbose" (nshell.domain.completion:complete kb "tool --v"))))
+          (and command option
+               (string= next-description
+                        (nshell.domain.completion:kb-command-description kb "tool"))
+               (string= next-description
+                        (nshell.domain.completion:candidate-description command))
+               (string= next-description
+                        (nshell.domain.completion:candidate-description option))))))))
+
+;; Property: repeated members and singleton exclusive groups do not add policies.
+;; Generated groups replace the fixed exclusive-group merge example.
+(describe "completion-exclusive-group-normalization-properties"
+  (it "pbt-exclusive-groups-deduplicate-and-drop-singletons"
+    (check-property (:trials 50)
+        ((number (gen-in-range 1 9999)))
+      (let* ((a (format nil "--a~D" number))
+             (b (format nil "--b~D" number))
+             (c (format nil "--c~D" number))
+             (d (format nil "--d~D" number))
+             (singleton (format nil "--single~D" number))
+             (empty (nshell.domain.completion:make-empty-knowledge-base))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command empty "tool" :exclusive-options nil)
+        (nshell.domain.completion:kb-add-command
+         kb "tool" :exclusive-options (list (list a b a) (list singleton)))
+        (nshell.domain.completion:kb-add-command
+         kb "tool" :exclusive-options (list (list a b) (list c d c)))
+        (and (null (nshell.domain.completion:kb-command-exclusive-options empty "tool"))
+             (equal (list (list a b) (list c d))
+                    (nshell.domain.completion:kb-command-exclusive-options kb "tool")))))))
+
+;; Property: adding an option to an empty knowledge base registers its command and flag.
+;; Generated values replace fixed option registration and incremental-add examples.
+(describe "completion-option-registration-properties"
+  (it "pbt-adding-option-registers-command-and-flag"
+    (check-property (:trials 50)
+        ((suffix (gen-shell-word :min-length 1 :max-length 8)))
+      (let* ((value (concatenate (quote string) "v" suffix))
+             (empty (nshell.domain.completion:make-empty-knowledge-base))
+             (existing (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command existing "tool")
+        (every (lambda (kb)
+                 (nshell.domain.completion:kb-add-option kb "tool" "--mode" :values (list value))
+                 (and (nshell.domain.completion:kb-command-present-p kb "tool")
+                      (equal (quote ("--mode"))
+                             (completion-texts
+                              (nshell.domain.completion:complete kb "tool --")))
+                      (equal (list (concatenate (quote string) "--mode=" value))
+                             (completion-texts
+                              (nshell.domain.completion:complete kb "tool --mode=v")))))
+               (list empty existing))))))
+
+;; Property: prefix completion preserves the registered command description.
+;; Generated commands replace the fixed prefix-description example.
+(describe "completion-command-description-properties"
+  (it "pbt-command-prefix-candidate-preserves-description"
+    (check-property (:trials 50)
+        ((suffix (gen-command-prefix :min-length 1 :max-length 8))
+         (description (gen-prompt-text :min-length 1 :max-length 20)))
+      (let* ((command (concatenate 'string "zz-desc-" suffix))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command kb command :description description)
+        (let ((candidate (completion-candidate-by-text
+                          command (nshell.domain.completion:complete kb "zz-desc-"))))
+          (and candidate
+               (string= description
+                        (nshell.domain.completion:candidate-description candidate))))))))
+
+;; Property: an exact command ranks before its longer prefix match, even when the
+;; longer match carries a description.
+(describe "completion-exact-command-properties"
+  (it "pbt-exact-command-precedes-prefix-extension"
+    (check-property (:trials 50)
+        ((suffix (gen-command-prefix :min-length 1 :max-length 8))
+         (description (gen-prompt-text :min-length 1 :max-length 20)))
+      (let* ((command (concatenate 'string "zzrank" suffix))
+             (extension (concatenate 'string command "k"))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command kb command)
+        (nshell.domain.completion:kb-add-command kb extension
+                                                :description description)
+        (equal (list command extension)
+               (completion-texts
+                (nshell.domain.completion:complete kb command)))))))
+
+;; Property: case-sensitive prefix matches exclude weaker matches.
+(describe "completion-prefix-stage-properties"
+  (it "pbt-prefix-stage-excludes-case-folded-and-subsequence-matches"
+    (check-property (:trials 50)
+        ((suffix (gen-command-prefix :min-length 1 :max-length 6)))
+      (let* ((prefix (concatenate 'string "zzq" suffix))
+             (matching (concatenate 'string prefix "-tool"))
+             (folded (concatenate 'string (string-upcase prefix) "-tool"))
+             (subsequence (format nil "~{~A~^-~}-tool" (coerce prefix 'list)))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command kb matching)
+        (nshell.domain.completion:kb-add-command kb folded)
+        (nshell.domain.completion:kb-add-command kb subsequence)
+        (equal (list matching)
+               (completion-texts (nshell.domain.completion:complete kb prefix)))))))
+
+;; Property: a KB description survives deduplication against an executable PATH entry.
+(progn
+(defun %path-duplicate-metadata-property (command description prefix)
+  (let* ((path (pathname (format nil "/mock/~A" command)))
+         (kb (nshell.domain.completion:make-empty-knowledge-base)))
+    (nshell.domain.completion:kb-add-command kb command :description description)
+    (with-test-path-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list path))
+         (constantly t))
+      (let* ((candidates
+               (nshell.domain.completion:complete
+                kb prefix :path "/mock"
+                :filesystem *completion-test-filesystem*))
+             (path-candidates
+               (nshell.domain.completion::%command-candidates-from-path
+                "/mock" prefix *completion-test-filesystem*))
+             (kb-candidates
+               (nshell.domain.completion::knowledge-base-command-candidates
+                kb prefix))
+             ;; The production merge feeds KB candidates first, so a
+             ;; keep-incumbent merge still keeps the description.  Merge the
+             ;; PATH candidates first as well to exercise the replacing path.
+             (path-first (nshell.domain.completion::%merge-candidates
+                          path-candidates kb-candidates)))
+        (and (= 1 (length path-candidates))
+             (= 1 (length kb-candidates))
+             (string= command (nshell.domain.completion:candidate-text (first path-candidates)))
+             (string= command (nshell.domain.completion:candidate-text (first kb-candidates)))
+             (string= "" (nshell.domain.completion:candidate-description (first path-candidates)))
+             (string= description (nshell.domain.completion:candidate-description (first kb-candidates)))
+             (= 1 (length candidates))
+             (string= command
+                      (nshell.domain.completion:candidate-text (first candidates)))
+             (string= description
+                      (nshell.domain.completion:candidate-description
+                       (first candidates)))
+             (= 1 (length path-first))
+             (string= description
+                      (nshell.domain.completion:candidate-description
+                       (first path-first))))))))
+(describe "completion-path-duplicate-properties"
+  ;; Regression input for the PATH duplicate metadata property.
+  (it "command-completion-keeps-best-duplicate-metadata"
+    (expect (%path-duplicate-metadata-property "tool" "managed command" "to")
+            :to-be-truthy))
+  (it "pbt-path-duplicate-preserves-knowledge-base-description"
+    (check-property (:trials 50)
+        ((suffix (gen-command-prefix :min-length 1 :max-length 8))
+         (description (gen-prompt-text :min-length 1 :max-length 20)))
+      (%path-duplicate-metadata-property
+       (concatenate 'string "zzdup" suffix) description "zzdup")))))
+
+;; Property: repeated subcommand facts retain first-occurrence order.
+(describe "completion-fact-order-properties"
+  (it "pbt-command-fact-merge-keeps-first-occurrence-order"
+    (check-property (:trials 50)
+        ((suffix (gen-command-prefix :min-length 1 :max-length 8)))
+      (let* ((first-subcommand (concatenate 'string "zzm" suffix))
+             (second-subcommand (concatenate 'string "zza" suffix))
+             (third-subcommand (concatenate 'string "zzz" suffix))
+             (fourth-subcommand (concatenate 'string "zzb" suffix))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (and (null (nshell.domain.completion:kb-command-subcommands kb "tool"))
+             (progn
+               (nshell.domain.completion:kb-add-command
+                kb "tool"
+                :subcommands (list first-subcommand second-subcommand
+                                   third-subcommand))
+               (nshell.domain.completion:kb-add-command
+                kb "tool"
+                :subcommands (list second-subcommand fourth-subcommand))
+               (equal (list first-subcommand second-subcommand
+                            third-subcommand fourth-subcommand)
+                      (nshell.domain.completion:kb-command-subcommands kb "tool"))))))))
+
+;; Property: adding an existing option merges its values in first-occurrence order.
+(progn
+(defun %option-addition-merge-property (a b)
+  (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
+    (nshell.domain.completion:kb-add-command kb "tool" :flags (list "--mode") :option-values (list (list "--mode" a)))
+    (nshell.domain.completion:kb-add-option kb "tool" "--mode" :values (list b a))
+    (and (equal (list "--mode") (nshell.domain.completion:kb-command-flags kb "tool"))
+         (equal (list (list "--mode" a b)) (nshell.domain.completion:kb-command-option-values kb "tool")))))
+(describe "completion-option-accessor-merge-properties"
+  ;; Regression input for the option-addition property.
+  (it "add-kb-command-entry-option-merges-through-entry-boundary"
+    (expect (%option-addition-merge-property "fast" "safe") :to-be-truthy))
+  (it "pbt-option-addition-merges-values-through-accessors"
+    (check-property (:trials 50)
+        ((suffix (gen-command-prefix :min-length 1 :max-length 8)))
+      (%option-addition-merge-property (concatenate (quote string) "a" suffix) (concatenate (quote string) "b" suffix))))))
+
+;; Property: selecting an exclusive option hides its group in both spellings.
+(progn
+(defun %exclusive-selection-property (first-flag second-flag independent)
+  (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
+    (nshell.domain.completion:kb-add-command
+     kb "tool" :flags (list first-flag second-flag independent)
+     :exclusive-options (list (list first-flag second-flag)))
+    (and (equal (list first-flag second-flag independent)
+                (completion-texts (nshell.domain.completion:complete kb "tool --")))
+         (equal (list independent)
+                (completion-texts
+                 (nshell.domain.completion:complete
+                  kb (format nil "tool ~A --" first-flag))))
+         (equal (list independent)
+                (completion-texts
+                 (nshell.domain.completion:complete
+                  kb (format nil "tool ~A=always --" first-flag)))))))
+(describe "completion-exclusive-selection-properties"
+  ;; Regression input for the exclusive-selection property.
+  (it "knowledge-base-hides-mutually-exclusive-options-after-selection"
+    (expect (%exclusive-selection-property "--color" "--no-color" "--verbose")
+            :to-be-truthy))
+  (it "pbt-exclusive-selection-hides-group-with-attached-value"
+    (check-property (:trials 50)
+        ((number (gen-in-range 1 9999)))
+      (%exclusive-selection-property
+       (format nil "--a~D" number)
+       (format nil "--b~D" number)
+       (format nil "--c~D" number))))))
+
+(describe "completion-rules-tests"
+  ;; Retained: the generated incremental accessor case re-adds a value but checks only the accessor, the generated split case that re-adds a value queries without a value prefix, and no generated prefix-filtered case re-adds a value through a second kb-add-option call; this input pins that repeating 'safe' while appending 'slow' leaves one 'safe' and makes prefix 's' return both.
   (it "knowledge-base-add-option-merges-repeated-values"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (nshell.domain.completion:kb-add-command kb "tool")
@@ -54,6 +493,7 @@
       (expect '("safe" "slow") :to-equal (completion-texts
                   (nshell.domain.completion:complete kb "tool --mode s")))))
 
+  ;; Retained: the generated merge case compares only accessors and its second registration carries no description, so it cannot show that completing prefix 'to' still exposes the first registration's description, and it never queries the merged completion texts this input pins.
   (it "knowledge-base-add-command-merges-repeated-command-facts"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (nshell.domain.completion:kb-add-command
@@ -82,29 +522,7 @@
         (expect (null candidate) :to-be-falsy)
         (expect "first source" :to-equal (nshell.domain.completion:candidate-description candidate)))))
 
-  (it "knowledge-base-completion-resolves-longest-hierarchical-command"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command
-       kb "git"
-       :subcommands '("status" "switch")
-       :flags '("--global"))
-      (nshell.domain.completion:kb-add-command
-       kb "git status"
-       :subcommands '("show")
-       :flags '("--branch" "--porcelain"))
-      (let ((top-level (completion-texts
-                        (nshell.domain.completion:complete kb "git"))))
-        (expect '("git") :to-equal top-level)
-        (expect (member "git status" top-level :test #'string=) :to-be-falsy))
-      (expect '("status" "switch") :to-equal
-              (completion-texts (nshell.domain.completion:complete kb "git s")))
-      (expect '("--branch" "--porcelain" "show") :to-equal
-              (completion-texts
-               (nshell.domain.completion:complete kb "git status ")))
-      (expect '("--porcelain") :to-equal
-              (completion-texts
-               (nshell.domain.completion:complete kb "git status --p")))))
-
+  ;; Retained: the generated update case checks only the visible descriptions after replacement, so it cannot pin that three updates leave one flag-describes fact or that kb-remove-command retracts the description and the completion candidate; this input checks both fact counts and removal.
   (it "knowledge-base-add-command-indexes-option-descriptions"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (nshell.domain.completion:kb-add-command
@@ -148,42 +566,7 @@
                  "tool" "--verbose" "second source")))
       (expect nil :to-equal (nshell.domain.completion:complete kb "tool --"))))
 
-  (it "knowledge-base-add-command-merges-exclusive-option-groups"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command
-       kb "tool"
-       :exclusive-options '(("--json" "--yaml" "--json")
-                            ("--single")))
-      (nshell.domain.completion:kb-add-command
-       kb "tool"
-       :exclusive-options '(("--json" "--yaml")
-                            ("--compact" "--pretty")))
-      (expect '(("--json" "--yaml")
-                   ("--compact" "--pretty")) :to-equal (nshell.domain.completion:kb-command-exclusive-options
-                  kb "tool"))))
-
-  (it "knowledge-base-hides-mutually-exclusive-options-after-selection"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command
-       kb "tool"
-       :flags '("--color" "--no-color" "--verbose")
-       :exclusive-options '(("--color" "--no-color")))
-      (expect '("--color" "--no-color" "--verbose") :to-equal (completion-texts
-                  (nshell.domain.completion:complete kb "tool --")))
-      (expect '("--verbose") :to-equal (completion-texts
-                  (nshell.domain.completion:complete kb "tool --color --")))
-      (expect '("--verbose") :to-equal (completion-texts
-                  (nshell.domain.completion:complete kb "tool --color=always --")))))
-
-  (it "knowledge-base-command-completion-carries-description"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command kb "deploy" :description "release service")
-      (let ((candidate (completion-candidate-by-text
-                        "deploy"
-                        (nshell.domain.completion:complete kb "dep"))))
-        (expect (null candidate) :to-be-falsy)
-        (expect "release service" :to-equal (nshell.domain.completion:candidate-description candidate)))))
-
+  ;; Retained: a filesystem fixture combines PATH and knowledge-base candidates.
   (it "path-command-completion-merges-with-kb-and-path-candidates"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (nshell.domain.completion:kb-add-command kb "cargo")
@@ -200,6 +583,7 @@
                        :filesystem *completion-test-filesystem*))))
           (expect texts :to-equal '("cd" "complete" "cargo" "cat"))))))
 
+  ;; Retained: the filesystem fixture checks cache reuse and executable status changes.
   (it "path-command-cache-reuses-entries-and-rechecks-executable-status"
     (let ((directory-reads 0)
           (executable-p t))
@@ -226,6 +610,7 @@
                   :to-be-null)
           (expect 1 :to-equal directory-reads)))))
 
+  ;; Retained: the empty-directory fixture checks caching an empty scan.
   (it "path-command-cache-retains-empty-directory-results"
     (let ((directory-reads 0))
       (nshell.domain.completion::%invalidate-path-command-cache)
@@ -246,6 +631,7 @@
           (expect 1 :to-equal directory-reads)))))
 
   #+sb-thread
+  ;; Retained: coordinated threads exercise concurrent cold misses for one key.
   (it "path-command-cache-coalesces-concurrent-cold-misses-for-the-same-key"
     (let ((filesystem nil)
           (directory-reads 0)
@@ -324,6 +710,7 @@
           (reap-thread second)))))
 
   #+sb-thread
+  ;; Retained: coordinated threads exercise invalidation during an in-flight scan.
   (it "path-command-cache-does-not-reinsert-a-scan-invalidated-in-flight"
     (let ((filesystem nil)
           (directory-reads 0)
@@ -389,6 +776,7 @@
             (sb-thread:signal-semaphore release-scan)
             (reap-scanner))))))
 
+  ;; Retained: fixed clock and filesystem fixtures exercise each invalidation trigger.
   (it "path-command-cache-invalidates-on-stamp-ttl-hook-and-explicit-reset"
     "A stamp too close to the scan time is rechecked on every lookup and expires."
     (let ((directory-reads 0)
@@ -433,6 +821,7 @@
                     "/mock" "cache-" *completion-test-filesystem*)))
           (expect 5 :to-equal directory-reads)))))
 
+  ;; Retained: a fixed clock and filesystem fixture exercise revalidation timing.
   (it "path-command-cache-trusts-settled-stamps-between-revalidations"
     "A settled stamp skips the stat inside the revalidation window, is not rescanned
 by the short TTL, and a changed stamp is seen at the first check after the window."
@@ -487,6 +876,7 @@ by the short TTL, and a changed stamp is seen at the first check after the windo
                    (expect (1+ calls-before) :to-equal stamp-calls)))))
         (nshell.domain.completion::%invalidate-path-command-cache))))
 
+  ;; Retained: a fixed clock exercises the maximum-age boundary.
   (it "path-command-cache-rescans-a-settled-entry-after-its-maximum-age"
     "A change that keeps the directory mtime (a symlink target turning from a
 directory into an executable) shows up once the entry passes its maximum age."
@@ -523,6 +913,7 @@ directory into an executable) shows up once the entry passes its maximum age."
                  (expect 2 :to-equal directory-reads))))
         (nshell.domain.completion::%invalidate-path-command-cache))))
 
+  ;; Retained: the filesystem fixture changes a missing directory into a present one.
   (it "path-command-cache-sees-a-missing-directory-appear"
     "A PATH directory without a stamp stays cached while it lists nothing and is
 rescanned once a stamp appears."
@@ -561,6 +952,7 @@ rescanned once a stamp appears."
                  (expect 2 :to-equal directory-reads))))
         (nshell.domain.completion::%invalidate-path-command-cache))))
 
+  ;; Retained: distinct filesystem fixtures exercise request-local isolation.
   (it "path-command-cache-isolates-request-local-filesystems"
     (let* ((filesystem-one nil)
            (filesystem-two nil)
@@ -612,6 +1004,7 @@ rescanned once a stamp appears."
              (expect 2 :to-equal directory-reads))
         (nshell.domain.completion::%invalidate-path-command-cache))))
 
+  ;; Retained: the commands git, gitk and gist make query 'git' return only 'git' and 'gitk', so a subsequence candidate must still be dropped when an exact command matches; the generated exact-command case has no weaker-stage candidate and the generated prefix-stage case has no exact match.
   (it "command-completion-ranks-exact-match-first"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (nshell.domain.completion:kb-add-command kb "git")
@@ -621,6 +1014,7 @@ rescanned once a stamp appears."
                     (nshell.domain.completion:complete kb "git"))))
         (expect '("git" "gitk") :to-equal texts))))
 
+  ;; Retained: query 'zzcase' must select the second-registered 'zzcase-tool' over the earlier mixed-case 'ZZCase-tool' and the hyphenated subsequence 'z-z-c-a-s-e-tool'; the generated prefix-stage case registers its case-sensitive winner first and derives the folded competitor by upcasing the whole prefix.
   (it "command-completion-filters-subsequence-candidates-when-a-prefix-exists"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (nshell.domain.completion:kb-add-command kb "ZZCase-tool")
@@ -630,29 +1024,22 @@ rescanned once a stamp appears."
                     (nshell.domain.completion:complete kb "zzcase"))))
         (expect (list "zzcase-tool") :to-equal texts))))
 
-  (it "command-completion-keeps-best-duplicate-metadata"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command kb "tool" :description "managed command")
-      (with-test-path-filesystem
-          ((lambda (directory)
-             (declare (ignore directory))
-             (list #p"/mock/tool"))
-           (constantly t))
-        (let ((candidates (nshell.domain.completion:complete kb "to" :path "/mock")))
-          (expect 1 :to-equal (length candidates))
-          (expect "tool" :to-equal (nshell.domain.completion:candidate-text (first candidates)))
-          (expect "managed command" :to-equal (nshell.domain.completion:candidate-description
-                        (first candidates)))))))
-
+  ;; Retained: a filesystem fixture checks command names do not appear as arguments.
   (it "path-command-completion-ignores-argument-position"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (with-test-path-filesystem
           ((lambda (directory)
-             (declare (ignore directory))
-             (list #p"/mock/git"))
+             ;; Only the PATH scan sees /mock; the argument file completion of
+             ;; "./" must stay empty so this checks command candidates alone.
+             (when (string= "/mock" (namestring directory))
+               (list #p"/mock/git")))
            (constantly t))
-        (expect (nshell.domain.completion:complete kb "echo g" :path "/mock") :to-be-null))))
+        (expect (nshell.domain.completion:complete
+                 kb "echo g" :path "/mock"
+                 :filesystem *completion-test-filesystem*)
+                :to-be-null))))
 
+  ;; Retained: a filesystem fixture checks the explicit directory-prefix boundary.
   (it "path-command-completion-skips-directory-prefixed-commands"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (with-test-path-filesystem
@@ -660,8 +1047,12 @@ rescanned once a stamp appears."
              (declare (ignore directory))
              (list #p"/mock/git"))
            (constantly t))
-        (expect (nshell.domain.completion:complete kb "./g" :path "/mock") :to-be-null))))
+        (expect (nshell.domain.completion:complete
+                 kb "./g" :path "/mock"
+                 :filesystem *completion-test-filesystem*)
+                :to-be-null))))
 
+  ;; Retained: no generated property calls %unique-string-values directly; the generated dedup cases observe it only through accessors that also sort or merge, so this input pins the empty, all-duplicates, and non-adjacent duplicate results at the helper boundary.
   (it "unique-string-values-deduplicates-preserving-first-occurrence"
     "unique-string-values keeps first occurrence and drops later duplicates."
     (flet ((uniq (&rest vals)
@@ -670,6 +1061,7 @@ rescanned once a stamp appears."
       (expect '("a") :to-equal (uniq "a" "a" "a"))
       (expect '("a" "b" "c") :to-equal (uniq "a" "b" "a" "c" "b"))))
 
+  ;; Retained: no production path calls %merge-string-values (the KB accessors build their value lists themselves), and no generated property calls it directly, so this input is the only cover for its nil and overlapping-list contract.
   (it "merge-string-values-combines-and-deduplicates"
     "merge-string-values appends two lists and deduplicates."
     (flet ((merge* (a b)
@@ -678,6 +1070,7 @@ rescanned once a stamp appears."
       (expect '("a" "b") :to-equal (merge* nil '("a" "b")))
       (expect '("a" "b" "c") :to-equal (merge* '("a" "b") '("b" "c")))))
 
+  ;; Retained: adding --format after --mode checks that option-value keys are sorted, whereas the generated case adds its keys in sorted order.
   (it "merge-kb-command-facts-preserves-and-merges-entry-policy"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (nshell.domain.completion:kb-add-command
@@ -705,27 +1098,7 @@ rescanned once a stamp appears."
       (expect "catalog" :to-equal (nshell.domain.completion:kb-command-description
                     kb "tool"))))
 
-  (it "merge-kb-command-facts-updates-description-when-present"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command kb "tool" :description "catalog")
-      (nshell.domain.completion:kb-add-command
-       kb "tool"
-       :description "dynamic loader")
-      (expect "dynamic loader" :to-equal (nshell.domain.completion:kb-command-description
-                    kb "tool"))))
-
-  (it "add-kb-command-entry-option-merges-through-entry-boundary"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command
-       kb "tool"
-       :flags '("--mode")
-       :option-values '(("--mode" "fast")))
-      (nshell.domain.completion:kb-add-option
-       kb "tool" "--mode" :values '("safe" "fast"))
-      (expect '("--mode") :to-equal (nshell.domain.completion:kb-command-flags kb "tool"))
-      (expect '(("--mode" "fast" "safe")) :to-equal (nshell.domain.completion:kb-command-option-values
-                  kb "tool"))))
-
+  ;; Retained: this fixed help format checks private-symbol boundaries and projected facts.
   (it "completion-help-command-facts-are-private-values"
     (let ((facts (nshell.domain.completion::%completion-help-command-facts
                   (format nil "Commands:~%  run   execute the tool~%  test  verify behavior~%~%  --format=(json|yaml)~%  --verbose~%  -h, --help"))))
@@ -738,6 +1111,7 @@ rescanned once a stamp appears."
         :flags '("--format" "--verbose" "-h" "--help")
         :option-values '(("--format" "json" "yaml")))))
 
+  ;; Retained: literal help text fixes the parser input and expected facts.
   (it "add-command-from-help-projects-help-facts-through-public-kb-api"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (nshell.domain.completion:kb-add-command-from-help
@@ -754,6 +1128,7 @@ rescanned once a stamp appears."
       (expect "parsed help" :to-equal (nshell.domain.completion:kb-command-description
                     kb "tool"))))
 
+  ;; Retained: the fixed query checks the public API representation boundary.
   (it "knowledge-base-query-api-does-not-expose-entry-plist"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
       (nshell.domain.completion:kb-add-command
@@ -775,6 +1150,7 @@ rescanned once a stamp appears."
       (expect "tool command" :to-equal (nshell.domain.completion:kb-command-description
                     kb "tool"))))
 
+  ;; Retained: the generated normalization case exercises the same rules through kb-add-command; no generated property calls %normalize-kb-exclusive-option-groups directly, so this input pins the normalizer's nil input and within-group duplicate result.
   (it "normalize-kb-exclusive-option-groups-filters-singletons-and-deduplicates"
     "normalize drops singleton groups and deduplicates values within each group."
     (flet ((norm (groups)
@@ -784,6 +1160,7 @@ rescanned once a stamp appears."
       (expect '(("--a" "--b")) :to-equal (norm '(("--a" "--b") ("--a"))))
       ;; duplicates within group: ("--c" "--d" "--c") → ("--c" "--d")
       (expect '(("--c" "--d")) :to-equal (norm '(("--c" "--d" "--c"))))))
+  ;; Retained: literal help syntax includes incomplete and malformed delimiters.
   (it "completion-help-parsers-handle-boundaries"
     "Completion help parsing should keep boundary behavior explicit and testable."
     (let ((tabbed-line (format nil "run~c--details" #\Tab)))
@@ -825,6 +1202,7 @@ rescanned once a stamp appears."
       (expect (nshell.domain.completion::%completion-help-enum-values
                "--format=(")
                :to-be-null)))
+  ;; Retained: literal help spellings establish the recognized option-value kinds.
   (it "completion-help-option-value-kinds-handle-attached-and-pending-values"
     "Option value kinds are inferred from both attached and separated forms."
     (flet ((kinds (line options)

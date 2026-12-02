@@ -1,6 +1,7 @@
 (in-package #:nshell/test)
 
 (describe "input-state-tests"
+  ;; Retained: the left/left and right/end/right sequence pins cursor clamping at 0 and 3.
   (it "input-state-cursor-moves-with-arrow-keys-within-bounds"
     (let ((state (input-state :buffer "abc" :cursor-pos 1)))
       (with-expected-input-state-reduction (left-state left-output)
@@ -20,6 +21,7 @@
           (with-reduced-input-state (bounded-right-state) (reduce-once end-state :right)
             (is-input-state bounded-right-state :cursor-pos 3))))))
 
+  ;; Retained: asserts the exact :history-prev and :history-next request keywords; literal output.
   (it "input-state-page-navigation-requests-history-traversal"
     (let ((state (input-state :buffer "git" :cursor-pos 3)))
       (with-reduced-input-state (prev-state prev-output) (reduce-once state :page-up)
@@ -29,6 +31,7 @@
         (is-input-state next-state :buffer "git" :cursor-pos 3)
         (expect :history-next :to-be next-output))))
 
+  ;; Retained: pins buffer, cursor, nil suggestion and :redraw for home, ctrl-a and ctrl-b.
   (it "input-state-cursor-moves-clear-autosuggestion"
     (let ((state (input-state
                   :buffer "git status"
@@ -55,6 +58,7 @@
           :redraw
           (:buffer "git status" :cursor-pos 0 :suggestion nil))))
 
+  ;; Retained: the fixed suggestion " --short" pins right-arrow clearing at cursor 3; input fixed.
   (it "input-state-right-arrow-before-eol-clears-autosuggestion"
     (let ((state (input-state
                   :buffer "git status"
@@ -66,6 +70,7 @@
           :redraw
           (:buffer "git status" :cursor-pos 4 :suggestion nil))))
 
+  ;; Retained: pins cursor 17->13->4 and 0->4->13 for ctrl/alt arrows; inputs are fixed.
   (it "input-state-modified-arrows-move-by-word"
     (let ((state (input-state
                   :buffer "git checkout main"
@@ -90,6 +95,7 @@
             (reduce-once git-state :ctrl-right)
           (is-input-state checkout-state :cursor-pos 13)))))
 
+  ;; Retained: alt-b then alt-f on the fixed "git checkout main" pins 17->13->17; input fixed.
   (it "input-state-meta-b-and-f-move-by-word"
     (let ((state (input-state
                   :buffer "git checkout main"
@@ -102,6 +108,7 @@
         (with-reduced-input-state (right-state) (reduce-once left-state :alt-f)
           (is-input-state right-state :cursor-pos 17)))))
 
+  ;; Retained: "cat my\\ file.txt next" at 4 and 8 pins alt-right over the escaped space.
   (it "input-state-word-navigation-treats-escaped-space-as-token-content"
     (let ((state (input-state
                   :buffer "cat my\\ file.txt next"
@@ -123,6 +130,7 @@
           :redraw
           (:cursor-pos 17))))
 
+  ;; Retained: "echo \"hello world\" tail" at 5 and 8 pins ctrl-right over the quoted space.
   (it "input-state-word-navigation-treats-quoted-space-as-token-content"
     (let ((state (input-state
                   :buffer "echo \"hello world\" tail"
@@ -144,6 +152,8 @@
           :redraw
           (:cursor-pos 19))))
 
+
+  ;; Retained: pipe word-motion mutants did not establish detection; see c/candidate-results.txt.
   (it "input-state-word-navigation-treats-shell-operators-as-boundaries"
     (let ((state (input-state
                   :buffer "echo one|two"
@@ -157,7 +167,7 @@
             (reduce-once two-start-state :alt-left)
           (is-input-state one-start-state :cursor-pos 5)
           (expect :redraw :to-be one-start-output)))))
-
+  ;; Retained: fboundp pins %make-shell-token-range privacy; an API boundary plus end-of-input case.
   (it "shell-token-range-lookups-return-range-objects"
     (let ((inside (nshell.presentation::shell-token-range-at-position "echo foo" 5))
           (after (nshell.presentation::shell-token-range-at-or-after-cursor "echo foo" 4))
@@ -180,6 +190,7 @@
       (expect 4 :to-equal (nshell.presentation::shell-token-range-end before))
       (expect (nshell.presentation::shell-token-range-at-position "echo foo" 4) :to-be-null)))
 
+  ;; Retained: fboundp pins %make-shell-token-range-set privacy; API boundary, not input relation.
   (it "shell-token-range-set-stays-private-scan-boundary"
     (let ((range-set (nshell.presentation::shell-token-range-set-before
                       "echo foo"
@@ -196,6 +207,7 @@
         (expect 5 :to-equal (nshell.presentation::shell-token-range-start last-range))
         (expect 8 :to-equal (nshell.presentation::shell-token-range-end last-range)))))
 
+  ;; Retained: %with-shell-token-range-set evaluates each input once; a macro-expansion contract.
   (it "shell-token-range-set-binding-evaluates-inputs-once"
     "The range-set binding macro evaluates each input expression once."
     (let ((text-evaluations 0)
@@ -211,6 +223,7 @@
       (expect 2 :to-equal
               (length (nshell.presentation::%shell-token-range-set-ranges range-set)))))
 
+  ;; Retained: asserts shell-token-range-start differs from %-start; a raw accessor API boundary.
   (it "shell-token-range-raw-accessors-stay-internal"
     "shell-token-range exposes explicit readers; generated slot readers remain internal."
     (let ((range (nshell.presentation::shell-token-range-at-position "echo foo" 5)))
@@ -222,6 +235,7 @@
       (expect 5 :to-equal (nshell.presentation::shell-token-range-start range))
       (expect 8 :to-equal (nshell.presentation::shell-token-range-end range))))
 
+  ;; Retained: empty input and trailing-space lookups pin %word-motion-target-p and cursor 0/13.
   (it "word-motion-targets-are-value-objects"
     (let ((left (nshell.presentation::word-motion-target-left "git checkout main" 17))
           (left-after-spaces (nshell.presentation::word-motion-target-left "git checkout main   " 20))
@@ -239,6 +253,7 @@
       (expect 0 :to-equal (nshell.presentation::word-motion-target-cursor-pos empty-left))
       (expect 0 :to-equal (nshell.presentation::word-motion-target-cursor-pos empty-right))))
 
+  ;; Retained: asserts word-motion-target-cursor-pos differs from %-cursor-pos; accessor boundary.
   (it "word-motion-target-raw-accessors-stay-internal"
     "word-motion-target exposes explicit readers; generated slot readers remain internal."
     (let ((target (nshell.presentation::word-motion-target-right "echo foo" 0)))
@@ -249,6 +264,7 @@
                     'nshell.presentation::%word-motion-target-cursor-pos)) :to-be-falsy)
       (expect 5 :to-equal (nshell.presentation::word-motion-target-cursor-pos target))))
 
+  ;; Retained: pins buffer, cursor, nil suggestion and :redraw for alt-right and ctrl-right.
   (it "input-state-word-navigation-clears-visible-suggestion-when-moving"
     (let ((state (input-state
                   :buffer "git checkout main"
@@ -264,3 +280,36 @@
           (reduce-once state :ctrl-right)
           :redraw
           (:buffer "git checkout main" :cursor-pos 4 :suggestion nil)))))
+
+(describe "input-state-arrow-properties"
+  ;; Property: Arrow movement across a generated ASCII character is reversible.
+  (it "pbt-arrow-movement-roundtrips-inside-buffer"
+    (check-property (:trials 50)
+        ((prefix (gen-shell-word :min-length 1 :max-length 12))
+         (suffix (gen-shell-word :min-length 1 :max-length 12)))
+      (let* ((buffer (concatenate 'string prefix suffix))
+             (cursor (length prefix))
+             (state (input-state :buffer buffer :cursor-pos cursor)))
+        (multiple-value-bind (right right-output) (reduce-once state :right)
+          (multiple-value-bind (restored left-output) (reduce-once right :left)
+            (and (eq :redraw right-output)
+                 (eq :redraw left-output)
+                 (string= buffer (nshell.presentation:input-state-buffer right))
+                 (string= buffer (nshell.presentation:input-state-buffer restored))
+                 (= (1+ cursor) (nshell.presentation:input-state-cursor-pos right))
+                 (= cursor (nshell.presentation:input-state-cursor-pos restored)))))))))
+
+(describe "input-state-arrow-boundary-properties"
+  ;; Property: Arrow keys clamp at both ends of generated lines.
+  (it "pbt-arrow-keys-clamp-at-buffer-boundaries"
+    (check-property (:trials 50)
+        ((buffer (gen-prompt-text :max-length 24)))
+      (let ((start (input-state :buffer buffer :cursor-pos 0))
+            (end (input-state :buffer buffer :cursor-pos (length buffer))))
+        (multiple-value-bind (left) (reduce-once start :left)
+          (multiple-value-bind (right) (reduce-once end :right)
+            (and (string= buffer (nshell.presentation:input-state-buffer left))
+                 (string= buffer (nshell.presentation:input-state-buffer right))
+                 (zerop (nshell.presentation:input-state-cursor-pos left))
+                 (= (length buffer)
+                    (nshell.presentation:input-state-cursor-pos right)))))))))

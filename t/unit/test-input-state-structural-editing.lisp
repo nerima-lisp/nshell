@@ -1,26 +1,51 @@
 (in-package #:nshell/test)
 
 (describe "input-state-structural-editing-tests"
-  (it "sexp-navigation-moves-forward-backward-and-between-list-levels"
-    (let ((state (input-state :buffer "(list alpha beta)" :cursor-pos 6)))
-      (with-reduced-input-state (forward forward-output)
-            (reduce-once state :alt-ctrl-f)
-          (is-input-state forward :buffer "(list alpha beta)" :cursor-pos 11)
-          (expect :redraw :to-be forward-output)
-          (with-reduced-input-state (backward backward-output)
-              (reduce-once forward :alt-ctrl-b)
-            (is-input-state backward :buffer "(list alpha beta)" :cursor-pos 6)
-            (expect :redraw :to-be backward-output)))
-      (with-reduced-input-state (entered enter-output)
-          (reduce-once (input-state :buffer "(list alpha beta)" :cursor-pos 0)
-                       :alt-ctrl-d)
-        (is-input-state entered :cursor-pos 1)
-        (expect :redraw :to-be enter-output)
-        (with-reduced-input-state (exited exit-output)
-            (reduce-once entered :alt-ctrl-u)
-          (is-input-state exited :cursor-pos 17)
-          (expect :redraw :to-be exit-output)))))
+  ;; Property: Moving forward and backward restores the symbol start.
+  (it "pbt-sexp-navigation-round-trip"
+    (check-property (:trials 50)
+        ((first-length (gen-in-range 1 16))
+         (second-length (gen-in-range 1 16)))
+      (let* ((first (make-string first-length :initial-element #\a))
+             (second (make-string second-length :initial-element #\b))
+             (buffer (format nil "(list ~a ~a)" first second))
+             (state (input-state :buffer buffer :cursor-pos 6)))
+        (multiple-value-bind (forward forward-output) (reduce-once state :alt-ctrl-f)
+          (multiple-value-bind (backward backward-output) (reduce-once forward :alt-ctrl-b)
+            (and (eq forward-output :redraw)
+                 (eq backward-output :redraw)
+                 (= (+ 6 first-length) (nshell.presentation:input-state-cursor-pos forward))
+                 (= 6 (nshell.presentation:input-state-cursor-pos backward))
+                 (string= buffer (nshell.presentation:input-state-buffer backward))))))))
 
+  ;; Property: navigation enters and exits generated and fixed list forms.
+  (it "sexp-navigation-moves-forward-backward-and-between-list-levels"
+    (flet ((valid-p (first second)
+             (let* ((buffer (format nil "(list ~a ~a)" first second))
+                    (state (input-state :buffer buffer :cursor-pos 6)))
+               (multiple-value-bind (forward forward-output) (reduce-once state :alt-ctrl-f)
+                 (multiple-value-bind (backward backward-output) (reduce-once forward :alt-ctrl-b)
+                   (multiple-value-bind (entered enter-output)
+                       (reduce-once (input-state :buffer buffer :cursor-pos 0) :alt-ctrl-d)
+                     (multiple-value-bind (exited exit-output) (reduce-once entered :alt-ctrl-u)
+                       (and (eq forward-output :redraw)
+                            (eq backward-output :redraw)
+                            (eq enter-output :redraw)
+                            (eq exit-output :redraw)
+                            (string= buffer (nshell.presentation:input-state-buffer forward))
+                            (string= buffer (nshell.presentation:input-state-buffer backward))
+                            (= (+ 6 (length first)) (nshell.presentation:input-state-cursor-pos forward))
+                            (= 6 (nshell.presentation:input-state-cursor-pos backward))
+                            (= 1 (nshell.presentation:input-state-cursor-pos entered))
+                            (= (length buffer) (nshell.presentation:input-state-cursor-pos exited))))))))))
+      (expect (valid-p "alpha" "beta") :to-be-truthy)
+      (check-property (:trials 50)
+          ((first-length (gen-in-range 1 16))
+           (second-length (gen-in-range 1 16)))
+        (valid-p (make-string first-length :initial-element #\a)
+                 (make-string second-length :initial-element #\b)))))
+
+  ;; Retained: reader-form parens plus the external marker cell; gen-prompt-text excludes parens.
   (it "sexp-navigation-scans-without-evaluating-reader-forms"
     (let ((marker nil)
           (state (input-state :buffer "(progn (setq marker t))"
@@ -31,6 +56,25 @@
         (expect :redraw :to-be output)
         (expect marker :to-be-null))))
 
+  ;; Property: Deleting and yanking a generated symbol restores the input.
+  (it "pbt-delete-sexp-and-yank-round-trip"
+    (check-property (:trials 50)
+        ((first-length (gen-in-range 1 16))
+         (second-length (gen-in-range 1 16)))
+      (let* ((first (make-string first-length :initial-element #\a))
+             (second (make-string second-length :initial-element #\b))
+             (buffer (format nil "~a ~a" first second))
+             (state (input-state :buffer buffer :cursor-pos 0)))
+        (multiple-value-bind (deleted delete-output) (reduce-once state :alt-ctrl-k)
+          (multiple-value-bind (restored yank-output) (reduce-once deleted :ctrl-y)
+            (and (eq delete-output :suggest-update)
+                 (string= (format nil " ~a" second)
+                          (nshell.presentation:input-state-buffer deleted))
+                 (eq yank-output :suggest-update)
+                 (string= buffer (nshell.presentation:input-state-buffer restored))
+                 (= first-length (nshell.presentation:input-state-cursor-pos restored))))))))
+
+  ;; Retained: :kill-ring "alpha" is linked to the deleted span; gen-input-state's ring is random.
   (it "delete-sexp-kills-the-selected-expression-and-yank-restores-it"
     (let ((state (input-state :buffer "alpha beta" :cursor-pos 0)))
       (with-reduced-input-state (deleted delete-output)
@@ -56,6 +100,7 @@
                         :kill-ring '("alpha"))
         (expect :suggest-update :to-be delete-output))))
 
+  ;; Retained: needs string/comment parens, ; and newline; gen-prompt-text excludes them.
   (it "sexp-scanning-keeps-string-and-comment-delimiters-opaque"
     (let* ((buffer (concatenate 'string
                                 "(list \"(fake)\" ; ) ignored"
@@ -82,6 +127,7 @@
                         :cursor-pos (+ tail-start (length "tail")))
         (expect :redraw :to-be comment-output))))
 
+  ;; Retained: needs the "|symbol(paren)|" escaped symbol; gen-prompt-text excludes | and parens.
   (it "sexp-scanning-keeps-parentheses-inside-escaped-symbols-opaque"
     (let* ((buffer "|symbol(paren)| tail")
            (cursor (search "(" buffer))
@@ -92,6 +138,7 @@
         (is-input-state moved :buffer buffer :cursor-pos escaped-end)
         (expect :redraw :to-be output))))
 
+  ;; Retained: "(echo (inner))" with cursors in/outside the island; gen-prompt-text has no parens.
   (it "command-island-delimiters-do-not-produce-host-structure-actions"
     (let* ((buffer "(echo (inner))")
            (cursor (search "inner" buffer))
@@ -106,6 +153,7 @@
         (is-input-state outside :buffer buffer :cursor-pos (length buffer))
         (expect :redraw :to-be output))))
 
+  ;; Retained: needs incomplete "(list alpha" and stray ")" inputs; gen-prompt-text excludes parens.
   (it "incomplete-and-invalid-inputs-do-not-change"
     (with-reduced-input-state (incomplete incomplete-output)
         (reduce-once (input-state :buffer "(list alpha" :cursor-pos 6)
@@ -118,6 +166,7 @@
       (is-input-state invalid :buffer ")" :cursor-pos 0)
       (expect :none :to-be invalid-output)))
 
+  ;; Retained: alt-ctrl-f/b/u/d/k/delete form a dispatch-table literal; not an input relation.
   (it "structural-action-bindings-are-valid-and-match-terminal-keys"
     (let ((valid-keys (nshell.presentation::input-dispatch-valid-key-names))
           (valid-actions (nshell.presentation::input-dispatch-valid-action-names)))
@@ -138,6 +187,7 @@
       (expect (member "forward-sexp" valid-actions :test #'string=) :to-be-truthy)
       (expect (member "delete-backward-sexp" valid-actions :test #'string=) :to-be-truthy)))
 
+  ;; Retained: The literal terminal escape sequences must decode to their specified keys.
   (it "terminal-decoder-recognizes-meta-control-letter-and-delete-chords"
     (dolist (case '((2 :alt-ctrl-b)
                     (4 :alt-ctrl-d)
@@ -153,6 +203,7 @@
       (expect :alt-ctrl-delete :to-be
               (nshell.domain.input:key-event-type event))))
 
+  ;; Retained: literal "[1;7C", "[1;7D", "[1;8C", "[1;8D" fix the four arrow key names.
   (it "terminal-decoder-preserves-modified-arrow-key-names"
     (dolist (case '(("[1;7C" :alt-ctrl-right)
                     ("[1;7D" :alt-ctrl-left)

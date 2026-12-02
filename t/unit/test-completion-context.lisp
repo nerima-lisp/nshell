@@ -1,28 +1,163 @@
 (in-package #:nshell/test)
 
-(describe "completion-rules-tests"
-  (it "completion-context-for-escaped-space-keeps-logical-argument-prefix"
-    (let ((context (nshell.domain.completion:completion-context-for "git ch\\ file")))
-      (expect "git" :to-equal (nshell.domain.completion:completion-context-command context))
-      (expect "ch file" :to-equal (nshell.domain.completion:completion-context-argument-prefix context))
-      (expect (nshell.domain.completion:completion-context-command-position-p context) :to-be-falsy)
-      (expect (nshell.domain.completion:completion-context-redirection-target-p context) :to-be-null)))
+;; Property: a separator confines the context to the generated final command.
+(progn
+(defun %separator-context-property (command argument)
+  (every (lambda (separator)
+           (let ((context
+                   (nshell.domain.completion:completion-context-for
+                    (format nil "echo ignored ~a ~a ~a"
+                            separator command argument))))
+             (and (string= command
+                           (nshell.domain.completion:completion-context-command context))
+                  (string= argument
+                           (nshell.domain.completion:completion-context-argument-prefix context))
+                  (equal (list argument)
+                         (nshell.domain.completion:completion-context-argument-words context))
+                  (not (nshell.domain.completion:completion-context-command-position-p context))
+                  (not (nshell.domain.completion:completion-context-redirection-target-p context)))))
+         '("&&" "||" ";" "&")))
+(describe "completion-context-separator-properties"
+  ;; Regression input for the separator context property.
+  (it "completion-context-for-respects-command-separators"
+    (expect (%separator-context-property "git" "ch") :to-be-truthy))
+  (it "generated-segments-use-only-the-final-command-and-argument"
+    (check-property (:trials 50)
+        ((command (gen-command-prefix :min-length 1 :max-length 8))
+         (argument (gen-command-prefix :min-length 1 :max-length 8)))
+      (%separator-context-property command argument)))))
 
-  (it "completion-context-for-double-quoted-backslash-space-keeps-literal-prefix"
-    (let ((context (nshell.domain.completion:completion-context-for "git \"ch\\ ")))
-      (expect "git" :to-equal (nshell.domain.completion:completion-context-command context))
-      (expect "ch\\ " :to-equal (nshell.domain.completion:completion-context-argument-prefix context))
-      (expect (nshell.domain.completion:completion-context-command-position-p context) :to-be-falsy)
-      (expect (nshell.domain.completion:completion-context-redirection-target-p context) :to-be-null)))
-
+;; Property: leading assignments do not change the final command or argument.
+(progn
+(defun %assignment-context-property (name value command argument)
+  (let ((context (nshell.domain.completion:completion-context-for
+                  (format nil "~a=~a ~a ~a" name value command argument))))
+    (and (equal command (nshell.domain.completion:completion-context-command context))
+         (equal argument (nshell.domain.completion:completion-context-argument-prefix context))
+         (equal (list argument) (nshell.domain.completion:completion-context-argument-words context))
+         (not (nshell.domain.completion:completion-context-command-position-p context))
+         (not (nshell.domain.completion:completion-context-redirection-target-p context)))))
+(describe "completion-context-assignment-properties"
+  ;; Regression input for the leading-assignment context property.
   (it "completion-context-for-leading-assignment-words-uses-real-command"
-    (let ((context (nshell.domain.completion:completion-context-for "FOO=bar git ch")))
-      (expect "git" :to-equal (nshell.domain.completion:completion-context-command context))
-      (expect "ch" :to-equal (nshell.domain.completion:completion-context-argument-prefix context))
-      (expect '("ch") :to-equal (nshell.domain.completion:completion-context-argument-words context))
-      (expect (nshell.domain.completion:completion-context-command-position-p context) :to-be-falsy)
-      (expect (nshell.domain.completion:completion-context-redirection-target-p context) :to-be-null)))
+    (expect (%assignment-context-property "FOO" "bar" "git" "ch") :to-be-truthy))
+  (it "generated-assignment-words-do-not-become-the-command"
+    (check-property (:trials 50)
+        ((name (gen-shell-variable-name))
+         (value (gen-command-prefix :min-length 1 :max-length 8))
+         (command (gen-command-prefix :min-length 1 :max-length 8))
+         (argument (gen-command-prefix :min-length 1 :max-length 8)))
+      (%assignment-context-property name value command argument)))))
 
+;; Property: generated commands replace fixed PATH order and projection examples.
+(describe "completion-command-path-properties"
+  (it "generated-command-names-use-path-order"
+    (check-property (:trials 50)
+        ((command (gen-command-prefix :min-length 1 :max-length 8)))
+      (let* ((first (concatenate 'string "/one/" command))
+             (last (concatenate 'string "/three/" command))
+             (executable (lambda (path) (member path (list first last) :test #'string=))))
+        (and (equal (list first last)
+                    (nshell.domain.completion:command-path-candidates
+                     command "/one:/two:/three" executable))
+             (equal (list first)
+                    (nshell.domain.completion:command-path-candidates
+                     first "/one:/two:/three" executable)))))))
+
+;; Property: an escaped space remains part of the logical argument prefix.
+(progn
+(defun %escaped-space-context-property (left right)
+  (let* ((input (format nil "git ~a\\ ~a" left right))
+         (expected (format nil "~a ~a" left right))
+         (context (nshell.domain.completion:completion-context-for input)))
+    (and (string= "git" (nshell.domain.completion:completion-context-command context))
+         (string= expected (nshell.domain.completion:completion-context-argument-prefix context))
+         (not (nshell.domain.completion:completion-context-command-position-p context))
+         (not (nshell.domain.completion:completion-context-redirection-target-p context)))))
+(describe "completion-context-escaped-space-properties"
+  ;; Regression input for the escaped-space context property.
+  (it "completion-context-for-escaped-space-keeps-logical-argument-prefix"
+    (expect (%escaped-space-context-property "ch" "file") :to-be-truthy))
+  (it "generated-escaped-spaces-stay-in-one-argument"
+    (check-property (:trials 50)
+        ((left (gen-command-prefix :min-length 1 :max-length 8))
+         (right (gen-command-prefix :min-length 1 :max-length 8)))
+      (%escaped-space-context-property left right)))))
+
+;; Property: changing a returned argument list does not change the context.
+(describe "completion-context-ownership-properties"
+  (it "generated-argument-projections-are-independent"
+    (check-property (:trials 50)
+        ((first-arg (gen-command-prefix :min-length 1 :max-length 8))
+         (second-arg (gen-command-prefix :min-length 1 :max-length 8)))
+      (let* ((context (nshell.domain.completion:completion-context-for
+                       (format nil "git ~a ~a" first-arg second-arg)))
+             (projection (nshell.domain.completion:completion-context-argument-words context)))
+        (and (= 2 (length projection))
+             (progn
+               (setf (first projection) "!")
+               (equal (list first-arg second-arg)
+                      (nshell.domain.completion:completion-context-argument-words context))))))))
+
+;; Property: generated commands replace fixed empty PATH policy examples.
+(describe "completion-empty-path-properties"
+  (it "generated-commands-respect-empty-path-policy"
+    (check-property (:trials 50)
+        ((command (gen-command-prefix :min-length 1 :max-length 8)))
+      (let ((dot-path (concatenate (quote string) "./" command))
+            (bin-path (concatenate (quote string) "/bin/" command)))
+        (and (equal (list command bin-path)
+                    (nshell.domain.completion:command-path-candidates
+                     command ":/bin" (constantly t) :empty-directory ""))
+             (equal (list dot-path bin-path)
+                    (nshell.domain.completion:command-path-candidates
+                     command ":/bin" (constantly t) :empty-directory ".")))))))
+
+(describe "completion-context-empty-position"
+  ;; Retained: an empty input is outside the generated command domain; whole commands and arguments use gen-command-prefix with :min-length 1, and gen-shell-variable-name emits at least one character, so no generated whole input is empty.
+  (it "empty-input-stays-in-command-position"
+    (let ((context (nshell.domain.completion:completion-context-for "")))
+      (expect "" :to-equal (nshell.domain.completion:completion-context-command context))
+      (expect (nshell.domain.completion:completion-context-command-position-p context) :to-be-truthy))))
+
+;; Property: completing a head and completing its argument have distinct roles.
+(describe "completion-context-position-properties"
+  (it "generated-head-and-argument-positions"
+    (check-property (:trials 50)
+        ((command (gen-command-prefix :min-length 1 :max-length 8))
+         (argument (gen-command-prefix :min-length 1 :max-length 8)))
+      (let ((head (nshell.domain.completion:completion-context-for command))
+            (arg (nshell.domain.completion:completion-context-for
+                  (format nil "~a ~a" command argument)))
+            (after (nshell.domain.completion:completion-context-for
+                    (format nil "~a ~a " command argument))))
+        (and (string= command (nshell.domain.completion:completion-context-command head))
+             (nshell.domain.completion:completion-context-command-position-p head)
+             (string= argument (nshell.domain.completion:completion-context-argument-prefix arg))
+             (not (nshell.domain.completion:completion-context-command-position-p arg))
+             (string= "" (nshell.domain.completion:completion-context-argument-prefix after))
+             (not (nshell.domain.completion:completion-context-command-position-p after)))))))
+
+(defun quoted-space-context-p (input expected)
+  (let ((context (nshell.domain.completion:completion-context-for input)))
+    (and (string= "git" (nshell.domain.completion:completion-context-command context))
+         (string= expected (nshell.domain.completion:completion-context-argument-prefix context))
+         (not (nshell.domain.completion:completion-context-command-position-p context))
+         (not (nshell.domain.completion:completion-context-redirection-target-p context)))))
+
+;; Property: inside double quotes a backslash before space remains literal.
+(describe "completion-context-quoted-space-properties"
+  (it "completion-context-for-double-quoted-backslash-space-keeps-literal-prefix"
+    (expect (quoted-space-context-p "git \"ch\\ " "ch\\ ") :to-be-truthy))
+  (it "generated-quoted-backslashes-stay-in-the-prefix"
+    (check-property (:trials 50)
+        ((left (gen-command-prefix :min-length 1 :max-length 8))
+         (right (gen-command-prefix :min-length 0 :max-length 8)))
+      (let ((expected (format nil "~a\\ ~a" left right)))
+        (quoted-space-context-p (format nil "git \"~a" expected) expected)))))
+
+(describe "completion-rules-tests"
+  ;; Retained: pins the FOO=bar gi shape, where the cursor sits on the partial command after an assignment, so command-position stays true with an empty argument-words list and a nil redirection flag; the generated assignment property always appends an argument and asserts non-command position.
   (it "completion-context-for-leading-assignment-command-prefix-stays-command-position"
     (let ((context (nshell.domain.completion:completion-context-for "FOO=bar gi")))
       (expect "gi" :to-equal (nshell.domain.completion:completion-context-command context))
@@ -31,19 +166,7 @@
       (expect (nshell.domain.completion:completion-context-command-position-p context) :to-be-truthy)
       (expect (nshell.domain.completion:completion-context-redirection-target-p context) :to-be-null)))
 
-  (it "completion-context-for-respects-command-separators"
-    (dolist (case '(("echo ignored && git ch" "git" "ch")
-                    ("echo ignored || git ch" "git" "ch")
-                    ("echo ignored ; git ch" "git" "ch")
-                    ("echo ignored & git ch" "git" "ch")))
-      (destructuring-bind (line expected-command expected-prefix) case
-        (let ((context (nshell.domain.completion:completion-context-for line)))
-          (expect expected-command :to-equal (nshell.domain.completion:completion-context-command context))
-          (expect expected-prefix :to-equal (nshell.domain.completion:completion-context-argument-prefix context))
-          (expect (list expected-prefix) :to-equal (nshell.domain.completion:completion-context-argument-words context))
-          (expect (nshell.domain.completion:completion-context-command-position-p context) :to-be-falsy)
-          (expect (nshell.domain.completion:completion-context-redirection-target-p context) :to-be-null)))))
-
+  ;; Retained: pins the --color option word that must stay ahead of the cursor argument a in argument-words; generated command prefixes are lowercase letters only, so the assignment property never puts a dash-led token before the argument.
   (it "completion-context-keeps-segment-local-argument-words"
     (let ((context (nshell.domain.completion:completion-context-for
                     "FOO=bar git --color a")))
@@ -51,6 +174,7 @@
       (expect "a" :to-equal (nshell.domain.completion:completion-context-argument-prefix context))
       (expect '("--color" "a") :to-equal (nshell.domain.completion:completion-context-argument-words context))))
 
+  ;; Retained: pins the ignored; shape, where a semicolon glued to the previous word plus the -o option and a trailing space must give an empty argument prefix while argument-words keeps ("-o"); the generated separator property surrounds the separator with spaces and ends on a non-empty argument.
   (it "completion-context-argument-words-respect-command-separators"
     (let ((context (nshell.domain.completion:completion-context-for
                     "echo ignored; kubectl -o ")))
@@ -78,6 +202,7 @@
                  (eq :file
                      (nshell.domain.completion:candidate-kind (first candidates)))))))))
 
+  ;; Retained: the empty input boundary is outside the generated command domain; the generated position property draws command and argument with :min-length 1, so none of its inputs is empty.
   (it "completion-command-position-p-classifies-word-state"
     (let ((empty (nshell.domain.completion:completion-context-for ""))
           (command (nshell.domain.completion:completion-context-for "git"))
@@ -92,12 +217,14 @@
       (expect "" :to-equal (nshell.domain.completion:completion-context-argument-prefix after-argument))
       (expect (nshell.domain.completion:completion-context-command-position-p after-argument) :to-be-falsy)))
 
+  ;; Retained: pins FOO=bar git, where the command word ends at the cursor, so %command-word skips the assignment and %argument-word-values-after-command returns (); the generated assignment property always appends an argument and asserts command-position nil.
   (it "completion-context-skips-leading-assignments-for-command-word"
     (let ((context (nshell.domain.completion:completion-context-for "FOO=bar git")))
       (expect "git" :to-equal (nshell.domain.completion:completion-context-command context))
       (expect (nshell.domain.completion:completion-context-command-position-p context) :to-be-truthy)
       (expect '() :to-equal (nshell.domain.completion:completion-context-argument-words context))))
 
+  ;; Retained: pins the trailing-space boundary where %current-completion-word-at-cursor returns nil, emptying the prefix while the finished word status stays in argument-words; the generated position property never inspects argument-words and so cannot catch that split.
   (it "completion-context-uses-latest-word-only-at-cursor-boundary"
     (let ((at-argument (nshell.domain.completion:completion-context-for "git status"))
           (after-argument (nshell.domain.completion:completion-context-for "git status ")))
@@ -106,6 +233,7 @@
       (expect "" :to-equal (nshell.domain.completion:completion-context-argument-prefix after-argument))
       (expect '("status") :to-equal (nshell.domain.completion:completion-context-argument-words after-argument))))
 
+  ;; Retained: constructor input ownership is not exercised by the public parser.
   (it "completion-context-argument-words-list-is-domain-owned"
     "Completion contexts should not expose mutable aggregate storage."
     (let* ((words (list "status" "--short"))
@@ -121,6 +249,7 @@
       (setf (first projected) "mutated-projection")
       (expect '("status" "--short") :to-equal (nshell.domain.completion:completion-context-argument-words context))))
 
+  ;; Retained: these exact symbol names define the constructor namespace boundary.
   (it "completion-context-constructors-are-internal-boundaries"
     "Completion context construction should not expose legacy unprefixed helper names."
     (flet ((defined-symbol-p (name)
@@ -189,11 +318,13 @@
             (find-symbol name '#:nshell.domain.completion)
           (expect (and status (fboundp symbol)) :to-be-falsy)))))
 
+  ;; Retained: the exact constructor symbols enforce the query namespace boundary.
   (it "completion-query-constructor-is-internal-boundary"
     "Completion query construction should stay behind completion-query-for."
     (expect (fboundp 'nshell.domain.completion::make-completion-query) :to-be-falsy)
     (expect (fboundp 'nshell.domain.completion::%make-completion-query) :to-be-truthy))
 
+  ;; Retained: pins the private predicate's exact T/NIL contract for :word, :error, and :pipe tokens with :to-be t; generated tokens are only observed through callers that coerce the result in if, so a non-canonical true would pass.
   (it "completion-context-word-like-token-p-returns-canonical-booleans"
     (expect t :to-be (nshell.domain.completion::%word-like-token-p
                (nshell.domain.parsing:make-token :word "git")))
@@ -202,6 +333,7 @@
     (expect (nshell.domain.completion::%word-like-token-p
                (nshell.domain.parsing:make-token :pipe "|")) :to-be-null))
 
+  ;; Retained: pins the length guard where the prefix gitx is longer than the text git; candidate-prefix-match-p rejects a longer prefix before reaching %starts-with-p, and generated candidates extend their prefix, so no generated pair reaches that guard. The case-folded GIT match is also exercised by the generated candidate-prefix property, which upcases its prefix against a lowercase candidate.
   (it "completion-context-starts-with-p-performs-case-insensitive-prefix-match"
     "%starts-with-p returns true when text starts with prefix (case-folded)."
     (flet ((swp (prefix text)
@@ -212,6 +344,7 @@
       (expect (swp "gitx" "git") :to-be-falsy)
       (expect (swp "checkout" "git") :to-be-falsy)))
 
+  ;; Retained: pins the per-type truth table of %redirection-token-p (:redirect true; :pipe, :word, :newline false) on make-token values; generated input reaches redirection only through a > character, which yields a single token type.
   (it "completion-context-redirection-token-p-recognizes-redirect-type"
     "%redirection-token-p returns true only for :redirect tokens."
     (flet ((redir (type)
@@ -222,6 +355,7 @@
       (expect (redir :word) :to-be-falsy)
       (expect (redir :newline) :to-be-falsy)))
 
+  ;; Retained: pins the token-count contract of %command-segment-tokens: the whole list when no separator exists, the separator excluded after &&, and one token left after a semicolon, while the generated separator property always follows one separator with two words and checks only projected strings.
   (it "completion-context-command-segment-tokens-returns-tokens-after-last-separator"
     "%command-segment-tokens strips everything up to and including the last separator."
     (flet ((tokens (input)
@@ -237,6 +371,7 @@
         ;; after semicolon
         (expect 1 :to-equal (length (seg "a ; b"))))))
 
+  ;; Retained: pins the flush contract of %shell-completion-words, where a :pipe token ends the current word so ls and foo stay separate and gap-separated words keep their order; completion-context-for first cuts the tokens with %command-segment-tokens, and :pipe is one of its separator types, so a pipe never survives into the segment whose command and argument strings the generated properties read.
   (it "completion-context-shell-completion-words-merges-adjacent-word-tokens"
     "%shell-completion-words combines adjacent word-like tokens into single logical words."
     (flet ((tokens (input)
@@ -279,14 +414,7 @@
                                 '(:file :directory)))
                       candidates))))))
 
-  (it "command-path-candidates-projects-path-directories"
-    "command-path-candidates returns matching executable candidates in PATH order."
-    (flet ((executable-p (path)
-             (member path '("/bin/git" "/usr/bin/git") :test #'string=)))
-      (expect '("/bin/git" "/usr/bin/git") :to-equal
-              (nshell.domain.completion:command-path-candidates
-               "git" "/bin:/usr/bin" #'executable-p))))
-
+;; Retained: fixes the /one:/two:/three probe log where /two/git is the first hit, so /three/git must not be probed and calls are (/one/git /two/git); the generated PATH property calls command-path-candidates, which probes every entry and never records calls.
 (it "first-command-path-candidate-stops-at-first-executable"
     "The first-candidate lookup does not inspect later PATH entries."
     (let ((calls nil))
@@ -298,6 +426,7 @@
                  "git" "/one:/two:/three" #'executable-p))
         (expect '("/one/git" "/two/git") :to-equal (nreverse calls)))))
 
+;; Retained: fixes the all-miss PATH /one:/two:/three where each entry must be probed exactly once in order before nil; the generated PATH property builds command names that exist in an entry, so the exhausting loop is never taken.
 (it "first-command-path-candidate-checks-each-path-entry-on-miss"
     "A missing command checks every PATH entry exactly once."
     (let ((calls nil))
@@ -309,6 +438,7 @@
         (expect '("/one/git" "/two/git" "/three/git")
                 :to-equal (nreverse calls)))))
 
+;; Retained: fixes the :empty-directory "." projection ./git for an empty PATH element and the qualified command ./bin/git probed as itself without splitting PATH; the generated empty-PATH property drives only the plural command-path-candidates and never the qualified-command branch or the probe log.
 (it "first-command-path-candidate-preserves-path-projection-rules"
     "Empty PATH elements and qualified commands preserve existing semantics."
     (let ((calls nil))
@@ -325,6 +455,7 @@
                  "./bin/git" "/one:/two" #'executable-p))
         (expect '("./bin/git") :to-equal (nreverse calls)))))
 
+;; Retained: actual filesystem permissions and missing paths require OS interaction.
 (it "executable-file-p-handles-file-modes-and-missing-paths"
     "Executable lookup accepts executable files and rejects other paths."
     (let ((path (format nil "/tmp/nshell-executable-test-~d" (get-universal-time))))
@@ -343,6 +474,7 @@
                (concatenate 'string path "-missing")) :to-be-null)))
 
 
+  ;; Retained: the missing qualified command tests the negative boundary.
   (it "command-path-candidates-honors-directory-command"
     "command-path-candidates checks directory-qualified commands directly."
     (flet ((executable-p (path)
@@ -352,15 +484,7 @@
       (expect (nshell.domain.completion:command-path-candidates
             "./missing" "/bin:/usr/bin" #'executable-p) :to-be-null)))
 
-  (it "command-path-candidates-keeps-empty-directory-policy-explicit"
-    "command-path-candidates lets callers choose how empty PATH elements are projected."
-    (flet ((executable-p (path)
-             (member path '("git" "./git" "/bin/git") :test #'string=)))
-      (expect '("git" "/bin/git") :to-equal (nshell.domain.completion:command-path-candidates
-                  "git" ":/bin" #'executable-p :empty-directory ""))
-      (expect '("./git" "/bin/git") :to-equal (nshell.domain.completion:command-path-candidates
-                  "git" ":/bin" #'executable-p :empty-directory "."))))
-
+  ;; Retained: exact helper symbols define the path-command namespace boundary.
   (it "path-command-helpers-are-internal-boundaries"
     "Path command helper functions should not expose unprefixed legacy names."
     (expect :external :to-be (nth-value 1
@@ -393,6 +517,7 @@
                       "COMMAND-CANDIDATES-FROM-PATH"))
         (expect (defined-symbol-p name) :to-be-falsy))))
 
+  ;; Retained: pins the only-separator boundary /, which must stay one character because the loop only trims while end > 1, next to an already-trimmed input; generated file completion does hand trailing-slash strings to %entry-path-name (the redirection property lists <prefix>-dir/), but the prefix keeps every name longer than one character, so the lone / needs this literal.
   (it "trim-trailing-path-separators-removes-trailing-slashes"
     "trim-trailing-path-separators strips trailing / unless the string is only slashes."
     (flet ((trim (s) (nshell.domain.completion::%trim-trailing-path-separators s)))
@@ -401,12 +526,14 @@
       ;; single slash preserved (only-separator case)
       (expect "/" :to-equal (trim "/"))))
 
+  ;; Retained: generated directory-only pathnames such as the trailing-slash folder/ entries still carry a name, so only this literal (:absolute) pathname covers the keyword guard in %pathname-last-directory-component where a root without a name must yield nil instead of :ABSOLUTE.
   (it "entry-path-name-falls-back-to-directory-tail-component"
     "entry-path-name uses the final directory component when no file component exists."
     (flet ((entry-name (path) (nshell.domain.completion::%entry-path-name path)))
       (expect "project" :to-equal (entry-name (make-pathname :directory '(:absolute "tmp" "project"))))
       (expect (entry-name (make-pathname :directory '(:absolute))) :to-be-null)))
 
+  ;; Retained: exact constructor symbols define the filesystem query boundary.
   (it "filesystem-query-constructors-are-internal-boundaries"
     "Filesystem completion query construction should not expose unprefixed helpers."
     (expect (fboundp 'nshell.domain.completion::%make-file-completion-prefix-projection) :to-be-truthy)
@@ -420,6 +547,7 @@
       (expect (defined-symbol-p "MAKE-FILE-COMPLETION-QUERY") :to-be-falsy)
       (expect (defined-symbol-p "MAKE-FILESYSTEM-CANDIDATE-SET") :to-be-falsy)))
 
+  ;; Retained: exact accessor symbols define the filesystem query boundary.
   (it "filesystem-query-state-accessors-are-internal-boundaries"
     "Filesystem query state should be read through internal accessors only."
     (expect (fboundp 'nshell.domain.completion::%path-command-query-path) :to-be-truthy)
@@ -441,6 +569,7 @@
       (expect (defined-symbol-p "PATH-COMMAND-QUERY-ACTIVE-P") :to-be-falsy)
       (expect (defined-symbol-p "FILE-COMPLETION-QUERY-FROM-PREFIX") :to-be-falsy)))
 
+  ;; Retained: fixes the slash-free foo input (directory prefix "", file prefix foo) and the trailing-slash src/ input (directory prefix src/, file prefix ""); generated file prefixes split only the slash-free form or ~/<stem> (the tilde property), so the empty file prefix after a trailing slash needs this literal.
   (it "split-file-completion-prefix-splits-on-last-slash"
     "split-file-completion-prefix returns (dir-prefix . file-prefix) split at last /."
     (flet ((split (s)
@@ -456,6 +585,7 @@
       (expect "main" :to-equal (nshell.domain.completion::%file-completion-prefix-projection-file-prefix
                     projection))))
 
+  ;; Retained: exact projection accessor symbols define the namespace boundary.
   (it "file-completion-prefix-projection-accessors-are-internal-boundaries"
     "File prefix projection readers should stay internal to the filesystem boundary."
     (expect (fboundp 'nshell.domain.completion::%file-completion-prefix-projection-directory-prefix) :to-be-truthy)
@@ -465,6 +595,7 @@
       (expect (defined-symbol-p "FILE-COMPLETION-PREFIX-PROJECTION-DIRECTORY-PREFIX") :to-be-falsy)
       (expect (defined-symbol-p "FILE-COMPLETION-PREFIX-PROJECTION-FILE-PREFIX") :to-be-falsy)))
 
+  ;; Retained: exact filesystem helper symbols define the namespace boundary.
   (it "file-completion-helpers-are-internal-boundaries"
     "File completion helper functions should not expose unprefixed legacy names."
     (flet ((defined-symbol-p (name)
@@ -499,6 +630,7 @@
                       "FILE-CANDIDATES-FROM-DIRECTORY"))
         (expect (defined-symbol-p name) :to-be-falsy))))
 
+  ;; Retained: pins the duplicate listing (#p"tool" #p"tool") reduced to one :file candidate by candidate text; the generated filesystem fixtures list distinct names, so the dedup branch of %filesystem-candidate-set-add is never taken.
   (it "file-candidates-from-directory-deduplicates-by-candidate-text"
     (with-test-file-filesystem
         ((lambda (dir)
@@ -518,6 +650,7 @@
         (expect :file :to-be (nshell.domain.completion:candidate-kind
                        (first candidates))))))
 
+  ;; Retained: pins the accumulator contract that %filesystem-candidate-set-add returns the same set object, conses newest-first (entry-<size-1> first), and keeps the original :file kind when the same text is re-added as :directory, at populations of 81, 289, and 1089; the generated properties read only final candidate texts and kinds, never the seen index or insertion order.
   (it "filesystem-candidate-set-indexes-and-reuses-accumulator"
     (dolist (size (list 81 289 1089))
       (let ((set (nshell.domain.completion::%make-empty-filesystem-candidate-set)))
@@ -567,6 +700,7 @@
                       (nshell.domain.completion:candidate-text retained-first))
               (expect :file :to-be
                       (nshell.domain.completion:candidate-kind retained-first))))))))
+  ;; Retained: fixed input sizes verify the measured membership probe count.
   (it "filesystem-candidate-membership-probes-scale-linearly"
     (let ((probe-count 0)
           (original-probe
@@ -601,6 +735,7 @@
             (expect 2000 :to-equal small-probes)
             (expect 20000 :to-equal large-probes)
             (expect (* 10 small-probes) :to-equal large-probes))))))
+  ;; Retained: fixes the sources (git status), (cat > out), (cat > , (progn ...), and (progn ; note whose real scan-input roles :command-head, :argument, :redirect-target, :host-form, :comment, and :none each project a distinct context, including $TARGET/variable- expansion; generated input goes through completion-context-for, which never sees a scan-result or a reader-context role.
   (it "completion-context-for-scan-projects-each-cursor-role"
   (labels ((classify-head (head)
              (if (member (string-upcase head) '("PROGN" "+") :test #'string=)
@@ -725,6 +860,7 @@
                      (lambda (candidate)
                        (nshell.domain.completion:candidate-text candidate))
                      candidates))))))))
+  ;; Retained: fixes the bare ch source whose scanner reports the :argument role while the reconstructed segment is a bare head, so the (and (eq role :argument) ...) clause must still set command-position true; generated properties never give completion-context-for-scan an :argument role for a bare head.
   (it "completion-context-for-scan-preserves-command-position-for-bare-head"
     (let* ((source "ch")
            (cursor (length source))

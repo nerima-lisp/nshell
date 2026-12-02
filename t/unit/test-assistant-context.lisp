@@ -1,6 +1,11 @@
 (in-package #:nshell/test)
 
+(defun %approval-utf8-bytes (text)
+  "Return the UTF-8 byte length of TEXT, independent of the context assembler."
+  (length (sb-ext:string-to-octets text :external-format :utf-8)))
+
 (describe "assistant-environment-request-contracts"
+  ;; Retained: the send path writes real audit JSONL and its redaction is checked on disk.
   (it "preserves ordinary settings in the actual request and audit payload"
     (cl-weave:expect-assertions 14)
     (with-repl-test-state
@@ -68,6 +73,7 @@
                   (expect (search "live-approved-65341" audit) :to-be-truthy)
                   (expect nil :to-be (search "secret Q" audit))))))))))
 
+  ;; Retained: the send payload must contain the exact "live-approved-6534[REDACTED]" text.
   (it "keeps one-character unknown secrets redacted on the actual send path"
     (cl-weave:expect-assertions 3)
     (with-repl-test-state
@@ -106,7 +112,17 @@
                                   :test #'string=))))))))))
 
 (describe "assistant-context-contracts"
+  ;; Retained: exact field values and token redaction pin this context output contract.
+  ;; Property: the output bound is a maximal UTF-8 suffix within the budget.
   (it "assembles only redacted, bounded context values"
+  (flet ((bounded-p (context text max-bytes)
+           (let* ((bounded (nshell.feature.assistant:assistant-context-last-output context))
+                  (offset (- (length text) (length bounded))))
+             (and (<= 0 offset)
+                  (string= bounded (subseq text offset))
+                  (<= (%approval-utf8-bytes bounded) max-bytes)
+                  (or (zerop offset)
+                      (> (%approval-utf8-bytes (subseq text (1- offset))) max-bytes))))))
     (let* ((context
              (nshell.feature.assistant:assemble-assistant-context
               :command "printf ghp_12345678901234567890"
@@ -128,10 +144,23 @@
               (nshell.feature.assistant:assistant-context-cwd context))
       (expect "last visible output" :to-equal
               (nshell.feature.assistant:assistant-context-last-output context))
+      (expect t :to-be (bounded-p context (format nil "old output~%last visible output") 19))
       (expect (search "API_TOKEN" printed) :to-be-truthy)
       (expect nil :to-be (search "secret-value" printed))
-      (expect nil :to-be (search "ghp_12345678901234567890" printed))))
+      (expect nil :to-be (search "ghp_12345678901234567890" printed)))
+    (check-property (:trials 50)
+        ((text (gen-string :min-length 0 :max-length 12
+                           :characters "abcdefghijklmnopqrstuvwxyz あいうえお漢字"))
+         (max-bytes (gen-in-range 0 40)))
+      (bounded-p
+       (nshell.feature.assistant:assemble-assistant-context
+        :last-output text :last-output-max-bytes max-bytes)
+       text max-bytes))
+  ))
 
+  ;; Retained: the fixed denylist example remains because ask-send turns the mutation control into a host error.
+  ;; Property: denylisted lines are dropped before the output bound, so the
+  ;; result is exactly the joined clean lines for generated mixtures.
   (it "drops denylisted context lines before applying the output bound"
     (let ((context
             (nshell.feature.assistant:assemble-assistant-context
@@ -139,4 +168,30 @@
              :last-output-max-bytes 100
              :denylist-paths '("*/private.env"))))
       (expect "keep this line" :to-equal
-              (nshell.feature.assistant:assistant-context-last-output context)))))
+              (nshell.feature.assistant:assistant-context-last-output context)))
+    (check-property (:trials 50)
+        ((first-word (gen-shell-variable-name))
+         (second-word (gen-shell-variable-name))
+         (keep-first (gen-in-range 0 1))
+         (keep-second (gen-in-range 0 1)))
+      (let* ((clean-first (format nil "keep value-~a" first-word))
+             (clean-second (format nil "keep value-~a" second-word))
+             (denied-first (format nil "skip /tmp/a/private.env value-~a"
+                                   first-word))
+             (denied-second (format nil "skip /tmp/b/private.env value-~a"
+                                    second-word))
+             (lines (list (if (plusp keep-first) clean-first denied-first)
+                          (if (plusp keep-second) clean-second denied-second)))
+             (expected
+               (format nil "~{~a~^~%~}"
+                       (loop for keep in (list keep-first keep-second)
+                             for clean in (list clean-first clean-second)
+                             when (plusp keep) collect clean)))
+             (context
+               (nshell.feature.assistant:assemble-assistant-context
+                :last-output (format nil "~{~a~^~%~}" lines)
+                :last-output-max-bytes 1000
+                :denylist-paths '("*/private.env"))))
+        (equal expected
+               (nshell.feature.assistant:assistant-context-last-output
+                context))))))

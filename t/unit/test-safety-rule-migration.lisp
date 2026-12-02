@@ -6,6 +6,9 @@
 ;;; D-78 decided, a listed review fix, or a listed consequence of the
 ;;; closed-world model of D-P1-5 (opaque wrappers, argument specs, assignment
 ;;; names, redirects from the AST).
+;;;
+;;; All three examples are retained: the legacy classifier is frozen, the
+;;; expected-difference table is hand-maintained, and the corpus is fixed.
 
 (defparameter +safety-migration-corpus+
   '(;; Inputs of the existing safety tests (bare-line).
@@ -207,6 +210,7 @@ above.")
           collect (list entry old new)))
 
 (describe "safety rule migration (P1-5)"
+  ;; Retained: the migration acceptance table requires all three readers and unique fixed inputs.
   (it "compares a non-empty corpus that covers every reader"
     (expect (> (length +safety-migration-corpus+) 150) :to-be-truthy)
     (expect (sort (remove-duplicates (mapcar #'first +safety-migration-corpus+))
@@ -215,6 +219,7 @@ above.")
     (expect (length (remove-duplicates +safety-migration-corpus+ :test #'equal))
             :to-equal (length +safety-migration-corpus+)))
 
+  ;; Retained: the migration acceptance table fixes each intended legacy-to-new classification change.
   (it "changes only the levels D-78 and the listed review fixes decided"
     (expect (%safety-migration-differences)
             :to-equal
@@ -226,6 +231,8 @@ above.")
                                            +safety-migration-corpus+
                                            :test #'equal))))))
 
+  ;; Retained: the nine fixed root spellings /, /*, ~, $HOME, ., /./, //,
+  ;; /../ and /. all stay block after lexical normalization.
   (it "keeps the root recursive delete blocked, also after normalization"
     (dolist (input '("rm -rf /" "rm -fr /*" "rm -R ~" "rm -R $HOME" "rm -fr ."
                      "rm -rf --no-preserve-root /./" "rm -rf //" "rm -rf /../"

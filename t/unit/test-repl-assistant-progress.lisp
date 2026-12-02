@@ -1,26 +1,41 @@
 (in-package #:nshell/test)
 
+(defun %test-assistant-progress-line-p (started-at elapsed-seconds elapsed-milliseconds)
+  (let* ((current-time (+ started-at
+                          (* elapsed-seconds internal-time-units-per-second)
+                          (round (* elapsed-milliseconds internal-time-units-per-second) 1000)))
+         (elapsed-ms (+ (* 1000 elapsed-seconds) elapsed-milliseconds))
+         (expected (format nil "thinking… ~Ds · ⌃C cancel~a · AI usage: 0t 0/0 tokens"
+                           elapsed-seconds
+                           (if (>= elapsed-ms 15000) " · まだ待つ / 諦める" ""))))
+    (equal (list expected)
+           (nshell.presentation:assistant-progress-lines
+            started-at :current-time current-time))))
+
 (describe "repl-assistant-progress-tests"
+  ;; Fixed inputs: exact Unicode status strings (thinking…, ⌃C cancel,
+  ;; まだ待つ / 諦める), the 15 s choice boundary, and the floor-to-whole-seconds
+  ;; display at 1.5 s.
+  ;; Property: for started-at <= current-time the status line shows the elapsed
+  ;; whole seconds and appends the wait/abandon choice exactly when the elapsed
+  ;; time reaches the documented 15 s threshold.
   (it "shows-elapsed-seconds-while-the-model-is-thinking"
-    (let ((lines
-            (nshell.presentation:assistant-progress-lines
-             0
-             :current-time
-             (* 3/2 internal-time-units-per-second))))
-      (expect 1 :to-equal (length lines))
-      (expect (search "thinking… 1s" (first lines)) :to-be-truthy)
-      (expect (search "⌃C cancel" (first lines)) :to-be-truthy)
-      (expect (search "まだ待つ" (first lines)) :to-be-null)))
+    (with-repl-test-state
+      (expect t :to-be (%test-assistant-progress-line-p 0 1 500))
+      (check-property (:trials 100)
+          ((started-at (gen-in-range 0 (* 10 internal-time-units-per-second)))
+           (elapsed-seconds (gen-in-range 0 60))
+           (elapsed-milliseconds (gen-in-range 0 999)))
+        (%test-assistant-progress-line-p started-at elapsed-seconds elapsed-milliseconds))))
 
   (it "offers-a-wait-or-abandon-choice-after-the-observed-delay-window"
-    (let ((lines
-            (nshell.presentation:assistant-progress-lines
-             0
-             :current-time
-             (* 15 internal-time-units-per-second))))
-      (expect (search "thinking… 15s" (first lines)) :to-be-truthy)
-      (expect (search "まだ待つ / 諦める" (first lines)) :to-be-truthy)))
+    (with-repl-test-state
+      (expect t :to-be (%test-assistant-progress-line-p 0 15 0))))
 
+  ;; Retained: this fixes the terminal rendering and process-global line count.
+  ;; render-assistant-progress-panel writes the exact
+  ;; "thinking… 2s · ⌃C cancel" line and records 3 transient rendered lines in
+  ;; the process-global *transient-panel-rendered-lines*.
   (it "renders-progress-as-a-value-driven-transient-panel"
     (with-repl-test-state
       (with-fixed-terminal-size (12 60)

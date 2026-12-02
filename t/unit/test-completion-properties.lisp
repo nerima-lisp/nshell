@@ -1,6 +1,43 @@
 (in-package #:nshell/test)
 
+;; Property: nil optional fields normalize to defaults for any candidate text.
+(progn
+(defun %candidate-default-property (text)
+  (let ((candidate (nshell.domain.completion:make-candidate
+                    text :description nil :score nil)))
+    (and (string= text (nshell.domain.completion:candidate-text candidate))
+         (eq :command (nshell.domain.completion:candidate-kind candidate))
+         (string= "" (nshell.domain.completion:candidate-description candidate))
+         (= 0 (nshell.domain.completion:candidate-score candidate)))))
+(describe "completion-candidate-default-properties"
+  ;; Regression input for the candidate-default property.
+  (it "make-candidate-normalizes-optional-values"
+    "make-candidate keeps optional nil values at the domain defaults."
+    (expect (%candidate-default-property "tool") :to-be-truthy))
+  (it "pbt-candidate-nil-optionals-use-defaults"
+    (check-property (:trials 50)
+        ((text (gen-shell-word :min-length 1 :max-length 12)))
+      (%candidate-default-property text)))))
+
+;; Property: a nonempty description ranks ahead of empty and absent descriptions.
+(describe "completion-description-ranking-properties"
+  (it "pbt-described-command-ranks-before-undescribed-commands"
+    (check-property (:trials 50)
+        ((suffix (gen-command-prefix :min-length 1 :max-length 8))
+         (description (gen-prompt-text :min-length 1 :max-length 20)))
+      (let* ((prefix (concatenate 'string "zzrank" suffix "-"))
+             (empty (concatenate 'string prefix "a"))
+             (absent (concatenate 'string prefix "b"))
+             (described (concatenate 'string prefix "c"))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command kb empty :description "")
+        (nshell.domain.completion:kb-add-command kb absent)
+        (nshell.domain.completion:kb-add-command kb described :description description)
+        (equal (list described empty absent)
+               (completion-texts (nshell.domain.completion:complete kb prefix)))))))
+
 (describe "completion-rules-tests"
+  ;; Retained: fixed empty, case-mismatch, and longer-prefix boundaries are explicit.
   (it "case-sensitive-prefix-p-matches-exact-case-leading-substring"
     "case-sensitive-prefix-p returns true only when prefix matches the start of text exactly."
     (flet ((pre (prefix text)
@@ -11,6 +48,7 @@
       (expect (pre "Git" "git") :to-be-falsy)
       (expect (pre "checkout" "check") :to-be-falsy)))
 
+  ;; Retained: fixed empty and absent descriptions check the metadata boundary.
   (it "candidate-description-present-p-tests-non-empty-description"
     "candidate-description-present-p returns true only when description is non-empty."
     (expect (nshell.domain.completion::%candidate-description-present-p
@@ -20,16 +58,7 @@
     (expect (nshell.domain.completion::%candidate-description-present-p
               (nshell.domain.completion:make-candidate "tool")) :to-be-falsy))
 
-  (it "make-candidate-normalizes-optional-values"
-    "make-candidate keeps optional nil values at the domain defaults."
-    (let ((candidate (nshell.domain.completion:make-candidate "tool"
-                                                              :description nil
-                                                              :score nil)))
-      (expect "tool" :to-equal (nshell.domain.completion:candidate-text candidate))
-      (expect :command :to-be (nshell.domain.completion:candidate-kind candidate))
-      (expect "" :to-equal (nshell.domain.completion:candidate-description candidate))
-      (expect 0 :to-equal (nshell.domain.completion:candidate-score candidate))))
-
+  ;; Retained: fixed invalid types and package symbols specify the construction boundary.
   (it "completion-candidate-construction-boundary-is-closed"
     "candidate construction rejects invalid values and keeps raw copy construction unbound."
     (multiple-value-bind (copy-symbol copy-status)
@@ -42,6 +71,7 @@
     (expect (lambda () (nshell.domain.completion:make-candidate "tool" :description :bad)) :to-throw 'type-error)
     (expect (lambda () (nshell.domain.completion:make-candidate "tool" :score "10")) :to-throw 'type-error))
 
+  ;; Retained: fixed numeric bonuses are part of the score contract.
   (it "completion-rank-score-applies-exact-and-prefix-bonuses"
     "completion-rank-score stacks bonuses: exact (+100000), prefix (+10000), described (+1000)."
     (flet ((score (prefix text &key (description "") (base 0))
@@ -54,6 +84,7 @@
       (expect 10000 :to-equal (score "git" "gitk"))
       (expect 5 :to-equal (score "git" "awk" :base 5))))
 
+  ;; Retained: fixed score and description ties check winner precedence.
   (it "better-duplicate-candidate-p-prefers-higher-score-then-description"
     "better-duplicate-candidate-p returns true when candidate is strictly better than current."
     (flet ((make (text &key (score 0) (description ""))
@@ -69,17 +100,7 @@
       ;; equal score, both described or both bare: not better
       (expect (better (make "t" :description "a") (make "t" :description "b")) :to-be-falsy)))
 
-  (it "merge-candidates-keeps-indexed-winner"
-    (let* ((low (nshell.domain.completion:make-candidate "dup" :score 1))
-           (high (nshell.domain.completion:make-candidate
-                  "dup" :score 5 :description "winner"))
-           (results (nshell.domain.completion::%merge-candidates
-                     (list low)
-                     (list high))))
-      (expect 1 :to-equal (length results))
-      (expect 5 :to-equal (nshell.domain.completion:candidate-score (first results)))
-      (expect "winner" :to-equal (nshell.domain.completion:candidate-description (first results)))))
-
+  ;; Retained: this fixed case specifies the winner position among distinct candidates.
   (it "merge-candidates-replaces-duplicate-in-original-position"
     (let* ((low (nshell.domain.completion:make-candidate "dup" :score 1))
            (other (nshell.domain.completion:make-candidate "other" :score 2))
@@ -118,8 +139,8 @@
 
   (it "pbt-rule-prover-fact-round-trips-generated-values"
     (check-property (:trials 50)
-        ((command (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word)
-         (completion (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word))
+        ((command (gen-shell-word :min-length 1 :max-length 8))
+         (completion (gen-shell-word :min-length 1 :max-length 8)))
       (let ((kb (make-empty-rule-kb)))
         (nshell.domain.completion:assert-fact!
          kb
@@ -135,8 +156,8 @@
 
   (it "pbt-knowledge-base-description-preserves-command-completion"
     (check-property (:trials 50)
-        ((suffix (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word)
-         (description (gen-prompt-text :min-length 0 :max-length 24) #'shrink-prompt-text))
+        ((suffix (gen-shell-word :min-length 1 :max-length 8))
+         (description (gen-prompt-text :min-length 0 :max-length 24)))
       (let* ((command (concatenate 'string "zz-nshell-" suffix))
              (kb (nshell.domain.completion:make-empty-knowledge-base)))
         (nshell.domain.completion:kb-add-command kb command :description description)
@@ -149,7 +170,7 @@
 
   (it "pbt-command-completion-ranks-exact-match-first"
     (check-property (:trials 50)
-        ((suffix (gen-command-prefix :min-length 1 :max-length 8) #'shrink-shell-word))
+        ((suffix (gen-command-prefix :min-length 1 :max-length 8)))
       (let* ((command (concatenate 'string "zz-nshell-" suffix))
              (longer (concatenate 'string command "-extra"))
              (kb (nshell.domain.completion:make-empty-knowledge-base)))
@@ -163,7 +184,7 @@
 
   (it "pbt-command-completion-keeps-only-case-sensitive-prefix-stage"
     (check-property (:trials 50)
-        ((suffix (gen-command-prefix :min-length 1 :max-length 8) (function shrink-shell-word)))
+        ((suffix (gen-command-prefix :min-length 1 :max-length 8)))
       (let* ((prefix (concatenate (quote string) "zzcase-" suffix))
              (typed-case (concatenate (quote string) prefix "-typed"))
              (folded-case (concatenate (quote string) (string-upcase prefix) "-folded"))
@@ -178,13 +199,13 @@
 
   (it "pbt-completion-ranking-prefers-higher-score"
     (check-property (:trials 50)
-        ((prefix (gen-command-prefix :min-length 1 :max-length 4) #'shrink-shell-word)
-         (low-tail (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word)
-         (high-tail (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word)
-         (base-score (gen-in-range 0 100) #'shrink-integer)
-         (score-delta (gen-in-range 1 100) #'shrink-integer))
-      (let* ((low-text (concatenate 'string prefix "-z-" low-tail))
-             (high-text (concatenate 'string prefix "-a-" high-tail))
+        ((prefix (gen-command-prefix :min-length 1 :max-length 4))
+         (low-tail (gen-shell-word :min-length 1 :max-length 8))
+         (high-tail (gen-shell-word :min-length 1 :max-length 8))
+         (base-score (gen-in-range 0 100))
+         (score-delta (gen-in-range 1 100)))
+      (let* ((low-text (concatenate 'string prefix "-a-" low-tail))
+             (high-text (concatenate 'string prefix "-z-" high-tail))
              (low (nshell.domain.completion:make-candidate low-text :score base-score))
              (high (nshell.domain.completion:make-candidate high-text
                                                             :score (+ base-score score-delta)))
@@ -195,8 +216,8 @@
   (it "pbt-make-candidate-round-trips-text-and-score"
     "make-candidate preserves the text and score it is given."
     (check-property (:trials 50)
-        ((text (gen-shell-word :min-length 1 :max-length 12) #'shrink-shell-word)
-         (score (gen-in-range -1000 1000) #'shrink-integer))
+        ((text (gen-shell-word :min-length 1 :max-length 12))
+         (score (gen-in-range -1000 1000)))
       (let ((candidate (nshell.domain.completion:make-candidate text :score score)))
         (and (string= text (nshell.domain.completion:candidate-text candidate))
              (= score (nshell.domain.completion:candidate-score candidate))))))
@@ -204,7 +225,7 @@
   (it "pbt-completion-rank-score-prefers-exact-over-prefix-extension"
     "An exact match outscores a longer candidate that only carries the query as a prefix."
     (check-property (:trials 50)
-        ((prefix (gen-command-prefix :min-length 2 :max-length 6) #'shrink-shell-word))
+        ((prefix (gen-command-prefix :min-length 2 :max-length 6)))
       (> (nshell.domain.completion::%completion-rank-score
           prefix (nshell.domain.completion:make-candidate prefix))
          (nshell.domain.completion::%completion-rank-score
@@ -213,10 +234,10 @@
 
   (it "pbt-completion-ranking-breaks-score-ties-lexically"
     (check-property (:trials 50)
-        ((prefix (gen-command-prefix :min-length 1 :max-length 4) #'shrink-shell-word)
-         (early-tail (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word)
-         (late-tail (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word)
-         (score (gen-in-range 0 100) #'shrink-integer))
+        ((prefix (gen-command-prefix :min-length 1 :max-length 4))
+         (early-tail (gen-shell-word :min-length 1 :max-length 8))
+         (late-tail (gen-shell-word :min-length 1 :max-length 8))
+         (score (gen-in-range 0 100)))
       (let* ((early-text (concatenate 'string prefix "-a-" early-tail))
              (late-text (concatenate 'string prefix "-z-" late-tail))
              (early (nshell.domain.completion:make-candidate early-text :score score))
@@ -225,30 +246,36 @@
         (and (string= early-text (nshell.domain.completion:candidate-text (first ranked)))
              (string= late-text (nshell.domain.completion:candidate-text (second ranked)))))))
 
+(progn
+(defun %merge-higher-scored-duplicate-property (text low-score high-score description)
+  (let* ((low (nshell.domain.completion:make-candidate text
+                                                       :description ""
+                                                       :score low-score))
+         (high (nshell.domain.completion:make-candidate text
+                                                        :description description
+                                                        :score high-score))
+         (merged (nshell.domain.completion::%merge-candidates (list low) (list high))))
+    (and (= 1 (length merged))
+         (= high-score (nshell.domain.completion:candidate-score (first merged)))
+         (string= description
+                  (nshell.domain.completion:candidate-description (first merged))))))
+  ;; Regression input for the duplicate-merge property.
+  (it "merge-candidates-keeps-indexed-winner"
+    (expect (%merge-higher-scored-duplicate-property "dup" 1 5 "winner") :to-be-truthy))
   (it "pbt-completion-merge-keeps-higher-scored-duplicate"
     (check-property (:trials 50)
-        ((text (gen-shell-word :min-length 1 :max-length 10) #'shrink-shell-word)
-         (low-score (gen-in-range 0 50) #'shrink-integer)
-         (score-delta (gen-in-range 1 50) #'shrink-integer)
-         (description (gen-prompt-text :min-length 1 :max-length 16) #'shrink-prompt-text))
-      (let* ((expected-score (+ low-score score-delta))
-             (low (nshell.domain.completion:make-candidate text
-                                                           :description ""
-                                                           :score low-score))
-             (high (nshell.domain.completion:make-candidate text
-                                                            :description description
-                                                            :score expected-score))
-             (merged (nshell.domain.completion::%merge-candidates (list low) (list high))))
-        (and (= 1 (length merged))
-             (= expected-score (nshell.domain.completion:candidate-score (first merged)))
-             (string= description
-                      (nshell.domain.completion:candidate-description (first merged)))))))
+        ((text (gen-shell-word :min-length 1 :max-length 10))
+         (low-score (gen-in-range 0 50))
+         (score-delta (gen-in-range 1 50))
+         (description (gen-prompt-text :min-length 1 :max-length 16)))
+      (%merge-higher-scored-duplicate-property
+       text low-score (+ low-score score-delta) description))))
 
   (it "pbt-completion-merge-keeps-described-duplicate-on-score-tie"
     (check-property (:trials 50)
-        ((text (gen-shell-word :min-length 1 :max-length 10) #'shrink-shell-word)
-         (score (gen-in-range 0 100) #'shrink-integer)
-         (description (gen-prompt-text :min-length 1 :max-length 16) #'shrink-prompt-text))
+        ((text (gen-shell-word :min-length 1 :max-length 10))
+         (score (gen-in-range 0 100))
+         (description (gen-prompt-text :min-length 1 :max-length 16)))
       (let* ((plain (nshell.domain.completion:make-candidate text
                                                              :description ""
                                                              :score score))
@@ -262,6 +289,7 @@
              (string= description
                       (nshell.domain.completion:candidate-description (first merged)))))))
 
+  ;; Retained: 2000 candidates exercise a size outside the property generators.
   (it "completion-merge-handles-large-duplicate-set-with-best-candidate"
     (let* ((low (nshell.domain.completion:make-candidate "zz-large-tool"
                                                          :description ""
@@ -283,6 +311,7 @@
       (expect 100 :to-equal (nshell.domain.completion:candidate-score winner))
       (expect "fast path" :to-equal (nshell.domain.completion:candidate-description winner))))
 
+  ;; Retained: this slow case checks deduplication across 4000 flag inputs.
   (it "knowledge-base-argument-completion-handles-large-duplicate-flag-set"
     (:tags '(:slow))
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base))
@@ -301,6 +330,7 @@
         (expect "--shared" :to-equal (first texts))
         (expect "--unique-1999" :to-equal (car (last texts))))))
 
+  ;; Retained: this slow case checks both syntaxes with 4000 option-value inputs.
   (it "knowledge-base-option-value-completion-handles-large-duplicate-value-set"
     (:tags '(:slow))
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base))
@@ -334,10 +364,10 @@
 
   (it "pbt-argument-completion-is-shell-token-aware"
     (check-property (:trials 50)
-        ((suffix (gen-command-prefix :min-length 1 :max-length 8) #'shrink-shell-word)
-         (left (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word)
-         (right (gen-shell-word :min-length 1 :max-length 8) #'shrink-shell-word)
-         (stem (gen-command-prefix :min-length 1 :max-length 4) #'shrink-shell-word))
+        ((suffix (gen-command-prefix :min-length 1 :max-length 8))
+         (left (gen-shell-word :min-length 1 :max-length 8))
+         (right (gen-shell-word :min-length 1 :max-length 8))
+         (stem (gen-command-prefix :min-length 1 :max-length 4)))
       (let* ((command (concatenate 'string "zz-nshell-" suffix))
              (prefix (concatenate 'string "--" stem))
              (flag (concatenate 'string prefix "-flag"))
@@ -355,6 +385,7 @@
                (completion-has-only-prefixed-flag-p
                 (format nil "~a ~a\\ ~a ~a" command left right prefix))))))))
 (describe "completion-ranking-stage-count-tests"
+  ;; Retained: the instrumented fixture checks the number of matching calls.
   (it "computes each candidate match stage once and preserves ranking"
     (let ((prefix "git")
           (candidates

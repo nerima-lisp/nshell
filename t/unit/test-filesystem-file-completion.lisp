@@ -1,28 +1,7 @@
 (in-package #:nshell/test)
 
 (describe "filesystem-file-completion-tests"
-  (it "bare-filename-prefixes-include-files-and-knowledge-base-candidates"
-    "Bare argument prefixes produce file candidates without replacing command facts."
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command kb
-                                               "tool"
-                                               :subcommands
-                                               '("feature"))
-      (with-test-filesystem
-          (:directory-files
-           (lambda (directory)
-             (declare (ignore directory))
-             (list #p"file.txt"))
-           :subdirectories
-           (constantly nil))
-        (let ((texts
-               (completion-texts
-                (nshell.domain.completion:complete kb
-                                                   "tool f"
-                                                   :filesystem
-                                                   *completion-test-filesystem*))))
-          (expect (member "file.txt" texts :test #'string=) :to-be-truthy)
-          (expect (member "feature" texts :test #'string=) :to-be-truthy)))))
+  ;; Retained: the legacy callback receives pathnames with exact directory text.
   (it "preserves pathname arguments to legacy listing callbacks"
     "The legacy listing callbacks keep receiving pathnames when completion entries are unavailable."
     (let* ((directories nil)
@@ -48,6 +27,7 @@
         (expect (mapcar (function nshell.domain.completion:candidate-text) candidates)
                 :to-equal
                 (list "sub/prefixed-file" "sub/prefixed-directory/")))))
+  ;; Retained: pins the dot-prefix rule directly on %file-candidates-from-directory, where an empty prefix hides .hidden and .hidden-dir/ from a listing that also holds visible.txt and visible-dir/, and a "." prefix reveals both dot entries; the generated hidden-entry and hidden-directory properties supply files only or directories only and enter through complete.
   (it "hidden-entry-visibility-follows-the-basename-prefix"
     "Dot entries stay hidden for empty prefixes and appear for dot prefixes."
     (with-test-filesystem
@@ -79,26 +59,7 @@
         (expect (member ".hidden" dot-prefix :test #'string=) :to-be-truthy)
         (expect (member ".hidden-dir/" dot-prefix :test #'string=)
                 :to-be-truthy))))
-  (it "directory-only-commands-exclude-filesystem-files"
-    "Directory-only command arguments return matching directories only."
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (with-test-filesystem
-          (:directory-files
-           (lambda (directory)
-             (declare (ignore directory))
-             (list #p"folder.txt"))
-           :subdirectories
-           (lambda (directory)
-             (declare (ignore directory))
-             (list #p"folder/")))
-        (let ((texts
-               (completion-texts
-                (nshell.domain.completion:complete kb
-                                                   "cd fo"
-                                                   :filesystem
-                                                   *completion-test-filesystem*))))
-          (expect (member "folder/" texts :test #'string=) :to-be-truthy)
-          (expect (member "folder.txt" texts :test #'string=) :to-be-falsy)))))
+  ;; Retained: these examples check exact insertion text for spaces and Unicode.
   (it "filesystem-candidate-insertion-preserves-spaces-and-unicode"
     "Filesystem candidate text is escaped for spaces while Unicode stays intact."
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
@@ -131,6 +92,7 @@
                   :to-equal
                   (nshell.presentation:apply-completion "cat 日"
                                                         unicode-candidate))))))
+  ;; Retained: this case exercises real filesystem names and symbolic links.
   (it "host-filesystem-completion-lists-special-filenames-and-links"
   "The host adapter preserves raw entry names and classifies symbolic links."
   (host-kit:with-temporary-directory (directory)
@@ -210,20 +172,7 @@
                       (concatenate 'string "cat " backslash-prefix)
                       backslash-candidate)))
         (nshell.infrastructure.acl:clear-directory-listing-cache)))))
-  (it "file-completion-filters-subsequence-candidates-when-a-prefix-exists"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (with-test-filesystem
-          (:directory-files
-           (lambda (directory)
-             (declare (ignore directory))
-             (list #p"status" #p"s-t-a-t-u-s"))
-           :subdirectories
-           (constantly nil))
-        (expect (list "status")
-                :to-equal
-                (completion-texts
-                 (nshell.domain.completion:complete
-                  kb "cat st" :filesystem *completion-test-filesystem*))))))
+  ;; Retained: the 100000-byte file is outside the generated size range (1..8192).
   (it "regular-file-preview-reader-bounds-byte-prefix"
     (host-kit:with-temporary-directory (directory)
       (let ((path (merge-pathnames "preview.txt" directory)))
@@ -237,10 +186,12 @@
           (expect 5 :to-equal (length bytes))
           (expect "xxxxx" :to-equal
                   (sb-ext:octets-to-string bytes :external-format :utf-8))))))
+  ;; Retained: this case checks the real filesystem directory boundary.
   (it "regular-file-preview-reader-rejects-directories"
     (host-kit:with-temporary-directory (directory)
       (expect nil :to-equal
               (nshell.infrastructure.acl:read-regular-file-bytes directory 8))))
+  ;; Retained: this case depends on real filesystem permissions.
   (it "regular-file-preview-reader-rejects-permission-denied-files"
     (host-kit:with-temporary-directory (directory)
       (let ((path (merge-pathnames "private.txt" directory)))
@@ -252,6 +203,7 @@
                        (nshell.infrastructure.acl:read-regular-file-bytes
                         path 8)))
           (sb-posix:chmod (namestring path) #o600)))))
+  ;; Retained: this case checks a real symbolic link.
   (it "regular-file-preview-reader-rejects-symlinks"
     (host-kit:with-temporary-directory (directory)
       (let ((target (merge-pathnames "target.txt" directory))
@@ -260,6 +212,7 @@
         (host-kit:create-symbolic-link target link)
         (expect nil :to-equal
                 (nshell.infrastructure.acl:read-regular-file-bytes link 8)))))
+  ;; Retained: this case checks nonblocking behavior with a real FIFO.
   (it "regular-file-preview-reader-does-not-block-on-fifo"
     (host-kit:with-temporary-directory (directory)
       (let ((path (merge-pathnames "preview.fifo" directory))
@@ -286,6 +239,7 @@
             (sb-thread:terminate-thread reader-thread)
             (sb-thread:join-thread reader-thread)))))))
 (describe "filesystem-completion-port-tests"
+  ;; Retained: this fixture checks host filesystem kinds and legacy ordering.
   (it "host port preserves kinds and ordered legacy candidates"
     (host-kit:with-temporary-directory (directory)
       (let* ((target-file (merge-pathnames "target.txt" directory))
@@ -385,6 +339,7 @@
                                  :test (function string=)) :to-be-truthy))) (nshell.infrastructure.acl:clear-directory-listing-cache)))
 
   ) )
+  ;; Retained: this case instruments host dirent type fallback behavior.
   (it "uses known dirent kinds and falls back for unknown types"
   (host-kit:with-temporary-directory (directory)
     (let* ((regular-file (merge-pathnames "regular.txt" directory))
@@ -426,7 +381,9 @@
               (member (namestring special-file) lstat-paths
                       :test (function string=))
               :to-be-truthy))
-        (nshell.infrastructure.acl:clear-directory-listing-cache))))) (it "preserves directory-first duplicate precedence and deduplication"
+        (nshell.infrastructure.acl:clear-directory-listing-cache)))))
+  ;; Retained: this checks directory-first precedence across duplicate port entries.
+  (it "preserves directory-first duplicate precedence and deduplication"
     (let* ((entries
              (list (nshell.domain.filesystem:make-filesystem-completion-entry
                     :name "duplicate" :kind :directory)
@@ -485,7 +442,9 @@
                 (nshell.domain.completion:candidate-description candidate)))
         port-candidates))
       (expect (list "repeat" "duplicate" "duplicate/") :to-equal texts)
-      (expect 3 :to-equal (length texts)))) (it "reclassifies cached symlinks after external target changes"
+      (expect 3 :to-equal (length texts))))
+  ;; Retained: this checks cached symlinks after real target changes.
+  (it "reclassifies cached symlinks after external target changes"
     (host-kit:with-temporary-directory (directory)
       (host-kit:with-temporary-directory (target-directory)
         (let* ((target (merge-pathnames "external-target" target-directory))
@@ -558,3 +517,167 @@
                           :test (function equal))
                          :to-be-truthy))
             (nshell.infrastructure.acl:clear-directory-listing-cache)))))))
+
+;; Property: filesystem and knowledge-base matches coexist for the same prefix.
+(progn
+(defun %filesystem-kb-coexistence-property (suffix)
+  (let* ((kb (nshell.domain.completion:make-empty-knowledge-base))
+         (filename (if (zerop suffix)
+                       "file.txt"
+                       (format nil "file~d.txt" suffix))))
+    (nshell.domain.completion:kb-add-command kb "tool" :subcommands '("feature"))
+    (with-test-filesystem
+        (:directory-files (lambda (directory)
+                            (declare (ignore directory))
+                            (list (pathname filename)))
+         :subdirectories (constantly nil))
+      (let ((texts (completion-texts
+                    (nshell.domain.completion:complete
+                     kb "tool f" :filesystem *completion-test-filesystem*))))
+        (and (member filename texts :test #'string=)
+             (member "feature" texts :test #'string=))))))
+(describe "filesystem-completion-properties"
+  ;; Regression input for the filesystem and KB coexistence property.
+  (it "bare-filename-prefixes-include-files-and-knowledge-base-candidates"
+    "Bare argument prefixes produce file candidates without replacing command facts."
+    (expect (%filesystem-kb-coexistence-property 0) :to-be-truthy))
+  (it "combines matching files and command facts"
+    (check-property (:trials 50)
+        ((suffix (gen-in-range 0 9999)))
+      (%filesystem-kb-coexistence-property suffix)))))
+
+;; Property: directory-only completion excludes files for generated matching names.
+(progn
+(defun %filesystem-directory-only-property (suffix)
+  (let* ((tail (if (zerop suffix) "" (write-to-string suffix)))
+         (file (format nil "folder~a.txt" tail))
+         (directory (format nil "folder~a/" tail)))
+    (with-test-filesystem
+        (:directory-files (lambda (ignored)
+                            (declare (ignore ignored))
+                            (list (pathname file)))
+         :subdirectories (lambda (ignored)
+                           (declare (ignore ignored))
+                           (list (pathname directory))))
+      (let ((texts (completion-texts
+                    (nshell.domain.completion:complete
+                     (nshell.domain.completion:make-empty-knowledge-base)
+                     "cd fo" :filesystem *completion-test-filesystem*))))
+        (and (member directory texts :test #'string=)
+             (not (member file texts :test #'string=)))))))
+(describe "filesystem-directory-only-properties"
+  ;; Regression input for the directory-only property.
+  (it "directory-only-commands-exclude-filesystem-files"
+    "Directory-only command arguments return matching directories only."
+    (expect (%filesystem-directory-only-property 0) :to-be-truthy))
+  (it "selects directories rather than files with the same prefix"
+    (check-property (:trials 50)
+        ((suffix (gen-in-range 0 9999)))
+      (%filesystem-directory-only-property suffix)))))
+
+;; Property: hidden names require a dot-prefixed basename in public completion.
+(describe "filesystem-hidden-entry-properties"
+  (it "shows generated hidden names only for a dot prefix"
+    (check-property (:trials 50)
+        ((suffix (gen-in-range 0 9999)))
+      (let* ((tail (if (zerop suffix) "" (write-to-string suffix)))
+             (hidden (concatenate 'string ".hidden" tail))
+             (visible (concatenate 'string "visible.txt" tail))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (with-test-filesystem
+            (:directory-files (lambda (directory)
+                                (declare (ignore directory))
+                                (list (pathname hidden) (pathname visible)))
+             :subdirectories (constantly nil))
+          (let ((empty (completion-texts
+                        (nshell.domain.completion:complete
+                         kb "source " :filesystem *completion-test-filesystem*)))
+                (dot (completion-texts
+                      (nshell.domain.completion:complete
+                       kb "source ." :filesystem *completion-test-filesystem*))))
+            (and (member visible empty :test #'string=)
+                 (not (member hidden empty :test #'string=))
+                 (member hidden dot :test #'string=))))))))
+
+;; Property: hidden directories require a dot-prefixed basename in completion.
+(describe "filesystem-hidden-directory-properties"
+  (it "hides generated directories until a dot prefix is entered"
+    (check-property (:trials 50)
+        ((suffix (gen-in-range 0 9999)))
+      (let* ((tail (if (zerop suffix) "" (write-to-string suffix)))
+             (hidden (concatenate 'string ".hidden-dir" tail "/"))
+             (visible (concatenate 'string "visible-dir" tail "/"))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (with-test-filesystem
+            (:directory-files (constantly nil)
+             :subdirectories (lambda (directory)
+                               (declare (ignore directory))
+                               (list (pathname hidden) (pathname visible))))
+          (let ((empty (completion-texts
+                        (nshell.domain.completion:complete
+                         kb "source " :filesystem *completion-test-filesystem*)))
+                (dot (completion-texts
+                      (nshell.domain.completion:complete
+                       kb "source ." :filesystem *completion-test-filesystem*))))
+            (and (member visible empty :test #'string=)
+                 (not (member hidden empty :test #'string=))
+                 (member hidden dot :test #'string=))))))))
+
+;; Property: a prefix match outranks a subsequence-only filesystem match.
+;; Replaces the status pair with generated prefix and subsequence matches.
+(describe "filesystem-match-stage-properties"
+  (it "selects generated prefix matches before subsequence matches"
+    (check-property (:trials 50)
+        ((suffix (gen-in-range 0 9999)))
+      (let* ((tail (if (zerop suffix) "" (write-to-string suffix)))
+             (prefix-match (concatenate 'string "status" tail))
+             (subsequence-match (concatenate 'string "s-t-a-t-u-s" tail))
+             (kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (with-test-filesystem
+            (:directory-files (lambda (directory)
+                                (declare (ignore directory))
+                                (list (pathname prefix-match)
+                                      (pathname subsequence-match)))
+             :subdirectories (constantly nil))
+          (equal (list prefix-match)
+                 (completion-texts
+                  (nshell.domain.completion:complete
+                   kb "cat st" :filesystem *completion-test-filesystem*))))))))
+
+;; Property: a filename shorter than the typed prefix is not a candidate.
+(describe "filesystem-prefix-length-properties"
+  (it "rejects generated prefixes longer than the only file"
+    (check-property (:trials 50)
+        ((suffix (gen-shell-variable-name)))
+      (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (with-test-filesystem
+            (:directory-files (lambda (directory)
+                                (declare (ignore directory))
+                                (list #p"z"))
+             :subdirectories (constantly nil))
+          (null (nshell.domain.completion:complete
+                 kb (concatenate 'string "cat z" suffix)
+                 :filesystem *completion-test-filesystem*)))))))
+
+;; Property: a regular-file preview is the bounded byte prefix of its content.
+(describe "filesystem-preview-prefix-properties"
+  (it "reads generated regular files up to the requested byte limit"
+    (check-property (:trials 50)
+        ((size (gen-in-range 1 8192)) (limit (gen-in-range 1 8192)))
+      ;; A preview stops at the requested limit and at the reader's 4096-byte
+      ;; cap, so the expected byte count is the smallest of size, limit and 4096.
+      (let ((preview-byte-limit 4096))
+        (host-kit:with-temporary-directory (directory)
+          (let* ((path (merge-pathnames "preview.txt" directory))
+                 (content (make-string size)))
+            ;; Position-dependent content separates a prefix read from any
+            ;; other slice of the same length.
+            (dotimes (index size)
+              (setf (char content index)
+                    (if (zerop index) #\! #\a)))
+            (host-kit:write-file-string content path)
+            (let* ((bytes (nshell.infrastructure.acl:read-regular-file-bytes path limit))
+                   (text (and bytes (sb-ext:octets-to-string bytes :external-format :utf-8))))
+              (and text
+                   (= (length bytes) (min size limit preview-byte-limit))
+                   (string= text content :end2 (length text))))))))))

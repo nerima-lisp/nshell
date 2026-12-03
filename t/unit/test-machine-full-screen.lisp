@@ -1,4 +1,4 @@
-;;; Example tests kept: they start stand-in programs, run real child processes, or watch the alternate screen, so their expectations are not a function of generated input; the pure FULL-SCREEN-PROGRAM-KIND spelling check is now a property matching +FULL-SCREEN-PROGRAMS+.
+;;; Examples exercise child processes, alternate-screen output, and specific option spellings; reasons appear with each test.
 (in-package #:nshell/test)
 
 ;;; ux/U6: under --json a full-screen program stops the run with
@@ -28,6 +28,7 @@ NAME.ran in the directory, so a test can tell whether it started."
   #-darwin "top -b -n 1")
 
 (describe "machine full-screen programs"
+  ;; Retained: Checks child launch prevention and exact suggested commands.
   (it "refuses a full-screen program before it starts and suggests a fix"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -47,6 +48,7 @@ NAME.ran in the directory, so a test can tell whether it started."
          (expect (%full-screen-started-p directory "less") :to-be-falsy)
          (expect (%full-screen-started-p directory "vim") :to-be-falsy)))))
 
+  ;; Retained: Checks that neither process in a real pipeline starts.
   (it "refuses a pipeline with a full-screen stage before any stage starts"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -62,6 +64,7 @@ NAME.ran in the directory, so a test can tell whether it started."
          (expect (%full-screen-started-p directory "first") :to-be-falsy)
          (expect (%full-screen-started-p directory "less") :to-be-falsy)))))
 
+  ;; Retained: Checks that background child processes do not start.
   (it "refuses a full-screen program started in the background"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -79,6 +82,7 @@ NAME.ran in the directory, so a test can tell whether it started."
          (expect (%full-screen-started-p directory "first") :to-be-falsy)
          (expect (%full-screen-started-p directory "less") :to-be-falsy)))))
 
+  ;; Retained: Keeps exact source positions and replacement strings.
   (it "points the span and the fix at the refused command, not an earlier word"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -100,6 +104,7 @@ NAME.ran in the directory, so a test can tell whether it started."
                     (expect (json-at envelope "error" "span" "end") :to-equal (+ column 4))
                     (expect (json-at envelope "error" "fixes" 0 "input") :to-equal fix)))))))
 
+  ;; Retained: Keeps quoting and source-span replacement regressions.
   (it "replaces the command name as written, not a same-named argument"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -119,6 +124,7 @@ NAME.ran in the directory, so a test can tell whether it started."
                             :to-equal (list 1 column end))
                     (expect (json-at envelope "error" "fixes" 0 "input") :to-equal fix)))))))
 
+  ;; Retained: Keeps the alias source-span and absent-fix regression.
   (it "gives no fix for a program named through an alias, and spans the alias word"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -134,6 +140,7 @@ NAME.ran in the directory, so a test can tell whether it started."
                    :to-equal (list 1 (1+ (search "ll file" input)) (+ 3 (search "ll file" input))))
            (expect (json-at envelope "error" "fixes") :to-be-null))))))
 
+  ;; Retained: Checks diagnostics for a real sourced file.
   (it "gives no span or fix for a program refused in a sourced file"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -147,6 +154,7 @@ NAME.ran in the directory, so a test can tell whether it started."
              (expect (json-at envelope "error" "span") :to-be-null)
              (expect (json-at envelope "error" "fixes") :to-be-null)))))))
 
+  ;; Retained: Checks the exact platform-specific suggested commands.
   (it "suggests the noninteractive form of man and top"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -161,6 +169,7 @@ NAME.ran in the directory, so a test can tell whether it started."
                     (expect (json-at envelope "error" "fixes" 0 "input")
                             :to-equal fix)))))))
 
+  ;; Retained: Checks output from real stand-in child programs.
   (it "runs the noninteractive forms of programs in the table"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -177,6 +186,7 @@ NAME.ran in the directory, so a test can tell whether it started."
                     (expect (json-at envelope "stdout" "text")
                             :to-equal (format nil "ran ~A~%" name))))))))
 
+  ;; Retained: Checks actual child execution outside machine mode.
   (it "leaves full-screen programs alone outside machine mode"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -200,6 +210,7 @@ seconds the run took, and whether the sh process is gone afterwards."
           (values envelope seconds (null (json-wait-until-dead (list pid) 5))))))))
 
 (describe "machine alternate screen"
+  ;; Retained: Checks termination and output of real child processes.
   (it "stops a program that switches to the alternate screen, well before the deadline"
     (with-noninteractive-test-state ()
       (dolist (wrap '("~A" "~A | cat"))
@@ -212,6 +223,7 @@ seconds the run took, and whether the sh process is gone afterwards."
           (expect seconds :to-be-less-than 5)
           (expect stopped-p :to-be-truthy)))))
 
+  ;; Retained: Checks termination after an escape sequence on child stderr.
   (it "stops a program that switches on its standard error"
     (with-noninteractive-test-state ()
       (dolist (wrap '("~A" "~A | cat"))
@@ -222,6 +234,7 @@ seconds the run took, and whether the sh process is gone afterwards."
           (expect seconds :to-be-less-than 5)
           (expect stopped-p :to-be-truthy)))))
 
+  ;; Retained: Checks process termination for environment-prefixed commands.
   (it "stops a program run with an environment assignment, on either output"
     (with-noninteractive-test-state ()
       (dolist (script '("printf \"\\033[?1049h\"; sleep 30"
@@ -232,6 +245,7 @@ seconds the run took, and whether the sh process is gone afterwards."
           (expect seconds :to-be-less-than 5)
           (expect stopped-p :to-be-truthy)))))
 
+  ;; Retained: Checks escape detection across timed child writes.
   (it "finds the sequence when it arrives in two writes"
     (with-noninteractive-test-state ()
       (multiple-value-bind (envelope seconds stopped-p)
@@ -241,6 +255,7 @@ seconds the run took, and whether the sh process is gone afterwards."
         (expect seconds :to-be-less-than 5)
         (expect stopped-p :to-be-truthy))))
 
+  ;; Retained: Checks output from a child emitting other terminal escapes.
   (it "lets other escape sequences through"
     (with-noninteractive-test-state ()
       (multiple-value-bind (envelope seconds)
@@ -251,6 +266,7 @@ seconds the run took, and whether the sh process is gone afterwards."
         (expect seconds :to-be-less-than 5)))))
 
 (describe "machine full-screen option spellings"
+  ;; Retained: Checks a stand-in child for the separate-option regression.
   (it "runs vim with -e and -s as separate words"
     (with-noninteractive-test-state ()
       (%full-screen-call-with-programs
@@ -261,6 +277,7 @@ seconds the run took, and whether the sh process is gone afterwards."
            (expect (json-at envelope "status") :to-equal 0)
            (expect (json-at envelope "stdout" "text") :to-equal (format nil "ran vim~%")))))))
 
+  ;; Retained: Keeps the explicit command-line option compatibility table.
   (it "takes each noninteractive spelling of an option as noninteractive"
     (dolist (command '(("vim" "-u" "NONE" "-e" "-s" "-c" "qa!")
                        ("vi" "-E" "-s")
@@ -287,6 +304,7 @@ seconds the run took, and whether the sh process is gone afterwards."
                      (first command) (rest command)))
               :to-equal (list command))))
 
+  ;; Retained: Keeps explicit interactive option spelling regressions.
   (it "still refuses the interactive spellings"
     (dolist (command '(("vim" "-e" "NOTES.txt")
                        ("vim" "-s" "keys.vim" "NOTES.txt")
@@ -299,6 +317,7 @@ seconds the run took, and whether the sh process is gone afterwards."
                (first command) (rest command))
               :to-be-truthy)))
 
+  ;; Retained: Checks every table entry and explicit option spelling regressions.
   (it "matches +full-screen-programs+ for every noninteractive and interactive spelling"
     (dolist (entry nshell.feature.machine::+full-screen-programs+)
       (destructuring-bind (name kind &rest patterns) entry
@@ -345,6 +364,7 @@ exit status and standard error."
     (values out status (get-output-stream-string err))))
 
 (describe "child output copy failures"
+  ;; Retained: Checks decoding failures on actual child-output copy routes.
   (it "fails a batch run whose child output cannot be decoded, on every copy route"
     (with-noninteractive-test-state ()
       (multiple-value-bind (plain-out plain-status plain-err)
@@ -357,3 +377,62 @@ exit status and standard error."
             (expect out :to-equal plain-out)
             (expect status :to-equal plain-status)
             (expect (search "nshell error:" err) :to-be-truthy)))))))
+
+(defun machine-full-screen-argument-property (prefix suffix)
+  (let ((match #'nshell.feature.machine::%argument-matches-p))
+    (and (funcall match prefix prefix)
+         (not (funcall match prefix (concatenate 'string prefix suffix)))
+         (funcall match (concatenate 'string prefix "*") prefix)
+         (funcall match (concatenate 'string prefix "*")
+                  (concatenate 'string prefix suffix))
+         (not (funcall match (concatenate 'string prefix "*") "")))))
+
+(describe "machine full-screen argument matching properties"
+  ;; Property: exact options match whole words; wildcard options match prefixes.
+  (it "matches exact and prefix option spellings"
+    (dolist (pair '(("-P" "cat") ("--batch" "less") ("-l" "1")))
+      (expect (machine-full-screen-argument-property (first pair) (second pair)) :to-be t))
+    (check-property (:trials 25)
+        ((prefix (gen-string :characters "abcxyz" :min-length 1 :max-length 8))
+         (suffix (gen-string :characters "012def" :min-length 1 :max-length 8)))
+      (machine-full-screen-argument-property prefix suffix))))
+
+(defun machine-full-screen-vim-options-property (operand)
+  (let ((ordered (list "-e" operand "-s"))
+        (reversed (list "-s" operand "-e")))
+    (and (null (nshell.feature.machine:full-screen-program-kind "vim" ordered))
+         (eq :editor (nshell.feature.machine:full-screen-program-kind "vim" reversed))
+         (null (nshell.feature.machine:full-screen-program-kind "/usr/bin/vim" ordered))
+         (eq :editor (nshell.feature.machine:full-screen-program-kind "/usr/bin/vim" reversed)))))
+
+(describe "machine full-screen option order properties"
+  ;; Property: vim's silent option is recognized only after the ex-mode option.
+  (it "respects vim option order with intervening operands and paths"
+    (dolist (operand '("NOTES.txt" "NONE" "keys.vim"))
+      (expect (machine-full-screen-vim-options-property operand) :to-be t))
+    (check-property (:trials 20)
+        ((suffix (gen-string :characters "abc012" :min-length 1 :max-length 8)))
+      (machine-full-screen-vim-options-property (concatenate 'string "file-" suffix)))))
+
+(defun machine-full-screen-span-property (prefix width)
+  (let* ((input (concatenate 'string prefix (make-string width :initial-element #\x)))
+         (span (nshell.feature.machine::%input-span input (length prefix) width))
+         (line 1)
+         (column 1))
+    (loop for character across prefix
+          do (if (char= character #\Newline)
+                 (setf line (1+ line) column 1)
+                 (incf column)))
+    (and (= line (nshell.feature.machine:envelope-span-line span))
+         (= column (nshell.feature.machine:envelope-span-column span))
+         (= (+ column width) (nshell.feature.machine:envelope-span-end span)))))
+
+(describe "machine full-screen diagnostic span properties"
+  ;; Property: the span is measured from the last newline and ends after the name.
+  (it "locates the refused name in generated input"
+    (dolist (prefix (list "" "echo less; " (format nil "echo less~%X=less ")))
+      (expect (machine-full-screen-span-property prefix 4) :to-be t))
+    (check-property (:trials 25)
+        ((prefix (gen-string :characters (format nil "abc ;~%") :max-length 24))
+         (width (gen-in-range 1 10)))
+      (machine-full-screen-span-property prefix width))))

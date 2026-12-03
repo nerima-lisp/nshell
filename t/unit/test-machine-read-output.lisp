@@ -64,6 +64,7 @@ return its id and directory."
   (length (sb-ext:string-to-octets text :external-format :utf-8)))
 
 (describe "machine read_output"
+  ;; Retained: Exercises the real --json process and its complete 10,000-line saved output.
   (it "reassembles the full output a --json run saved, in one or many calls"
     (with-json-cache-home (root)
       (let* ((envelope (json-command "seq 1 10000"))
@@ -90,6 +91,7 @@ return its id and directory."
           (expect (gethash "eof" value) :to-be json-kit:+json-false+)
           (expect (gethash "text" value) :to-equal (subseq saved 0 1000))))))
 
+  ;; Retained: Checks the exact EOF metadata for a known three-byte file.
   (it "returns empty text and eof at the end of the file"
     (with-read-output-root (root)
       (let ((id (%read-output-session root '(("1.txt" . "abc")))))
@@ -99,6 +101,7 @@ return its id and directory."
           (expect (gethash "bytes" value) :to-equal 3)
           (expect (gethash "eof" value) :to-be t)))))
 
+  ;; Retained: Checks stream and sequence selection against distinct real files.
   (it "reads stderr and later seqs from their own files"
     (with-read-output-root (root)
       (let ((id (%read-output-session root '(("1.txt" . "out1")
@@ -113,6 +116,7 @@ return its id and directory."
                                                  :stream "stderr"))
                 :to-equal "E_PERMISSION"))))
 
+  ;; Retained: Keeps exact multibyte boundary, offset, and protocol-error regressions.
   (it "counts offsets in UTF-8 bytes and never splits a character"
     (with-read-output-root (root)
       (let* ((text (format nil "a~C~C~%~Cz" (code-char #x3042) (code-char #x3044)
@@ -139,6 +143,7 @@ return its id and directory."
                   :to-equal (list offset "E_PROTOCOL")))))))
 
 (describe "machine read_output rejects malformed requests"
+  ;; Retained: Keeps malformed session names and non-string request regressions.
   (it "takes the id only as a session name"
     (with-read-output-root (root)
       (let ((id (%read-output-session root '(("1.txt" . "x")))))
@@ -151,6 +156,7 @@ return its id and directory."
           (expect (list bad (%read-output-code (%read-output :root root :id bad)))
                   :to-equal (list bad "E_PROTOCOL"))))))
 
+  ;; Retained: Keeps invalid request types and the precise upper limit boundary.
   (it "checks seq, stream, offset and limit"
     (with-read-output-root (root)
       (let ((id (%read-output-session root '(("1.txt" . "abc")))))
@@ -167,6 +173,7 @@ return its id and directory."
                 :to-equal "abc")))))
 
 (describe "machine read_output refuses the store"
+  ;; Retained: Checks permission errors for missing filesystem objects.
   (it "refuses a missing root, session or file"
     (with-read-output-root (root)
       (expect (%read-output-code (%read-output :root root :id "s_abcdef"))
@@ -175,6 +182,7 @@ return its id and directory."
       (expect (%read-output-code (%read-output :root root :id "s_abcdef"))
               :to-equal "E_PERMISSION")))
 
+  ;; Retained: Checks that a real private run creates no saved output.
   (it "refuses after a --private run, which saved nothing"
     (with-json-cache-home (root)
       (let ((envelope (json-command "seq 1 10000" :private t)))
@@ -183,6 +191,7 @@ return its id and directory."
         (expect (%read-output-code (%read-output :id "s_abcdef"))
                 :to-equal "E_PERMISSION"))))
 
+  ;; Retained: Checks refusal of a real symlinked root.
   (it "refuses a root that is a symlink"
     (with-read-output-root (root)
       (let ((id (%read-output-session root '(("1.txt" . "x"))))
@@ -193,6 +202,7 @@ return its id and directory."
                                                  :id id))
                 :to-equal "E_PERMISSION"))))
 
+  ;; Retained: Checks refusal of a session symlink escaping the root.
   (it "refuses a session directory that is a symlink out of the root"
     (with-read-output-root (root)
       (let ((outside (concatenate 'string (string-right-trim "/" root) "-outside/")))
@@ -205,6 +215,7 @@ return its id and directory."
           (expect (%read-output-code (%read-output :root root :id "s_link00"))
                   :to-equal "E_PERMISSION")))))
 
+  ;; Retained: Checks refusal of a file symlink escaping the session.
   (it "refuses a file that is a symlink out of the session"
     (with-read-output-root (root)
       (let ((outside (concatenate 'string (string-right-trim "/" root) "-secret.txt")))
@@ -216,6 +227,7 @@ return its id and directory."
           (expect (%read-output-code (%read-output :root root :id id))
                   :to-equal "E_PERMISSION")))))
 
+  ;; Retained: Checks actual filesystem modes at all three levels.
   (it "refuses a root, session or file that group or other can access"
     (with-read-output-root (root)
       (multiple-value-bind (id directory) (%read-output-session root '(("1.txt" . "x")))
@@ -237,6 +249,7 @@ return its id and directory."
           (sb-posix:chmod root-directory #o700)
           (expect (%read-output-all :root root :id id) :to-equal "x")))))
 
+  ;; Retained: Checks regular-file enforcement with an actual FIFO and directory.
   (it "refuses a session that is not a directory and a file that is not regular"
     (with-read-output-root (root)
       (multiple-value-bind (id directory) (%read-output-session root '())
@@ -252,3 +265,47 @@ return its id and directory."
         (sb-posix:mkdir (concatenate 'string directory "2.txt") #o700)
         (expect (%read-output-code (%read-output :root root :id id :seq 2))
                 :to-equal "E_PERMISSION")))))
+
+(describe "machine read_output generated round trips"
+  ;; Property: UTF-8 text is reconstructed at generated positive chunk limits.
+  (it "reassembles generated UTF-8 text without splitting characters"
+  (flet ((check-round-trip (text limit)
+           (with-read-output-root (root)
+             (let ((id (%read-output-session root (list (cons "1.txt" text)))))
+               (loop with offset = 0
+                     with chunks = nil
+                     for parsed = (%read-output :root root :id id :offset offset :limit limit)
+                     for value = (gethash "value" parsed)
+                     for next = (and (hash-table-p value) (gethash "next_offset" value))
+                     unless (and (eq t (gethash "ok" parsed))
+                                 (hash-table-p value)
+                                 (= offset (gethash "offset" value)))
+                       do (return nil)
+                     do (push (gethash "text" value) chunks)
+                     when (eq t (gethash "eof" value))
+                       do (return (and (= next (gethash "bytes" value))
+                                       (string= text (format nil "~{~A~}" (nreverse chunks)))))
+                     unless (> next offset) do (return nil)
+                     do (setf offset next))))))
+    (expect (check-round-trip (format nil "a~C~C~%~Cz" (code-char #x3042)
+                                      (code-char #x3044) (code-char #x1f600)) 1)
+            :to-be t)
+    (check-property (:trials 20)
+        ((text (gen-string :characters (format nil "ab09~C~C~C~%"
+                                                (code-char #x3042) (code-char #xe9)
+                                                (code-char #x1f600))
+                           :max-length 24))
+         (limit (gen-in-range 1 12)))
+      (check-round-trip text limit)))))
+
+(defun machine-read-output-continuation-property (byte)
+  (eq (<= 128 byte 191)
+      (not (null (nshell.feature.machine::%utf-8-continuation-p byte)))))
+
+(describe "machine read_output UTF-8 boundary properties"
+  ;; Property: continuation bytes are exactly the range 128 through 191.
+  (it "classifies continuation bytes at their boundaries"
+    (dolist (byte '(0 127 128 191 192 255))
+      (expect (machine-read-output-continuation-property byte) :to-be t))
+    (check-property (:trials 25) ((byte (gen-in-range 0 255)))
+      (machine-read-output-continuation-property byte))))

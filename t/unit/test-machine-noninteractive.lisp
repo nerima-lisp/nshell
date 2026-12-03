@@ -87,6 +87,7 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
   (format nil "less~%less -R~%xterm-256color~%"))
 
 (describe "machine noninteractive defaults"
+  ;; Retained: Checks the environment observed by real child processes.
   (it "gives --json children PAGER=cat, GIT_PAGER=cat, TERM=dumb and NO_COLOR=1"
     (with-noninteractive-test-state ()
       (dolist (input (list +noninteractive-printenv+
@@ -95,11 +96,13 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
           (expect (json-at envelope "stdout" "text")
                   :to-equal +noninteractive-child-defaults-output+)))))
 
+  ;; Retained: Checks an explicit child environment override.
   (it "lets the --json input override a default for one command"
     (with-noninteractive-test-state ()
       (let ((envelope (json-command "PAGER=more printenv PAGER")))
         (expect (json-at envelope "stdout" "text") :to-equal (format nil "more~%")))))
 
+  ;; Retained: Checks real child stdin across command and pipeline forms.
   (it "gives --json children /dev/null as standard input"
     (with-noninteractive-test-state ()
       (%noninteractive-call-with-standard-input
@@ -110,6 +113,7 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
              (expect (json-at envelope "status") :to-equal 0)
              (expect (json-at envelope "stdout" "text") :to-equal "")))))))
 
+  ;; Retained: Checks precedence of a real input file over detached stdin.
   (it "keeps an explicit input redirection under --json"
     (with-noninteractive-test-state ()
       (host-kit:with-temporary-directory (directory)
@@ -123,6 +127,7 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
                (expect (json-at envelope "stdout" "text")
                        :to-equal (format nil "from the file~%")))))))))
 
+  ;; Retained: Checks terminal color state after a real batch run.
   (it "turns nshell's own color off in a noninteractive batch run"
     (with-noninteractive-test-state ()
       (let ((nshell.presentation::*noninteractive-batch-p* t))
@@ -132,6 +137,7 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
                  :foreground '(:named 1))
                 :to-equal ""))))
 
+  ;; Retained: Checks the agent environment and stdin through main.
   (it "gives NSHELL_AGENT=1 batch children the same defaults"
     (with-noninteractive-test-state ()
       (%noninteractive-call-with-environment
@@ -145,6 +151,7 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
             (expect (%noninteractive-main-output (list "--command" "cat | cat"))
                     :to-equal "")))))))
 
+  ;; Retained: Checks inherited environment and stdin through both entry points.
   (it "leaves a batch run without NSHELL_AGENT and the interactive start as they were"
     (with-noninteractive-test-state ()
       (%noninteractive-call-with-environment

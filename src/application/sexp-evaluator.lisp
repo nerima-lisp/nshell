@@ -853,20 +853,42 @@ name: an unknown name resolves to an uninterned symbol instead."
         append (%evaluate-command-argument
                 context argument reader-result lexical-environment)))
 
+(define-condition redirect-target-error (sexp-evaluation-syntax-error) ()
+  (:report (lambda (condition stream)
+             (declare (ignore condition))
+             (write-string "A redirect target must produce one value." stream)))
+  (:default-initargs :error-code "E_REDIRECT_TARGET"))
+
 (defun %evaluate-redirect-target-values
-    (command-node reader-result lexical-environment)
-  (declare (ignore reader-result lexical-environment))
+    (context command-node reader-result lexical-environment)
   (loop for redirect in
         (nshell.domain.parsing:command-node-redirects command-node)
         for target = (nshell.domain.parsing:ast-redirect-entry-target redirect)
-        when (nshell.domain.parsing:command-arg-p target)
+        when (or (nshell.domain.parsing:command-arg-p target)
+                 (nshell.domain.parsing:command-value-form-p target))
           collect
           (cons
            (nshell.domain.parsing:ast-redirect-entry-source-order redirect)
-           (nshell.domain.parsing:make-evaluated-command-arg
-            (nshell.domain.parsing:command-arg-value target)
-            (nshell.domain.parsing:command-arg-source-span target)
-            nil nil))))
+           (if (nshell.domain.parsing:command-arg-p target)
+               (nshell.domain.parsing:make-evaluated-command-arg
+                (nshell.domain.parsing:command-arg-value target)
+                (nshell.domain.parsing:command-arg-source-span target)
+                nil nil)
+               (let* ((values (%evaluate-command-value-form
+                               context target reader-result lexical-environment))
+                      (value (and (first values)
+                                  (nshell.domain.parsing:evaluated-command-arg-value
+                                   (first values)))))
+                 (unless (and (null (rest values)) value (not (listp value)))
+                   (error 'redirect-target-error
+                          :source-span
+                          (nshell.domain.parsing:command-value-form-source-span target)
+                          :source-path
+                          (nshell.domain.parsing:reader-result-source-path reader-result)
+                          :cause (make-condition 'simple-error
+                                                 :format-control "A redirect target must produce one value."
+                                                 :format-arguments nil)))
+                 (first values))))))
 
 (defun %command-node-head-source (command-node)
   (let ((origin (and *generated-command-head-origin-map*
@@ -1132,7 +1154,7 @@ name: an unknown name resolves to an uninterned symbol instead."
             context command-node *command-stage-reader-result*
             *command-stage-lexical-environment*)
            (%evaluate-redirect-target-values
-            command-node *command-stage-reader-result*
+            context command-node *command-stage-reader-result*
             *command-stage-lexical-environment*)
            (mapcar
             (lambda (assignment)

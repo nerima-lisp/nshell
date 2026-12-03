@@ -1038,3 +1038,51 @@
                            "(echo \"\\ux\")")))
            (form (nshell.domain.parsing:reader-result-form result)))
       (expect "ux" :to-equal (second form)))))
+
+(describe "command redirect forms"
+  (it "reads inline descriptor duplication and value targets"
+    (dolist (source '("(^echo 2>&1)" "(^echo > ,(identity \"out\"))"))
+      (let* ((result (first (nshell.domain.parsing:read-submission source)))
+             (node (nshell.domain.parsing:command-form->ast
+                    source (nshell.domain.parsing:reader-result-form result)
+                    (nshell.domain.parsing:reader-result-form-span-map result)
+                    (constantly :command-island)
+                    :symbol-origins
+                    (nshell.domain.parsing:reader-result-symbol-origins result)))
+             (redirects (nshell.domain.parsing:command-node-redirects node)))
+        (expect 1 :to-equal (length redirects))
+        (expect nil :to-equal (nshell.domain.parsing:command-node-args node))
+        (if (search "2>&1" source)
+            (let ((entry (first redirects)))
+              (expect :duplicate-output-fd :to-be
+                      (nshell.domain.parsing:ast-redirect-entry-kind entry))
+              (expect 2 :to-equal
+                      (nshell.domain.parsing:ast-redirect-entry-file-descriptor entry))
+              (expect 1 :to-equal
+                      (nshell.domain.parsing:redirect-fd-target-file-descriptor
+                       (nshell.domain.parsing:ast-redirect-entry-target entry))))
+            (expect (nshell.domain.parsing:command-value-form-p
+                     (nshell.domain.parsing:ast-redirect-entry-target (first redirects)))
+                    :to-be-truthy))))))
+
+(describe "command redirect operators"
+  (it "retains file and descriptor operators"
+    (dolist (case '(("(^echo >| out)" :force-output-file 1)
+                    ("(^echo 1> out)" :output-file 1)
+                    ("(^cat 0< in)" :input-file 0)
+                    ("(^cat <& 0)" :duplicate-input-fd 0)
+                    ("(^echo 1>&2)" :duplicate-output-fd 1)
+                    ("(^echo >&2)" :duplicate-output-fd 1)))
+      (destructuring-bind (source kind descriptor) case
+        (let* ((result (first (nshell.domain.parsing:read-submission source)))
+               (node (nshell.domain.parsing:command-form->ast
+                      source (nshell.domain.parsing:reader-result-form result)
+                      (nshell.domain.parsing:reader-result-form-span-map result)
+                      (constantly :command-island)
+                      :symbol-origins
+                      (nshell.domain.parsing:reader-result-symbol-origins result)))
+               (redirect (first (nshell.domain.parsing:command-node-redirects node))))
+          (expect 1 :to-equal (length (nshell.domain.parsing:command-node-redirects node)))
+          (expect kind :to-be (nshell.domain.parsing:ast-redirect-entry-kind redirect))
+          (expect descriptor :to-equal
+                  (nshell.domain.parsing:ast-redirect-entry-file-descriptor redirect)))))))

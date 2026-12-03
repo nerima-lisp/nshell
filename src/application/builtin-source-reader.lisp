@@ -359,7 +359,7 @@ collector."
                     (sexp-evaluation-syntax-error (condition)
                       (error
                        (make-condition
-                        (quote sexp-evaluation-syntax-error)
+                        (type-of condition)
                         :source-span
                         (source-span-in-file
                          (sexp-evaluation-syntax-error-source-span condition))

@@ -122,17 +122,19 @@
                          :here-string :process-substitution-input
                          :process-substitution-output))
      (file-descriptor nil :type (or null (integer 0 *)))
-     (target nil :type (or command-arg redirect-fd-target
+     (target nil :type (or command-arg command-value-form redirect-fd-target
                            redirect-fd-close-target redirect-heredoc-target
                            redirect-procsub-target))
      (source-span nil :type (or null list) :copy %validated-source-span)
      (source-order 0 :type (integer 0 *)))
   :keyword-constructor t)
+(defun %redirect-value-target-p (target)
+  (or (command-arg-p target) (command-value-form-p target)))
 (defun %redirect-target-valid-p (kind file-descriptor target)
   (case kind
     ((:both-output-files :append-both-output-files)
      (and (null file-descriptor)
-          (command-arg-p target)))
+          (%redirect-value-target-p target)))
     (:process-substitution-input
      (and (null file-descriptor)
           (redirect-procsub-target-p target)
@@ -152,16 +154,16 @@
               (redirect-heredoc-target-strip-tabs-p target))))
     (:here-string
      (and (integerp file-descriptor)
-          (command-arg-p target)))
+          (%redirect-value-target-p target)))
     ((:input-file :output-file)
      (and (integerp file-descriptor)
-          (or (command-arg-p target)
+          (or (%redirect-value-target-p target)
               (and (redirect-procsub-target-p target)
                    (eq (if (eq kind :input-file) :input :output)
                        (redirect-procsub-target-direction target))))))
     ((:append-output-file :force-output-file :error-file :append-error-file)
      (and (integerp file-descriptor)
-          (command-arg-p target)))
+          (%redirect-value-target-p target)))
     (otherwise nil)))
 
 (defun make-ast-redirect-entry (kind file-descriptor target source-span source-order)

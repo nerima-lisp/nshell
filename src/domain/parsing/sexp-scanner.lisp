@@ -211,7 +211,13 @@
       (let ((redirect (%depth-scan-frame-pending-redirect frame)))
         (when redirect
           (let ((redirect-text (scan-token-text redirect)))
-            (when (or (null token) (eq kind :redirect))
+            (when (or (and (null token)
+                           (not (and (eq kind :nested)
+                                     (%depth-scan-frame-pending-prefixes frame)
+                                     (char= (char (%depth-scan-state-source *depth-scan-state*)
+                                                  (first (%depth-scan-frame-pending-prefixes frame)))
+                                            #\,))))
+                      (eq kind :redirect))
               (%depth-scan-invalid start end))
             (when (and token (%depth-scan-heredoc-operator-p redirect-text))
               (let ((delimiter

@@ -443,3 +443,14 @@ of the same input differ only in how long they took."
   (it "leaves ./explain to the script runner"
     (expect (%bug-report-script-call '("./explain" "a"))
             :to-equal '(31 ("./explain" ("a"))))))
+
+(describe "dynamic redirect effects"
+  (it "reports a write without guessing its target path"
+    (let* ((parsed (%machine-parsed
+                    (%machine-explain "(echo hi > ,(concatenate (quote string) \"o\" \"3.txt\"))")))
+           (effects (%machine-list (gethash "effects" parsed)))
+           (write (find "writes" effects :key (lambda (item) (gethash "kind" item))
+                        :test #'string=)))
+      (expect write :to-be-truthy)
+      (expect nil :to-equal (gethash "path" write))
+      (expect "confirm" :to-equal (gethash "level" (gethash "safety" parsed))))))

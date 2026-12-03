@@ -239,12 +239,14 @@
   (let* ((target
            (nshell.domain.parsing:ast-redirect-entry-target redirect))
          (evaluated-target
-           (when (nshell.domain.parsing:command-arg-p target)
+           (when (or (nshell.domain.parsing:command-arg-p target)
+                   (nshell.domain.parsing:command-value-form-p target))
              (%reader-find-evaluated-redirect-target
               evaluated-stage redirect)))
          (span
            (nshell.domain.parsing:ast-redirect-entry-source-span redirect)))
-    (when (and (nshell.domain.parsing:command-arg-p target)
+    (when (and (or (nshell.domain.parsing:command-arg-p target)
+                   (nshell.domain.parsing:command-value-form-p target))
                (null evaluated-target))
       (%reader-plan-error
        span :redirect-target

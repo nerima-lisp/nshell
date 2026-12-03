@@ -145,7 +145,7 @@
  :input-basis ("language/L7-diff-and-migration.md:18" "language/L3-command-forms.md:57" "language/L3-command-forms.md:67")
  :v08 (:expect (:exit 0 :stdout ("err") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:18" "language/L3-command-forms.md:57" "language/L3-command-forms.md:63"
                "language/L3-command-forms.md:67" "language/L2-resolution.md:9" "language/L1-lexical.md:26"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:336")))
@@ -156,7 +156,7 @@
  :input-basis ("language/L7-diff-and-migration.md:19" "language/L3-command-forms.md:65")
  :v08 (:expect (:exit 0 :stdout ("hi") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:19" "language/L3-command-forms.md:52" "language/L3-command-forms.md:65"
                "language/L2-resolution.md:16" "language/L2-resolution.md:66" "language/L1-lexical.md:47"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:336")))

@@ -730,3 +730,22 @@ identity for positive rationals, so the model needs no clamping."
         (let ((envelope (json-command (format nil "echo gti; source ~A" script))))
           (expect (json-at envelope "error" "code") :to-equal "E_COMMAND_NOT_FOUND")
           (expect (json-fixes envelope) :to-be-null))))))
+
+(describe "JSON dynamic redirect effects"
+  (it "reports the write when its target is evaluated at runtime"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((path (merge-pathnames "result.txt" directory))
+             (input (format nil "(echo hi > ,(concatenate (quote string) ~S \"result.txt\"))"
+                            (namestring directory)))
+             (envelope (json-command input)))
+        (expect t :to-equal (json-at envelope "ok"))
+        (expect '(("writes" nil)) :to-equal (json-effects envelope))
+        (expect (format nil "hi~%") :to-equal (host-kit:read-file-string path))))))
+
+(describe "JSON invalid redirect target"
+  (it "reports the error code and the target position"
+    (let ((envelope (json-command "(echo hi > ,(list 1 2))")))
+      (expect "E_REDIRECT_TARGET" :to-equal (json-at envelope "error" "code"))
+      (expect '(1 12) :to-equal
+              (list (json-at envelope "error" "span" "line")
+                    (json-at envelope "error" "span" "column"))))))

@@ -345,8 +345,8 @@ as written."
         (results nil))
     (labels ((output (kind target)
                (push target writes)
-               (unless (string= target "/dev/null")
-                 (push (format nil "~(~a~) ~a" kind target) problems)))
+               (unless (and target (string= target "/dev/null"))
+                 (push (format nil "~(~a~) ~a" kind (or target "<dynamic>")) problems)))
              (duplicate (source target)
                ;; 2>&1, 1>&2, and >&2 only; a closed or other descriptor is
                ;; outside the safe forms.
@@ -389,6 +389,10 @@ as written."
                              (nshell.domain.parsing:redirect-fd-target-file-descriptor
                               target))))
             ((eq kind :duplicate-input-fd))
+            ((nshell.domain.parsing:command-value-form-p target)
+             (if (member kind +assistant-output-redirect-kinds+)
+                 (output kind nil)
+                 (push (format nil "~(~a~)" kind) problems)))
             ((nshell.domain.parsing:command-arg-p target)
              (let ((value (nshell.domain.parsing:command-arg-value target)))
                (push value texts)

@@ -197,6 +197,11 @@ unchanged when it cannot be mapped."
         (%sexp-reader-advance (length token))
         (return-from %sexp-reader-read-token
           (values token (list start (%sexp-reader-current-position))))))
+    (when (and first next (char= first #\>) (char= next #\|)
+               (%sexp-reader-token-delimiter-p after-next))
+      (%sexp-reader-advance 2)
+      (return-from %sexp-reader-read-token
+        (values ">|" (list start (%sexp-reader-current-position)))))
     (loop for character = (%sexp-reader-peek)
           while character
           do (cond
@@ -220,6 +225,8 @@ unchanged when it cannot be mapped."
             (list start (%sexp-reader-current-position))))
 )
 (defun %sexp-reader-decode-symbol-token (token)
+  (when (string= token ">|")
+    (return-from %sexp-reader-decode-symbol-token (values token nil nil token)))
   (let ((characters nil)
         (canonical nil)
         (colon-positions nil)
@@ -1414,68 +1421,81 @@ unchanged when it cannot be mapped."
                                       argument argument-span)))
                               (multiple-value-bind (kind descriptor)
                                   (and operator
-                                       (%sexp-reader-command-redirect-spec
-                                        operator))
+                                       (if (or (%redirect-dynamic-fd-dup-target operator)
+                                               (%redirect-dynamic-fd-dup-target
+                                                (concatenate 'string "1" operator)))
+                                           (%sexp-reader-command-redirect-spec operator t)
+                                           (%sexp-reader-command-redirect-spec operator)))
                                 (if (and kind
                                      (not (nth-value
                                            0
                                            (%sexp-reader-command-process-substitution-at
                                             elements index))))
-                                    (let ((target-index (1+ index)))
-                                      (when (>= target-index (length elements))
-                                        (%sexp-reader-command-error
-                                         "A redirect requires a target."
-                                         argument-span))
-                                      (let* ((target-element
-                                               (nth target-index elements))
-                                             (target-form
-                                               (%sexp-reader-list-element-form
-                                                target-element))
-                                             (target-span
-                                               (%sexp-reader-list-element-span
-                                                target-element)))
-                                        (multiple-value-bind
-                                              (direction process-form
-                                                         process-span)
-                                            (%sexp-reader-command-process-substitution-at
-                                             elements target-index)
-                                          (let ((process-target
-                                                  (and direction
-                                                       (make-redirect-procsub-target
-                                                        direction
-                                                        (convert-form
-                                                         process-form
-                                                         process-span
-                                                         t
-                                                         t)))))
-                                            (multiple-value-bind
-                                                  (target terminator-index)
-                                                (if process-target
-                                                    (values process-target nil)
-                                                    (%sexp-reader-command-redirect-target
-                                                     kind target-form
-                                                     target-span elements
-                                                     target-index))
-                                              (let* ((redirect-span
-                                                       (list
-                                                        (first argument-span)
-                                                        (if process-span
-                                                            (second process-span)
-                                                            (second target-span))))
-                                                     (entry
-                                                       (make-ast-redirect-entry
-                                                        kind descriptor target
-                                                        redirect-span
-                                                        redirect-order)))
-                                                (push entry redirects)
-                                                (incf redirect-order)
-                                                (setf index
-                                                      (if terminator-index
-                                                          (1+ terminator-index)
-                                                          (+ target-index
-                                                             (if process-target
-                                                                 2
-                                                                 1))))))))))
+                                    (multiple-value-bind (inline-target inline-p)
+                                        (%sexp-reader-bare-inline-fd-target
+                                         operator argument-span)
+                                      (if inline-p
+                                          (progn (push (make-ast-redirect-entry
+                                                         kind descriptor inline-target
+                                                         argument-span redirect-order)
+                                                        redirects)
+                                                   (incf redirect-order)
+                                                   (incf index))
+                                          (let ((target-index (1+ index)))
+                                            (when (>= target-index (length elements))
+                                              (%sexp-reader-command-error
+                                               "A redirect requires a target."
+                                               argument-span))
+                                            (let* ((target-element
+                                                     (nth target-index elements))
+                                                   (target-form
+                                                     (%sexp-reader-list-element-form
+                                                      target-element))
+                                                   (target-span
+                                                     (%sexp-reader-list-element-span
+                                                      target-element)))
+                                              (multiple-value-bind
+                                                    (direction process-form
+                                                               process-span)
+                                                  (%sexp-reader-command-process-substitution-at
+                                                   elements target-index)
+                                                (let ((process-target
+                                                        (and direction
+                                                             (make-redirect-procsub-target
+                                                              direction
+                                                              (convert-form
+                                                               process-form
+                                                               process-span
+                                                               t
+                                                               t)))))
+                                                  (multiple-value-bind
+                                                        (target terminator-index)
+                                                      (if process-target
+                                                          (values process-target nil)
+                                                          (%sexp-reader-command-redirect-target
+                                                           kind target-form
+                                                           target-span elements
+                                                           target-index))
+                                                    (let* ((redirect-span
+                                                             (list
+                                                              (first argument-span)
+                                                              (if process-span
+                                                                  (second process-span)
+                                                                  (second target-span))))
+                                                           (entry
+                                                             (make-ast-redirect-entry
+                                                              kind descriptor target
+                                                              redirect-span
+                                                              redirect-order)))
+                                                      (push entry redirects)
+                                                      (incf redirect-order)
+                                                      (setf index
+                                                            (if terminator-index
+                                                                (1+ terminator-index)
+                                                                (+ target-index
+                                                                   (if process-target
+                                                                       2
+                                                                       1))))))))))))
                                     (multiple-value-bind
                                           (direction process-form process-span)
                                         (%sexp-reader-command-process-substitution-at

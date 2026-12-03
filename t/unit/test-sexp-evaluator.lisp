@@ -162,7 +162,274 @@
                            :signal nil)
                     (values value status pipeline))))))
         (funcall thunk)))))
+(defun gen-evaluator-word-list (&key (min-length 0) (max-length 3))
+  (%pbt-list-of (pbt-weave-generator (gen-shell-word :max-length 8))
+                :min-length min-length :max-length max-length
+                :name :evaluator-word-list))
+
+(defun %evaluator-variable-name-safe-p (name)
+  (not (member (string-upcase name) '("NIL" "T" "PI") :test #'string=)))
+
+(defun %evaluator-shell-word-safe-p (word)
+  (and (not (every (lambda (character) (char= character #\.)) word))
+       (handler-case
+           (let ((*read-eval* nil))
+             (symbolp (read-from-string word)))
+         (error () nil))))
+
+(defun gen-evaluator-variable-name (&key (max-length 8))
+  "A shell variable name that is not NIL, T or PI."
+  (let ((base (pbt-weave-generator
+               (gen-shell-variable-name :max-length max-length))))
+    (make-pbt-generator
+     (lambda (rng)
+       (loop for name = (funcall (cl-weave::property-generator-produce base) rng)
+             when (%evaluator-variable-name-safe-p name) return name))
+     :shrink (lambda (name)
+               (remove-if-not
+                #'%evaluator-variable-name-safe-p
+                (funcall (cl-weave::property-generator-shrink base) name)))
+     :name :evaluator-variable-name)))
+
+(defun gen-evaluator-shell-word (&key (max-length 8))
+  "A shell word that reads as a symbol and is not all dots."
+  (let ((base (pbt-weave-generator (gen-shell-word :max-length max-length))))
+    (make-pbt-generator
+     (lambda (rng)
+       (loop for word = (funcall (cl-weave::property-generator-produce base) rng)
+             when (%evaluator-shell-word-safe-p word) return word))
+     :shrink (lambda (word)
+               (remove-if-not
+                #'%evaluator-shell-word-safe-p
+                (funcall (cl-weave::property-generator-shrink base) word)))
+     :name :evaluator-shell-word)))
+
+(defparameter *sexp-evaluator-test-host-templates*
+  (list (lambda (a b) (format nil "(+ ~d ~d)" a b))
+        (lambda (a b) (format nil "(- ~d ~d)" a b))
+        (lambda (a b) (format nil "(* ~d ~d)" a b))
+        (lambda (a b) (format nil "(if (> ~d ~d) ~d ~d)" a b a b))
+        (lambda (a b) (format nil "(when (> ~d ~d) (+ ~d ~d))" a b a b))
+        (lambda (a b) (format nil "(unless (> ~d ~d) (- ~d ~d))" a b a b))
+        (lambda (a b) (format nil "(and (> ~d ~d) (+ ~d ~d))" a b a b))
+        (lambda (a b) (format nil "(or (< ~d ~d) (- ~d ~d))" a b a b))
+        (lambda (a b) (format nil "(not (< ~d ~d))" a b))
+        (lambda (a b) (format nil "(let ((x ~d) (y ~d)) (+ x y))" a b))
+        (lambda (a b) (format nil "(let* ((x ~d) (y (+ x ~d))) (- y x))" a b))
+        (lambda (a b) (format nil "(let ((x ~d)) (setq x (+ x ~d)) x)" a b))
+        (lambda (a b) (format nil "(cond ((> ~d ~d) ~d) (t ~d))" a b a b))
+        (lambda (a b)
+          (format nil "(case (mod ~d 3) ((0) ~d) ((1) ~d) (otherwise (+ ~d ~d)))"
+                  a a b a b))
+        (lambda (a b) (format nil "(progn (+ ~d 1) (* ~d 2))" a b))
+        (lambda (a b)
+          (format nil "(handler-case (if (> ~d ~d) ~d (error \"x\")) (simple-error () ~d))"
+                  a b a b))
+        (lambda (a b)
+          (format nil "(handler-case (values ~d ~d) (:no-error (left right) (+ left right)))"
+                  a b)))
+  "Fixed host forms with two generated integer leaves.  The reference model is
+CL EVAL in NSHELL.USER.")
+
+(defun %sexp-evaluator-test-host-model-p (index left right)
+  (let* ((source
+           (funcall (nth index *sexp-evaluator-test-host-templates*)
+                    left right))
+         (context (make-test-shell-context))
+         (reader-result (%make-sexp-evaluator-test-reader-result source)))
+    (%call-with-sexp-evaluator-test-boundaries
+     context
+     (lambda ()
+       (multiple-value-bind (value status)
+           (nshell.application:evaluate-reader-result-in-context
+            context reader-result)
+         (and (= 0 status)
+              (eql value
+                   (let ((*package* (find-package "NSHELL.USER")))
+                     (eval (nshell.domain.parsing:reader-result-form
+                            reader-result))))))))))
+
+(defun %sexp-evaluator-test-positions-hold-p (operand)
+  (let ((context (make-test-shell-context)))
+    (%call-with-sexp-evaluator-test-boundaries
+     context
+     (lambda ()
+       (setf *sexp-evaluator-test-calls* nil
+             *sexp-evaluator-test-failure-policy-calls* 0)
+       (multiple-value-bind (value status)
+           (%evaluate-sexp-evaluator-test-source
+            context
+            (format nil "(if (test ~d) (echo failed) (echo passed))"
+                    operand))
+         (and (string= (format nil "echo output~%") value)
+              (= 0 status)
+              (= 2 *sexp-evaluator-test-failure-policy-calls*)
+              (eq t (third (first *sexp-evaluator-test-calls*)))
+              (eq :stream (second (first *sexp-evaluator-test-calls*)))
+              (null (third (second *sexp-evaluator-test-calls*)))
+              (progn
+                (setf *sexp-evaluator-test-calls* nil)
+                (multiple-value-bind (host-value host-status)
+                    (%evaluate-sexp-evaluator-test-source
+                     context
+                     (format nil "(if (> ~d -1000) \"host\" \"other\")"
+                             operand))
+                  (and (string= "host" host-value)
+                       (= 0 host-status)
+                       (null *sexp-evaluator-test-calls*))))))))))
+
+(defun %sexp-evaluator-test-command-value-holds-p (literal splice-words)
+  (let* ((context (make-test-shell-context))
+         (counter (intern "L02-EVALUATOR-COUNTER" (find-package "NSHELL.USER")))
+         (literal-arg
+           (nshell.domain.parsing:make-command-arg
+            literal nil nil nil '(1 2) t t))
+         (value-form
+           (nshell.domain.parsing:make-command-value-form
+            :value `(cl:setq ,counter (cl:+ ,counter 1)) '(3 8)))
+         (splice-form
+           (nshell.domain.parsing:make-command-value-form
+            :splice (cons 'cl:list splice-words) '(9 14)))
+         (quoted-form
+           (nshell.domain.parsing:make-command-value-form
+            :quoted '(cl:list "raw") '(15 20)))
+         (redirect-arg
+           (nshell.domain.parsing:make-command-arg
+            "output.txt" nil nil nil '(21 31) t t))
+         (redirect
+           (nshell.domain.parsing:make-ast-redirect-entry
+            :output-file 1 redirect-arg '(21 31) 2))
+         (node
+           (nshell.domain.parsing:make-command-node
+            "echo" (list literal-arg) '(0 32) nil nil (list redirect) nil
+            (list literal-arg value-form splice-form quoted-form)))
+         (source-form `(cl:let ((,counter 0)) ,node ,counter))
+         (reader-result
+           (%make-sexp-evaluator-test-reader-result
+            "(let ((counter 0)) (echo))" source-form)))
+    (%call-with-sexp-evaluator-test-boundaries
+     context
+     (lambda ()
+       (multiple-value-bind (value status)
+           (nshell.application:evaluate-reader-result-in-context
+            context reader-result)
+         (let* ((stage (first (first *sexp-evaluator-test-calls*)))
+                (arguments
+                  (nshell.application:evaluated-command-stage-arguments
+                   stage))
+                (redirect-values
+                  (nshell.application:evaluated-command-stage-redirect-target-values
+                   stage)))
+           (and (= 1 value)
+                (= 0 status)
+                (= (+ 3 (length splice-words)) (length arguments))
+                (equal (append (list literal 1) splice-words
+                               (list '(cl:list "raw")))
+                       (mapcar
+                        #'nshell.domain.parsing:evaluated-command-arg-value
+                        arguments))
+                (nshell.domain.parsing:evaluated-command-arg-glob-p
+                 (first arguments))
+                (nshell.domain.parsing:evaluated-command-arg-expand-p
+                 (first arguments))
+                (null (nshell.domain.parsing:evaluated-command-arg-expand-p
+                       (second arguments)))
+                (= 1 (length redirect-values))
+                (= 2 (caar redirect-values))
+                (string= "output.txt"
+                         (nshell.domain.parsing:evaluated-command-arg-value
+                          (cdar redirect-values))))))))))
+
+(defun %sexp-evaluator-test-define-function-holds-p (variable argument)
+  (let* ((context (make-test-shell-context))
+         (function-name
+           (intern "L02-EVALUATOR-GREET" (find-package "NSHELL.USER")))
+         (variable-symbol (intern (string-upcase variable)
+                                  (find-package "NSHELL.USER")))
+         (argument-form
+           (nshell.domain.parsing:make-command-value-form
+            :value variable-symbol '(25 30)))
+         (body-command
+           (nshell.domain.parsing:make-command-node
+            "echo" nil '(20 31) nil nil nil nil (list argument-form)))
+         (defun-form
+           (list 'cl:defun function-name (list variable-symbol) body-command))
+         (def-reader
+           (%make-sexp-evaluator-test-reader-result
+            "(DEFUN L02-EVALUATOR-GREET (NAME) (ECHO $NAME))" defun-form))
+         (call-reader
+           (%make-sexp-evaluator-test-reader-result
+            "(L02-EVALUATOR-GREET \"hello\")"
+            (list function-name argument))))
+    (unwind-protect
+         (%call-with-sexp-evaluator-test-boundaries
+          context
+          (lambda ()
+            (nshell.application:evaluate-reader-result-in-context
+             context def-reader)
+            (multiple-value-bind (value status)
+                (nshell.application:evaluate-reader-result-in-context
+                 context call-reader)
+              (let* ((stage (first (first *sexp-evaluator-test-calls*)))
+                     (arguments
+                       (nshell.application:evaluated-command-stage-arguments
+                        stage)))
+                (and (string= (format nil "echo output~%") value)
+                     (= 0 status)
+                     (string= argument
+                              (nshell.domain.parsing:evaluated-command-arg-value
+                               (first arguments))))))))
+      (when (fboundp function-name) (fmakunbound function-name)))))
+
+(defun %sexp-evaluator-test-define-shell-function-holds-p
+    (variable argument)
+  (let* ((context (make-test-shell-context))
+         (function-name
+           (intern "L02-SHELL-GREET" (find-package "NSHELL.USER")))
+         (variable-symbol (intern (string-upcase variable)
+                                  (find-package "NSHELL.USER")))
+         (argument-form
+           (nshell.domain.parsing:make-command-value-form
+            :value variable-symbol '(25 30)))
+         (body-command
+           (nshell.domain.parsing:make-command-node
+            "echo" nil '(20 31) nil nil nil nil (list argument-form)))
+         (definition
+           (list 'nshell.user::define-shell-function function-name
+                 (list variable-symbol) body-command))
+         (reader-result
+           (%make-sexp-evaluator-test-reader-result
+            "(DEFINE-SHELL-FUNCTION L02-SHELL-GREET (NAME) (ECHO $NAME))"
+            definition))
+         (call-reader
+           (%make-sexp-evaluator-test-reader-result
+            "(L02-SHELL-GREET \"hello\")"
+            (list function-name argument))))
+    (%call-with-sexp-evaluator-test-boundaries
+     context
+     (lambda ()
+       (nshell.application:evaluate-reader-result-in-context
+        context reader-result)
+       (multiple-value-bind (value status)
+           (nshell.application:evaluate-reader-result-in-context
+            context call-reader)
+         (let* ((calls *sexp-evaluator-test-calls*)
+                (body-stage (first (first calls)))
+                (function-stage (first (second calls))))
+           (and (string= (format nil "echo output~%") value)
+                (= 0 status)
+                (string= argument
+                         (nshell.domain.parsing:evaluated-command-arg-value
+                          (first
+                           (nshell.application:evaluated-command-stage-arguments
+                            body-stage))))
+                (eq :shell-function
+                    (nshell.application:evaluated-command-stage-dispatch-kind
+                     function-stage)))))))))
+
 (describe "sexp-evaluator-classification"
+  ;; Retained: the fixed head spellings and the peek/lookup counts are the
+  ;; documented classification precedence.
   (it "classifies-heads-without-autoloading-and-keeps-command-precedence"
     (let ((context (make-test-shell-context)))
       (%call-with-sexp-evaluator-test-boundaries
@@ -181,6 +448,44 @@
                  (nshell.application:classify-sexp-head context "find"))
          (expect 0 :to-equal *sexp-evaluator-test-lookup-calls*)
          (expect 2 :to-equal *sexp-evaluator-test-peek-calls*)))))
+  (it "generated-unknown-heads-classify-as-command-islands"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (setf *sexp-evaluator-test-path-names* nil)
+         (check-property (:trials 60)
+             ((word (gen-shell-word :max-length 6)))
+           (let* ((name (format nil "zz~a" word))
+                  (upper (string-upcase name)))
+             (and (eq :command-island
+                      (nshell.application:classify-sexp-head context name))
+                  (eq :command-island
+                      (nshell.application:classify-sexp-head context upper)))))))))
+  (it "generated-cl-heads-classify-as-host-forms"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (check-property (:trials 40)
+             ((index (gen-in-range 0 4)))
+           (eq :host-form
+               (nshell.application:classify-sexp-head
+                context (nth index '("if" "when" "let" "list" "car")))))))))
+  (it "generated-alias-names-override-cl-function-heads"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (check-property (:trials 40)
+             ((index (gen-in-range 0 4)))
+           (let ((name (nth index '("list" "car" "concatenate" "format" "sort"))))
+             (setf (gethash name
+                            (nshell.application:shell-context-alias-table context))
+                   "echo")
+             (eq :command-island
+                 (nshell.application:classify-sexp-head context name))))))))
+  ;; Retained: fixed alias spellings and the inherited host-form precedence.
   (it "classifies aliases before builtins-path-and-inherited-host-forms"
     (let ((context (make-test-shell-context)))
       (%call-with-sexp-evaluator-test-boundaries
@@ -200,6 +505,8 @@
          (expect :command-island :to-equal
                  (nshell.application:classify-sexp-head context "gethash"))
          (expect 0 :to-equal *sexp-evaluator-test-peek-calls*)))))
+  ;; Retained: typed alias definition through the reader and expansion without
+  ;; reparsing are fixed reader/alias integration paths.
   (it "registers-typed-aliases-and-expands-without-reparsing"
       (let* ((context (make-test-shell-context))
              (definition-reader
@@ -298,6 +605,8 @@
                             (nshell.application:evaluated-command-stage-command-node
                              expanded-stage))))))))))))))
 (describe "sexp-evaluator-special-forms"
+  ;; Regression example: the fixed special-form table and its command-island
+  ;; case are retained.
   (it "applies-value-and-body-position-rules"
     (let ((context (make-test-shell-context)))
       (%call-with-sexp-evaluator-test-boundaries
@@ -328,6 +637,14 @@
                (%evaluate-sexp-evaluator-test-source context (first case))
              (expect (second case) :to-equal value)
              (expect (or (third case) 0) :to-equal status)))))))
+  (it "generated-host-forms-evaluate-like-cl-eval"
+    (check-property (:trials 80)
+        ((index (gen-in-range
+                 0 (1- (length *sexp-evaluator-test-host-templates*))))
+         (left (gen-in-range -20 20))
+         (right (gen-in-range -20 20)))
+      (%sexp-evaluator-test-host-model-p index left right)))
+  ;; Retained: package-qualified condition resolution is a fixed reader rule.
   (it "resolves-unqualified-command-failed-in-user-package"
     (let ((context (make-test-shell-context)))
       (%call-with-sexp-evaluator-test-boundaries
@@ -338,6 +655,8 @@
               context "(handler-case (fail) (command-failed () 18))")
            (expect 18 :to-equal value)
            (expect 7 :to-equal status))))))
+  ;; Retained: the lowercase spelling through the production reader is a
+  ;; fixed reader-to-evaluator integration example.
   (it "resolves-lowercase-command-failed-through-production-reader"
       (let* ((context (make-test-shell-context))
              (reader-result
@@ -354,143 +673,73 @@
              (expect 18 :to-equal value)
              (expect 7 :to-equal status)))))))
 (describe "sexp-evaluator-positions"
-  (it "propagates-test-and-value-positions"
-    (let ((context (make-test-shell-context)))
-      (%call-with-sexp-evaluator-test-boundaries
-       context
-       (lambda ()
-         (multiple-value-bind (value status)
-             (%evaluate-sexp-evaluator-test-source
-              context "(if (test operand) (echo failed) (echo passed))")
-           (expect (format nil "echo output~%") :to-equal value)
-           (expect 0 :to-equal status)
-           (expect 2 :to-equal *sexp-evaluator-test-failure-policy-calls*)
-           (expect t :to-equal
-                   (third (first *sexp-evaluator-test-calls*)))
-           (expect :stream :to-equal
-                   (second (first *sexp-evaluator-test-calls*)))
-           (expect nil :to-equal
-                   (third (second *sexp-evaluator-test-calls*))))
-         (setf *sexp-evaluator-test-calls* nil)
-         (multiple-value-bind (value status)
-             (%evaluate-sexp-evaluator-test-source
-              context "(if (> 3 2) \"host\" \"other\")")
-           (expect "host" :to-equal value)
-           (expect 0 :to-equal status)
-           (expect *sexp-evaluator-test-calls* :to-be-null)))))))
+  (it "propagates-test-and-value-positions-for-generated-operands"
+    (expect (%sexp-evaluator-test-positions-hold-p 3) :to-be-truthy)
+    (check-property (:trials 60)
+        ((operand (gen-in-range -50 50)))
+      (%sexp-evaluator-test-positions-hold-p operand))))
 (describe "sexp-evaluator-repetition"
-  (it "runs-each-body-command-in-stream-position"
-    (let ((context (make-test-shell-context)))
-      (%call-with-sexp-evaluator-test-boundaries
-       context
-       (lambda ()
-         (multiple-value-bind (value status)
-             (%evaluate-sexp-evaluator-test-source
-              context "(dotimes (index 2) (echo marker))")
-           (expect nil :to-equal value)
-           (expect 0 :to-equal status)
-           (expect 2 :to-equal (length *sexp-evaluator-test-calls*))
-           (expect :stream :to-equal
-                   (second (first *sexp-evaluator-test-calls*)))
-           (expect :stream :to-equal
-                   (second (second *sexp-evaluator-test-calls*))))))))
-  (it "runs-each-list-body-command-in-stream-position"
-    (let* ((context (make-test-shell-context))
-           (source
-             "(dolist (item '(\"first\" \"second\") (list item)) (echo ,item))")
-           (reader-result
-             (first
-              (nshell.domain.parsing:read-submission
-               source :reader-context :sexp))))
-      (let ((*sexp-evaluator-test-use-real-command-form->ast-p* t))
+  (it "runs-each-generated-dotimes-body-in-stream-position"
+    (check-property (:trials 40)
+        ((count (gen-in-range 0 5)))
+      (let ((context (make-test-shell-context)))
         (%call-with-sexp-evaluator-test-boundaries
          context
          (lambda ()
+           (setf *sexp-evaluator-test-calls* nil)
            (multiple-value-bind (value status)
-               (nshell.application:evaluate-reader-result-in-context
-                context reader-result)
-             (expect '(nil) :to-equal value)
-             (expect 0 :to-equal status)
-             (expect 2 :to-equal (length *sexp-evaluator-test-calls*))
-             (expect '(:stream :stream)
-                     :to-equal
-                     (mapcar #'second *sexp-evaluator-test-calls*))
-             (expect '(("first") ("second"))
-                     :to-equal
-                     (mapcar
-                      (lambda (call)
-                        (mapcar
-                         #'nshell.domain.parsing:evaluated-command-arg-value
-                         (nshell.application:evaluated-command-stage-arguments
-                          (first call))))
-                      *sexp-evaluator-test-calls*)))))))))
+               (%evaluate-sexp-evaluator-test-source
+                context
+                (format nil "(dotimes (index ~d) (echo marker))" count))
+             (and (null value)
+                  (= 0 status)
+                  (= count (length *sexp-evaluator-test-calls*))
+                  (every (lambda (call) (eq :stream (second call)))
+                         *sexp-evaluator-test-calls*))))))))
+  (it "runs-each-generated-dolist-body-in-stream-position"
+    (check-property (:trials 40)
+        ((words (gen-evaluator-word-list :min-length 0 :max-length 3)))
+      (let* ((context (make-test-shell-context))
+             (source
+               (format nil
+                       "(dolist (item (quote (~{\"~a\"~^ ~})) (list item)) (echo ,item))"
+                       words))
+             (reader-result
+               (first
+                (nshell.domain.parsing:read-submission
+                 source :reader-context :sexp))))
+        (let ((*sexp-evaluator-test-use-real-command-form->ast-p* t))
+          (%call-with-sexp-evaluator-test-boundaries
+           context
+           (lambda ()
+             (multiple-value-bind (value status)
+                 (nshell.application:evaluate-reader-result-in-context
+                  context reader-result)
+               (and (equal '(nil) value)
+                    (= 0 status)
+                    (= (length words)
+                       (length *sexp-evaluator-test-calls*))
+                    (every (lambda (call) (eq :stream (second call)))
+                           *sexp-evaluator-test-calls*)
+                    (equal (mapcar #'list words)
+                           (mapcar
+                            (lambda (call)
+                              (mapcar
+                               #'nshell.domain.parsing:evaluated-command-arg-value
+                               (nshell.application:evaluated-command-stage-arguments
+                                (first call))))
+                            *sexp-evaluator-test-calls*)))))))))))
 (describe "sexp-evaluator-command-values"
-  (it "evaluates-value-and-splice-operands-once"
-    (let* ((context (make-test-shell-context))
-           (counter (intern "L02-EVALUATOR-COUNTER" (find-package "NSHELL.USER")))
-           (literal
-             (nshell.domain.parsing:make-command-arg
-              "literal" nil nil nil '(1 2) t t))
-           (value-form
-             (nshell.domain.parsing:make-command-value-form
-              :value `(cl:setq ,counter (cl:+ ,counter 1)) '(3 8)))
-           (splice-form
-             (nshell.domain.parsing:make-command-value-form
-              :splice '(cl:list "one" "two") '(9 14)))
-           (quoted-form
-             (nshell.domain.parsing:make-command-value-form
-              :quoted '(cl:list "raw") '(15 20)))
-           (redirect-arg
-             (nshell.domain.parsing:make-command-arg
-              "output.txt" nil nil nil '(21 31) t t))
-           (redirect
-             (nshell.domain.parsing:make-ast-redirect-entry
-              :output-file 1 redirect-arg '(21 31) 2))
-           (node
-             (nshell.domain.parsing:make-command-node
-              "echo" (list literal) '(0 32) nil nil (list redirect) nil
-              (list literal value-form splice-form quoted-form)))
-           (source-form `(cl:let ((,counter 0)) ,node ,counter))
-           (reader-result
-             (%make-sexp-evaluator-test-reader-result
-              "(let ((counter 0)) (echo))" source-form)))
-      (%call-with-sexp-evaluator-test-boundaries
-       context
-       (lambda ()
-         (multiple-value-bind (value status)
-             (nshell.application:evaluate-reader-result-in-context
-              context reader-result)
-           (let* ((stage (first (first *sexp-evaluator-test-calls*)))
-                  (arguments
-                    (nshell.application:evaluated-command-stage-arguments
-                     stage))
-                  (redirect-values
-                    (nshell.application:evaluated-command-stage-redirect-target-values
-                     stage)))
-             (expect 1 :to-equal value)
-             (expect 0 :to-equal status)
-             (expect 5 :to-equal (length arguments))
-             (expect '("literal" 1 "one" "two" (cl:list "raw"))
-                     :to-equal
-                     (mapcar
-                      #'nshell.domain.parsing:evaluated-command-arg-value
-                      arguments))
-             (expect
-              (nshell.domain.parsing:evaluated-command-arg-glob-p
-               (first arguments))
-              :to-be-truthy)
-             (expect
-              (nshell.domain.parsing:evaluated-command-arg-expand-p
-               (first arguments))
-              :to-be-truthy)
-             (expect nil :to-equal
-                     (nshell.domain.parsing:evaluated-command-arg-expand-p
-                      (second arguments)))
-             (expect 1 :to-equal (length redirect-values))
-             (expect 2 :to-equal (caar redirect-values))
-             (expect "output.txt" :to-equal
-                     (nshell.domain.parsing:evaluated-command-arg-value
-                      (cdar redirect-values)))))))))
+  (it "evaluates-value-and-splice-operands-once-for-generated-words"
+    (expect (%sexp-evaluator-test-command-value-holds-p
+             "literal" '("one" "two"))
+            :to-be-truthy)
+    (check-property (:trials 40)
+        ((literal (gen-shell-word :max-length 8))
+         (splice-words (gen-evaluator-word-list
+                        :min-length 1 :max-length 2)))
+      (%sexp-evaluator-test-command-value-holds-p literal splice-words)))
+  ;; Retained: the dotted list is a fixed malformed splice value.
   (it "rejects-dotted-command-splice-values"
     (let* ((context (make-test-shell-context))
            (splice-form
@@ -512,34 +761,51 @@
           :to-throw (quote nshell.application:sexp-evaluation-syntax-error))
          (expect nil :to-equal *sexp-evaluator-test-calls*))))))
 (describe "sexp-evaluator-set"
-  (it "routes-set-through-the-builtin-boundary"
-    (let ((context (make-test-shell-context)))
-      (%call-with-sexp-evaluator-test-boundaries
-       context
-       (lambda ()
-         (%evaluate-sexp-evaluator-test-source context "(set \"name\" \"value\")")
-         (let* ((stage (first (first *sexp-evaluator-test-calls*)))
-                (node
-                  (nshell.application:evaluated-command-stage-command-node
-                   stage)))
-           (expect :builtin :to-equal
-                   (nshell.application:evaluated-command-stage-dispatch-kind
-                    stage))
-           (expect "set" :to-equal
-                   (string-downcase
-                    (nshell.domain.parsing:command-node-command node)))))))))
+  (it "routes-generated-set-commands-through-the-builtin-boundary"
+    (check-property (:trials 40)
+        ((name (gen-shell-word :max-length 8))
+         (value (gen-shell-word :max-length 8)))
+      (let ((context (make-test-shell-context)))
+        (%call-with-sexp-evaluator-test-boundaries
+         context
+         (lambda ()
+           (setf *sexp-evaluator-test-calls* nil)
+           (%evaluate-sexp-evaluator-test-source
+            context (format nil "(set ~s ~s)" name value))
+           (let* ((stage (first (first *sexp-evaluator-test-calls*)))
+                  (node
+                    (nshell.application:evaluated-command-stage-command-node
+                     stage)))
+             (and (eq :builtin
+                      (nshell.application:evaluated-command-stage-dispatch-kind
+                       stage))
+                  (string= "set"
+                           (string-downcase
+                            (nshell.domain.parsing:command-node-command
+                             node)))))))))))
 (describe "sexp-evaluator-value-position"
-  (it "passes-value-position-and-rejects-value-builtins-in-stream-position"
+  (it "passes-value-position-for-generated-commands"
+    (check-property (:trials 40)
+        ((word (gen-evaluator-shell-word :max-length 8)))
+      (let ((context (make-test-shell-context)))
+        (%call-with-sexp-evaluator-test-boundaries
+         context
+         (lambda ()
+           (setf *sexp-evaluator-test-calls* nil)
+           (multiple-value-bind (value status)
+               (%evaluate-sexp-evaluator-test-source
+                context (format nil "(identity (echo ~a))" word))
+             (and (string= (format nil "echo output~%") value)
+                  (= 0 status)
+                  (eq :value
+                      (second (first *sexp-evaluator-test-calls*))))))))))
+  ;; Retained: rejecting a value builtin in stream position is a fixed
+  ;; call-position boundary.
+  (it "rejects-value-builtins-in-stream-position"
     (let ((context (make-test-shell-context)))
       (%call-with-sexp-evaluator-test-boundaries
        context
        (lambda ()
-         (multiple-value-bind (value status)
-             (%evaluate-sexp-evaluator-test-source context "(identity (echo))")
-           (expect (format nil "echo output~%") :to-equal value)
-           (expect 0 :to-equal status)
-           (expect :value :to-equal
-                   (second (first *sexp-evaluator-test-calls*))))
          (expect
           (lambda ()
             (let ((nshell.application::*command-stage-call-position* :stream))
@@ -548,45 +814,16 @@
                (nshell.domain.parsing:make-command-node "value" nil '(0 7)))))
           :to-throw 'nshell.application:command-execution-plan-error))))))
 (describe "sexp-evaluator-defun"
-  (it "calls-a-defined-function-with-a-lexical-command-argument"
-    (let* ((context (make-test-shell-context))
-           (function-name
-             (intern "L02-EVALUATOR-GREET" (find-package "NSHELL.USER")))
-           (variable (intern "NAME" (find-package "NSHELL.USER")))
-           (argument
-             (nshell.domain.parsing:make-command-value-form
-              :value variable '(25 30)))
-           (body-command
-             (nshell.domain.parsing:make-command-node
-              "echo" nil '(20 31) nil nil nil nil (list argument)))
-           (defun-form
-             (list 'cl:defun function-name (list variable) body-command))
-           (def-reader
-             (%make-sexp-evaluator-test-reader-result
-              "(DEFUN L02-EVALUATOR-GREET (NAME) (ECHO $NAME))" defun-form))
-           (call-reader
-             (%make-sexp-evaluator-test-reader-result
-              "(L02-EVALUATOR-GREET \"hello\")"
-              (list function-name "hello"))))
-      (unwind-protect
-           (%call-with-sexp-evaluator-test-boundaries
-            context
-            (lambda ()
-              (nshell.application:evaluate-reader-result-in-context
-               context def-reader)
-              (multiple-value-bind (value status)
-                  (nshell.application:evaluate-reader-result-in-context
-                   context call-reader)
-                (let* ((stage (first (first *sexp-evaluator-test-calls*)))
-                       (arguments
-                         (nshell.application:evaluated-command-stage-arguments
-                          stage)))
-                  (expect (format nil "echo output~%") :to-equal value)
-                  (expect 0 :to-equal status)
-                  (expect "hello" :to-equal
-                          (nshell.domain.parsing:evaluated-command-arg-value
-                           (first arguments)))))))
-        (when (fboundp function-name) (fmakunbound function-name)))))
+  (it "calls-defined-functions-with-generated-lexical-arguments"
+    (expect (%sexp-evaluator-test-define-function-holds-p
+             "name" "hello")
+            :to-be-truthy)
+    (check-property (:trials 40)
+        ((variable (gen-evaluator-variable-name :max-length 8))
+         (argument (gen-evaluator-shell-word :max-length 8)))
+      (%sexp-evaluator-test-define-function-holds-p variable argument)))
+  ;; Retained: escaped versus positional argv and cycle detection through a
+  ;; case-distinct originless symbol are fixed reader/defun boundaries.
   (it "keeps-escaped-argv-distinct-from-positional-argv"
     (let* ((context (make-test-shell-context))
            (function-name
@@ -628,6 +865,8 @@
          (nshell.application:evaluate-reader-result-in-context
           context reader-result))
        :to-throw (quote undefined-function))))
+  ;; Retained: nested definitions and invalid lambda lists are fixed defun
+  ;; shape errors.
   (it "allows-nested-definitions-and-rejects-invalid-lambda-lists"
     (let* ((context (make-test-shell-context))
            (nested-name
@@ -655,49 +894,16 @@
         (when (fboundp nested-name) (fmakunbound nested-name))
         (when (fboundp invalid-name) (fmakunbound invalid-name))))))
 (describe "sexp-evaluator-shell-function"
-  (it "registers-and-calls-a-shell-function-through-l07"
-    (let* ((context (make-test-shell-context))
-           (function-name
-             (intern "L02-SHELL-GREET" (find-package "NSHELL.USER")))
-           (variable (intern "NAME" (find-package "NSHELL.USER")))
-           (argument
-             (nshell.domain.parsing:make-command-value-form
-              :value variable '(25 30)))
-           (body-command
-             (nshell.domain.parsing:make-command-node
-              "echo" nil '(20 31) nil nil nil nil (list argument)))
-           (definition
-             (list 'nshell.user::define-shell-function function-name
-                   (list variable) body-command))
-           (reader-result
-             (%make-sexp-evaluator-test-reader-result
-              "(DEFINE-SHELL-FUNCTION L02-SHELL-GREET (NAME) (ECHO $NAME))"
-              definition))
-           (call-reader
-             (%make-sexp-evaluator-test-reader-result
-              "(L02-SHELL-GREET \"hello\")"
-              (list function-name "hello"))))
-      (%call-with-sexp-evaluator-test-boundaries
-       context
-       (lambda ()
-         (nshell.application:evaluate-reader-result-in-context
-          context reader-result)
-         (multiple-value-bind (value status)
-             (nshell.application:evaluate-reader-result-in-context
-              context call-reader)
-           (let* ((calls *sexp-evaluator-test-calls*)
-                  (body-stage (first (first calls)))
-                  (function-stage (first (second calls))))
-             (expect (format nil "echo output~%") :to-equal value)
-             (expect 0 :to-equal status)
-             (expect "hello" :to-equal
-                     (nshell.domain.parsing:evaluated-command-arg-value
-                      (first
-                       (nshell.application:evaluated-command-stage-arguments
-                        body-stage))))
-             (expect :shell-function :to-equal
-                     (nshell.application:evaluated-command-stage-dispatch-kind
-                      function-stage))))))))
+  (it "registers-and-calls-generated-shell-functions"
+    (expect (%sexp-evaluator-test-define-shell-function-holds-p
+             "name" "hello")
+            :to-be-truthy)
+    (check-property (:trials 40)
+        ((variable (gen-evaluator-variable-name :max-length 8))
+         (argument (gen-evaluator-shell-word :max-length 8)))
+      (%sexp-evaluator-test-define-shell-function-holds-p variable argument)))
+  ;; Retained: mixed-case folding and the escaped/package-qualified rejection
+  ;; are fixed spelling boundaries of shell-function dispatch.
   (it "dispatches-mixed-case-unescaped-shell-function-head"
     (let* ((context (make-test-shell-context))
            (definition
@@ -762,7 +968,7 @@
                   (nshell.application:context-shell-function-registry context)
                   qualified-name)))))))
 (describe "sexp-evaluator-macros"
-  (it "expands-a-user-macro-into-two-command-stages"
+  (it "expands-generated-user-macro-calls-into-two-command-stages"
     (let* ((context (make-test-shell-context))
            (macro-name
              (intern "L02-EVALUATOR-TWICE" (find-package "NSHELL.USER")))
@@ -780,15 +986,21 @@
             (lambda ()
               (nshell.application:evaluate-reader-result-in-context
                context definition-result)
-              (multiple-value-bind (value status)
-                  (%evaluate-sexp-evaluator-test-source
-                   context "(L02-EVALUATOR-TWICE (ECHO MARKER))")
-                (expect (format nil "echo output~%") :to-equal value)
-                (expect 0 :to-equal status)
-                (expect 2 :to-equal (length *sexp-evaluator-test-calls*))
-                (expect 2 :to-equal
-                        *sexp-evaluator-test-failure-policy-calls*))))
+              (check-property (:trials 40)
+                  ((marker (gen-evaluator-shell-word :max-length 8)))
+                (setf *sexp-evaluator-test-calls* nil
+                      *sexp-evaluator-test-failure-policy-calls* 0)
+                (multiple-value-bind (value status)
+                    (%evaluate-sexp-evaluator-test-source
+                     context
+                     (format nil "(L02-EVALUATOR-TWICE (ECHO ~a))" marker))
+                  (and (string= (format nil "echo output~%") value)
+                       (= 0 status)
+                       (= 2 (length *sexp-evaluator-test-calls*))
+                       (= 2 *sexp-evaluator-test-failure-policy-calls*))))))
         (when (macro-function macro-name) (fmakunbound macro-name)))))
+  ;; Retained: reader-macro expansion, the fixed 128-level expansion limit and
+  ;; the error source spans are fixed expansion boundaries.
   (it "expands a macro read by the S-expression reader"
   (let* ((context (make-test-shell-context))
          (macro-name
@@ -945,6 +1157,8 @@
         (fmakunbound runtime-macro-name))))))
 
 (describe "sexp-evaluator-reader-integration"
+  ;; Retained: the fixed host/progn and command sources exercise the real
+  ;; reader-to-AST adapter, not a generated value law.
   (it "reads-host-and-command-forms-through-the-real-ast-adapter"
     (let ((context (make-test-shell-context)))
       (let ((*sexp-evaluator-test-use-real-command-form->ast-p* t))
@@ -1002,6 +1216,8 @@
                           (nshell.application:evaluated-command-stage-arguments
                            (first
                             (first *sexp-evaluator-test-calls*)))))))))))))
+  ;; Retained: opaque #S reader markers and their source spans are fixed
+  ;; reader boundaries.
   (it "rejects-opaque-reader-markers-before-host-evaluation"
     (let* ((context (make-test-shell-context))
            (host-source
@@ -1073,6 +1289,8 @@
                           arguments)))))))))))
 
 (describe "sexp-evaluator-opaque-command-values"
+  ;; Retained: an opaque #S marker inside a command value expression and its
+  ;; policy count are fixed reader boundaries.
   (it "rejects-opaque-markers-entering-a-command-value-expression"
     (let* ((context (make-test-shell-context))
            (source "(echo ,#S(vendor :value 1))")
@@ -1092,6 +1310,7 @@
            (expect nil :to-equal *sexp-evaluator-test-calls*)
            (expect 1 :to-equal
                    *sexp-evaluator-test-failure-policy-calls*))))))
+  ;; Retained: a quoted opaque #S command value is a fixed reader boundary.
   (it "rejects-opaque-markers-in-quoted-command-values"
     (let* ((context (make-test-shell-context))
            (source "(echo '#S(vendor :value 1))")
@@ -1111,6 +1330,8 @@
            (expect nil :to-equal *sexp-evaluator-test-calls*)
            (expect 1 :to-equal
                    *sexp-evaluator-test-failure-policy-calls*))))))
+  ;; Retained: the fixed false/true/printf sequences are the documented
+  ;; command-failure-policy item boundaries.
   (it "applies-command-failure-policy-at-sequence-item-boundaries"
       (let* ((context (make-test-shell-context :running t))
              (builtins (make-hash-table :test #'equal))
@@ -1227,6 +1448,8 @@
              (expect 2 :to-equal policy-count)
              (expect '(:pipeline :command) :to-equal (nreverse policy-kinds))
              (expect '("0" ("1" "0")) :to-equal pipeline-visible))))))
+  ;; Retained: the fixed $variable and comma-splice reader island is a
+  ;; reader-integration example.
   (it "evaluates-reader-command-island-with-variable-and-comma-splice"
       (let* ((context (make-test-shell-context))
              (source "(echo $o02_value ,(+ 2 3))")
@@ -1260,6 +1483,8 @@
                  (expect :stream :to-equal (second call))))))))))
 
 (describe "sexp-evaluator-package-qualified-head"
+  ;; Retained: the fixed package-qualified call inside a materialized host
+  ;; form is a reader-integration example.
   (it "evaluates-qualified-call-inside-materialized-host-form"
     (let* ((package (make-package "NSHELL.TEST.O15.QUALIFIED-HEAD"))
            (function (intern "GREETING" package))

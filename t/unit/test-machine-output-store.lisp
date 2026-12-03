@@ -35,6 +35,7 @@ not exist yet."
   (format nil "s_t~5,'0D" index))
 
 (describe "machine output store"
+  ;; Retained: Checks the process environment and home-directory fallback.
   (it "puts the root under an absolute XDG_CACHE_HOME, else under HOME"
     (let ((saved (host-kit:getenv "XDG_CACHE_HOME")))
       (unwind-protect
@@ -53,6 +54,7 @@ not exist yet."
             (sb-posix:setenv "XDG_CACHE_HOME" saved 1)
             (sb-posix:unsetenv "XDG_CACHE_HOME")))))
 
+  ;; Retained: Checks actual file modes, UTF-8 contents, and exclusive creation.
   (it "creates a private session directory and exclusive private files"
     (with-machine-store-root (root)
       (let ((session (nshell.feature.machine:open-output-session :root root)))
@@ -77,6 +79,7 @@ not exist yet."
           (expect (machine-store-exists-p (concatenate 'string root "x"))
                   :to-be-null)))))
 
+  ;; Retained: Checks the real directory mode and unchanged directory contents.
   (it "refuses an existing root that group or other can access, leaving its mode"
     (with-machine-store-root (root)
       (let ((directory (string-right-trim "/" root)))
@@ -86,6 +89,7 @@ not exist yet."
         (expect (machine-store-mode root) :to-be #o755)
         (expect (nshell.feature.machine::%directory-entries directory) :to-be-null))))
 
+  ;; Retained: Checks a real symlink and its target directory.
   (it "returns NIL for a symlinked root"
     (with-machine-store-root (root)
       (let ((target (concatenate 'string (string-right-trim "/" root) "-target")))
@@ -94,6 +98,7 @@ not exist yet."
         (expect (nshell.feature.machine:open-output-session :root root) :to-be-null)
         (expect (nshell.feature.machine::%directory-entries target) :to-be-null))))
 
+  ;; Retained: Checks that a planted symlink does not create its target.
   (it "does not write through a symlink planted at the file name"
     (with-machine-store-root (root)
       (let* ((session (nshell.feature.machine:open-output-session :root root))
@@ -104,6 +109,7 @@ not exist yet."
                 :to-be-null)
         (expect (machine-store-exists-p victim) :to-be-null))))
 
+  ;; Retained: Checks pruning order and the retained exception on disk.
   (it "keeps at most 50 sessions in total, counting the excepted one"
     (with-machine-store-root (root)
       (let* ((current (nshell.feature.machine:open-output-session :root root))
@@ -126,6 +132,7 @@ not exist yet."
                            (string-right-trim "/" root)))
                   :to-be 50)))))
 
+  ;; Retained: Checks pruning of real directories with identical timestamps.
   (it "keeps 50 sessions in total when every mtime ties"
     (with-machine-store-root (root)
       (let ((current (nshell.feature.machine:open-output-session :root root)))
@@ -143,6 +150,7 @@ not exist yet."
                  (nshell.feature.machine:output-session-directory current))
                 :to-be-truthy))))
 
+  ;; Retained: Checks actual symlinks, nested directories, and deletion failures.
   (it "leaves other names, symlinks and directories with subdirectories alone"
     (with-machine-store-root (root)
       (sb-posix:mkdir (string-right-trim "/" root) #o700)
@@ -165,6 +173,7 @@ not exist yet."
                              (concatenate 'string outside "/keep.txt")))
                 :to-be-truthy))))
 
+  ;; Retained: Checks repeated deletion against the real filesystem.
   (it "tolerates a session directory that vanishes during pruning"
     (with-machine-store-root (root)
       (sb-posix:mkdir (string-right-trim "/" root) #o700)
@@ -173,3 +182,34 @@ not exist yet."
         (expect (machine-store-exists-p path) :to-be-null)
         (expect (nshell.feature.machine::%delete-session-directory path)
                 :to-be-truthy)))))
+
+(defun machine-output-store-session-name-property (suffix)
+  (let* ((name (concatenate (quote string) "s_" suffix))
+         (expected (and (= (length suffix) 6)
+                        (every (lambda (char) (find char "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")) suffix))))
+    (eq (not (null expected))
+        (not (null (nshell.feature.machine::%session-name-p name))))))
+
+(defun machine-output-store-trim-property (base slash-count)
+  (let ((path (concatenate 'string base (make-string slash-count :initial-element #\/))))
+    (string= (nshell.feature.machine::%without-trailing-slash path)
+             (if (zerop (length base)) "/" base))))
+
+(describe "machine output store naming properties"
+  ;; Property: session identifiers have exactly six ASCII alphanumeric suffix characters.
+  (it "checks session name length and alphabet"
+    (dolist (suffix '("abcdef" "abcde" "abcdefg" "012345" "ab-cde"))
+      (expect (machine-output-store-session-name-property suffix) :to-be t))
+    (expect (nshell.feature.machine::%session-name-p "s_ab-cd") :to-be-null)
+    (check-property (:trials 25)
+        ((suffix (gen-string :characters "abcXYZ012-" :min-length 0 :max-length 10)))
+      (machine-output-store-session-name-property suffix)))
+
+  ;; Property: removing trailing slashes preserves the root and the path components.
+  (it "normalizes trailing slashes"
+    (dolist (case '(("" 1) ("" 3) ("/out" 0) ("/out" 2)))
+      (expect (machine-output-store-trim-property (first case) (second case)) :to-be t))
+    (check-property (:trials 25)
+        ((base (gen-string :characters "abc012" :min-length 0 :max-length 12))
+         (count (gen-in-range 0 5)))
+      (machine-output-store-trim-property base count))))

@@ -1,6 +1,9 @@
 (in-package #:nshell/test)
 
 (describe "execute-reader-redirect-source-tests"
+  ;; Retained: real open(2) descriptors, O_TRUNC/O_APPEND file bytes and the
+  ;; avoid-descriptors selection in %open-reader-redirect-source ->
+  ;; open-reader-redirect-file, which the property layer cannot observe.
   (it "opens-file-redirects-in-the-requested-mode-and-avoids-destination-fds"
     (with-temporary-function
         ((quote nshell.application:argv-scalar-string)
@@ -53,6 +56,8 @@
                   (expect expected :to-equal
                           (host-kit:read-file-string path))))))))))
 
+  ;; Retained: a real input descriptor and here-string materialization through
+  ;; mkstemp plus read(2); the exact bytes come from a live fd.
   (it "opens-input-files-and-here-strings-as-parent-owned-readable-fds"
     (with-temporary-function
         ((quote nshell.application:argv-scalar-string)
@@ -106,6 +111,9 @@
                            (read-source source-fd))
                 (sb-posix:close source-fd))))))))
 
+  ;; Retained: the tab-stripping and expansion order is observable only through
+  ;; bytes read from the live heredoc descriptor; the pure stripping helper has
+  ;; its own property below.
   (it "strips-tabs-before-expansion-and-preserves-quoted-heredoc-text"
     (let* ((environment
              (nshell.domain.environment:env-set
@@ -149,6 +157,8 @@
                (expect (format nil "$NAME~%") :to-equal
                        (read-source source-fd))
             (sb-posix:close source-fd))))))
+  ;; Retained: process-wide TMPDIR mutation plus real mkstemp/unlink in
+  ;; open-reader-redirect-data; no property can observe the live environment.
   (it "uses live TMPDIR when materializing reader redirect data"
     (host-kit:with-temporary-directory (directory)
       (let* ((name "TMPDIR")
@@ -178,4 +188,28 @@
                        (sb-posix:close source-fd)))))
             (if old-value
                 (sb-posix:setenv name old-value 1)
-                (sb-posix:unsetenv name))))))))
+                (sb-posix:unsetenv name)))))))
+
+  ;; Property: stripping heredoc leading tabs removes only tabs that begin a
+  ;; line, is idempotent, and matches a per-line left-trim model over generated
+  ;; bodies containing tabs, newlines and ordinary characters.
+  (it "reader-heredoc-tab-strip-removes-only-leading-tabs"
+    (flet ((stripped (body)
+             (nshell.application::%strip-reader-here-doc-leading-tabs body))
+           (model (body)
+             (with-output-to-string (out)
+               (loop for start = 0 then (1+ end)
+                     for newline = (position #\Newline body :start start)
+                     for end = (or newline (length body))
+                     do (write-string (string-left-trim '(#\Tab)
+                                                        (subseq body start end))
+                                      out)
+                        (if newline (write-char #\Newline out) (return))))))
+      (expect (format nil "$NAME~%plain~%") :to-equal
+              (stripped (format nil "~C$NAME~%~Cplain~%" #\Tab #\Tab)))
+      (check-property (:trials 50)
+          ((body (gen-string :min-length 0 :max-length 24
+                             :characters (concatenate 'string "ab " (string #\Tab)
+                                                      (string #\Newline) "あ"))))
+        (and (equal (stripped body) (model body))
+             (equal (stripped (stripped body)) (stripped body)))))))

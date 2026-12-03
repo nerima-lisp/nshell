@@ -1,5 +1,410 @@
 (in-package #:nshell/test)
+
+;;; The shared AST types are tested through constructor/getter round trips and
+;;; validation invariants over generated values.  Examples that describe a
+;;; fixed legacy runtime type or a fixed package/interface contract are kept
+;;; and marked per example.
+
+(defparameter *ast-test-quote-styles* '(nil :single :double))
+
+(defun %ast-test-random-span (rng)
+  (let ((start (pbt-random-below rng 20)))
+    (list start (+ start (pbt-random-below rng 8)))))
+
+(defun gen-ast-string ()
+  (gen-string :min-length 0 :max-length 8
+              :characters "abcXYZ019 _-./"))
+
+(defun gen-source-span ()
+  (make-pbt-generator
+   (lambda (rng) (%ast-test-random-span rng))
+   :name :source-span))
+
+(defun gen-optional-source-span ()
+  (make-pbt-generator
+   (lambda (rng)
+     (when (plusp (pbt-random-below rng 2))
+       (%ast-test-random-span rng)))
+   :name :optional-source-span))
+
+(defun gen-quote-style ()
+  (make-pbt-generator
+   (lambda (rng)
+     (nth (pbt-random-below rng (length *ast-test-quote-styles*))
+          *ast-test-quote-styles*))
+   :name :quote-style))
+
+(defun gen-boolean ()
+  (gen-in-range 0 1))
+
+(defun gen-escaped-positions ()
+  (make-pbt-generator
+   (lambda (rng)
+     (loop repeat (pbt-random-below rng 4)
+           collect (pbt-random-below rng 22)))
+   :name :escaped-positions))
+
+(defun gen-command-fragment ()
+  (make-pbt-generator
+   (lambda (rng)
+     (nshell.domain.parsing:make-command-fragment
+      (%pbt-produce-from (gen-ast-string) rng)
+      (nth (pbt-random-below rng (length *ast-test-quote-styles*))
+           *ast-test-quote-styles*)
+      (loop repeat (pbt-random-below rng 3)
+            collect (pbt-random-below rng 22))))
+   :name :command-fragment))
+
+(defun gen-command-arg ()
+  (make-pbt-generator
+   (lambda (rng)
+     (nshell.domain.parsing:make-command-arg
+      (%pbt-produce-from (gen-ast-string) rng)
+      (nth (pbt-random-below rng (length *ast-test-quote-styles*))
+           *ast-test-quote-styles*)
+      (plusp (pbt-random-below rng 2))
+      nil
+      (%ast-test-random-span rng)
+      (plusp (pbt-random-below rng 2))
+      (plusp (pbt-random-below rng 2))))
+   :name :command-arg))
+
+(defun gen-command-arg-list ()
+  (make-pbt-generator
+   (lambda (rng)
+     (loop repeat (pbt-random-below rng 4)
+           collect (%pbt-produce-from (gen-command-arg) rng)))
+   :name :command-arg-list))
+
+(defun gen-command-node ()
+  (make-pbt-generator
+   (lambda (rng)
+     (nshell.domain.parsing:make-command-node
+      (%pbt-produce-from (gen-ast-string) rng)
+      (loop repeat (pbt-random-below rng 3)
+            collect (%pbt-produce-from (gen-command-arg) rng))
+      (%ast-test-random-span rng)
+      (nth (pbt-random-below rng (length *ast-test-quote-styles*))
+           *ast-test-quote-styles*)))
+   :name :command-node))
+
+(defun gen-command-node-list ()
+  (make-pbt-generator
+   (lambda (rng)
+     (loop repeat (pbt-random-below rng 4)
+           collect (%pbt-produce-from (gen-command-node) rng)))
+   :name :command-node-list))
+
+(defun %ast-test-fragment-spec (fragment)
+  (list (nshell.domain.parsing:command-fragment-value fragment)
+        (nshell.domain.parsing:command-fragment-quote-style fragment)
+        (nshell.domain.parsing:command-fragment-escaped-positions fragment)))
+
+(defun %ast-test-command-fragment-holds-p (value style positions)
+  (let ((fragment
+          (nshell.domain.parsing:make-command-fragment value style positions)))
+    (and (nshell.domain.parsing:command-fragment-p fragment)
+         (string= value (nshell.domain.parsing:command-fragment-value fragment))
+         (eql style (nshell.domain.parsing:command-fragment-quote-style fragment))
+         (equal positions
+                (nshell.domain.parsing:command-fragment-escaped-positions fragment)))))
+
+(defun %ast-test-command-arg-holds-p (value style here-doc span glob expand)
+  (let ((arg (nshell.domain.parsing:make-command-arg
+              value style here-doc nil span glob expand)))
+    (and (nshell.domain.parsing:command-arg-p arg)
+         (string= value (nshell.domain.parsing:command-arg-value arg))
+         (eql style (nshell.domain.parsing:command-arg-quote-style arg))
+         (eql (and here-doc t)
+              (nshell.domain.parsing:command-arg-here-doc-literal-p arg))
+         (equal (list (list value style nil))
+                (mapcar #'%ast-test-fragment-spec
+                        (nshell.domain.parsing:command-arg-fragments arg)))
+         (equal span (nshell.domain.parsing:command-arg-source-span arg))
+         (eql (and glob t) (nshell.domain.parsing:command-arg-glob-p arg))
+         (eql (and expand t) (nshell.domain.parsing:command-arg-expand-p arg)))))
+
+(defun %ast-test-command-arg-default-glob-p (value style)
+  (let ((arg (nshell.domain.parsing:make-command-arg value style)))
+    (eql (null style) (nshell.domain.parsing:command-arg-glob-p arg))))
+
+(defun %ast-test-evaluated-arg-holds-p (value span glob expand)
+  (let ((arg (nshell.domain.parsing:make-evaluated-command-arg
+              value span glob expand)))
+    (and (equal value (nshell.domain.parsing:evaluated-command-arg-value arg))
+         (equal span
+                (nshell.domain.parsing:evaluated-command-arg-source-span arg))
+         (eql (and glob t)
+              (nshell.domain.parsing:evaluated-command-arg-glob-p arg))
+         (eql (and expand t)
+              (nshell.domain.parsing:evaluated-command-arg-expand-p arg)))))
+
+(defparameter *ast-test-redirect-kinds*
+  '(:input-file :output-file :append-output-file :force-output-file
+    :error-file :append-error-file :both-output-files
+    :append-both-output-files :duplicate-input-fd :duplicate-output-fd
+    :here-document :here-document-strip-tabs :here-string
+    :process-substitution-input :process-substitution-output))
+
+(defun %ast-test-command (name) 
+  (nshell.domain.parsing:make-command-node name nil '(0 1)))
+
+(defun %ast-test-procsub-target (direction fd-index)
+  (nshell.domain.parsing:make-redirect-procsub-target
+   direction
+   (if (zerop (mod fd-index 2))
+       (%ast-test-command "cat")
+       (nshell.domain.parsing:make-pipeline-node
+        (list (%ast-test-command "cat") (%ast-test-command "wc")) '(0 6)))))
+
+(defun %ast-test-valid-redirect-parts (kind-index fd-index)
+  "Return (values KIND FILE-DESCRIPTOR TARGET) for a valid redirect entry."
+  (let* ((kind (nth kind-index *ast-test-redirect-kinds*))
+         (descriptor (mod fd-index 5)))
+    (values
+     kind
+     (case kind
+       ((:both-output-files :append-both-output-files
+         :process-substitution-input :process-substitution-output)
+        nil)
+       (t descriptor))
+     (case kind
+       ((:both-output-files :append-both-output-files
+         :append-output-file :force-output-file :error-file
+         :append-error-file :here-string)
+        (nshell.domain.parsing:make-command-arg "path" nil))
+       ((:duplicate-input-fd :duplicate-output-fd)
+        (if (zerop (mod fd-index 2))
+            (nshell.domain.parsing:make-redirect-fd-target descriptor)
+            (nshell.domain.parsing:make-redirect-fd-close-target)))
+       ((:here-document :here-document-strip-tabs)
+        (nshell.domain.parsing:make-redirect-heredoc-target
+         (nshell.domain.parsing:make-command-arg "EOF" nil)
+         "body"
+         t
+         (eq kind :here-document-strip-tabs)
+         '(10 14)))
+       (:process-substitution-input
+        (%ast-test-procsub-target :input fd-index))
+       (:process-substitution-output
+        (%ast-test-procsub-target :output fd-index))
+       ((:input-file :output-file)
+        (if (zerop (mod fd-index 3))
+            (nshell.domain.parsing:make-command-arg "path" nil)
+            (%ast-test-procsub-target
+             (if (eq kind :input-file) :input :output)
+             fd-index)))))))
+
+(defun %ast-test-redirect-entry-holds-p (kind-index fd-index span order)
+  (multiple-value-bind (kind descriptor target)
+      (%ast-test-valid-redirect-parts kind-index fd-index)
+    (let ((entry (nshell.domain.parsing:make-ast-redirect-entry
+                  kind descriptor target span order)))
+      (and (nshell.domain.parsing:ast-redirect-entry-p entry)
+           (eql kind (nshell.domain.parsing:ast-redirect-entry-kind entry))
+           (eql descriptor
+                (nshell.domain.parsing:ast-redirect-entry-file-descriptor entry))
+           (eq target (nshell.domain.parsing:ast-redirect-entry-target entry))
+           (equal span
+                  (nshell.domain.parsing:ast-redirect-entry-source-span entry))
+           (eql order
+                (nshell.domain.parsing:ast-redirect-entry-source-order entry))))))
+
+(defun %ast-test-command-node-holds-p (command args span style force-p)
+  (let ((node (nshell.domain.parsing:make-command-node
+               command args span style nil nil force-p)))
+    (and (nshell.domain.parsing:command-node-p node)
+         (string= command
+                  (nshell.domain.parsing:command-node-command node))
+         (eql style
+              (nshell.domain.parsing:command-node-command-quote-style node))
+         (equal args (nshell.domain.parsing:command-node-args node))
+         (equal args (nshell.domain.parsing:command-node-argument-forms node))
+         (equal (list (list command style nil))
+                (mapcar #'%ast-test-fragment-spec
+                        (nshell.domain.parsing:command-node-command-fragments node)))
+         (null (nshell.domain.parsing:command-node-redirects node))
+         (eql (and force-p t)
+              (nshell.domain.parsing:command-node-force-external-p node))
+         (equal span (nshell.domain.parsing:ast-node-span node))
+         (keywordp (nshell.domain.parsing:ast-node-type node))
+         (equal (mapcar #'nshell.domain.parsing:command-arg-value args)
+                (nshell.domain.parsing:command-node-arg-values node)))))
+
+(defun %ast-test-command-node-forms-holds-p (command args value-form)
+  (let* ((forms (append args (list value-form)))
+         (node (nshell.domain.parsing:make-command-node
+                command args '(0 10) nil nil nil nil forms)))
+    (and (equal args (nshell.domain.parsing:command-node-args node))
+         (equal forms
+                (nshell.domain.parsing:command-node-argument-forms node))
+         (equal (mapcar #'nshell.domain.parsing:command-arg-value args)
+                (nshell.domain.parsing:command-node-arg-values node)))))
+
+(defun %ast-test-pipeline-holds-p (commands span)
+  (let* ((edges (loop repeat (max 0 (1- (length commands)))
+                      collect (nshell.domain.parsing:make-pipeline-edge
+                               :pipe '(0 2))))
+         (node (nshell.domain.parsing:make-pipeline-node
+                commands span edges)))
+    (and (nshell.domain.parsing:pipeline-node-p node)
+         (equal commands (nshell.domain.parsing:pipeline-node-commands node))
+         (equal edges (nshell.domain.parsing:pipeline-node-edges node))
+         (equal span (nshell.domain.parsing:ast-node-span node))
+         (keywordp (nshell.domain.parsing:ast-node-type node)))))
+
+(defun %ast-test-sequence-holds-p (commands separators span)
+  (let ((node (nshell.domain.parsing:make-sequence-node
+               commands separators span)))
+    (and (nshell.domain.parsing:sequence-node-p node)
+         (equal commands (nshell.domain.parsing:sequence-node-commands node))
+         (equal separators
+                (nshell.domain.parsing:sequence-node-separators node))
+         (equal span (nshell.domain.parsing:ast-node-span node))
+         (keywordp (nshell.domain.parsing:ast-node-type node))
+         (equal (mapcar #'list commands (append separators '(nil)))
+                (mapcar
+                 (lambda (pair)
+                   (list
+                    (nshell.domain.parsing:sequence-node-command-separator-command pair)
+                    (nshell.domain.parsing:sequence-node-command-separator-separator pair)))
+                 (nshell.domain.parsing:sequence-node-command-separators node))))))
+
+(defun %ast-test-terminal-sequence-holds-p (inner terminal)
+  (let* ((separators (append inner (list terminal)))
+         (commands (loop repeat (1+ (length inner))
+                         collect (%ast-test-command "echo")))
+         (expected (if (eq terminal :semi) (butlast separators) separators))
+         (node (nshell.domain.parsing:make-sequence-node
+                commands separators '(0 8))))
+    (and (equal commands (nshell.domain.parsing:sequence-node-commands node))
+         (equal expected (nshell.domain.parsing:sequence-node-separators node))
+         (equal (mapcar #'list commands (append expected '(nil)))
+                (mapcar
+                 (lambda (pair)
+                   (list
+                    (nshell.domain.parsing:sequence-node-command-separator-command pair)
+                    (nshell.domain.parsing:sequence-node-command-separator-separator pair)))
+                 (nshell.domain.parsing:sequence-node-command-separators node))))))
+
+(defun gen-command-value-form ()
+  (make-pbt-generator
+   (lambda (rng)
+     (nshell.domain.parsing:make-command-value-form
+      (nth (pbt-random-below rng 3) '(:value :splice :quoted))
+      (%pbt-produce-from (gen-ast-string) rng)
+      (%ast-test-random-span rng)))
+   :name :command-value-form))
+
+(defun gen-separator-list ()
+  (make-pbt-generator
+   (lambda (rng)
+     (loop repeat (pbt-random-below rng 3)
+           collect (nth (pbt-random-below rng 4)
+                        '(:semi :and :or :amp))))
+   :name :separator-list))
+
+(defun %ast-test-if-node-holds-p (condition then-body else-body span)
+  (let ((node (nshell.domain.parsing::make-if-node
+               condition then-body else-body span)))
+    (and (nshell.domain.parsing:if-node-p node)
+         (eq condition (nshell.domain.parsing:if-node-condition node))
+         (equal then-body (nshell.domain.parsing:if-node-then-branch node))
+         (equal else-body (nshell.domain.parsing:if-node-else-branch node))
+         (equal span (nshell.domain.parsing:ast-node-span node)))))
+
+(defun %ast-test-for-node-holds-p (var-name in-values body span)
+  (let ((node (nshell.domain.parsing::make-for-node
+               var-name in-values body span)))
+    (and (nshell.domain.parsing:for-node-p node)
+         (string= var-name (nshell.domain.parsing:for-node-var-name node))
+         (equal in-values (nshell.domain.parsing:for-node-in-values node))
+         (equal body (nshell.domain.parsing:for-node-body node))
+         (equal span (nshell.domain.parsing:ast-node-span node)))))
+
+(defun %ast-test-while-node-holds-p (condition body span)
+  (let ((node (nshell.domain.parsing::make-while-node condition body span)))
+    (and (nshell.domain.parsing:while-node-p node)
+         (eq condition (nshell.domain.parsing:while-node-condition node))
+         (equal body (nshell.domain.parsing:while-node-body node))
+         (equal span (nshell.domain.parsing:ast-node-span node)))))
+
+(defun %ast-test-case-node-holds-p (value clauses span)
+  (let ((node (nshell.domain.parsing::make-case-node value clauses span)))
+    (and (nshell.domain.parsing:case-node-p node)
+         (string= value (nshell.domain.parsing:case-node-value node))
+         (equal clauses (nshell.domain.parsing:case-node-clauses node))
+         (equal span (nshell.domain.parsing:ast-node-span node)))))
+
+(defun %ast-test-begin-node-holds-p (body span)
+  (let ((node (nshell.domain.parsing::make-begin-end-node body span)))
+    (and (nshell.domain.parsing:begin-end-node-p node)
+         (equal body (nshell.domain.parsing:begin-end-node-body node))
+         (equal span (nshell.domain.parsing:ast-node-span node)))))
+
+(defun %ast-test-case-clause-holds-p (pattern body)
+  (let ((clause (nshell.domain.parsing:make-case-clause pattern body)))
+    (and (nshell.domain.parsing:case-clause-p clause)
+         (string= pattern (nshell.domain.parsing:case-clause-pattern clause))
+         (equal body (nshell.domain.parsing:case-clause-body clause)))))
+
+(defun %ast-test-command-value-form-holds-p (kind form span)
+  (let ((value-form (nshell.domain.parsing:make-command-value-form
+                     kind form span)))
+    (and (nshell.domain.parsing:command-value-form-p value-form)
+         (eql kind (nshell.domain.parsing:command-value-form-kind value-form))
+         (equal form (nshell.domain.parsing:command-value-form-form value-form))
+         (equal span
+                (nshell.domain.parsing:command-value-form-source-span value-form)))))
+
+(defparameter *ast-test-invalid-spans*
+  '((3 2) (-1 2) (1) (1 2 3) ("a" 2) (1.5 2))
+  "Source spans the constructors must reject.")
+
+(defparameter *ast-test-span-constructors*
+  (list (lambda (span)
+          (nshell.domain.parsing:make-command-node "x" nil span))
+        (lambda (span)
+          (nshell.domain.parsing:make-pipeline-node nil span))
+        (lambda (span)
+          (nshell.domain.parsing:make-sequence-node nil nil span))
+        (lambda (span)
+          (nshell.domain.parsing::make-if-node nil nil nil span))
+        (lambda (span)
+          (nshell.domain.parsing::make-for-node "x" nil nil span))
+        (lambda (span)
+          (nshell.domain.parsing::make-while-node nil nil span))
+        (lambda (span)
+          (nshell.domain.parsing::make-case-node "x" nil span))
+        (lambda (span)
+          (nshell.domain.parsing::make-begin-end-node nil span))
+        (lambda (span)
+          (nshell.domain.parsing:make-pipeline-edge :pipe span))
+        (lambda (span)
+          (nshell.domain.parsing:make-command-arg "x" nil nil nil span))
+        (lambda (span)
+          (nshell.domain.parsing:make-evaluated-command-arg 1 span))
+        (lambda (span)
+          (nshell.domain.parsing:make-command-value-form :value 'x span))
+        (lambda (span)
+          (nshell.domain.parsing:make-redirect-heredoc-target
+           (nshell.domain.parsing:make-command-arg "EOF" nil)
+           "body" t nil span))
+        (lambda (span)
+          (nshell.domain.parsing:make-ast-redirect-entry
+           :input-file 0
+           (nshell.domain.parsing:make-command-arg "path" nil)
+           span 0))))
+
+(defun gen-invalid-span-index ()
+  (gen-in-range 0 (1- (length *ast-test-invalid-spans*))))
+
+(defun gen-span-constructor-index ()
+  (gen-in-range 0 (1- (length *ast-test-span-constructors*))))
+
 (describe "shared-sexp-ast-contracts"
+  ;; Regression example: the fixed constructor/accessor matrix is retained
+  ;; as the fixed-input check for every shared AST type.
   (it "constructs-and-reads-every-shared-ast-value"
     (let* ((fragment
              (nshell.domain.parsing:make-command-fragment
@@ -146,15 +551,179 @@
       (expect :semi :to-equal
               (nshell.domain.parsing:sequence-node-command-separator-separator
                pair))))
-  (it "keeps-the-legacy-redirect-runtime-type-distinct"
-    (let ((legacy-entry
-            (nshell.domain.parsing::%redirect-entry-from-raw
-             (cons :> "legacy.txt"))))
-      (expect (nshell.domain.parsing::%redirect-entry-p legacy-entry) :to-be-truthy)
-      (expect :> :to-be
-              (nshell.domain.parsing::%redirect-entry-kind legacy-entry))
-      (expect "legacy.txt" :to-equal
-              (nshell.domain.parsing::%redirect-entry-target legacy-entry))))
+  (it "command-fragments-round-trip-generated-fields"
+    (check-property (:trials 80)
+        ((value (gen-ast-string))
+         (style (gen-quote-style))
+         (positions (gen-escaped-positions)))
+      (%ast-test-command-fragment-holds-p value style positions)))
+  (it "command-arguments-round-trip-generated-fields"
+    (check-property (:trials 80)
+        ((value (gen-ast-string))
+         (style (gen-quote-style))
+         (here-doc (gen-boolean))
+         (span (gen-optional-source-span))
+         (glob (gen-boolean))
+         (expand (gen-boolean)))
+      (%ast-test-command-arg-holds-p value style (plusp here-doc) span
+                                     (plusp glob) (plusp expand))))
+  (it "command-argument-glob-default-follows-quote-style"
+    (check-property (:trials 80)
+        ((value (gen-ast-string))
+         (style (gen-quote-style)))
+      (%ast-test-command-arg-default-glob-p value style)))
+  (it "evaluated-command-arguments-round-trip-generated-fields"
+    (check-property (:trials 80)
+        ((value (gen-ast-string))
+         (span (gen-optional-source-span))
+         (glob (gen-boolean))
+         (expand (gen-boolean)))
+      (%ast-test-evaluated-arg-holds-p value span (plusp glob) (plusp expand))))
+  (it "redirect-entries-round-trip-valid-generated-combinations"
+    (check-property (:trials 100)
+        ((kind-index (gen-in-range 0 (1- (length *ast-test-redirect-kinds*))))
+         (fd-index (gen-in-range 0 4))
+         (span (gen-optional-source-span))
+         (order (gen-in-range 0 20)))
+      (%ast-test-redirect-entry-holds-p kind-index fd-index span order)))
+  (it "command-nodes-round-trip-generated-fields"
+    (check-property (:trials 80)
+        ((command (gen-ast-string))
+         (args (gen-command-arg-list))
+         (span (gen-optional-source-span))
+         (style (gen-quote-style))
+         (force-p (gen-boolean)))
+      (%ast-test-command-node-holds-p command args span style (plusp force-p))))
+  (it "command-node-value-forms-stay-consistent-with-args"
+    (check-property (:trials 80)
+        ((command (gen-ast-string))
+         (args (gen-command-arg-list))
+         (value-form (gen-command-value-form)))
+      (%ast-test-command-node-forms-holds-p command args value-form)))
+  (it "pipeline-nodes-round-trip-generated-fields"
+    (check-property (:trials 80)
+        ((commands (gen-command-node-list))
+         (span (gen-optional-source-span)))
+      (%ast-test-pipeline-holds-p commands span)))
+  (it "sequence-nodes-store-generated-separators"
+    (check-property (:trials 80)
+        ((commands (gen-command-node-list))
+         (separator-index (gen-in-range 0 3))
+         (span (gen-optional-source-span)))
+      (let* ((count (length commands))
+             (separators
+               (when (plusp count)
+                 (loop for index below (1- count)
+                       collect (nth (mod (+ index separator-index) 4)
+                                    '(:semi :and :or :amp))))))
+        (%ast-test-sequence-holds-p commands separators span))))
+  (it "terminal-sequence-separators-follow-the-semi-and-amp-rules"
+    (check-property (:trials 80)
+        ((inner (gen-separator-list))
+         (terminal-index (gen-in-range 0 1)))
+      (%ast-test-terminal-sequence-holds-p
+       inner (nth terminal-index '(:semi :amp)))))
+  (it "control-flow-nodes-round-trip-generated-fields"
+    (check-property (:trials 80)
+        ((condition (gen-command-node))
+         (then-body (gen-command-node-list))
+         (else-body (gen-command-node-list))
+         (span (gen-optional-source-span))
+         (var-name (gen-ast-string))
+         (in-values (gen-command-arg-list))
+         (pattern (gen-ast-string))
+         (value (gen-ast-string)))
+      (and (%ast-test-if-node-holds-p condition then-body else-body span)
+           (%ast-test-for-node-holds-p
+            var-name
+            (mapcar #'nshell.domain.parsing:command-arg-value in-values)
+            then-body span)
+           (%ast-test-while-node-holds-p condition then-body span)
+           (%ast-test-case-clause-holds-p pattern then-body)
+           (%ast-test-case-node-holds-p
+            value
+            (list (nshell.domain.parsing:make-case-clause pattern then-body))
+            span)
+           (%ast-test-begin-node-holds-p then-body span))))
+  (it "command-value-forms-round-trip-generated-fields"
+    (check-property (:trials 80)
+        ((kind-index (gen-in-range 0 2))
+         (form (gen-ast-string))
+         (span (gen-optional-source-span)))
+      (%ast-test-command-value-form-holds-p
+       (nth kind-index '(:value :splice :quoted)) form span)))
+  (it "argument-helpers-read-generated-strings-and-arguments"
+    (check-property (:trials 80)
+        ((value (gen-ast-string))
+         (style (gen-quote-style))
+         (here-doc (gen-boolean)))
+      (let ((arg (nshell.domain.parsing:make-command-arg
+                  value style (plusp here-doc))))
+        (and (string= value (nshell.domain.parsing:arg-value value))
+             (string= value (nshell.domain.parsing:arg-value arg))
+             (eql style (nshell.domain.parsing:arg-quote-style arg))
+             (eql (plusp here-doc)
+                  (if (nshell.domain.parsing:arg-here-doc-literal-p arg) t nil))
+             (null (nshell.domain.parsing:arg-quote-style value))
+             (null (nshell.domain.parsing:arg-here-doc-literal-p value))))))
+  (it "every-constructor-rejects-invalid-source-spans"
+    (dolist (span *ast-test-invalid-spans*)
+      (dolist (constructor *ast-test-span-constructors*)
+        (let ((span span) (constructor constructor))
+          (expect (lambda () (funcall constructor span)) :to-throw 'error))))
+    (check-property (:trials 60)
+        ((index (gen-invalid-span-index))
+         (constructor-index (gen-span-constructor-index)))
+      (handler-case
+          (progn
+            (funcall (nth constructor-index *ast-test-span-constructors*)
+                     (nth index *ast-test-invalid-spans*))
+            nil)
+        (simple-error () t))))
+  (it "rejects-generated-invalid-sequence-shapes"
+    (check-property (:trials 60)
+        ((commands (gen-command-node-list))
+         (separator-count (gen-in-range 0 3)))
+      (let ((separators
+              (when (plusp (length commands))
+                (loop repeat separator-count collect :semi))))
+        (handler-case
+            (let ((node (nshell.domain.parsing:make-sequence-node
+                         commands separators)))
+              ;; A successful construction must satisfy the documented shape.
+              (equal (if (= (length separators) (length commands))
+                         (butlast separators)
+                         separators)
+                     (nshell.domain.parsing:sequence-node-separators node)))
+          (simple-error () t)))))
+  (it "rejects-generated-invalid-redirect-combinations"
+    (check-property (:trials 60)
+        ((kind-index (gen-in-range 0 (1- (length *ast-test-redirect-kinds*))))
+         (fd (gen-in-range 0 4)))
+      (let* ((kind (nth kind-index *ast-test-redirect-kinds*))
+             (target
+               (cond
+                 ((member kind '(:both-output-files
+                                 :append-both-output-files))
+                  ;; Both-output kinds take no descriptor.
+                  (nshell.domain.parsing:make-command-arg "path" nil))
+                 ((member kind '(:here-document :here-document-strip-tabs
+                                 :duplicate-input-fd :duplicate-output-fd
+                                 :process-substitution-input
+                                 :process-substitution-output))
+                  ;; These need a heredoc/fd/procsub target, not a plain word.
+                  (nshell.domain.parsing:make-command-arg "path" nil))
+                 (t
+                  ;; File-target kinds reject an fd close target.
+                  (nshell.domain.parsing:make-redirect-fd-close-target)))))
+        (handler-case
+            (progn
+              (nshell.domain.parsing:make-ast-redirect-entry
+               kind
+               fd target nil 0)
+              nil)
+          (simple-error () t)))))
+  ;; Retained: the fixed command-argument/value-form order is the unevaluated-value regression.
   (it "stores-unevaluated-command-values-in-order"
       (let* ((static-arg
               (nshell.domain.parsing:make-command-arg
@@ -215,6 +784,7 @@
                    "bad" (list numeric-token) nil nil nil nil nil
                    (list static-arg)))
                 :to-throw 'error)))
+  ;; Retained: the fixed redirect/procsub matrix covers every target type and its rejection cases.
   (it "validates-process-substitution-and-redirect-contracts"
       (let* ((command
               (nshell.domain.parsing:make-command-node "cat" nil '(0 3)))
@@ -321,6 +891,7 @@
                     (apply #'nshell.domain.parsing:make-ast-redirect-entry
                            bad-redirect))
                   :to-throw 'error))))
+  ;; Retained: the fixed span/sequence-rule table covers the constructor rejection boundaries.
   (it "validates-ast-source-spans-and-sequence-rules"
       (let* ((command
               (nshell.domain.parsing:make-command-node "echo" nil '(0 4)))
@@ -399,6 +970,7 @@
                   (lambda ()
                     (nshell.domain.parsing:make-sequence-node nil '(:amp)))))
           (expect bad-sequence :to-throw 'error))))
+  ;; Retained: the fixed control-flow constructor/accessor matrix is the control-flow shape regression.
   (it "constructs-and-reads-control-flow-ast-values"
     (let* ((condition
             (nshell.domain.parsing:make-command-node "test" nil '(0 4)))
@@ -459,8 +1031,71 @@
       (expect (nshell.domain.parsing:arg-here-doc-literal-p argument) :to-be-truthy)
       (expect "legacy" :to-equal (nshell.domain.parsing:arg-value plain-string))
       (expect nil :to-equal (nshell.domain.parsing:arg-quote-style plain-string))
-      (expect nil :to-equal (nshell.domain.parsing:arg-here-doc-literal-p plain-string)))))
+      (expect nil :to-equal (nshell.domain.parsing:arg-here-doc-literal-p plain-string))))
+
+  ;; Retained: the legacy %REDIRECT-ENTRY runtime type is a fixed private
+  ;; compatibility contract with its own struct, not a generated AST value.
+  (it "keeps-the-legacy-redirect-runtime-type-distinct"
+    (let ((legacy-entry
+            (nshell.domain.parsing::%redirect-entry-from-raw
+             (cons :> "legacy.txt"))))
+      (expect (nshell.domain.parsing::%redirect-entry-p legacy-entry) :to-be-truthy)
+      (expect :> :to-be
+              (nshell.domain.parsing::%redirect-entry-kind legacy-entry))
+      (expect "legacy.txt" :to-equal
+              (nshell.domain.parsing::%redirect-entry-target legacy-entry))))
+  (it "environment-assignments-round-trip-generated-commands"
+    (check-property (:trials 60)
+        ((command (gen-ast-string))
+         (args (gen-command-arg-list))
+         (assignments (gen-command-arg-list)))
+      (let ((node (nshell.domain.parsing:make-command-node
+                   command args '(0 9) nil nil nil nil args assignments)))
+        (and (equal assignments
+                    (nshell.domain.parsing:command-node-environment-assignments node))
+             (equal args (nshell.domain.parsing:command-node-args node))))))
+  (it "rejects-generated-non-argument-environment-assignments"
+    (check-property (:trials 60)
+        ((command (gen-ast-string))
+         (assignment (gen-ast-string)))
+      (handler-case
+          (progn
+            (nshell.domain.parsing:make-command-node
+             command nil nil nil nil nil nil nil (list assignment))
+            nil)
+        (simple-error () t))))
+  ;; Retained: the exact rendered command line with a fixed assignment prefix
+  ;; is the output-format example for ast-node->command-line.
+  (it "renders-environment-assignments-before-the-command"
+    (let* ((assignment
+             (nshell.domain.parsing:make-command-arg
+              "FOO=1" nil nil nil '(0 5) nil nil))
+           (command
+             (nshell.domain.parsing:make-command-node
+              "cmd" nil '(0 9) nil nil nil nil nil (list assignment))))
+      (expect (list assignment) :to-equal
+              (nshell.domain.parsing:command-node-environment-assignments
+               command))
+      (expect "FOO=1 cmd" :to-equal
+              (nshell.domain.parsing:ast-node->command-line command)))))
+
 (describe "owner-interface-contracts"
+  (it "expansion-eligibility-follows-generated-expand-flags"
+    (check-property (:trials 60)
+        ((value (gen-ast-string))
+         (style (gen-quote-style))
+         (expand (gen-boolean)))
+      (let ((arg (nshell.domain.parsing:make-command-arg
+                  value style nil nil nil nil (plusp expand)))
+            (evaluated (nshell.domain.parsing:make-evaluated-command-arg
+                        value nil nil (plusp expand))))
+        (and (eql (plusp expand)
+                  (nshell.domain.parsing:command-arg-expand-p arg))
+             (eql (plusp expand)
+                  (nshell.domain.parsing:evaluated-command-arg-expand-p
+                   evaluated))))))
+  ;; Retained: the fixed quoted and source arguments are the documented pair
+  ;; that separates expansion eligibility from quote style.
   (it "keeps-expansion-eligibility-separate-from-quote-style"
     (let* ((quoted
              (nshell.domain.parsing:make-command-arg "literal" :double))
@@ -481,6 +1116,7 @@
       (expect nil :to-equal
               (nshell.domain.parsing:evaluated-command-arg-expand-p
                evaluated-value))))
+  ;; Retained: the empty argv projection of NIL is a fixed boundary value.
   (it "returns-no-argv-for-empty-evaluated-command-arguments"
     (expect nil :to-equal
             (nshell.application:command-argv-strings
@@ -488,6 +1124,8 @@
              nil))))
 
 (describe "p2-owner-interface-contracts"
+  ;; Retained: symbol resolution and the empty-input scanner path are fixed
+  ;; owner-interface contracts, not generated values.
   (it "uses concrete behavior for implemented owner interfaces"
     (expect 'nshell.application:command-failed :to-be
             (find-symbol "COMMAND-FAILED" "NSHELL.USER"))
@@ -506,30 +1144,38 @@
               (nshell.application:command-execution-plan-error () t)))))
 
 (describe "p2-owner-contract-types"
+  ;; Retained: the existence of the L06 condition class is a fixed type contract.
   (it "loads the L06 conversion condition"
     (expect t :to-equal
             (not (null
                   (find-class 'nshell.application:value-conversion-error nil))))))
+
 (describe "shared-sexp-environment-assignment-contracts"
-  (it "preserves-command-scoped-environment-assignments"
-    (let* ((assignment
-             (nshell.domain.parsing:make-command-arg
-              "FOO=1" nil nil nil '(0 5) nil nil))
-           (command
-             (nshell.domain.parsing:make-command-node
-              "cmd" nil '(0 9) nil nil nil nil nil (list assignment))))
-      (expect (list assignment) :to-equal
-              (nshell.domain.parsing:command-node-environment-assignments
-               command))
-      (expect nil :to-equal
-              (nshell.domain.parsing:command-node-args command))
-      (expect nil :to-equal
-              (nshell.domain.parsing:command-arg-expand-p assignment))
-      (expect "FOO=1 cmd" :to-equal
-              (nshell.domain.parsing:ast-node->command-line command))))
-  (it "rejects-non-command-arg-environment-assignments"
-    (expect
-     (lambda ()
-       (nshell.domain.parsing:make-command-node
-        "cmd" nil nil nil nil nil nil nil (list "FOO=1")))
-     :to-throw (quote error))))
+  (it "preserves-generated-command-scoped-environment-assignments"
+    (check-property (:trials 60)
+        ((name (gen-shell-variable-name))
+         (value (gen-ast-string))
+         (command (gen-ast-string)))
+      (let* ((assignment
+               (nshell.domain.parsing:make-command-arg
+                (format nil "~a=~a" name value) nil nil nil '(0 5) nil nil))
+             (node
+               (nshell.domain.parsing:make-command-node
+                command nil '(0 9) nil nil nil nil nil (list assignment))))
+        (and (equal (list assignment)
+                    (nshell.domain.parsing:command-node-environment-assignments
+                     node))
+             (null (nshell.domain.parsing:command-node-args node))
+             (null (nshell.domain.parsing:command-arg-expand-p assignment))
+             (string= (format nil "~a ~a" (format nil "~a=~a" name value) command)
+                      (nshell.domain.parsing:ast-node->command-line node))))))
+  (it "rejects-generated-non-command-arg-environment-assignments"
+    (check-property (:trials 60)
+        ((command (gen-ast-string))
+         (assignment (gen-ast-string)))
+      (handler-case
+          (progn
+            (nshell.domain.parsing:make-command-node
+             command nil nil nil nil nil nil nil (list assignment))
+            nil)
+        (simple-error () t)))))

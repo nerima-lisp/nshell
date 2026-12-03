@@ -297,6 +297,149 @@
                            (nshell.domain.parsing:command-node-argument-forms
                             (nshell.application:evaluated-command-stage-command-node
                              expanded-stage))))))))))))))
+(describe "l2-resolution-order"
+  (it "classifies collision and CL names without consulting PATH"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (setf *sexp-evaluator-test-path-names* (list "last" "find"))
+         (dolist (name '("sort" "find" "sleep" "time" "open"))
+           (multiple-value-bind (kind rule)
+               (nshell.application::classify-sexp-head-v09 context name)
+             (expect :command-island :to-equal kind)
+             (expect "2.1-7 collision" :to-equal rule)))
+         (multiple-value-bind (kind rule)
+             (nshell.application::classify-sexp-head-v09 context "last")
+           (expect :host-form :to-equal kind)
+           (expect "2.1-8 cl" :to-equal rule))
+         (multiple-value-bind (kind rule)
+             (nshell.application::classify-sexp-head-v09 context "cl:sort")
+           (expect :host-form :to-equal kind)
+           (expect "2.1-3 package" :to-equal rule))
+         (expect 0 :to-equal *sexp-evaluator-test-lookup-calls*))))))
+(describe "case-sensitive command definitions"
+  (it "does not apply an alias to a differently cased command name"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (%evaluate-sexp-evaluator-test-source context "(defun p2case (x) x)")
+         (nshell.application::%builtin-alias context '("P2Case" "echo"))
+         (expect :host-form :to-equal (nshell.application:classify-sexp-head-v09 context "p2case"))
+         (expect :command-island :to-equal (nshell.application:classify-sexp-head-v09 context "P2Case")))))))
+(describe "defcmd resolution"
+  (it "records a command definition and warns when a defun follows"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (let ((warnings (with-output-to-string (*error-output*)
+                           (nshell.application:evaluate-reader-result-in-context context
+                             (first (nshell.domain.parsing:read-submission "(defcmd p2-defined-command (x) x)" :reader-context :sexp)))
+                           (expect :command-island :to-equal (nshell.application:classify-sexp-head-v09 context "p2-defined-command"))
+                           (nshell.application:evaluate-reader-result-in-context context
+                             (first (nshell.domain.parsing:read-submission "(defun p2-defined-command (x) x)" :reader-context :sexp))))))
+           (expect (search "W_NAME_CONFLICT" warnings) :to-be-truthy))))))
+  (it "rejects a reserved defcmd name"
+    (let ((context (make-test-shell-context)))
+      (expect (handler-case
+                  (progn (nshell.application:evaluate-reader-result-in-context context
+                           (first (nshell.domain.parsing:read-submission "(defcmd if (x) x)" :reader-context :sexp))) nil)
+                (nshell.application:sexp-evaluation-syntax-error () t))
+              :to-be-truthy))))
+(describe "user definition conflicts"
+  (it "chooses the later alias or defun and warns on the conflict"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (let ((warnings (with-output-to-string (*error-output*)
+                           (%evaluate-sexp-evaluator-test-source context "(defun p2-conflict-name (x) x)")
+                           (nshell.application::%builtin-alias context '("p2-conflict-name" "echo"))
+                           (expect :command-island :to-equal
+                                   (nshell.application:classify-sexp-head-v09 context "p2-conflict-name"))
+                           (%evaluate-sexp-evaluator-test-source context "(defun p2-conflict-name (x) x)")
+                           (expect :host-form :to-equal
+                                   (nshell.application:classify-sexp-head-v09 context "p2-conflict-name")))))
+           (expect (search "W_NAME_CONFLICT" warnings) :to-be-truthy))))))
+  (it "warns when an alias redefines a reserved name"
+    (let* ((context (make-test-shell-context))
+           (warnings (with-output-to-string (*error-output*)
+                       (nshell.application::%builtin-alias context '("if" "echo")))))
+      (expect (search "W_REDEFINITION" warnings) :to-be-truthy))))
+(describe "source-free L2 resolution"
+  (it "uses the new rules for generated names"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (setf *sexp-evaluator-test-path-names* (list "last"))
+         (expect :host-form :to-equal
+                 (nshell.application::%symbol-command-classification-v09 context (make-symbol "LAST")))
+         (expect :command-island :to-equal
+                 (nshell.application::%symbol-command-classification-v09 context (make-symbol "find"))))))))
+(describe "l2 resolution rules"
+  (it "chooses forced, syntax, special, user, builtin and external rules"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (setf (gethash "deploy" (nshell.application:shell-context-alias-table context)) "echo")
+         (dolist (case (quote (("^sort" :command-island "2.1-1 forced")
+                              ("|" :syntax "2.1-2 syntax")
+                              ("if" :host-form "2.1-4 special")
+                              ("deploy" :command-island "2.1-5 user")
+                              ("echo" :command-island "2.1-6 builtin")
+                              ("join" :command-island "2.1-9 external")
+                              ("split" :command-island "2.1-9 external"))))
+           (multiple-value-bind (kind rule)
+               (nshell.application:classify-sexp-head-v09 context (first case))
+             (expect (second case) :to-equal kind)
+             (expect (third case) :to-equal rule))))))))
+(progn
+ (describe "migration warnings across contexts"
+  (it "deduplicates a warning in contexts that share session state"
+   (let* ((parent (make-test-shell-context))
+          (child (nshell.application:make-shell-context :migration-warning-state (nshell.application::shell-context-migration-warning-state parent)))
+          (reader (%make-sexp-evaluator-test-reader-result "(last)"))
+          (output (with-output-to-string (*error-output*)
+                    (nshell.application::%warn-resolution-change parent reader '(0 6) "W_RESOLUTION_ORDER" "^last")
+                    (nshell.application::%warn-resolution-change child reader '(0 6) "W_RESOLUTION_ORDER" "^last"))))
+    (expect (search "W_RESOLUTION_ORDER" output) :to-be-truthy)
+    (expect (search "W_RESOLUTION_ORDER" output :start2 (1+ (search "W_RESOLUTION_ORDER" output))) :to-be-null))))
+ (describe "migration warning session state"
+  (it "shares warning and definition history between REPL contexts and resets for a new session"
+   (let ((nshell.presentation::*functions* (make-hash-table :test #'equal))
+         (nshell.presentation::*repl-shell-function-registry-owner* nil)
+         (nshell.presentation::*repl-shell-function-registry* nil))
+    (let* ((first (nshell.presentation::%make-repl-shell-context))
+           (second (nshell.presentation::%make-repl-shell-context))
+           (reader (%make-sexp-evaluator-test-reader-result "(last)"))
+           (output (with-output-to-string (*error-output*)
+                     (nshell.application::%record-user-definition first "p2-session-name" :function nil nil)
+                     (nshell.application::%warn-resolution-change first reader '(0 6) "W_RESOLUTION_ORDER" "^last")
+                     (nshell.application::%warn-resolution-change second reader '(0 6) "W_RESOLUTION_ORDER" "^last"))))
+     (expect '(:function) :to-equal (nshell.application::%user-definition-history second "p2-session-name"))
+     (expect (search "W_RESOLUTION_ORDER" output) :to-be-truthy)
+     (expect (search "W_RESOLUTION_ORDER" output :start2 (1+ (search "W_RESOLUTION_ORDER" output))) :to-be-null)
+     (let* ((nshell.presentation::*functions* (make-hash-table :test #'equal))
+            (new (nshell.presentation::%make-repl-shell-context)))
+       (expect nil :to-equal (nshell.application::%user-definition-history new "p2-session-name"))))))))
+(describe "l2-migration-warning"
+  (it "warns once while preserving PATH-first execution"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (setf *sexp-evaluator-test-path-names* '("last"))
+         (let ((first (with-output-to-string (*error-output*)
+                        (%evaluate-sexp-evaluator-test-source context "(last)")))
+               (second (with-output-to-string (*error-output*)
+                         (%evaluate-sexp-evaluator-test-source context "(last)"))))
+           (expect (search "W_RESOLUTION_ORDER" first) :to-be-truthy)
+           (expect (search "^last" first) :to-be-truthy)
+           (expect "" :to-equal second)))))))
 (describe "sexp-evaluator-special-forms"
   (it "applies-value-and-body-position-rules"
     (let ((context (make-test-shell-context)))

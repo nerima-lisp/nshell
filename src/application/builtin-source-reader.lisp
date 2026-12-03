@@ -264,6 +264,62 @@ collector."
                            (mapcar (function nshell.domain.parsing:command-arg-value)
                                    (nshell.domain.parsing:command-node-args form)))))))))
 
+(defun user-definition-history (context name)
+  (%user-definition-history context name))
+
+(defun reserved-definition-name-p (name)
+  (not
+   (null
+    (member (string-downcase name) +resolution-special-names+ :test (function string=)))))
+
+(defun reader-result-user-definition (result)
+  (let* ((form (nshell.domain.parsing:reader-result-form result))
+         (origins (nshell.domain.parsing:reader-result-symbol-origins result)))
+    (labels ((name-of (value)
+               (typecase value
+                 (string value)
+                 (symbol
+                  (or (getf (gethash value origins) :source-name) (symbol-name value)))))
+             (command (head args)
+               (cond
+                 ((and (string= head "alias")
+                       args
+                       (or (rest args) (position #\= (first args)))
+                       (not
+                        (and (plusp (length (first args)))
+                             (char= (char (first args) 0) #\-))))
+                  (values (subseq (first args) 0 (position #\= (first args))) :alias))
+                 ((and (string= head "abbr")
+                       (member (first args) (list "-a" "--add") :test (function equal)))
+                  (multiple-value-bind (name expansion
+                                             position
+                                             regex
+                                             function-name
+                                             marker
+                                             error)
+                      (%abbr-parse-add-arguments (rest args))
+                    (declare (ignore expansion position regex function-name marker))
+                    (unless error
+                      (values name :abbreviation)))))))
+      (cond
+        ((and (consp form) (symbolp (first form)))
+         (let ((head (name-of (first form)))
+               (name (name-of (second form))))
+           (cond
+             ((string-equal head "defun") (values name :function))
+             ((string-equal head "defmacro") (values name :macro))
+             ((string-equal head "defcmd") (values name :command))
+             ((string-equal head "define-shell-function") (values name :shell-function))
+             ((and (%proper-list-p form)
+                   (member head (list "alias" "abbr") :test (function string=)))
+              (let ((args (mapcar (function name-of) (rest form))))
+                (when (every (function identity) args)
+                  (command head args)))))))
+        ((nshell.domain.parsing:command-node-p form)
+         (command (nshell.domain.parsing:command-node-command form)
+                  (mapcar (function nshell.domain.parsing:command-arg-value)
+                          (nshell.domain.parsing:command-node-args form))))))))
+
 (defun %source-evaluate-reader-submission (context source source-path source-map)
   (labels ((source-span-in-file (span)
              (nshell.domain.parsing:source-map-span source-map span)))
@@ -293,11 +349,7 @@ collector."
                         :command-island)
                        ((and (consp form)
                              (symbolp (first form))
-                             (member
-                              (%resolve-form-operator context form reader-result)
-                              (quote (cl:defun cl:defmacro
-                                       nshell.user::define-shell-function))
-                              :test (function eq)))
+                             (member (%reader-result-branch context reader-result) (quote (:defun :defmacro :define-shell-function)) :test (function eq)))
                         :definition)
                        (t :lisp-value))))
               (multiple-value-bind (value result-code)

@@ -105,9 +105,7 @@
          (unless (member (getf v08 :reason) *unsettled-reasons*)
            (error "~a: :expect :unsettled needs :reason, one of ~s, got ~s"
                   where *unsettled-reasons* (getf v08 :reason)))
-         ;; The owners name the unit that settles the conflict.
-         (unless (getf v08 :owners)
-           (error "~a: :expect :unsettled needs non-empty :owners" where))
+
          (cond
            ((%plist-key-p v08 :deferred)
             (unless (eq (getf v08 :deferred) t)

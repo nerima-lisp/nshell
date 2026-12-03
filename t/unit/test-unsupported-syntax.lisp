@@ -235,10 +235,11 @@ external-NAME and its arguments."
 
   (it "runs a removed builtin name that a defun defines"
     (multiple-value-bind (status output error-output)
-        (%crash-cause-run-script
-         (format nil "(defun count () (echo my-count))~%count~%"))
-      (expect (list status output error-output)
-              :to-equal (list 0 (format nil "my-count~%") ""))))
+        (%crash-cause-run-script (format nil "(defun count () (echo my-count))~%count~%"))
+      (expect status :to-equal 0)
+      (expect output :to-equal (format nil "my-count~%"))
+      (expect (search "W_REDEFINITION" error-output) :to-be-truthy)
+      (expect (search "count" error-output) :to-be-truthy)))
 
   (it "keeps and and not as Lisp forms in S-expressions"
     ;; As in v0.7.0 (probes not-cmd and and-in-if); what a direct command

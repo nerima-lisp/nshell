@@ -396,6 +396,7 @@
                   :input-state (shell-context-input-state context)
                   :process-registry (shell-context-process-registry context)
                   :terminal-rows (shell-context-terminal-rows context)
+                  :migration-warning-state (shell-context-migration-warning-state context)
                   :terminal-cols (shell-context-terminal-cols context))))))
     (let* ((binding
              (nshell.application:evaluated-command-stage-binding

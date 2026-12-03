@@ -25,6 +25,58 @@ initialize announces it.")
                         :column column
                         :end (+ column (- end start)))))
 
+(defun migration-envelope-warning (code source span rewrite)
+  (let* ((start (and span (first span)))
+         (end (and span (second span)))
+         (find-position
+          (and source
+               start
+               end
+               (string= code "W_VALUE_POSITION")
+               (search "find" source :start2 start :end2 end)))
+         (open-position
+          (and source
+               start
+               end
+               (string= code "W_RESOLUTION_ORDER")
+               (position #\( source :start start :end end)))
+         (head-position
+          (and open-position
+               (position-if-not
+                (lambda (c)
+                  (find c (list #\Space #\Tab #\Newline #\Return)))
+                source
+                :start
+                (1+ open-position)
+                :end
+                end)))
+         (fix
+          (cond
+            (find-position
+             (concatenate 'string
+                          (subseq source 0 find-position)
+                          "cl:"
+                          (subseq source find-position)))
+            (head-position
+             (concatenate 'string
+                          (subseq source 0 head-position)
+                          "^"
+                          (subseq source head-position)))))
+         (message
+          (cond
+            ((string= code "W_NAME_CONFLICT")
+             "conflicting user definitions; the later definition wins")
+            ((string= code "W_REDEFINITION") "a reserved name is redefined")
+            (t (format nil "name resolution will change; use ~a" rewrite)))))
+    (make-envelope-warning :code
+                           code
+                           :message
+                           message
+                           :span
+                           (and source start end (source-span source start end))
+                           :fixes
+                           (and fix (list (make-envelope-fix :input fix))))))
+
 (defun classification-safety (result)
   "Return the ENVELOPE-SAFETY of the classifier's RESULT: its level and every
 (RULE . TEXT) reason it gives at that level."

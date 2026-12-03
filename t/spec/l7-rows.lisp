@@ -288,7 +288,7 @@
  :input-basis ("language/L7-diff-and-migration.md:28")
  :v08 (:expect :v07
        :warning (:code "W_VALUE_POSITION" :rewrite "(cl:find")
-       :owners ("S6")
+       :owners nil
        :basis ("language/L7-diff-and-migration.md:28"
                "language/L7-diff-and-migration.md:42"
                "language/L7-diff-and-migration.md:50"
@@ -313,7 +313,7 @@
        :reason :design-conflict
        :conflict "language/L7-diff-and-migration.md:29, language/L7-diff-and-migration.md:49 vs language/L3-command-forms.md:19, language/L7-diff-and-migration.md:23: v0.8 keeps PATH-before-CL resolution for last, but the v0.8 substitution rule turns (list 1 2) in a command argument into one argument per element, so v0.8 runs the command `last 1 2` instead of v0.7.0's argument type error"
        :warning (:code "W_RESOLUTION_ORDER" :rewrite nil)
-       :owners ("S6")
+       :owners nil
        :basis ("language/L7-diff-and-migration.md:29"
                "language/L7-diff-and-migration.md:42"
                "language/L7-diff-and-migration.md:49"

@@ -44,6 +44,7 @@ the environment.")
   (input-state)
   (process-registry nil :type hash-table)
   (terminal-rows nil :type integer)
+  (migration-warning-state (cons (sb-thread:make-mutex :name "migration warnings") (make-hash-table :test (function equal))) :type cons)
   (terminal-cols nil :type integer))
 
 (defun %shell-context-hash-table (value)
@@ -71,6 +72,7 @@ the environment.")
                              input-state
                              (process-registry (make-hash-table :test #'eql))
                              (terminal-rows 24)
+                             migration-warning-state
                              (terminal-cols 80))
   "Build the application shell context through the composition boundary."
   (check-type shell-function-registry shell-function-registry)
@@ -103,6 +105,8 @@ the environment.")
            :process-registry (%shell-context-hash-table process-registry)
            :terminal-rows terminal-rows
            :terminal-cols terminal-cols)))
+    (when migration-warning-state
+      (setf (shell-context-migration-warning-state context) migration-warning-state))
     (unless (shell-function-registry-lookup-miss-hook
              shell-function-registry)
       (setf (shell-function-registry-lookup-miss-hook

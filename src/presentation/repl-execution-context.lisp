@@ -2,11 +2,15 @@
 
 (defvar *repl-shell-function-registry-owner* nil)
   (defvar *repl-shell-function-registry* nil)
+  (defvar *repl-migration-warning-state* nil)
   (defun %repl-shell-function-registry ()
     (unless (eq *repl-shell-function-registry-owner* *functions*)
       (setf *repl-shell-function-registry-owner* *functions*
             *repl-shell-function-registry*
-            (nshell.application:make-shell-function-registry)))
+            (nshell.application:make-shell-function-registry)
+            *repl-migration-warning-state*
+            (cons (sb-thread:make-mutex :name "migration warnings")
+                  (make-hash-table :test (function equal)))))
     *repl-shell-function-registry*)
   (defun %make-repl-shell-context ()
     (let* ((registry (%repl-shell-function-registry))
@@ -28,7 +32,8 @@
               :pipefail-p *pipefail*
               :last-exit-code *last-exit-code*
               :input-state *input-state*
-              :process-registry *proc-registry*)))
+              :process-registry *proc-registry*
+              :migration-warning-state *repl-migration-warning-state*)))
       (setf (nshell.application:shell-function-registry-lookup-miss-hook
              registry)
             (lambda (ignored-registry canonical-key)

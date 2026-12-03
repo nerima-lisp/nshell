@@ -75,6 +75,7 @@ again here, with the same reader context."
 SBCL thread otherwise sees only global values.")
 
 (defstruct (json-run (:constructor %make-json-run))
+  (warnings (list nil))
   (status nil)
   (condition nil)
   ;; Signalled when the worker ends and when a program switches to the
@@ -132,6 +133,11 @@ RUN-DELIVERING-CAPTURED-OUTPUT)."
     (flet ((bind (symbol value)
              (push symbol symbols)
              (push value values)))
+      (bind 'nshell.application:*migration-warning-handler*
+            (lambda (code source span rewrite path)
+              (declare (ignore path))
+              (push (migration-envelope-warning code source span rewrite)
+                    (car (json-run-warnings run)))))
       (bind '*standard-output* out)
       (bind '*error-output* err)
       (bind 'nshell.application::*exec-exit-function* (%exec-exit-function run tag))
@@ -552,6 +558,7 @@ run SEQ."
                (parts (list :duration-ms (%elapsed-ms start)
                             :stdout stdout
                             :stderr stderr
+                            :warnings (nreverse (car (json-run-warnings run)))
                             :effects effects
                             :safety (%envelope-safety-of verdict)
                             :state (%state)

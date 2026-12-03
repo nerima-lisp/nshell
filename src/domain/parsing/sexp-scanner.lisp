@@ -1363,7 +1363,8 @@
                        (t :complete)))
              (incomplete-span
                (and (eq status :incomplete)
-                    (or (%depth-scan-state-incomplete-span state)
+                    (or (and unmatched (delimiter-frame-opener-span (first unmatched)))
+                        (%depth-scan-state-incomplete-span state)
                         (list (length source) (length source)))))
              (pairs
                (stable-sort

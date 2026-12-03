@@ -82,6 +82,12 @@ nshell's own output has no color. The interactive shell never reads it.")
               (%with-repl-shell-context (context)
                 (handler-case
                     (nshell.application:source-lines-to-stream context lines)
+                  (nshell.domain.parsing:sexp-reader-error (condition)
+                    (%observe-batch-outcome :reader-error condition)
+                    (format *error-output* "~a~%"
+                            (format-sexpr-source-diagnostic-for-input
+                             condition (format nil "~{~a~^~%~}" lines)))
+                    (values nil 2))
                   (nshell.application:command-failed (condition)
                     (%observe-batch-outcome :command-failed condition)
                     (values
@@ -160,18 +166,7 @@ and whether the user's own Lisp code signalled it."
   (format *error-output* "~a~%"
           (format-sexpr-source-diagnostic-for-input
            condition (%read-repl-script-source-text path)))
-  (let ((span
-          (and (typep condition 'nshell.domain.parsing:sexp-reader-error)
-               (nshell.domain.parsing:sexp-reader-error-source-span
-                condition))))
-    (setf *last-exit-code*
-          (if (and (consp span)
-                   (consp (cdr span))
-                   (integerp (first span))
-                   (integerp (second span))
-                   (< (first span) (second span)))
-              2
-              1))))
+  (setf *last-exit-code* (if (typep condition (quote nshell.domain.parsing:sexp-reader-error)) 2 1)))
 
 (deftype repl-script-diagnostic-condition ()
   "Source errors that RUN-REPL-SCRIPT reports with their location. They are

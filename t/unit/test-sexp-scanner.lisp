@@ -215,7 +215,7 @@
               (nshell.domain.parsing:scan-result-cursor-role empty-result))
       (expect :incomplete :to-be
               (nshell.domain.parsing:scan-result-status open-result))
-      (expect (list 1 1) :to-equal
+      (expect (list 0 1) :to-equal
               (nshell.domain.parsing:scan-result-incomplete-span open-result))
       (expect :command-head :to-be
               (nshell.domain.parsing:scan-result-cursor-role open-result))

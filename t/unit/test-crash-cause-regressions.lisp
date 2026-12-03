@@ -144,10 +144,9 @@ Return the exit status, the error output, and the crash log count."
       (expect (search "Inconsistent command status" error-output) :to-be-null)
       (expect (search "Inconsistent command status" output) :to-be-null)))
 
+  ;; The script has one line; the diagnostic must name the function file
+  ;; and point to the opening parenthesis at line 1, column 1.
   (it "an-incomplete-autoloaded-function-file-is-located-in-that-file"
-    ;; The script has one line; the location must come from the function
-    ;; file's own text. Its lines are joined without the final newline, so
-    ;; the end of the input is the end of line 2, column 12.
     (host-kit:with-temporary-directory (config-home)
       (let ((function-file
               (merge-pathnames "nshell/functions/bug1_incomplete_fn.nsh"
@@ -159,23 +158,22 @@ Return the exit status, the error output, and the crash log count."
             (%crash-cause-run-script (format nil "(bug1_incomplete_fn)~%")
                                      :config-home config-home)
           (expect 0 :to-equal crash-logs)
-          (expect 1 :to-equal status)
+          (expect 2 :to-equal status)
           (expect "" :to-equal output)
-          (expect (search (format nil "~a:2:12: syntax error [41,41): E_PARSE: Incomplete form at the end of the input."
-                                  (namestring function-file))
+          (expect (search (format nil "~a:1:1: syntax error [0,1): E_PARSE:" (namestring function-file))
                           error-output)
                   :to-be-truthy)
           (expect (search "crash log" error-output) :to-be-null)))))
 
   (it "a-reader-error-in-batch-mode-reports-its-message-and-location"
-    (dolist (case '(("(echo hi" "<input>: syntax error [8,8): Expected a datum.")
-                    ("(echo hi > ,(concatenate (quote string) \"o\" \"3.txt\"))"
-                     "<input>: syntax error [12,13): Invalid syntax in this form.")))
+    (dolist (case (list (list "(echo hi" "<input>:1:1: syntax error [0,8): E_PARSE:")
+                        (list "(echo hi > ,(concatenate (quote string) \"o\" \"3.txt\"))"
+                              "<input>:1:13: syntax error [12,13): E_PARSE:")))
       (destructuring-bind (line expected) case
         (multiple-value-bind (status error-output crash-logs)
             (%crash-cause-run-batch line)
           (expect 0 :to-equal crash-logs)
-          (expect 1 :to-equal status)
-          (expect (search (format nil "nshell error: ~a" expected) error-output)
-                  :to-be-truthy)
+          (expect 2 :to-equal status)
+          (expect (search expected error-output) :to-be-truthy)
+          (expect 1 :to-equal (count #\Newline error-output))
           (expect (search "was signalled" error-output) :to-be-null))))))

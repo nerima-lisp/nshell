@@ -355,7 +355,7 @@
           (error (condition)
             (setf reader-error-p
                   (typep condition 'nshell.domain.parsing:sexp-reader-error)))))
-      (expect (format nil "first~%") :to-equal
+      (expect "" :to-equal
               (get-output-stream-string output-stream))
       (expect t :to-equal reader-error-p)))
   (it "source-missing-path-reports-open-error"

@@ -412,7 +412,7 @@ end
                 :contains ("(| (echo hi) (tr a-z A-Z))")
                 :absent ("BEFORE-MARKER" "HI"))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:34" "language/L1-lexical.md:9" "language/L6-execution-and-errors.md:5"
                "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27"
                "language/L6-execution-and-errors.md:29" "language/L6-execution-and-errors.md:40"
@@ -929,7 +929,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 1))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L6-execution-and-errors.md:5"
                "language/L6-execution-and-errors.md:15"
                "language/L6-execution-and-errors.md:25"
@@ -1069,7 +1069,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 1))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L1-lexical.md:29" "language/L1-lexical.md:7" "language/L6-execution-and-errors.md:5"
                "language/L6-execution-and-errors.md:15" "language/L6-execution-and-errors.md:25"
                "language/L6-execution-and-errors.md:27" "language/L6-execution-and-errors.md:29"

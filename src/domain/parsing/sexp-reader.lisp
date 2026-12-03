@@ -434,7 +434,7 @@ unchanged when it cannot be mapped."
       (%sexp-reader-skip-trivia)
       (case (and (%sexp-reader-peek)
                  (char-code (%sexp-reader-peek)))
-        (nil
+        ((nil)
          (%sexp-reader-fail "Unterminated list." span-start))
         (41
          (%sexp-reader-advance)

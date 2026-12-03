@@ -173,7 +173,7 @@ RUN-DELIVERING-CAPTURED-OUTPUT)."
     (ecase kind
       (:missing-command (setf (json-run-missing-command run)
                               (list value (first details))))
-      (:command-failed (setf (json-run-condition run) value))
+      ((:command-failed :reader-error) (setf (json-run-condition run) value))
       (:crash (setf (json-run-condition run) value
                     (json-run-user-code-p run) (first details))))))
 

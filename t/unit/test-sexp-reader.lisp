@@ -1,5 +1,52 @@
 (in-package #:nshell/test)
 
+(describe "sexp-reader-case-and-submission"
+  (it "uppercases-lisp-keywords"
+    (let ((result (first (nshell.domain.parsing:read-submission
+                          "(position 2 (list 1 2) :test (function =))"))))
+      (expect 1 :to-equal
+              (nshell.application:evaluate-reader-result-in-context
+               (make-test-shell-context) result))))
+  (it "uppercases-loop-symbols"
+    (let ((result (first (nshell.domain.parsing:read-submission
+                          "(loop for i from 1 to 2 collect i)"))))
+      (expect '(1 2) :to-equal
+              (nshell.application:evaluate-reader-result-in-context
+               (make-test-shell-context) result))))
+  (it "preserves-escaped-keyword-characters"
+    (let ((result (first (nshell.domain.parsing:read-submission "(identity :a\\b)"))))
+      (expect (intern "Ab" :keyword) :to-be
+              (nshell.application:evaluate-reader-result-in-context
+               (make-test-shell-context) result))))
+  (it "rejects-bare-line-after-sexp"
+    (let ((condition (handler-case
+                         (progn
+                           (nshell.domain.parsing:read-submission "(echo hi) | tr a-z A-Z")
+                           nil)
+                       (nshell.domain.parsing:sexp-reader-error (error) error))))
+      (expect condition :to-be-truthy)
+      (expect (search "(| (echo hi) (tr a-z A-Z))" (princ-to-string condition))
+              :to-be-truthy)))
+  (it "accepts-escaped-symbol-after-sexp"
+    (expect 2 :to-equal
+            (length (nshell.domain.parsing:read-submission "(echo hi) | Foo Bar|")))
+    (expect :complete :to-be
+            (nshell.domain.parsing:scan-result-status
+             (nshell.domain.parsing:scan-input
+              "(echo hi) | Foo Bar|" :reader-context :sexp
+              :head-classifier (lambda (head) (declare (ignore head)) :command-island)))))
+  (it "rejects-trailing-pipe"
+    (expect (handler-case
+                (progn (nshell.domain.parsing:read-submission "(echo hi) |") nil)
+              (nshell.domain.parsing:sexp-reader-error (error) error))
+            :to-be-truthy))
+  (it "marks-bare-line-after-sexp-invalid"
+    (expect :invalid :to-be
+            (nshell.domain.parsing:scan-result-status
+             (nshell.domain.parsing:scan-input
+              "(echo hi) | tr a-z A-Z" :reader-context :sexp
+              :head-classifier (lambda (head) (declare (ignore head)) :command-island))))))
+
 (defvar *sexp-reader-test-side-effect*
   nil)
 

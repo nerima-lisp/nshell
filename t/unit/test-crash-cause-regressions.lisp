@@ -59,7 +59,7 @@ Return the exit status, the error output, and the crash log count."
                     ;; %REPORT-REPL-SCRIPT-SOURCE-DIAGNOSTIC does for an
                     ;; unclosed parenthesis.
                     ("(echo hi) | tr a-z A-Z
-" 1 "case.nsh:1:23: syntax error [22,22)")))
+" 2 "case.nsh:1:11: syntax error [10,11)")))
       (destructuring-bind (source expected-status expected-diagnostic) case
         (multiple-value-bind (status output error-output crash-logs)
             (%crash-cause-run-script source)
@@ -161,7 +161,7 @@ Return the exit status, the error output, and the crash log count."
           (expect 0 :to-equal crash-logs)
           (expect 1 :to-equal status)
           (expect "" :to-equal output)
-          (expect (search (format nil "~a:2:12: syntax error [41,41): Incomplete form at the end of the input."
+          (expect (search (format nil "~a:2:12: syntax error [41,41): E_PARSE: Incomplete form at the end of the input."
                                   (namestring function-file))
                           error-output)
                   :to-be-truthy)

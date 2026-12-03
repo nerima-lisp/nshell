@@ -47,7 +47,7 @@
   (form-spans (make-hash-table :test #'eq))
   (symbol-origins (make-hash-table :test #'eq))
   (list-elements (make-hash-table :test #'eq)))
-(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-alias-template-depth* nil) (defvar *sexp-reader-bare-value-p* nil))
+(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-alias-template-depth* nil) (defvar *sexp-reader-bare-value-p* nil) (defvar *sexp-reader-escaped-top-level-p* nil))
 (progn (defvar *sexp-reader-backquote-depth* 0) (defvar *sexp-reader-nesting-depth* 0) (defparameter +sexp-reader-max-nesting-depth+ 256))
 (defparameter *sexp-reader-eof* (gensym "READER-EOF-"))
 (defparameter *sexp-reader-skipped* (gensym "READER-SKIPPED-"))
@@ -192,7 +192,7 @@ unchanged when it cannot be mapped."
                          (= (char-code next) 38)
                          (%sexp-reader-token-delimiter-p after-next)))))
          (barred-p nil))
-    (when pipe-token-p
+    (when (and pipe-token-p (not *sexp-reader-escaped-top-level-p*))
       (let ((token (if (and next (= (char-code next) 38)) "|&" "|")))
         (%sexp-reader-advance (length token))
         (return-from %sexp-reader-read-token
@@ -221,6 +221,7 @@ unchanged when it cannot be mapped."
 )
 (defun %sexp-reader-decode-symbol-token (token)
   (let ((characters nil)
+        (canonical nil)
         (colon-positions nil)
         (barred-p nil)
         (escaped-p nil)
@@ -235,6 +236,7 @@ unchanged when it cannot be mapped."
                   (%sexp-reader-fail "Trailing escape in symbol token."
                                      (%sexp-reader-current-position)))
                 (push (char token position) characters)
+                (push (char token position) canonical)
                 (incf position))
                ((= code 124)
                 (setf barred-p (not barred-p)
@@ -244,12 +246,14 @@ unchanged when it cannot be mapped."
                 (when (and (not barred-p) (= code 58))
                   (push (length characters) colon-positions))
                 (push character characters)
+                (push (if barred-p character (char-upcase character)) canonical)
                 (incf position))))
     (values (coerce (nreverse characters) 'string)
             escaped-p
-            (nreverse colon-positions))))
+            (nreverse colon-positions)
+            (coerce (nreverse canonical) 'string))))
 (defun %sexp-reader-symbol-from-token (token span)
-  (multiple-value-bind (name escaped-p colon-positions)
+  (multiple-value-bind (name escaped-p colon-positions canonical)
       (%sexp-reader-decode-symbol-token token)
     (let ((qualifier nil)
           (keyword-p nil))
@@ -258,24 +262,29 @@ unchanged when it cannot be mapped."
         ((and (= (length colon-positions) 1)
               (zerop (first colon-positions)))
          (setf keyword-p t
-               name (subseq name 1)))
+               name (subseq name 1)
+               canonical (subseq canonical 1)))
         ((and (member (length colon-positions) '(1 2))
               (plusp (first colon-positions))
               (or (= (length colon-positions) 1)
                   (= (second colon-positions) (1+ (first colon-positions)))))
          (let* ((separator-count (length colon-positions))
-                (separator-position (first colon-positions))
-                (raw-qualifier (subseq name 0 separator-position)))
-           (setf qualifier
-                 (if escaped-p raw-qualifier (string-upcase raw-qualifier))
-                 name (subseq name (+ separator-position separator-count)))))
+                (separator-position (first colon-positions)))
+           (setf qualifier (subseq canonical 0 separator-position)
+                 name (subseq name (+ separator-position separator-count))
+                 canonical (subseq canonical (+ separator-position separator-count)))))
         (t
          (%sexp-reader-fail "Invalid package-qualified symbol token."
                             (first span))))
       (if keyword-p
-          (intern name :keyword)
-          (%sexp-reader-new-marker name escaped-p qualifier
-                                   (first span) (second span))))))
+          (intern canonical :keyword)
+          (let ((marker (%sexp-reader-new-marker name escaped-p qualifier
+                                                (first span) (second span))))
+            (setf (getf (gethash marker
+                                 (%sexp-reader-state-symbol-origins *sexp-reader-state*))
+                        :lisp-name)
+                  canonical)
+            marker)))))
 (defun %sexp-reader-decimal-number-token-p (token)
   (let ((length (length token))
         (position 0)
@@ -892,9 +901,34 @@ unchanged when it cannot be mapped."
       (%sexp-reader-skip-trivia)
       (when (null (%sexp-reader-peek))
         (return (nreverse results)))
+      (when (and results (eql (%sexp-reader-peek) #\|)
+                 (or (null (%sexp-reader-peek 1))
+                     (%sexp-reader-whitespace-p (%sexp-reader-peek 1)))
+                 (let* ((source (%sexp-reader-state-source *sexp-reader-state*))
+                        (position (%sexp-reader-current-position))
+                        (end (or (position #\Newline source :start position) (length source))))
+                   (null (position #\| source :start (1+ position) :end end))))
+        (let* ((source (%sexp-reader-state-source *sexp-reader-state*))
+               (position (%sexp-reader-current-position))
+               (end (or (position #\Newline source :start position) (length source)))
+               (tail (string-trim '(#\Space #\Tab #\Return) (subseq source (1+ position) end)))
+               (safe-p (and (plusp (length tail))
+                            (every (lambda (character)
+                                     (or (alphanumericp character)
+                                         (find character " -_./")))
+                                   tail)))
+               (span (reader-result-source-span (first results))))
+          (%sexp-reader-advance)
+          (%sexp-reader-fail
+           (if safe-p
+               (format nil "A bare-line cannot follow an S-expression; use (| ~a (~a))."
+                       (subseq source (first span) (second span)) tail)
+               "A bare-line cannot follow an S-expression; combine the commands in one S-expression.")
+           position)))
       (let ((position-before (%sexp-reader-current-position)))
         (multiple-value-bind (form start end skipped-p)
-            (%sexp-reader-read-datum)
+            (let ((*sexp-reader-escaped-top-level-p* (and results (eql (%sexp-reader-peek) #\|))))
+              (%sexp-reader-read-datum))
           (unless (> (%sexp-reader-current-position) position-before)
             (%sexp-reader-fail
              (format nil "Reader datum did not consume input (~D to ~D at ~S)."
@@ -1040,7 +1074,9 @@ unchanged when it cannot be mapped."
       ((stringp form)
        (make-command-arg form :double nil nil span nil nil))
       ((and (symbolp form) (keywordp form))
-       (make-command-arg (symbol-name form) nil nil nil span nil nil))
+       (make-command-arg
+        (subseq (nth-value 0 (%sexp-reader-decode-symbol-token raw)) 1)
+        nil nil nil span nil nil))
       (opaque-dispatch-p
        (make-command-arg raw nil nil nil span nil nil))
       (opaque-dot-p

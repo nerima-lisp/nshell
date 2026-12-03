@@ -239,7 +239,7 @@
  :input-basis ("language/L7-diff-and-migration.md:25")
  :v08 (:expect (:exit 0 :stdout ("1") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:25"
                "language/L1-lexical.md:47"
                "language/L2-resolution.md:16"
@@ -484,6 +484,12 @@ end
 (defparameter *probe-changes*
   (quote
    (
+(:probe "loop-upper"
+ :input nil
+ :v08 (:expect (:exit 0 :stdout ("i 1" "i 2") :stdout-final-newline t)
+       :warning nil
+       :owners ("S4")
+       :basis ("language/L1-lexical.md:21" "language/L7-diff-and-migration.md:26")))
 ;; ---- r4b-diag: error probes ----
 ;; ---- E_ARG_TYPE -------------------------------------------------------
 (:probe "cl-sort"
@@ -649,7 +655,7 @@ end
  ;; Lisp arguments, not command arguments, so no W_KEYWORD_ARGUMENT (L3:13).
  :v08 (:expect (:exit 0 :stdout ("n" "1") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:25" "language/L1-lexical.md:47"
                "language/L1-lexical.md:50" "language/L2-resolution.md:16"
                "language/L3-command-forms.md:17" "language/L3-command-forms.md:27"
@@ -786,7 +792,7 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("1") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L1-lexical.md:47"
                "language/L1-lexical.md:50"
                "language/L2-resolution.md:16"

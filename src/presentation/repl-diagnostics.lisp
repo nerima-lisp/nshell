@@ -79,7 +79,7 @@
                  (pathname (namestring path))
                  (t (princ-to-string path))))
              (message (cause-text cause)))
-        (format nil "nshell: ~a:~d:~d: syntax error [~d,~d): ~a"
+        (format nil "nshell: ~a:~d:~d: syntax error [~d,~d): E_PARSE: ~a"
                 (single-line path-text)
                 line column start end (single-line message))))))
 (defun %read-repl-source-text (path)

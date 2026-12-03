@@ -1,5 +1,13 @@
 (in-package #:nshell/test)
 
+(describe "repl-value-display"
+  (it "prints-lisp-symbols-in-lowercase"
+    (with-repl-test-state
+      (let ((output (capture-standard-output
+                     (nshell.presentation::%evaluate-repl-reader-submission
+                      "(quote EXAMPLE)" :sexp))))
+        (expect (search "⇒ example" output) :to-be-truthy)))))
+
 (describe "e03-repl-submission"
   (it "e03-reader-route-context-is-derived-from-source-by-default"
     (expect :sexp :to-be

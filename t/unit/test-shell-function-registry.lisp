@@ -226,7 +226,7 @@
                      (nshell.application:shell-function-binding-source-path
                       binding)))
             (progn
-              (expect (quote ("value"))
+              (expect (quote ("VALUE"))
               :to-equal
               (mapcar (function symbol-name)
                       (nshell.application:shell-function-binding-lambda-list binding)))

@@ -220,7 +220,7 @@ schema accepts it."
                     context
                     (first (nshell.domain.parsing:read-submission "(quote x)")))))
         (expect (symbolp value) :to-be-truthy)
-        (expect (symbol-name value) :to-equal "x"))))
+        (expect (symbol-name value) :to-equal "X"))))
 
   (it "interns no name it explains and picks the branch evaluation picks"
     ;; D-81: explain leaves no state behind.  Evaluation interns an unknown

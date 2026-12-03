@@ -1571,7 +1571,7 @@
       (multiple-value-bind (value status)
           (nshell.application:evaluate-reader-result-in-context
            context reader-result)
-        (expect (quote ((:|id| 7 :|command| "demo"))) :to-equal value)
+        (expect (quote ((:ID 7 :COMMAND "demo"))) :to-equal value)
         (expect 0 :to-equal status))))
 
   (it "rechecks-agent-command-arguments-after-variable-expansion"

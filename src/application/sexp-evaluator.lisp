@@ -101,13 +101,8 @@ macro, as the symbol INTERN would create does not."
                         (package (package-name package-qualifier))
                         (string package-qualifier)
                         (symbol (symbol-name package-qualifier)))))
-               (name
-                 (if (and (not escaped-p)
-                          (or package-name
-                              (find-symbol (string-upcase source-name)
-                                           (find-package "COMMON-LISP"))))
-                     (string-upcase source-name)
-                     source-name)))
+               (name (or (getf (%reader-symbol-origin reader-result symbol) :lisp-name)
+                         (if escaped-p source-name (string-upcase source-name)))))
           (cond
             (package-name
              (let ((package (find-package package-name)))
@@ -122,11 +117,9 @@ macro, as the symbol INTERN would create does not."
                   (or (find-symbol name package)
                       (intern name package))))))
             ((and (not escaped-p)
-                  (find-symbol (string-upcase source-name)
-                               (find-package "COMMON-LISP")))
-             (find-symbol (string-upcase source-name)
-                          (find-package "COMMON-LISP")))
-            (t (%find-user-symbol source-name :intern intern)))))))
+                  (find-symbol name (find-package "COMMON-LISP")))
+             (find-symbol name (find-package "COMMON-LISP")))
+            (t (%find-user-symbol name :intern intern)))))))
 
 (defun %materialize-reader-form (form reader-result)
   (cond
@@ -332,7 +325,7 @@ macro, as the symbol INTERN would create does not."
       ((and escaped-p
             (%evaluator-aware-head-p name nil))
        :host-form)
-      ((%user-package-function-or-macro-p name) :host-form)
+      ((%user-package-function-or-macro-p (%cl-head-name name escaped-p)) :host-form)
       ((and (not escaped-p)
             (or (nth-value 1
                            (gethash name
@@ -479,7 +472,7 @@ name: an unknown name resolves to an uninterned symbol instead."
              (%find-user-symbol source-name :intern intern))
             ((find-symbol (string-upcase source-name) "CL")
              (find-symbol (string-upcase source-name) "CL"))
-            (t (%find-user-symbol source-name :intern intern)))))))
+            (t (%find-user-symbol (string-upcase source-name) :intern intern)))))))
 
 (defun %reader-pipeline-form-p (form reader-result)
   (and (consp form)
@@ -589,7 +582,10 @@ name: an unknown name resolves to an uninterned symbol instead."
       (case (nshell.domain.parsing:command-value-form-kind value-form)
         (:quoted
          (list (nshell.domain.parsing:make-evaluated-command-arg
-                (%materialize-reader-form form reader-result) span nil nil)))
+                (or (and (symbolp form)
+                         (nth-value 0 (%reader-symbol-origin-info reader-result form)))
+                    (%materialize-reader-form form reader-result))
+                span nil nil)))
         (:value
          (multiple-value-bind (fields positional-reference-p)
              (positional-reference-fields form)
@@ -624,27 +620,26 @@ name: an unknown name resolves to an uninterned symbol instead."
     (context argument reader-result lexical-environment)
   (labels ((expansion-environment ()
              (let ((environment (shell-context-environment context))
-                   (frames nil))
+                   (frames nil)
+                   (names (mapcar (lambda (name) (cons name (string-upcase name)))
+                                  (nshell.domain.expansion:variable-reference-names
+                                   (nshell.domain.parsing:command-arg-value argument)))))
                (loop for frame = lexical-environment
                        then (%sexp-lexical-environment-parent frame)
-                     while frame
-                     do (push frame frames))
+                     while frame do (push frame frames))
                (dolist (frame frames environment)
                  (maphash
                   (lambda (symbol value)
-                    (setf environment
-                          (nshell.domain.environment:env-set-values
-                           environment
-                           (or (nth-value
-                                0
-                                (%reader-symbol-origin-info reader-result symbol))
-                               (symbol-name symbol))
-                           (cond
-                             ((null value) nil)
-                             ((listp value)
-                              (mapcar (function argv-scalar-string) value))
-                             (t (list (argv-scalar-string value))))
-                           nil)))
+                    (dolist (name names)
+                      (when (string= (cdr name) (symbol-name symbol))
+                        (setf environment
+                              (nshell.domain.environment:env-set-values
+                               environment (car name)
+                               (cond ((null value) nil)
+                                     ((listp value)
+                                      (mapcar (function argv-scalar-string) value))
+                                     (t (list (argv-scalar-string value))))
+                               nil)))))
                   (%sexp-lexical-environment-table frame))))))
     (if (nshell.domain.parsing:command-arg-p argument)
         (loop for value in
@@ -1415,12 +1410,14 @@ name: an unknown name resolves to an uninterned symbol instead."
                 position)))
 
 (defun %resolve-user-function-name (reader-result name)
-  (multiple-value-bind (source-name ignored-escaped-p package-qualifier)
+  (multiple-value-bind (source-name escaped-p package-qualifier)
       (%reader-symbol-origin-info reader-result name)
-    (declare (ignore ignored-escaped-p))
     (when package-qualifier
       (error "A user function name must be unqualified: ~S" name))
-    (%find-user-symbol (or source-name (symbol-name name)))))
+    (let* ((original (or source-name (symbol-name name)))
+           (canonical (or (getf (%reader-symbol-origin reader-result name) :lisp-name)
+                          original)))
+      (%find-user-symbol (if (and (not escaped-p) (find-symbol canonical "CL")) original canonical)))))
 
 (defun %eval-defun-form (context form reader-result)
   (destructuring-bind (operator name lambda-list &rest body) form

@@ -82,9 +82,9 @@ Unknown users and incomplete environment data remain literal."
      (%tilde-user-home input env))
     (t input)))
 
-(defun expand-glob (pattern &optional filesystem)
+(defun %glob-matching-paths (pattern &optional filesystem)
   "Expand PATTERN containing *, ?, [abc], or ** into matching path strings.
-Returns a one-element list containing PATTERN when it has no glob syntax or no matches."
+Returns an empty list when nothing matches."
   (labels ((matches-path-p (candidate)
              (let* ((pattern-components (%glob-path-components pattern))
                     (candidate-components (%glob-path-components candidate)))
@@ -118,8 +118,6 @@ Returns a one-element list containing PATTERN when it has no glob syntax or no m
                 (match-path-components (rest pattern-components)
                                        (rest candidate-components)))
                (t nil))))
-    (unless (glob-pattern-p pattern)
-      (return-from expand-glob (list pattern)))
     (let* ((root (%decode-fragment-data (glob-root pattern)))
            (files (%glob-candidate-files pattern root filesystem))
            (matches nil))
@@ -128,9 +126,14 @@ Returns a one-element list containing PATTERN when it has no glob syntax or no m
                           (%glob-file-candidate pattern root file))))
           (when (matches-path-p candidate)
             (push candidate matches))))
-      (if matches
-          (sort matches #'string< :key #'%decode-fragment-data)
-          (list pattern)))))
+      (sort matches #'string< :key #'%decode-fragment-data))))
+
+(defun expand-glob (pattern &optional filesystem)
+  "Expand PATTERN containing *, ?, [abc], or ** into matching path strings.
+Returns a one-element list containing PATTERN when it has no glob syntax or no matches."
+  (if (glob-pattern-p pattern)
+      (or (%glob-matching-paths pattern filesystem) (list pattern))
+      (list pattern)))
 
 (defun %glob-candidate-files (pattern root filesystem)
   "Return filesystem candidates for PATTERN from ROOT using the glob recursion policy."

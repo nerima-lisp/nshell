@@ -9,7 +9,7 @@ gap as the NIL history in builtin-commands-history.lisp."
   (or (shell-context-knowledge-base context)
       (setf (shell-context-knowledge-base context)
             (nshell.domain.completion:make-empty-knowledge-base))))
-(defun %complete-do-complete (context line)
+(defun %complete-do-complete (context line &optional value-p)
   "Print each completion candidate for LINE on its own line. A NIL knowledge base falls back
   to PATH and filesystem candidates, so this scriptable entry point does not need to create one."
   (let* ((environment (shell-context-environment context))
@@ -90,7 +90,14 @@ gap as the NIL history in builtin-commands-history.lisp."
                 compute-duration-ticks
                 output-preparation-duration-ticks
                 compute-time-units)))
-    (values output 0)))
+    (values (if value-p
+                (mapcar (lambda (candidate)
+                          (list :text (nshell.domain.completion:candidate-text candidate)
+                                :kind (nshell.domain.completion:candidate-kind candidate)
+                                :description (nshell.domain.completion:candidate-description candidate)))
+                        candidates)
+                output)
+            0)))
 
 
 (defun %complete-upsert-command (kb command flags long-options short-options arguments description)

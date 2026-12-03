@@ -1087,6 +1087,28 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
            (first commands))
        :path :reader))))
 
+(defun %reader-value-builtin (context evaluated-stages)
+  ;; Value positions use the value handler; assignments need the existing environment path.
+  (when
+      (and (eq *command-evaluation-position* :value)
+           (= (length evaluated-stages) 1))
+    (let* ((stage (first evaluated-stages))
+           (binding (evaluated-command-stage-binding stage))
+           (command (evaluated-command-stage-command-node stage)))
+      (when
+          (and (eq (evaluated-command-stage-dispatch-kind stage) :builtin)
+               (builtin-binding-value-handler binding)
+               (null
+                (nshell.domain.parsing:command-node-environment-assignments
+                 command)))
+        (multiple-value-bind (value status)
+            (funcall (builtin-binding-value-handler binding)
+                     context
+                     (command-argv-strings context
+                                           (evaluated-command-stage-arguments
+                                            stage)))
+          (values value status t))))))
+
 (defun %reader-execute-foreground-in-context
     (context ast stage-evaluator)
   (let ((assignment-words
@@ -1184,7 +1206,16 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
                       (%reader-build-stage-bindings
                        context state ast evaluated-stages))
                     (stage-io
-                      (%reader-stage-io-list bindings state))
+                      (multiple-value-bind (value status handled)
+                          (%reader-value-builtin context evaluated-stages)
+                        (when handled
+                          (%reader-close-owned-descriptors state)
+                          (%reader-wait-process-substitutions state)
+                          (%record-pipeline-statuses context (list status))
+                          (return-from %reader-execute-foreground-in-context
+                            (values value status
+                                    (make-pipeline-execution-result status (list status) (list nil)))))
+                        (%reader-stage-io-list bindings state)))
                     (single-stage-result
                       (%reader-run-single-internal-stage
                        context evaluated-stages stage-io))

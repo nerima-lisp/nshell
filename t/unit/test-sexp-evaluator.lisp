@@ -298,6 +298,178 @@
                             (nshell.application:evaluated-command-stage-command-node
                              expanded-stage))))))))))))))
 (describe "l2-resolution-order"
+  (it "keeps assigned value builtins on the existing execution path"
+    (let* ((context (make-test-shell-context))
+           (assignment (nshell.domain.parsing:make-command-arg "FOO=bar"))
+           (node (nshell.domain.parsing:make-command-node
+                  "pwd" nil nil nil nil nil nil nil (list assignment)))
+           (binding (nshell.application:lookup-builtin-binding "pwd"))
+           (stage (nshell.application:make-evaluated-command-stage
+                   node :builtin binding nil nil nil))
+           (nshell.application::*command-evaluation-position* :value))
+      (expect (nth-value 2 (nshell.application::%reader-value-builtin context (list stage)))
+              :to-be-falsy)))
+
+  (it "glob yields matched paths and str rejects list values"
+    (let* ((filesystem (make-test-filesystem
+                        :directory-files (lambda (directory)
+                                           (declare (ignore directory))
+                                           (list #p"/tmp/matched.txt"))))
+           (context (make-test-shell-context :filesystem filesystem)))
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+        (expect (list "/tmp/matched.txt") :to-equal (evaluate "(glob \"/tmp/*.txt\")"))
+        (expect (handler-case (progn (evaluate "(str ,(list 1 2))") nil)
+                  (nshell.application:command-argument-type-error () t))
+                :to-be-truthy))))
+
+  (it "limits history records"
+    (let* ((context (make-test-shell-context))
+           (history (nshell.application:shell-context-history context)))
+      (history-kit:history-add history "first")
+      (history-kit:history-add history "second")
+      (let ((rows (first (nshell.application:evaluate-reader-result-in-context
+                          context (first (nshell.domain.parsing:read-submission
+                                          "(list (history :limit 1))" :reader-context :sexp))))))
+        (expect 1 :to-equal (length rows))
+        (expect "second" :to-equal (getf (first rows) :text)))))
+
+  (it "signals failure for invalid value builtin requests"
+    (let ((context (make-test-shell-context)))
+      (dolist (source '("(list (jobs 999999))" "(list (history invalid))"
+                        "(list (dirs invalid))" "(list (functions missing-name))"
+                        "(list (abbr invalid))" "(list (type nshell-no-such-command))"
+                        "(list (complete -C))"))
+        (expect (handler-case
+                    (progn (nshell.application:evaluate-reader-result-in-context
+                            context (first (nshell.domain.parsing:read-submission
+                                            source :reader-context :sexp))) nil)
+                  (nshell.application:command-failed () t))
+                :to-be-truthy))))
+
+  (it "preserves value builtin results when output is redirected"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((path (merge-pathnames "output" directory))
+             (context (make-test-shell-context))
+             (source (format nil "(list (pwd > ~s))" (namestring path)))
+             (result (nshell.application:evaluate-reader-result-in-context
+                      context (first (nshell.domain.parsing:read-submission
+                                      source :reader-context :sexp)))))
+        (expect (stringp (first result)) :to-be-truthy)
+        (expect (probe-file path) :to-be-truthy))))
+
+  (it "returns definitions and command types as records"
+    (let ((context (make-test-shell-context)))
+      (nshell.application::%builtin-abbr context '("-a" "gs" "git" "status"))
+      (setf (gethash "demo" (nshell.application::shell-context-function-table context))
+            (list "echo hello"))
+      (flet ((evaluate (source)
+               (first (nshell.application:evaluate-reader-result-in-context
+                       context (first (nshell.domain.parsing:read-submission
+                                       source :reader-context :sexp))))))
+        (expect "gs" :to-equal (getf (first (evaluate "(list (abbr))")) :name))
+        (expect "git status" :to-equal (getf (first (evaluate "(list (abbr))")) :definition))
+        (expect "demo" :to-equal (getf (first (evaluate "(list (functions))")) :name))
+        (expect "builtin" :to-equal (getf (first (evaluate "(list (type echo))")) :kind)))))
+
+  (it "captures external command output without losing trailing lines"
+    (let ((context (make-test-shell-context :execution-strategy :os-pipes)))
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+        (expect (format nil "abc~%") :to-equal (evaluate "(capture (^printf \"abc\\n\\n\"))"))
+        (expect (list 1 2) :to-equal (evaluate "(capture-json (^printf \"[1,2]\"))"))
+        (expect 127 :to-equal (evaluate "(status (^nshell-no-such-command))"))
+        (expect (handler-case (progn (evaluate "(capture (^nshell-no-such-command))") nil)
+                  (nshell.application:command-failed () t)) :to-be-truthy))))
+
+  (it "signals E_NOT_IMPLEMENTED for future value forms"
+    (let ((context (make-test-shell-context)))
+      (dolist (source '("(out)" "(view)" "(clip)" "(?-)"))
+        (expect (handler-case
+                    (progn (nshell.application:evaluate-reader-result-in-context
+                            context (first (nshell.domain.parsing:read-submission
+                                            source :reader-context :sexp))) nil)
+                  (nshell.application:wp-interface-not-implemented () t))
+                :to-be-truthy))))
+
+  (it "returns structured builtin values"
+    (let ((context (make-test-shell-context)))
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+        (dolist (source '("(list (jobs))" "(list (history))" "(list (dirs))"
+                          "(list (functions))" "(list (abbr))" "(list (type echo))"
+                          "(list (complete -C \"ec\"))"))
+          (expect (listp (first (evaluate source))) :to-be-truthy)))))
+
+  (it "pwd yields a string in value position"
+    (let* ((context (make-test-shell-context))
+           (form (first (nshell.domain.parsing:read-submission "(list (pwd))" :reader-context :sexp)))
+           (values (nshell.application:evaluate-reader-result-in-context context form)))
+      (expect (stringp (first values)) :to-be-truthy)
+      (expect (find #\Newline (first values)) :to-be-null)))
+
+  (it "files returns file records and empty for missing directories"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((path (merge-pathnames "sample.txt" directory))
+             (context (make-test-shell-context)))
+        (with-open-file (stream path :direction :output :if-exists :supersede)
+          (write-string "abc" stream))
+        (flet ((evaluate (source)
+                 (nshell.application:evaluate-reader-result-in-context
+                  context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+          (let ((rows (evaluate (format nil "(files ~s)" (namestring directory)))))
+            (expect "sample.txt" :to-equal (getf (first rows) :name))
+            (expect 3 :to-equal (getf (first rows) :size)))
+          (expect (evaluate "(files \"/no-such-nshell-directory\")") :to-be-null)))))
+
+  (it "str joins command words and evaluated values"
+    (let ((context (make-test-shell-context)))
+      (expect "abc42" :to-equal
+              (nshell.application:evaluate-reader-result-in-context
+               context (first (nshell.domain.parsing:read-submission
+                               "(str a \"bc\" ,42)" :reader-context :sexp))))))
+
+  (it "glob returns only matching paths"
+    (let ((context (make-test-shell-context :filesystem (make-test-filesystem))))
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+        (expect (evaluate "(glob \"/tmp/nshell-no-such-*.txt\")") :to-be-null))))
+
+  (it "captures builtin output and records command failure"
+    (let ((context (make-test-shell-context)))
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+        (expect "hello" :to-equal (evaluate "(capture (echo hello))"))
+        (expect "" :to-equal (evaluate "(capture (true))"))
+        (expect (list "hello") :to-equal (evaluate "(capture-lines (echo hello))"))
+        (expect 123 :to-equal (evaluate "(capture-json (echo 123))"))
+        (multiple-value-bind (record status) (evaluate "(run (false))")
+          (expect 1 :to-equal (getf record :status))
+          (expect 0 :to-equal status))
+        (expect (handler-case (progn (evaluate "(capture (false))") nil)
+                  (nshell.application:command-failed () t)) :to-be-truthy)
+        (expect (handler-case (progn (evaluate "(capture-json (echo invalid))") nil)
+                  (error () t)) :to-be-truthy))))
+
+  (it "returns a failed command status without signalling"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context (lambda ()
+                 (expect 7 :to-equal
+                         (nshell.application:evaluate-reader-result-in-context
+                          context (first (nshell.domain.parsing:read-submission
+                                          "(status (fail))" :reader-context :sexp))))))))
+
+  (it "classifies value forms as host forms"
+    (let ((context (make-test-shell-context)))
+      (dolist (name '("capture" "capture-lines" "capture-json" "status" "run" "glob" "files" "str"))
+        (expect :host-form :to-equal (nshell.application:classify-sexp-head context name)))))
+
   (it "classifies collision and CL names without consulting PATH"
     (let ((context (make-test-shell-context)))
       (%call-with-sexp-evaluator-test-boundaries

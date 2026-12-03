@@ -289,13 +289,18 @@ macro, as the symbol INTERN would create does not."
 (defun %cl-head-name (name escaped-p)
   (if escaped-p name (string-upcase name)))
 
+(defparameter +new-value-form-names+
+  '("capture" "capture-lines" "capture-json" "status" "run" "glob" "files"
+    "str" "out" "view" "clip" "?-"))
+
 (defun %evaluator-aware-head-p (name escaped-p)
   (and (not escaped-p)
-       (member (string-upcase name)
-               '("IF" "WHEN" "UNLESS" "AND" "OR" "NOT" "LET" "LET*"
-                 "PROGN" "COND" "CASE" "HANDLER-CASE" "DEFUN" "DEFMACRO"
-                 "DEFINE-SHELL-FUNCTION" "DEFCMD")
-               :test #'string=)))
+       (or (member (string-downcase name) +new-value-form-names+ :test #'string=)
+           (member (string-upcase name)
+                   '("IF" "WHEN" "UNLESS" "AND" "OR" "NOT" "LET" "LET*"
+                     "PROGN" "COND" "CASE" "HANDLER-CASE" "DEFUN" "DEFMACRO"
+                     "DEFINE-SHELL-FUNCTION" "DEFCMD")
+                   :test #'string=))))
 
 (defun %user-package-function-or-macro-p (name)
   (multiple-value-bind (symbol status)
@@ -345,14 +350,13 @@ macro, as the symbol INTERN would create does not."
 (defparameter +resolution-collision-names+ '("sort" "find" "sleep" "time" "open"))
 
 (defparameter +resolution-special-names+
-  '("if" "when" "unless" "cond" "case" "and" "or" "not" "progn" "prog1"
-          "let" "let*" "flet" "labels" "block" "return" "return-from" "dolist"
-          "dotimes" "loop" "lambda" "function" "quote" "setf" "incf" "decf"
-          "push" "handler-case" "handler-bind" "unwind-protect" "ignore-errors"
-          "defun" "defmacro" "defcmd" "define-shell-function" "defvar" "defparameter"
-          "->" "where" "select" "sort-by" "take" "count" "first" "capture"
-          "capture-lines" "capture-json" "status" "run" "with-env" "glob" "files"
-          "out" "str" "view" "clip" "?-"))
+  (append '("if" "when" "unless" "cond" "case" "and" "or" "not" "progn" "prog1"
+            "let" "let*" "flet" "labels" "block" "return" "return-from" "dolist"
+            "dotimes" "loop" "lambda" "function" "quote" "setf" "incf" "decf"
+            "push" "handler-case" "handler-bind" "unwind-protect" "ignore-errors"
+            "defun" "defmacro" "defcmd" "define-shell-function" "defvar" "defparameter"
+            "->" "where" "select" "sort-by" "take" "count" "first" "with-env")
+          +new-value-form-names+))
 
 (defun classify-sexp-head-v09 (context head-source)
   (multiple-value-bind (name escaped-p package-name forced-p)
@@ -1951,6 +1955,75 @@ reports what evaluation would do."
     ((eq classification :command-island) :command-island)
     (t :host-form)))
 
+(defun %eval-capture-form (context form reader-result lexical-environment operator head)
+  (%check-special-form-arity operator form 1 1)
+  (if (string= head "status")
+      (let ((*command-failure-handler-active-p* nil))
+        (%eval-form context (second form) reader-result lexical-environment :status-value))
+      (let* ((output (make-string-output-stream))
+             (errors (make-string-output-stream))
+             (start (get-internal-real-time))
+             (run-p (string= head "run"))
+             (*current-evaluation-status* *current-evaluation-status*)
+             (*foreground-terminal-runner* nil)
+             (*standard-output* output)
+             (*error-output* (if run-p errors *error-output*))
+             (*interactive-top-level-p* run-p)
+             (*errexit-p* nil)
+             (*command-failure-handler-active-p* nil))
+        (let ((returned (%eval-form context (second form) reader-result
+                                    lexical-environment :stream)))
+          (when (stringp returned) (write-string returned output)))
+        (let* ((stdout (get-output-stream-string output))
+               (stderr (get-output-stream-string errors))
+               (trimmed (if (and (plusp (length stdout))
+                                 (char= (char stdout (1- (length stdout))) #\Newline))
+                            (subseq stdout 0 (1- (length stdout))) stdout)))
+          (cond (run-p
+                 (list :status *current-evaluation-status* :stdout stdout :stderr stderr
+                       :duration-ms (floor (* 1000 (- (get-internal-real-time) start))
+                                           internal-time-units-per-second)))
+                ((string= head "capture-lines") (nshell.user:to-lines stdout))
+                ((string= head "capture-json") (nshell.user:from-json stdout))
+                (t trimmed))))))
+
+(defun %eval-glob-form (context form reader-result lexical-environment operator)
+  (%check-special-form-arity operator form 1 1)
+  (let ((pattern (%eval-form context (second form) reader-result lexical-environment :value)))
+    (check-type pattern string)
+    (nshell.domain.expansion::%glob-matching-paths pattern (shell-context-filesystem context))))
+
+(defun %eval-files-form (context form reader-result lexical-environment operator)
+  (%check-special-form-arity operator form 1 1)
+  (let ((directory (%eval-form context (second form) reader-result lexical-environment :value)))
+    (check-type directory string)
+    (nshell.infrastructure.acl:directory-file-records directory)))
+
+(defun %eval-str-form (context form reader-result lexical-environment)
+  (let* ((node (%command-form->ast context form reader-result))
+         (arguments (%evaluate-command-arguments context node reader-result lexical-environment)))
+    (with-output-to-string (out)
+      (dolist (argument arguments)
+        (let ((value (nshell.domain.parsing:evaluated-command-arg-value argument)))
+          (cond ((null value))
+                ((eq value t) (write-string "true" out))
+                ((symbolp value)
+                 (let ((name (symbol-name value)))
+                   (write-string (if (string= name (string-upcase name))
+                                     (string-downcase name) name) out)))
+                (t (write-string (argv-scalar-string value) out))))))))
+
+(defun %eval-new-value-form (context form reader-result lexical-environment operator head)
+  (cond
+    ((member head '("capture" "capture-lines" "capture-json" "status" "run") :test #'string=)
+     (%eval-capture-form context form reader-result lexical-environment operator head))
+    ((string= head "glob")
+     (%eval-glob-form context form reader-result lexical-environment operator))
+    ((string= head "files")
+     (%eval-files-form context form reader-result lexical-environment operator))
+    ((string= head "str") (%eval-str-form context form reader-result lexical-environment))
+    (t (%signal-unimplemented-wp-interface (if (string= head "out") "P4" "P5") operator))))
+
 (defun %eval-form
     (context form reader-result lexical-environment position
      &optional (supplied-classification nil classification-supplied-p))
@@ -2022,8 +2095,14 @@ reports what evaluation would do."
            (%eval-macro-generated-command
             context form reader-result lexical-environment position)))
       (:host-form
-       (%eval-host-form context form reader-result lexical-environment
-                        position)))))
+       (let ((head (and (symbolp operator)
+                        (string-downcase
+                         (or (%form-head-source form reader-result) "")))))
+         (if (member head +new-value-form-names+ :test #'string=)
+             (%eval-new-value-form context form reader-result lexical-environment
+                                   operator head)
+             (%eval-host-form context form reader-result lexical-environment
+                              position)))))))
 
 (defun %eval-define-shell-function-form (context form reader-result lexical-environment)
   (declare (ignore lexical-environment))

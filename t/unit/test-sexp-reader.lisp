@@ -902,3 +902,92 @@
                (expect (nshell.domain.parsing:text-span-text
                         (nshell.domain.parsing:command-node-name-span node))
                        :to-be source)))))
+
+(describe "S-expression lexical rules"
+  (it "decodes string escapes"
+    (let* ((source "(echo \"a\\nb\\tc\\rd\\ee\\0f\\\\g\\\"h\\u{1F600}\")")
+           (form (nshell.domain.parsing:reader-result-form
+                  (first (nshell.domain.parsing:read-submission source)))))
+      (expect (coerce (list #\a #\Newline #\b #\Tab #\c #\Return #\d
+                            (code-char 27) #\e (code-char 0) #\f #\\
+                            #\g #\" #\h (code-char #x1f600)) 'string)
+              :to-equal (second form))))
+  (it "decodes an escaped command word"
+    (let* ((source "(echo |Foo Bar| a\\ b)")
+           (result (first (nshell.domain.parsing:read-submission source)))
+           (node (nshell.domain.parsing:command-form->ast
+                  source (nshell.domain.parsing:reader-result-form result)
+                  (nshell.domain.parsing:reader-result-form-span-map result)
+                  (constantly :command-island))))
+      (expect '("Foo Bar" "a b") :to-equal
+              (mapcar (function nshell.domain.parsing:command-arg-value)
+                      (nshell.domain.parsing:command-node-args node)))))
+  (it "keeps a dollar before a digit literal"
+    (let* ((source "(echo $5)")
+           (result (first (nshell.domain.parsing:read-submission source)))
+           (node (nshell.domain.parsing:command-form->ast
+                  source (nshell.domain.parsing:reader-result-form result)
+                  (nshell.domain.parsing:reader-result-form-span-map result)
+                  (constantly :command-island))))
+      (expect "$5" :to-equal
+              (nshell.domain.parsing:command-arg-value
+               (first (nshell.domain.parsing:command-node-args node)))))))
+
+(describe "S-expression lexical rules in evaluation"
+  (it "expands a braced variable in a command"
+    (let ((output
+            (with-output-to-string (*standard-output*)
+              (multiple-value-bind (ignored status)
+                  (nshell.application::%source-evaluate-reader-submission
+                   (nshell.presentation::%make-repl-shell-context)
+                   "(echo ${HOME})" nil nil)
+                (declare (ignore ignored))
+                (expect 0 :to-equal status)))))
+      (expect (format nil "~A~%" (uiop:getenv "HOME")) :to-equal output)))
+  (it "expands a braced variable with a suffix"
+    (let ((output
+            (with-output-to-string (*standard-output*)
+              (multiple-value-bind (ignored status)
+                  (nshell.application::%source-evaluate-reader-submission
+                   (nshell.presentation::%make-repl-shell-context)
+                   "(echo ${HOME}.txt)" nil nil)
+                (declare (ignore ignored))
+                (expect 0 :to-equal status)))))
+      (expect (format nil "~A.txt~%" (uiop:getenv "HOME")) :to-equal output)))
+  (it "reads less than as a function"
+    (with-repl-test-state
+      (multiple-value-bind (value status)
+          (nshell.application::%source-evaluate-reader-submission
+           (nshell.presentation::%make-repl-shell-context)
+           "(function <)" nil nil)
+        (expect 0 :to-equal status)
+        (expect t :to-equal (not (null (search "FUNCTION <" value)))))))
+  (it "reads greater than as a function"
+    (with-repl-test-state
+      (multiple-value-bind (value status)
+          (nshell.application::%source-evaluate-reader-submission
+           (nshell.presentation::%make-repl-shell-context)
+           "(function >)" nil nil)
+        (expect 0 :to-equal status)
+        (expect t :to-equal (not (null (search "FUNCTION >" value)))))))
+  (it "reads a function dispatch in Lisp"
+    (with-repl-test-state
+      (multiple-value-bind (value status)
+          (nshell.application::%source-evaluate-reader-submission
+           (nshell.presentation::%make-repl-shell-context)
+           "(mapcar #'identity (list #'<))" nil nil)
+        (expect 0 :to-equal status)
+        (expect t :to-equal (not (null (search "FUNCTION <" value))))))))
+(describe "Unicode escapes in strings"
+  (it "rejects an empty escape, a surrogate, and a value above Unicode"
+    (dolist (source '("(echo \"\\u{}\")"
+                      "(echo \"\\u{D800}\")"
+                      "(echo \"\\u{110000}\")"))
+      (expect (%sexp-reader-test-capture-error
+               (lambda () (nshell.domain.parsing:read-submission source)))
+              :to-be-truthy)))
+  (it "treats an unbraced u escape as the character u"
+    (let* ((result (first (nshell.domain.parsing:read-submission
+                           "(echo \"\\ux\")")))
+           (form (nshell.domain.parsing:reader-result-form result)))
+      (expect "ux" :to-equal (second form)))))

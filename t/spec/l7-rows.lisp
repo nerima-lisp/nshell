@@ -69,7 +69,7 @@
  :input-basis ("language/L7-diff-and-migration.md:12")
  :v08 (:expect (:exit 0 :stdout ("Foo Bar a b") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:12" "language/L1-lexical.md:21" "language/L1-lexical.md:31"
                "language/L1-lexical.md:32" "language/L1-lexical.md:48" "language/L6-execution-and-errors.md:9"
                "execution-plan.md:336")))
@@ -80,7 +80,7 @@
  :input-basis ("language/L7-diff-and-migration.md:13")
  :v08 (:expect (:exit 0 :stdout ("a" "b t	x") :stdout-final-newline t)   ; TAB between t and x
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:13" "language/L1-lexical.md:44" "language/L3-command-forms.md:10"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:336")))
 
@@ -115,7 +115,7 @@
  :input-basis ("language/L7-diff-and-migration.md:16")
  :v08 (:expect (:exit 0 :stdout :home)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:16" "language/L1-lexical.md:33" "language/L4-values-and-positions.md:35"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:336")))
 
@@ -457,7 +457,7 @@ end
  :input-basis ("language/L7-diff-and-migration.md:37")
  :v08 (:expect (:exit 0 :stdout ("prev vpost" "prev") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:37" "language/L1-lexical.md:33" "language/L3-command-forms.md:16"
                "language/L5-bare-line.md:16" "language/L5-bare-line.md:17" "language/L5-bare-line.md:19"
                "language/L4-values-and-positions.md:31" "inventory/I4-builtins.md:51"

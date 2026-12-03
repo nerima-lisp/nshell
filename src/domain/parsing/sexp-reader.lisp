@@ -47,7 +47,7 @@
   (form-spans (make-hash-table :test #'eq))
   (symbol-origins (make-hash-table :test #'eq))
   (list-elements (make-hash-table :test #'eq)))
-(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-alias-template-depth* nil))
+(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-alias-template-depth* nil) (defvar *sexp-reader-bare-value-p* nil))
 (progn (defvar *sexp-reader-backquote-depth* 0) (defvar *sexp-reader-nesting-depth* 0) (defparameter +sexp-reader-max-nesting-depth+ 256))
 (defparameter *sexp-reader-eof* (gensym "READER-EOF-"))
 (defparameter *sexp-reader-skipped* (gensym "READER-SKIPPED-"))
@@ -371,10 +371,42 @@ unchanged when it cannot be mapped."
                    (return))
                   ((char= character #\\)
                    (%sexp-reader-advance)
-                   (unless (%sexp-reader-peek)
-                     (%sexp-reader-fail "Trailing escape in string literal." start))
-                   (write-char (%sexp-reader-peek) output)
-                   (%sexp-reader-advance))
+                   (let ((escaped (%sexp-reader-peek)))
+                     (unless escaped
+                       (%sexp-reader-fail "Trailing escape in string literal." start))
+                     (%sexp-reader-advance)
+                     (write-char
+                      (case escaped
+                        (#\n #\Newline)
+                        (#\t #\Tab)
+                        (#\r #\Return)
+                        (#\e (code-char 27))
+                        (#\0 (code-char 0))
+                        (#\u
+                         (if (eql (%sexp-reader-peek) #\{)
+                             (progn
+                               (%sexp-reader-advance)
+                               (let ((digits-start (%sexp-reader-current-position)))
+                                 (loop while (and (%sexp-reader-peek)
+                                                  (digit-char-p (%sexp-reader-peek) 16))
+                                       do (%sexp-reader-advance))
+                                 (unless (and (> (%sexp-reader-current-position) digits-start)
+                                              (eql (%sexp-reader-peek) #\}))
+                                   (%sexp-reader-fail "Invalid Unicode escape." start))
+                                 (let* ((code (parse-integer
+                                               (%sexp-reader-source-slice
+                                                digits-start (%sexp-reader-current-position))
+                                               :radix 16))
+                                        (value (and (<= code #x10ffff)
+                                                    (not (<= #xd800 code #xdfff))
+                                                    (code-char code))))
+                                   (unless value
+                                     (%sexp-reader-fail "Invalid Unicode escape." start))
+                                   (%sexp-reader-advance)
+                                   value)))
+                             escaped))
+                        (otherwise escaped))
+                      output)))
                   (t
                    (write-char character output)
                    (%sexp-reader-advance)))))
@@ -783,8 +815,16 @@ unchanged when it cannot be mapped."
             "CL" start length (+ start length)
             (if splicing-p :unquote-splicing :unquote))))
         (36
-         (%sexp-reader-read-prefixed-datum
-          "UNQUOTE" "NSHELL.USER" start 1 (1+ start) :unquote))
+         (if (and (not *sexp-reader-bare-value-p*)
+                  (%sexp-reader-peek 1)
+                  (not (%sexp-reader-token-delimiter-p (%sexp-reader-peek 1)))
+                  (not (or (alpha-char-p (%sexp-reader-peek 1))
+                           (char= (%sexp-reader-peek 1) #\_))))
+             (multiple-value-bind (token span) (%sexp-reader-read-token)
+               (values (%sexp-reader-atom-from-token token span)
+                       (first span) (second span) nil))
+           (%sexp-reader-read-prefixed-datum
+            "UNQUOTE" "NSHELL.USER" start 1 (1+ start) :unquote)))
         (35
          (if (null (%sexp-reader-peek 1))
              (progn
@@ -970,6 +1010,22 @@ unchanged when it cannot be mapped."
          (if (eq (source-symbol head) quote-symbol)
              (make-command-value-form :quoted value-form span)
              (make-command-value-form :value form span)))))))
+(defun %sexp-reader-command-word (raw span)
+  (multiple-value-bind (value escaped-positions)
+      (let ((characters nil) (positions nil) (index 0))
+        (loop for offset from 0 below (length raw)
+              for character = (char raw offset)
+              do (when (char= character #\\)
+                   ;; Take the next character literally and record its position.
+                   (incf offset)
+                   (setf character (char raw offset))
+                   (push index positions))
+                 (push character characters)
+                 (incf index))
+        (values (coerce (nreverse characters) 'string) (nreverse positions)))
+    (make-command-arg value nil nil
+                      (list (make-command-fragment value nil escaped-positions))
+                      span t t)))
 (defun %sexp-reader-command-argument (form span)
   (let* ((raw (%sexp-reader-source-slice (first span) (second span)))
          (origin (and (symbolp form)
@@ -992,7 +1048,7 @@ unchanged when it cannot be mapped."
       (escaped-p
        (make-command-arg (getf origin :source-name) nil nil nil span nil nil))
       ((and origin (symbolp form))
-       (make-command-arg raw nil nil nil span t t))
+       (%sexp-reader-command-word raw span))
       ((or (numberp form) (characterp form))
        (make-command-arg raw nil nil nil span nil nil))
       (t
@@ -1649,7 +1705,8 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
              (progn
                (setf (%sexp-reader-state-position *sexp-reader-state*) form-start)
                (multiple-value-bind (wrapper wrapper-start wrapper-end skipped-p)
-                   (%sexp-reader-read-datum)
+                   (let ((*sexp-reader-bare-value-p* t))
+                     (%sexp-reader-read-datum))
                  (unless (and (not skipped-p)
                               (= wrapper-start form-start)
                               (= wrapper-end form-end)

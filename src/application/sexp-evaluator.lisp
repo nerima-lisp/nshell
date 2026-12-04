@@ -757,7 +757,7 @@ name: an unknown name resolves to an uninterned symbol instead."
                                       :format-arguments (list text)))))))
 
 (defun %eval-command-value-operand
-    (context form reader-result lexical-environment)
+    (context form reader-result lexical-environment &optional shell-reference-p)
   (%reject-opaque-dispatch-markers form reader-result)
   (if (symbolp form)
       (let ((symbol (%resolve-reader-symbol reader-result form)))
@@ -766,8 +766,8 @@ name: an unknown name resolves to an uninterned symbol instead."
           (cond
             (found-p value)
             ((keywordp symbol) symbol)
-            ((or (eq symbol t) (null symbol)) symbol)
-            ((boundp symbol) (symbol-value symbol))
+            ((and (not shell-reference-p) (or (eq symbol t) (null symbol))) symbol)
+            ((and (boundp symbol) (not (and shell-reference-p (constantp symbol)))) (symbol-value symbol))
             (t
              (let ((name (nth-value 0
                                     (%reader-symbol-origin-info
@@ -790,7 +790,7 @@ name: an unknown name resolves to an uninterned symbol instead."
                    (or (and (shell-context-environment context)
                             (nshell.domain.environment:env-get
                              (shell-context-environment context) name))
-                       "")))))))
+                       (unless shell-reference-p ""))))))))
       (%eval-form context form reader-result lexical-environment :value)))
 
 (defun %evaluate-command-value-form (context value-form reader-result lexical-environment)
@@ -855,18 +855,23 @@ name: an unknown name resolves to an uninterned symbol instead."
              (positional-reference-fields form)
            (if positional-reference-p
                (field-arguments fields)
-               (list
-                (nshell.domain.parsing:make-evaluated-command-arg
-                 (let ((source (nshell.domain.parsing:reader-result-source reader-result)))
-                   (if (and source span (< (first span) (length source))
-                            (or (char= (char source (first span)) #\()
-                                (and (char= (char source (first span)) #\$)
-                                     (< (1+ (first span)) (length source))
-                                     (char= (char source (1+ (first span))) #\()))
-                            (eq (%form-classification context form reader-result) :command-island))
-                       (%eval-capture-form context (list nil form) reader-result lexical-environment nil "capture")
-                       (nth-value 0 (%eval-command-value-operand context form reader-result lexical-environment))))
-                 span nil nil)))))
+               (let* ((source (nshell.domain.parsing:reader-result-source reader-result))
+                      (prefix (and source span (< (first span) (length source))
+                                   (char source (first span))))
+                      (substitution-p (and prefix (char= prefix #\()))
+                      (value (cond
+                               ((and (or substitution-p
+                                         (and prefix (char= prefix #\$) (consp form)))
+                                     (eq (%form-classification context form reader-result) :command-island))
+                                (%eval-capture-form context (list nil form) reader-result lexical-environment nil "capture"))
+                               (t (nth-value 0 (%eval-command-value-operand
+                                                context form reader-result lexical-environment
+                                                (and prefix (char= prefix #\$))))))))
+                 (mapcar (lambda (item)
+                           (nshell.domain.parsing:make-evaluated-command-arg item span nil nil))
+                         (if (and substitution-p (consp value) (%proper-list-p value))
+                             value
+                             (list value)))))))
         (:splice
          (multiple-value-bind (fields positional-reference-p)
              (positional-reference-fields form)

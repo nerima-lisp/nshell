@@ -907,7 +907,6 @@ the gate, and the executor see them."
           (dolist (source '("command -v ls $X" "command -V ls \"$X\"" "command -v -- $X"))
             (expect (list source t) :to-equal (list source (runs-p source))))
           (progn
-            ;; T is a Lisp constant in the reader path, not the generated variable binding.
             (let ((original (nshell.application:shell-context-environment context)))
               (unwind-protect
                    (progn
@@ -916,7 +915,7 @@ the gate, and the executor see them."
                      (expect t :to-be (gated-p "command -v ls $T"))
                      (multiple-value-bind (status stopped-p)
                          (%safety-view-run-ai-line context "command -v ls $T" :auto :safe)
-                       (expect (list 0 nil) :to-equal (list status stopped-p))))
+                       (expect (list 3 t) :to-equal (list status stopped-p))))
                 (setf (nshell.application:shell-context-environment context) original)))
             (check-property (:trials 50)
                 ((word (gen-shell-variable-name)))

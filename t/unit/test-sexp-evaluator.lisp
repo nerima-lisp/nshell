@@ -299,6 +299,26 @@
                              expanded-stage))))))))))))))
 
 (describe "l4-shell-variables"
+  (it "reads shell variables named after Lisp constants"
+    (let* ((context (make-test-shell-context))
+           (env (nshell.application:shell-context-environment context)))
+      (setf env (nshell.domain.environment:env-unset env "T")
+            env (nshell.domain.environment:env-unset env "NIL")
+            (nshell.application:shell-context-environment context) env)
+      (let ((output (capture-standard-output
+                      (nshell.application:evaluate-reader-result-in-context
+                       context (first (nshell.domain.parsing:read-submission
+                                       "(echo $T $NIL x)" :reader-context :sexp))))))
+        (expect (format nil "x~%") :to-equal output))
+      (setf env (nshell.domain.environment:env-set env "T" "foo" t)
+            env (nshell.domain.environment:env-set env "NIL" "bar" nil)
+            (nshell.application:shell-context-environment context) env)
+      (dolist (case '(("(echo $T)" "foo") ("(echo $NIL x)" "bar x")))
+        (let ((output (capture-standard-output
+                        (nshell.application:evaluate-reader-result-in-context
+                         context (first (nshell.domain.parsing:read-submission
+                                         (first case) :reader-context :sexp))))))
+          (expect (format nil "~a~%" (second case)) :to-equal output)))))
   (it "reads lexical, scalar, list and absent values in Lisp"
     (let* ((context (make-test-shell-context))
            (env (nshell.application:shell-context-environment context)))
@@ -575,6 +595,18 @@
            (reader (first (nshell.domain.parsing:read-submission "(echo (echo x))" :reader-context :sexp)))
            (output (capture-standard-output (nshell.application:evaluate-reader-result-in-context context reader))))
       (expect (format nil "x~%") :to-equal output)))
+  (it "expands list substitution but rejects an unquoted list"
+    (let ((context (make-test-shell-context)))
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+        (expect (format nil "1 2 3~%") :to-equal
+                (capture-standard-output (evaluate "(echo (list 1 2 3))")))
+        (expect (format nil "1 2~%") :to-equal
+                (capture-standard-output (evaluate "(echo (list 1 nil 2))")))
+        (expect (handler-case (progn (evaluate "(echo ,(list 1 2))") nil)
+                  (nshell.application:command-argument-type-error () t))
+                :to-be-truthy))))
   (it "substitutes dollar-paren in a command argument"
     (let* ((context (make-test-shell-context))
            (reader (first (nshell.domain.parsing:read-submission "(echo $(echo cap))" :reader-context :sexp)))

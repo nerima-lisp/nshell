@@ -225,7 +225,7 @@
  :input-basis ("language/L7-diff-and-migration.md:24")
  :v08 (:expect (:exit 0 :stdout ("HELLO") :stdout-final-newline t)
        :warning nil
-       :owners ("S2" "S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:24"
                "language/L4-values-and-positions.md:31"
                "language/L4-values-and-positions.md:33"
@@ -668,7 +668,7 @@ end
  ;; (L4.3); string= is CL; the if body is a statement position, so echo runs.
  :v08 (:expect (:exit 0 :stdout ("eq") :stdout-final-newline t)
        :warning nil
-       :owners ("S2" "S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:24" "language/L4-values-and-positions.md:33"
                "language/L4-values-and-positions.md:35" "language/L2-resolution.md:12"
                "language/L2-resolution.md:16" "language/L4-values-and-positions.md:7"

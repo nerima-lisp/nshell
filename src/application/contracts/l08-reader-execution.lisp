@@ -1256,6 +1256,14 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
                          result)))))
       (%reader-cleanup-execution-state state))))
 
+(define-condition background-form-not-implemented
+    (error nshell.domain.error-codes:nshell-error-code-mixin)
+  ()
+  (:default-initargs :error-code "E_NOT_IMPLEMENTED")
+  (:report (lambda (condition stream)
+             (declare (ignore condition))
+             (write-string "builtin と Lisp 形式の背景実行は未対応。外部コマンドは (^cmd) で書く" stream))))
+
 (defun %reader-background-unsupported (ast message &optional source-span)
   (%reader-plan-error
    (or source-span
@@ -1313,8 +1321,7 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
        ast "Background pipelines support only ordinary pipe edges."))
     (dolist (command commands)
       (unless (command-node-external-p context command)
-        (%reader-background-unsupported
-         ast "Background execution requires external command stages.")))
+        (error 'background-form-not-implemented)))
     (let* ((gate-parent-kind *execution-gate-parent-kind*)
            (*execution-gate-parent-kind* :command)
            (evaluated-stages
@@ -1326,13 +1333,10 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
                (%reader-evaluate-stages context commands stage-evaluator)))
            (background-commands
              (loop for stage in evaluated-stages
-                   for command in commands
                    unless (eq :external
                               (nshell.application:evaluated-command-stage-dispatch-kind
                                stage))
-                     do (%reader-background-unsupported
-                         ast "Background execution requires external command stages."
-                         (nshell.domain.parsing:ast-node-span command))
+                     do (error 'background-form-not-implemented)
                    collect (%reader-background-command context stage)))
            (refusal
              (%reader-gate-evaluated-stages context evaluated-stages gate-parent-kind))
@@ -1361,6 +1365,6 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
             (values nil 127
                     (make-pipeline-execution-result
                      127 statuses (make-list (length statuses) :initial-element nil))))))
-      (%register-background-job context stage-results command-line)
-      (values nil 0 (make-pipeline-execution-result 0 nil nil)))))
+      (let ((job-id (%register-background-job context stage-results command-line)))
+        (values nil 0 (make-pipeline-execution-result 0 nil nil) job-id)))))
 

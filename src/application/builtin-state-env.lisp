@@ -84,6 +84,13 @@
   (macrolet ((with-set-name-argument (option &body body)
                `(%with-required-argument (%builtin-set args "set" ,option "a name" 2)
                   ,@body)))
+    (let ((names (cond ((null args) nil)
+                       ((%set-query-option-p (first args)) nil)
+                       ((%set-erase-option-p (first args)) (rest args))
+                       ((%builtin-option-like-p (first args)) (and (second args) (list (second args))))
+                       (t (list (first args))))))
+      (when (intersection names '("status" "pipestatus" "argv") :test #'string=)
+        (return-from %builtin-set (values (format nil "set: variable is read-only~%") 1))))
     (cond
       ((null args)
        (values (%format-set-variables (shell-context-environment context)) 0))
@@ -169,6 +176,11 @@
 
 (defun %builtin-export (context args)
   (%with-option-terminator-removed (arguments args)
+    (when (some (lambda (argument)
+                  (member (nth-value 0 (%export-assignment argument))
+                          '("status" "pipestatus" "argv") :test #'string=))
+                arguments)
+      (return-from %builtin-export (values (format nil "export: variable is read-only~%") 1)))
     (if arguments
         (dolist (argument arguments (values nil 0))
           (multiple-value-bind (name value assignment-p)

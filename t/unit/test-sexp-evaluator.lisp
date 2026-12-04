@@ -297,6 +297,71 @@
                            (nshell.domain.parsing:command-node-argument-forms
                             (nshell.application:evaluated-command-stage-command-node
                              expanded-stage))))))))))))))
+
+(describe "l4-shell-variables"
+  (it "reads lexical, scalar, list and absent values in Lisp"
+    (let* ((context (make-test-shell-context))
+           (env (nshell.application:shell-context-environment context)))
+      (setf (nshell.application:shell-context-environment context)
+            (nshell.domain.environment:env-set-values env "mixed" '("one" "two") nil))
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+        (expect '("one" "two") :to-equal (evaluate "(identity $mixed)"))
+        (expect "local" :to-equal (evaluate "(let ((mixed \"local\")) (identity $mixed))"))
+        (expect nil :to-equal (evaluate "(identity $missing_l4_test)"))))))
+
+(describe "l4-variable-scopes"
+  (it "uses lexical, local and global bindings in order and preserves name case"
+    (let* ((context (make-test-shell-context))
+           (global (nshell.domain.environment:env-set
+                    (nshell.application:shell-context-environment context) "Var" "global" nil))
+           (local (nshell.domain.environment:env-set
+                   (nshell.domain.environment:env-push-scope global) "Var" "local" nil :scope :local)))
+      (setf (nshell.application:shell-context-environment context) local)
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+        (expect "local" :to-equal (evaluate "(identity $Var)"))
+        (expect "lexical" :to-equal (evaluate "(let ((var \"lexical\")) (identity $Var))"))
+        (expect nil :to-equal (evaluate "(identity $var)"))
+        (expect '("local" nil) :to-equal (evaluate "(list $Var $var)"))
+        (setf (nshell.application:shell-context-environment context) global)
+        (expect "global" :to-equal (evaluate "(identity $Var)"))
+        (expect 0 :to-equal (evaluate "(identity $status)")))))
+  (it "rejects writes to special variables"
+    (let ((context (make-test-shell-context)))
+      (dolist (name '("status" "pipestatus" "argv"))
+        (expect 1 :to-equal (nth-value 1 (nshell.application::%builtin-set context (list name "x"))))
+        (expect 1 :to-equal
+                (nth-value 1 (nshell.application::%builtin-export context (list (concatenate 'string name "=x")))))))))
+
+(describe "l3-background"
+  (it "returns a job id for an external command"
+    (let* ((context (make-test-shell-context :execution-strategy :os-pipes))
+           (result (nshell.application:evaluate-reader-result-in-context
+                    context (first (nshell.domain.parsing:read-submission
+                                    "(& (^true))" :reader-context :sexp)))))
+      (expect (and (integerp result) (plusp result)) :to-be-truthy))))
+
+(describe "l3-with-env"
+  (it "restores the environment after success and failure"
+    (let ((context (make-test-shell-context)))
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+        (expect "inside" :to-equal (evaluate "(with-env ((L3_TEST \"inside\")) (identity $L3_TEST))"))
+        (expect nil :to-equal (evaluate "(identity $L3_TEST)"))
+        (expect (handler-case
+                    (progn (evaluate "(with-env ((L3_TEST \"inside\")) (error \"failure\"))") nil)
+                  (error () t))
+                :to-be-truthy)
+        (expect (handler-case
+                    (progn (evaluate "(with-env ((argv \"x\")) (identity $argv))") nil)
+                  (error () t))
+                :to-be-truthy)
+        (expect nil :to-equal (evaluate "(identity $L3_TEST)"))))))
+
 (describe "l2-resolution-order"
   (it "keeps assigned value builtins on the existing execution path"
     (let* ((context (make-test-shell-context))

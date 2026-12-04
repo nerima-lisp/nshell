@@ -123,6 +123,12 @@ macro, as the symbol INTERN would create does not."
 
 (defun %materialize-reader-form (form reader-result)
   (cond
+    ((and (consp form) (symbolp (car form))
+          (let ((origin (%reader-symbol-origin reader-result (car form))))
+            (and (getf origin :reader-prefix-p)
+                 (equal (getf origin :package-qualifier) "NSHELL.USER")
+                 (eq (getf origin :reader-prefix-kind) :unquote))))
+     form)
     ((and (consp form)
           (symbolp (car form))
           (getf (%reader-symbol-origin reader-result (car form))
@@ -291,7 +297,7 @@ macro, as the symbol INTERN would create does not."
 
 (defparameter +new-value-form-names+
   '("capture" "capture-lines" "capture-json" "status" "run" "glob" "files"
-    "str" "out" "view" "clip" "?-"))
+    "str" "with-env" "out" "view" "clip" "?-"))
 
 (defun %evaluator-aware-head-p (name escaped-p)
   (and (not escaped-p)
@@ -355,7 +361,7 @@ macro, as the symbol INTERN would create does not."
             "dotimes" "loop" "lambda" "function" "quote" "setf" "incf" "decf"
             "push" "handler-case" "handler-bind" "unwind-protect" "ignore-errors"
             "defun" "defmacro" "defcmd" "define-shell-function" "defvar" "defparameter"
-            "->" "where" "select" "sort-by" "take" "count" "first" "with-env")
+            "->" "where" "select" "sort-by" "take" "count" "first")
           +new-value-form-names+))
 
 (defun classify-sexp-head-v09 (context head-source)
@@ -1799,6 +1805,43 @@ name: an unknown name resolves to an uninterned symbol instead."
             context form reader-result (%source-form-span form reader-result))
    reader-result lexical-environment position))
 
+(defun %eval-background-form (context form reader-result lexical-environment)
+  (%check-special-form-arity '& form 1 1)
+  (let ((command (second form)))
+    (unless (or (%reader-pipeline-form-p command reader-result)
+                (eq (%form-classification context command reader-result) :command-island))
+      (error 'background-form-not-implemented)))
+  (let* ((command (second form))
+         (ast (%command-form->ast context command reader-result))
+         (*command-stage-reader-result* reader-result)
+         (*command-stage-lexical-environment* lexical-environment)
+         (*command-stage-call-position* :stream))
+    (multiple-value-bind (output status result job-id)
+        (%reader-spawn-background-node-in-context
+         context ast (lambda (stage-context node)
+                       (evaluate-command-stage-in-context stage-context node)))
+      (declare (ignore result))
+      (setf *current-evaluation-status* status)
+      (when output (write-string output *error-output*))
+      job-id)))
+
+(defun %eval-shell-variable (context form reader-result lexical-environment)
+  (let* ((operand (second form))
+         (name (nth-value 0 (%reader-symbol-origin-info reader-result operand)))
+         (symbol (%find-user-symbol (string-upcase name))))
+    (multiple-value-bind (value found-p) (%lexical-value lexical-environment symbol)
+      (if found-p
+          value
+          (cond
+            ((string= name "status") *current-evaluation-status*)
+            (t
+             (let* ((env (shell-context-environment context))
+                    (values (if (and (string= name "argv")
+                                     (not (nshell.domain.environment:env-defined-p env name)))
+                                nshell.domain.expansion:*positional-args*
+                                (nshell.domain.environment:env-get-values env name))))
+               (if (and values (null (cdr values))) (car values) values))))))))
+
 (defun %eval-symbol (context form reader-result lexical-environment)
   (let ((symbol (%resolve-reader-symbol reader-result form)))
     (multiple-value-bind (value found-p)
@@ -1915,6 +1958,13 @@ reports what evaluation would do."
     ((symbolp form) :symbol)
     ((atom form) :atom)
     ((not (%proper-list-p form)) :improper)
+    ((and (symbolp (second form))
+          (let ((origin (%reader-symbol-origin reader-result raw-operator)))
+            (and (getf origin :reader-prefix-p)
+                 (equal (getf origin :package-qualifier) "NSHELL.USER")
+                 (eq (getf origin :reader-prefix-kind) :unquote))))
+     :shell-variable)
+    ((equal (%form-head-source form reader-result) "&") :background)
     ((eq operator 'cl:quote) :quote)
     ((eq operator 'cl:function) :function)
     ((member operator
@@ -2013,10 +2063,38 @@ reports what evaluation would do."
                                      (string-downcase name) name) out)))
                 (t (write-string (argv-scalar-string value) out))))))))
 
-(defun %eval-new-value-form (context form reader-result lexical-environment operator head)
+(defun %eval-with-env-form (context form reader-result lexical-environment position operator)
+  (%check-special-form-arity operator form 2 2)
+  (let ((bindings (second form)))
+    (unless (and (%proper-list-p bindings)
+                 (every (lambda (binding)
+                          (and (%proper-list-p binding) (= (length binding) 2)
+                               (symbolp (first binding))))
+                        bindings))
+      (%special-form-syntax-error operator))
+    (dolist (binding bindings)
+      (let ((name (or (nth-value 0 (%reader-symbol-origin-info reader-result (first binding)))
+                      (symbol-name (first binding)))))
+        (when (member name '("status" "pipestatus" "argv") :test #'string=)
+          (error "Variable ~A is read-only." name))))
+    (%call-with-prefix-assignments
+     context
+     (mapcar (lambda (binding)
+               (cons (or (nth-value 0 (%reader-symbol-origin-info reader-result (first binding)))
+                         (symbol-name (first binding)))
+                     (let ((value (%eval-form context (second binding) reader-result
+                                              lexical-environment :value)))
+                       (check-type value string)
+                       value)))
+             bindings)
+     (lambda () (%eval-form context (third form) reader-result lexical-environment position)))))
+
+(defun %eval-new-value-form (context form reader-result lexical-environment operator head position)
   (cond
     ((member head '("capture" "capture-lines" "capture-json" "status" "run") :test #'string=)
      (%eval-capture-form context form reader-result lexical-environment operator head))
+    ((string= head "with-env")
+     (%eval-with-env-form context form reader-result lexical-environment position operator))
     ((string= head "glob")
      (%eval-glob-form context form reader-result lexical-environment operator))
     ((string= head "files")
@@ -2052,6 +2130,10 @@ reports what evaluation would do."
       (:atom form)
       (:improper
        (error "Cannot evaluate an improper form: ~S" form))
+      (:background
+       (%eval-background-form context form reader-result lexical-environment))
+      (:shell-variable
+       (%eval-shell-variable context form reader-result lexical-environment))
       (:quote
        (%check-special-form-arity 'cl:quote form 1 1)
        (%materialize-reader-form (second form) reader-result))
@@ -2100,7 +2182,7 @@ reports what evaluation would do."
                          (or (%form-head-source form reader-result) "")))))
          (if (member head +new-value-form-names+ :test #'string=)
              (%eval-new-value-form context form reader-result lexical-environment
-                                   operator head)
+                                   operator head position)
              (%eval-host-form context form reader-result lexical-environment
                               position)))))))
 

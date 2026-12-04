@@ -49,6 +49,15 @@ Return the exit status, the error output, and the crash log count."
                 (length (%crash-log-files state-home)))))))
 
 (describe "crash-cause-regressions"
+  (it "rejects background builtins and Lisp without a crash log"
+    (dolist (source '("(& (echo hi))" "echo hi &" "(& (+ 1 2))"))
+      (multiple-value-bind (status error-output crash-logs) (%crash-cause-run-batch source)
+        (expect 1 :to-equal status)
+        (expect 0 :to-equal crash-logs)
+        (expect (search "builtin と Lisp 形式の背景実行は未対応。外部コマンドは (^cmd) で書く"
+                        error-output)
+                :to-be-truthy))))
+
   (it "scanner-rejected-script-form-is-e-parse-without-a-crash-log"
     (multiple-value-bind (status output error-output crash-logs)
         (%crash-cause-run-script (format nil "(echo hi) | tr a-z A-Z~%"))

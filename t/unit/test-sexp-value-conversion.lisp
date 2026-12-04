@@ -1,22 +1,24 @@
 (in-package #:nshell/test)
 
 (describe "sexp-value-conversion"
-  (it "converts command argument scalars and rejects nil or conses"
+  (it "converts command argument scalars and rejects conses"
     (expect "Ada" :to-equal
             (nshell.application:argv-scalar-string "Ada"))
     (expect "Z" :to-equal
             (nshell.application:argv-scalar-string #\Z))
     (expect "42" :to-equal
             (nshell.application:argv-scalar-string 42))
-    (expect "FOO" :to-equal
+    (expect "foo" :to-equal
             (nshell.application:argv-scalar-string :foo))
-    (expect (lambda () (nshell.application:argv-scalar-string nil))
-            :to-throw 'nshell.application:command-argument-type-error)
+    (expect "MixedCase" :to-equal
+            (nshell.application:argv-scalar-string :|MixedCase|))
+    (expect nil :to-equal (nshell.application:argv-scalar-string nil))
+    (expect "true" :to-equal (nshell.application:argv-scalar-string t))
     (expect (lambda () (nshell.application:argv-scalar-string '(1 2)))
             :to-throw 'nshell.application:command-argument-type-error)
     (let ((caught nil))
       (handler-case
-          (nshell.application:argv-scalar-string nil :source-span '(2 5))
+          (nshell.application:argv-scalar-string '(1 2) :source-span '(2 5))
         (nshell.application:command-argument-type-error (condition)
           (setf caught condition)))
       (expect caught :to-be-truthy)

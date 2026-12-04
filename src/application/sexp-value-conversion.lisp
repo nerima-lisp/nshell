@@ -2,10 +2,16 @@
 
 (defun argv-scalar-string (value &key source-span)
   (cond
+    ((null value) nil)
+    ((eq value t) "true")
     ((stringp value) value)
     ((characterp value) (string value))
     ((numberp value) (princ-to-string value))
-    ((and (symbolp value) (not (null value))) (symbol-name value))
+    ((symbolp value)
+     (let ((name (symbol-name value)))
+       (if (string= name (string-upcase name))
+           (string-downcase name)
+           name)))
     (t
      (error 'command-argument-type-error
             :value value

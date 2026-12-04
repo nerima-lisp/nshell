@@ -2143,13 +2143,9 @@ reports what evaluation would do."
     (with-output-to-string (out)
       (dolist (argument arguments)
         (let ((value (nshell.domain.parsing:evaluated-command-arg-value argument)))
-          (cond ((null value))
-                ((eq value t) (write-string "true" out))
-                ((symbolp value)
-                 (let ((name (symbol-name value)))
-                   (write-string (if (string= name (string-upcase name))
-                                     (string-downcase name) name) out)))
-                (t (write-string (argv-scalar-string value) out))))))))
+          (let ((text (argv-scalar-string value)))
+            (when text
+              (write-string text out))))))))
 
 (defun %eval-with-env-form (context form reader-result lexical-environment position operator)
   (%check-special-form-arity operator form 2 2)

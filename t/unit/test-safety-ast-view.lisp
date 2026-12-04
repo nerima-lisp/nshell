@@ -916,7 +916,7 @@ the gate, and the executor see them."
                      (expect t :to-be (gated-p "command -v ls $T"))
                      (multiple-value-bind (status stopped-p)
                          (%safety-view-run-ai-line context "command -v ls $T" :auto :safe)
-                       (expect (list 1 nil) :to-equal (list status stopped-p))))
+                       (expect (list 0 nil) :to-equal (list status stopped-p))))
                 (setf (nshell.application:shell-context-environment context) original)))
             (check-property (:trials 50)
                 ((word (gen-shell-variable-name)))

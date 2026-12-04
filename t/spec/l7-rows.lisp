@@ -103,7 +103,7 @@
  :input-basis ("language/L7-diff-and-migration.md:15")
  :v08 (:expect (:exit 0 :stdout ("true kw str 1.5 a") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners nil
        :basis ("language/L7-diff-and-migration.md:15" "language/L3-command-forms.md:17" "language/L3-command-forms.md:27"
                "language/L3-command-forms.md:29" "language/L3-command-forms.md:30" "language/L3-command-forms.md:31"
                "language/L3-command-forms.md:32" "language/L3-command-forms.md:33" "language/L1-lexical.md:47"
@@ -1034,7 +1034,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 0 :stdout ("true") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners nil
        :basis ("language/L3-command-forms.md:32" "language/L7-diff-and-migration.md:15"
                "execution-plan.md:481" "language/L1-lexical.md:36" "language/L2-resolution.md:16"
                "language/L6-execution-and-errors.md:9" "tasks/P2-language-and-cuts.md:27"
@@ -1064,7 +1064,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 0 :stdout ("true") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners nil
        :basis ("inventory/I2-language.md:38" "language/L3-command-forms.md:32"
                "language/L7-diff-and-migration.md:15" "execution-plan.md:481"
                "language/L6-execution-and-errors.md:9" "tasks/P2-language-and-cuts.md:27"

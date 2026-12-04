@@ -56,7 +56,7 @@ EXPAND-P is source eligibility; GLOB-P gates globbing. L03 owns C14."
             (nshell.domain.parsing:evaluated-command-arg-expand-p argument)
           for glob-p =
             (nshell.domain.parsing:evaluated-command-arg-glob-p argument)
-          append
+          when value append
           (if expand-p
               (loop for braced in
                     (nshell.domain.expansion:expand-braces value)

@@ -69,6 +69,20 @@ JSON OBJECT; NIL when a member is missing."
     (let* ((envelope (json-command "(defun p2-warning-conflict (x) x) (alias p2-warning-conflict echo)"))
            (warnings (gethash "warnings" envelope)))
       (expect (find "W_NAME_CONFLICT" warnings :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy))))
+
+(describe "machine command boolean arguments"
+  (it "converts true and omits nil arguments"
+    (let ((envelope (json-command "(echo ,t ,nil x)")))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "true x~%") :to-equal (json-at envelope "stdout" "text"))))
+  (it "omits a false optional flag and keeps a true one"
+    (dolist (case '(("(let ((v nil)) (echo ,(when v \"-v\") x))" "x")
+                    ("(let ((v t)) (echo ,(when v \"-v\") x))" "-v x")))
+      (let ((envelope (json-command (first case))))
+        (expect 0 :to-equal (gethash "status" envelope))
+        (expect (format nil "~a~%" (second case)) :to-equal
+                (json-at envelope "stdout" "text"))))))
+
 (describe "machine L2 value warning"
   (it "keeps CL find and warns in value position"
     (let ((envelope (json-command "(echo ,(find 2 (list 1 2 3)))")))

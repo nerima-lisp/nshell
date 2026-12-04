@@ -17,7 +17,7 @@
              (format nil "(defun ~a (x) x)~a(let ((< 3)) (~a <))~%" name separator name))
           (expect 0 :to-equal status)
           (expect (format nil "3~%") :to-equal output)
-          (expect "" :to-equal errors)
+          (expect (search "W_DEFUN_WORD_ARGS" errors) :to-be-truthy)
           (expect 0 :to-equal logs)))))
   (it "source reports a later syntax error without running earlier commands"
     (host-kit:with-temporary-directory (root)

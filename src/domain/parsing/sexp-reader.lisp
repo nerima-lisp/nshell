@@ -1082,8 +1082,8 @@ unchanged when it cannot be mapped."
        (make-command-arg form :double nil nil span nil nil))
       ((and (symbolp form) (keywordp form))
        (make-command-arg
-        (subseq (nth-value 0 (%sexp-reader-decode-symbol-token raw)) 1)
-        nil nil nil span nil nil))
+        (nth-value 0 (%sexp-reader-decode-symbol-token raw))
+        nil nil nil span nil nil t))
       (opaque-dispatch-p
        (make-command-arg raw nil nil nil span nil nil))
       (opaque-dot-p

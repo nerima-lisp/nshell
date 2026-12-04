@@ -195,7 +195,7 @@ NAME resolved to a builtin or an executable, NIL when it was not found."
 
 (defun %value-history (context args)
   (let ((limit (and (= (length args) 2)
-                    (string-equal (first args) "limit")
+                    (member (first args) '("limit" ":limit") :test #'string-equal)
                     (handler-case (parse-integer (second args) :junk-allowed nil)
                       (parse-error () nil)))))
     (when (and args (not (and limit (not (minusp limit)))))

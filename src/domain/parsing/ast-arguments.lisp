@@ -7,12 +7,13 @@
      (fragments nil :type list :copy %copy-command-fragments)
      (source-span nil :type (or null list) :copy %validated-source-span)
      (glob-p nil :type boolean)
-     (expand-p nil :type boolean))
+     (expand-p nil :type boolean)
+     (keyword-p nil :type boolean))
   :keyword-constructor t)
 
 (defun make-command-arg
     (value &optional quote-style here-doc-literal-p fragments source-span
-             (glob-p nil glob-p-supplied-p) expand-p)
+             (glob-p nil glob-p-supplied-p) expand-p keyword-p)
   (%make-command-arg
    :value (%ensure-ast-string value "COMMAND-ARG value")
    :quote-style (%validated-command-quote-style value quote-style)
@@ -22,7 +23,8 @@
                    (list (make-command-fragment value quote-style))))
    :source-span (%validated-source-span source-span)
    :glob-p (and (if glob-p-supplied-p glob-p (null quote-style)) t)
-   :expand-p (and expand-p t)))
+   :expand-p (and expand-p t)
+   :keyword-p (and keyword-p t)))
 
 (defun %command-arg (arg)
   (etypecase arg

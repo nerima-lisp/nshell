@@ -52,6 +52,11 @@ initialize announces it.")
                 end)))
          (fix
           (cond
+            ((and (string= code "W_STATUS_AS_VALUE") source start end rewrite)
+             (concatenate 'string (subseq source 0 start) rewrite (subseq source end)))
+            ((and (string= code "W_NO_MATCH") source start end rewrite)
+             (concatenate 'string (subseq source 0 start) rewrite (subseq source end)))
+            ((string= code "W_DEFUN_WORD_ARGS") rewrite)
             (find-position
              (concatenate 'string
                           (subseq source 0 find-position)
@@ -64,6 +69,10 @@ initialize announces it.")
                           (subseq source head-position)))))
          (message
           (cond
+            ((string= code "W_STATUS_AS_VALUE")
+             (format nil "command status used as a value; use ~a" rewrite))
+            ((member code '("W_KEYWORD_ARGUMENT" "W_LIST_SPLICE" "W_NO_MATCH" "W_DEFUN_WORD_ARGS") :test #'string=)
+             (format nil "behavior will change~@[; use ~a~]" rewrite))
             ((string= code "W_NAME_CONFLICT")
              "conflicting user definitions; the later definition wins")
             ((string= code "W_REDEFINITION") "a reserved name is redefined")

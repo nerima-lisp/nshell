@@ -96,7 +96,7 @@ continuation line. A pure string-to-AST function with no filesystem access.")
            #:ast-node->command-line #:ast-node-span
            #:%balanced-substitution-end #:+control-flow-keywords+
            #:command-arg #:command-arg-p #:make-command-arg
-           #:command-arg-value #:command-arg-quote-style #:command-arg-fragments
+           #:command-arg-value #:command-arg-quote-style #:command-arg-fragments #:command-arg-keyword-p
            #:command-arg-source-span
            #:command-value-form #:command-value-form-p
            #:make-command-value-form #:command-value-form-kind

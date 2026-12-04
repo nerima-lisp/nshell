@@ -96,6 +96,44 @@ JSON OBJECT; NIL when a member is missing."
       (expect "W_VALUE_POSITION" :to-equal (gethash "code" warning))
       (expect (search "cl:find" (gethash "input" (aref (gethash "fixes" warning) 0))) :to-be-truthy))))
 
+(describe "status comparison migration warning"
+  (it "preserves the result and suggests an explicit status form"
+    (let* ((envelope (json-command "(echo ,(= (false) 1))"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "true~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_STATUS_AS_VALUE" :to-equal (gethash "code" warning))
+      (expect (search "(status (false))" (gethash "input" (aref (gethash "fixes" warning) 0)))
+              :to-be-truthy))))
+
+(describe "command argument migration warnings"
+  (it "warns for a keyword but preserves value-form conversion"
+    (let* ((envelope (json-command "(echo :foo ,:foo)"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil ":foo foo~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_KEYWORD_ARGUMENT" :to-equal (gethash "code" warning))))
+  (it "warns while retaining list argument expansion"
+    (let* ((envelope (json-command "(set xs a b c) (^printf \"[%s]\" $xs)"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect "[a b c]" :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_LIST_SPLICE" :to-equal (gethash "code" warning))))
+  (it "warns for an unmatched glob and quotes its rewrite"
+    (let* ((envelope (json-command "(echo *.nshell-no-match-test)"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "*.nshell-no-match-test~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_NO_MATCH" :to-equal (gethash "code" warning))
+      (expect (search "\"*.nshell-no-match-test\"" (json-at warning "fixes" 0 "input")) :to-be-truthy)))
+  (it "warns when a word is passed to a defun"
+    (let* ((envelope (json-command "(defun p25-g (a) (echo got=$a)) (p25-g sym)"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "got=~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_DEFUN_WORD_ARGS" :to-equal (gethash "code" warning))
+      (expect (search "defcmd" (json-at warning "fixes" 0 "input")) :to-be-truthy))))
+
 (defun json-effects (envelope)
   "Return the effects of decoded ENVELOPE as (KIND PATH) lists."
   (map 'list (lambda (effect) (list (gethash "kind" effect) (gethash "path" effect)))

@@ -155,8 +155,8 @@ stubbed so no substitution runs."
     (let ((context (make-test-shell-context)))
       (with-temporary-function
           ('nshell.application::%expand-source-arg-in-context
-           (lambda (context arg &optional environment)
-             (declare (ignore context environment))
+           (lambda (context arg &optional environment no-match)
+             (declare (ignore context environment no-match))
              (list (nshell.domain.parsing:arg-value arg))))
         (flet ((agrees-p (path node)
                  (equal (%safety-view-classifier path node)
@@ -280,8 +280,8 @@ when the executor dispatches no stage for it."
           (compared 0))
       (with-temporary-function
           ('nshell.application::%expand-source-arg-in-context
-           (lambda (context arg &optional environment)
-             (declare (ignore context environment))
+           (lambda (context arg &optional environment no-match)
+             (declare (ignore context environment no-match))
              (list (nshell.domain.parsing:arg-value arg))))
         (flet ((agrees-p (pair)
                  (and pair (equal (first pair) (second pair)))))

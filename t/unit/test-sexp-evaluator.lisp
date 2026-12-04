@@ -761,6 +761,19 @@
            (expect (search "W_RESOLUTION_ORDER" first) :to-be-truthy)
            (expect (search "^last" first) :to-be-truthy)
            (expect "" :to-equal second)))))))
+
+(describe "keyword migration warning session"
+  (it "warns once for the same input in one session"
+    (let ((context (make-test-shell-context)))
+      (flet ((run ()
+               (with-output-to-string (*error-output*)
+                 (let ((*standard-output* (make-string-output-stream)))
+                   (nshell.application:evaluate-reader-result-in-context
+                    context (first (nshell.domain.parsing:read-submission "(echo :foo)" :reader-context :sexp)))))))
+        (let ((first (run)) (second (run)))
+          (expect (search "W_KEYWORD_ARGUMENT" first) :to-be-truthy)
+          (expect "" :to-equal second))))))
+
 (describe "sexp-evaluator-special-forms"
   (it "applies-value-and-body-position-rules"
     (let ((context (make-test-shell-context)))

@@ -91,7 +91,7 @@
  :input-basis ("language/L7-diff-and-migration.md:14" "language/L7-diff-and-migration.md:44" "execution-plan.md:75")
  :v08 (:expect (:exit 0 :stdout (":foo") :stdout-final-newline t)
        :warning (:code "W_KEYWORD_ARGUMENT" :rewrite nil)
-       :owners ("S4" "S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:14" "language/L7-diff-and-migration.md:51" "language/L3-command-forms.md:13"
                "language/L1-lexical.md:50" "proposal/02-machine-interface.md:140" "execution-plan.md:62"
                "execution-plan.md:481" "execution-plan.md:337" "execution-plan.md:341"
@@ -127,7 +127,7 @@
  :input-basis ("language/L7-diff-and-migration.md:17" "language/L7-diff-and-migration.md:54" "language/L7-diff-and-migration.md:44")
  :v08 (:expect (:exit 0 :stdout ("[a b c]") :stdout-final-newline nil)
        :warning (:code "W_LIST_SPLICE" :rewrite nil)
-       :owners ("S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:17" "language/L7-diff-and-migration.md:42"
                "language/L7-diff-and-migration.md:54" "proposal/02-machine-interface.md:143"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:482" "execution-plan.md:341"))
@@ -344,7 +344,7 @@
                "ruling 4")
  :v08 (:expect (:exit 0 :stdout ("got=") :stdout-final-newline t)
        :warning (:code "W_DEFUN_WORD_ARGS" :rewrite "defcmd")
-       :owners ("S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:30"
                "language/L7-diff-and-migration.md:42"
                "language/L7-diff-and-migration.md:56"
@@ -438,7 +438,7 @@ end
  :input-basis ("language/L7-diff-and-migration.md:36" "language/L7-diff-and-migration.md:57" "execution-plan.md:75")
  :v08 (:expect (:exit 0 :stdout ("*.nomatch") :stdout-final-newline t)
        :warning (:code "W_NO_MATCH" :rewrite "\"*.nomatch\"")
-       :owners ("S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:36" "language/L7-diff-and-migration.md:42" "language/L7-diff-and-migration.md:57"
                "language/L3-command-forms.md:44" "proposal/02-machine-interface.md:146" "execution-plan.md:65"
                "execution-plan.md:482" "execution-plan.md:341" "inventory/I4-builtins.md:51"
@@ -842,7 +842,7 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("true") :stdout-final-newline t)
        :warning (:code "W_STATUS_AS_VALUE" :rewrite "(status (false))")
-       :owners ("S4" "S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:55"
                "language/L3-command-forms.md:32"
                "language/L7-diff-and-migration.md:15"
@@ -1020,7 +1020,7 @@ EOF
        :reason :behaviour-undefined
        :conflict "language/L7-diff-and-migration.md:30, language/L7-diff-and-migration.md:56 and proposal/02-machine-interface.md:145 (v0.8 keeps the old evaluation of x y z and warns W_DEFUN_WORD_ARGS) vs language/L3-command-forms.md:18, language/L3-command-forms.md:33 and language/L7-diff-and-migration.md:15 (v0.8 drops nil elements of ,@): line 1 is \"\" or \"  \"; line 2 \"p q\" per language/L4-values-and-positions.md:59"
        :warning (:code "W_DEFUN_WORD_ARGS" :rewrite "defcmd")
-       :owners ("S4" "S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:30"
                "language/L7-diff-and-migration.md:56"
                "proposal/02-machine-interface.md:145"
@@ -1126,7 +1126,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 0 :stdout ("?" "ab") :stdout-final-newline t)
        :warning (:code "W_NO_MATCH" :rewrite "\"?\"")   ; rewrite inferred: L6:53 "引用する" applied to `?`
-       :owners ("S6")
+       :owners ()
        :basis ("language/L1-lexical.md:35" "language/L3-command-forms.md:40" "language/L3-command-forms.md:42"
                "language/L3-command-forms.md:44" "language/L7-diff-and-migration.md:42"
                "language/L7-diff-and-migration.md:57" "language/L6-execution-and-errors.md:53"

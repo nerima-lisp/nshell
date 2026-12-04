@@ -419,7 +419,12 @@ macro, as the symbol INTERN would create does not."
         (setf (gethash key (cdr state)) t)
         (when *migration-warning-handler*
           (funcall *migration-warning-handler* code source span rewrite path))
-        (format *error-output* "~&~a: name resolution will change; use ~a~%" code rewrite)))))
+        (cond
+          ((string= code "W_STATUS_AS_VALUE")
+           (format *error-output* "~&~a: command status used as a value; use ~a~%" code rewrite))
+          ((member code '("W_KEYWORD_ARGUMENT" "W_LIST_SPLICE" "W_NO_MATCH" "W_DEFUN_WORD_ARGS") :test #'string=)
+           (format *error-output* "~&~a: behavior will change~@[; use ~a~]~%" code rewrite))
+          (t (format *error-output* "~&~a: name resolution will change; use ~a~%" code rewrite)))))))
 
 (defun %user-definition-history (context name &optional escaped-p)
   (let ((state (shell-context-migration-warning-state context)))
@@ -837,6 +842,13 @@ name: an unknown name resolves to an uninterned symbol instead."
                           field span nil nil))
                        fields)))
       (%reject-opaque-dispatch-markers (or (source-form-at-span) form) reader-result)
+      (let* ((source-form (source-form-at-span))
+             (origin (and (consp source-form) (%reader-symbol-origin reader-result (first source-form))))
+             (name (and (symbolp form) (nth-value 0 (%reader-symbol-origin-info reader-result form)))))
+        (when (and name (equal (getf origin :package-qualifier) "NSHELL.USER")
+                   (eq (getf origin :reader-prefix-kind) :unquote)
+                   (cdr (nshell.domain.environment:env-get-values (shell-context-environment context) name)))
+          (%warn-resolution-change context reader-result span "W_LIST_SPLICE" nil)))
       (when (and +use-v08-resolution+ (eq (nshell.domain.parsing:command-value-form-kind value-form) :value))
         (let* ((source (nshell.domain.parsing:reader-result-source reader-result))
                (operand-span (and source (nshell.domain.parsing:command-value-form-operand-span source value-form)))
@@ -919,10 +931,27 @@ name: an unknown name resolves to an uninterned symbol instead."
                                nil)))))
                   (%sexp-lexical-environment-table frame))))))
     (if (nshell.domain.parsing:command-arg-p argument)
-        (loop for value in
+        (progn
+          (when (nshell.domain.parsing:command-arg-keyword-p argument)
+            (%warn-resolution-change context reader-result
+                                     (nshell.domain.parsing:command-arg-source-span argument)
+                                     "W_KEYWORD_ARGUMENT" nil))
+          (when (and (nshell.domain.parsing:command-arg-expand-p argument)
+                     (some (lambda (name)
+                             (cdr (nshell.domain.environment:env-get-values (expansion-environment) name)))
+                           (nshell.domain.expansion:variable-reference-names
+                            (nshell.domain.parsing:command-arg-value argument))))
+            (%warn-resolution-change context reader-result
+                                     (nshell.domain.parsing:command-arg-source-span argument)
+                                     "W_LIST_SPLICE" nil))
+          (loop for value in
                 (if (nshell.domain.parsing:command-arg-expand-p argument)
                     (%expand-source-arg-in-context
-                     context argument (expansion-environment))
+                     context argument (expansion-environment)
+                     (lambda ()
+                       (%warn-resolution-change
+                        context reader-result (nshell.domain.parsing:command-arg-source-span argument)
+                        "W_NO_MATCH" (prin1-to-string (nshell.domain.parsing:command-arg-value argument)))))
                     (list
                      (nshell.domain.parsing:command-arg-value argument)))
               collect
@@ -930,7 +959,7 @@ name: an unknown name resolves to an uninterned symbol instead."
                  value
                  (nshell.domain.parsing:command-arg-source-span argument)
                  (nshell.domain.parsing:command-arg-glob-p argument)
-                 (nshell.domain.parsing:command-arg-expand-p argument)))
+                 (nshell.domain.parsing:command-arg-expand-p argument))))
         (%evaluate-command-value-form
          context argument reader-result lexical-environment))))
 
@@ -1964,6 +1993,16 @@ name: an unknown name resolves to an uninterned symbol instead."
                 source-form
                 (%materialize-reader-form source-form reader-result)
                 reader-result)))
+    (when (and (symbolp operator)
+               (eq (first (%user-definition-history
+                           context (symbol-name operator)
+                           (getf (%reader-symbol-origin reader-result (first source-form)) :escaped-p)))
+                   :function))
+      (dolist (argument (rest source-form))
+        (when (and (symbolp argument) (not (keywordp argument))
+                   (%reader-symbol-origin reader-result argument))
+          (%warn-resolution-change context reader-result (%source-form-span source-form reader-result)
+                                   "W_DEFUN_WORD_ARGS" "defcmd"))))
     (setf (first form) operator)
     (cond
       ((and (symbolp operator) (special-operator-p operator))
@@ -2018,6 +2057,15 @@ name: an unknown name resolves to an uninterned symbol instead."
                            :value)))
          (arguments
            (mapcar (lambda (argument)
+                     (when (and (eq operator 'cl:=)
+                                (consp argument)
+                                (eq (%form-classification context argument reader-result) :command-island))
+                       (let* ((span (%source-form-span argument reader-result))
+                              (source (nshell.domain.parsing:reader-result-source reader-result)))
+                         (when (and span source)
+                           (%warn-resolution-change context reader-result span "W_STATUS_AS_VALUE"
+                                                    (format nil "(status ~a)"
+                                                            (subseq source (first span) (second span)))))))
                      (%eval-form context argument reader-result
                                  lexical-environment
                                  (if (eq operator 'cl:=)

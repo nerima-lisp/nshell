@@ -39,7 +39,10 @@ Returns its trailing-newline-trimmed output, or NIL on error or timeout."
                                  (result ast command-string)
                                (:complete
                                 (multiple-value-bind (output exit-code)
-                                    (execute-ast-in-context context ast)
+                                    (if (nshell.domain.parsing:pipeline-node-p ast)
+                                        (execute-reader-ast-in-context
+                                         context ast #'evaluate-command-stage-in-context)
+                                        (execute-ast-in-context context ast))
                                   (declare (ignore exit-code))
                                   (%trim-command-substitution-output
                                    (if (and (stringp output) (plusp (length output)))

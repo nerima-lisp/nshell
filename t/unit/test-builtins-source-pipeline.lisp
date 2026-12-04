@@ -6,6 +6,19 @@
                   extra-executable-paths)))
 
 (describe "builtin-tests"
+  (it "defun-pipeline-keeps-external-command-output"
+    (with-builtins-source-ok
+        (output code context
+                (list "(defun f () (sh -c \"echo x\"))"
+                      "f | cat"))
+      (format nil "x~%")))
+
+  (it "command-substitution-pipeline-resolves-defun"
+    (with-builtins-source (output code context '("(defun f () (echo a))"))
+      (expect 0 :to-equal code)
+      (expect "a" :to-equal
+              (nshell.application::%execute-command-substitution-output context "f | cat"))))
+
   (it "source-pipeline-feeds-builtin-output-to-read"
     "source executes builtin pipeline stages in the current shell context."
     (with-builtins-source (output code context

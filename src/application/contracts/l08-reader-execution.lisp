@@ -789,7 +789,8 @@
                     #'<
                     :key #'nshell.domain.parsing:ast-redirect-entry-source-order)
                  collect (terminal-redirect stage redirect))))
-    (when (and (or *foreground-terminal-runner*
+    (when (and (not *pipeline-stage-io*)
+               (or *foreground-terminal-runner*
                     (eq :os-pipes (shell-context-execution-strategy context)))
                (null plans)
                evaluated-stages

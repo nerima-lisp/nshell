@@ -332,26 +332,21 @@ EXPECTED-STDOUT and an empty stderr."
        (expect (%json-golden-stdout-text envelope)
                :to-equal (format nil "late~%after~%")))))
 
-  ;; P2-6 removed the fish function block, so f is a defun, and two known
-  ;; defun defects (both in v0.7.0 too, recorded in
-  ;; docs/design/tasks/P2-language-and-cuts.md P2-3) narrow these tests;
-  ;; restore the dropped parts when they are fixed:
-  ;; - BUG-6: a defun used as a pipeline stage loses the output of an external
-  ;;   command in its body (eval '(defun f () (sh -c "echo x"))'; f | cat
-  ;;   prints nothing), so this test no longer runs sh -c 'echo x' before exec
-  ;;   and no longer expects X;
-  ;; - BUG-7: a defun is not found inside a command substitution's pipeline
-  ;;   ($(f | cat) reports f: command not found), so the test "keeps a function
-  ;;   stage's output from before its exec in a command substitution", which
-  ;;   ran echo $(f | cat), was removed.
   (it "keeps a function stage's output from before its exec in order"
     (%json-golden-expect-exec-output
      (format nil "eval '(defun f () (echo a) ~
+                  (sh -c \"echo x\") ~
                   (exec sh -c \"echo $$ > p1; echo b\"))'; ~
                   f | tr a-z A-Z; echo after")
-     '("p1") 0 (format nil "A~%B~%after~%"))))
+     '("p1") 0 (format nil "A~%X~%B~%after~%"))))
 
 (describe "machine json real entry exec in substitutions"
+  (it "keeps a function stage's output from before its exec in a command substitution"
+    (%json-golden-expect-exec-output
+     (format nil "eval '(defun f () (echo a) (exec sh -c \"echo $$ > p1; echo b\"))'; ~
+                  echo $(f | cat); echo after")
+     '("p1") 0 (format nil "a b~%after~%")))
+
   (it "waits for every process substitution when some of them exec"
     (%json-golden-check-exec-run
      (format nil "true <(exec sh -c 'echo $$ > p1; exit 7') ~

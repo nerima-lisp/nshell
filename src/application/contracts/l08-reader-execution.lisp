@@ -435,9 +435,7 @@
                evaluated-stage)
               :argv-strings argv-strings)
            (when (and output
-                     (not (member *command-evaluation-position*
-                                  (quote (:test :status-value))
-                                  :test (function eq))))
+                     (not (eq *command-evaluation-position* :status-value)))
              (write-string output *standard-output*))
            (values status nil)))
         (:shell-function

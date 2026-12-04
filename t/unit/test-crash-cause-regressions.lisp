@@ -69,14 +69,14 @@ Return the exit status, the error output, and the crash log count."
       (expect (search "crash log" error-output) :to-be-null)))
 
   (it "a-function-form-in-a-value-is-lisp-without-a-crash-log"
-    ;; Probe sort-in-value: with the function builtin gone (P2-6), (function <)
-    ;; is the CL special form, so the sorted list reaches ECHO as an argument.
+    ;; Probe sort-in-value: SORT is a command in the collision table.
+    ;; The command is rejected before it runs in the value position.
     (multiple-value-bind (status output error-output crash-logs)
         (%crash-cause-run-script "(echo ,(sort (list 3 1 2) (function <)))
 ")
       (expect 0 :to-equal crash-logs)
       (expect 1 :to-equal status)
-      (expect (search "Command argument (1 2 3) is not a string" output) :to-be-truthy)
+      (expect (search "E_VALUE_POSITION" error-output) :to-be-truthy)
       (expect (search "crash log" error-output) :to-be-null)))
 
   (it "a-non-scalar-command-argument-is-e-arg-type-without-a-crash-log"
@@ -97,16 +97,14 @@ Return the exit status, the error output, and the crash log count."
               :to-be-truthy)
       (expect (search "crash log" error-output) :to-be-null)))
 
-  (it "a-function-object-as-a-command-argument-is-e-arg-type-without-a-crash-log"
-    ;; Probe time-head: with no time program on PATH, (time …) is the CL macro,
-    ;; whose expansion passes a function object to a head resolved as a command.
+  (it "a-host-time-macro-runs-without-a-crash-log"
     (host-kit:with-temporary-directory (empty-bin)
       (multiple-value-bind (status output error-output crash-logs)
           (%crash-cause-run-script (format nil "(time (+ 1 2))~%")
                                    :path-directory empty-bin)
         (expect 0 :to-equal crash-logs)
-        (expect 1 :to-equal status)
-        (expect (search "#<FUNCTION" output) :to-be-truthy)
+        (expect 0 :to-equal status)
+        (expect (format nil "3~%") :to-equal output)
         (expect (search "crash log" error-output) :to-be-null))))
 
   (it "argv-scalar-string-rejects-every-non-scalar-value-with-e-arg-type"

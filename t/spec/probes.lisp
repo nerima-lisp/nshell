@@ -242,3 +242,16 @@
                             `(%check-no-crash-log ,(getf entry :probe)))))))))
 
 (register-language-probes)
+
+(it "stdout-lines-include checks complete stdout lines and exit status"
+  (let* ((expectation '(:exit 0 :stdout-lines-include ("3")))
+         (run (list :exit 0 :stdout (%stream-shape (format nil "timing~%3~%"))
+                    :stderr (%stream-shape "") :text "timing 3")))
+    (expect nil :to-equal (%mismatches expectation run))
+    (setf (getf run :stdout) (%stream-shape (format nil "30~%")))
+    (expect (%mismatches expectation run) :to-be-truthy)
+    (setf (getf run :exit) 1
+          (getf run :stdout) (%stream-shape (format nil "3~%")))
+    (expect (%mismatches expectation run) :to-be-truthy)
+    (expect (lambda () (%validate-expectation '(:exit 0 :stdout-lines-include ()) "test"))
+            :to-throw 'error)))

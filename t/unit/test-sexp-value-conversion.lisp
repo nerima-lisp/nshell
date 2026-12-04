@@ -64,7 +64,9 @@
            (nested-reader-result
              (first
               (nshell.domain.parsing:read-submission
-               "(from-lines (to-lines (concatenate (cl:quote cl:string) \"first\" (string #\\Newline) \"second\" (string #\\Newline))))"
+               (concatenate 'string
+                "(from-lines (to-lines (concatenate (cl:quote cl:string) \"first\" "
+                "(cl:string #\\Newline) \"second\" (cl:string #\\Newline))))")
                :reader-context :sexp))))
       (expect "to-json" :to-equal (symbol-name (first form)))
       (multiple-value-bind (value status)

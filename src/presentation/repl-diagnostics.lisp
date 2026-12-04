@@ -79,10 +79,9 @@
                  (pathname (namestring path))
                  (t (princ-to-string path))))
              (message (cause-text cause)))
-        (let ((code (if (and (typep condition 'nshell.application:sexp-evaluation-syntax-error)
-                             (string= (nshell.domain.error-codes:condition-error-code condition)
-                                      "E_REDIRECT_TARGET"))
-                        "E_REDIRECT_TARGET" "E_PARSE")))
+        (let ((code (if (typep condition 'nshell.application:sexp-evaluation-syntax-error)
+                        (nshell.domain.error-codes:condition-error-code condition)
+                        "E_PARSE")))
           (format nil "nshell: ~a:~d:~d: ~a [~d,~d): ~a: ~a"
                   (single-line path-text) line column
                   (if (string= code "E_PARSE") "syntax error" "error")

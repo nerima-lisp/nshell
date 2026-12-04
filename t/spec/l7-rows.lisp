@@ -181,7 +181,7 @@
  :input-basis ("language/L7-diff-and-migration.md:21")
  :v08 (:expect (:exit 0 :stdout ("and-ok") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:21"
                "language/L4-values-and-positions.md:15"
                "language/L4-values-and-positions.md:8"
@@ -196,7 +196,7 @@
  :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 8)
                 :contains ("(capture (echo inner))"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:22"
                "language/L6-execution-and-errors.md:22"
                "language/L4-values-and-positions.md:9"
@@ -213,7 +213,7 @@
  :input-basis ("language/L7-diff-and-migration.md:23")
  :v08 (:expect (:exit 0 :stdout ("nested") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:23"
                "language/L3-command-forms.md:19"
                "language/L2-resolution.md:64"
@@ -252,7 +252,7 @@
  :input-basis ("language/L7-diff-and-migration.md:26")
  :v08 (:expect (:exit 0 :stdout ("i 1" "i 2") :stdout-final-newline t)
        :warning nil
-       :owners ("S2" "S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:26"
                "language/L1-lexical.md:47"
                "language/L2-resolution.md:27"
@@ -268,7 +268,7 @@
  :input-basis ("language/L7-diff-and-migration.md:27")
  :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 8))
        :warning nil
-       :owners ("S2" "S3" "S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:27"
                "language/L1-lexical.md:38"
                "language/L2-resolution.md:15"
@@ -488,8 +488,14 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("i 1" "i 2") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L1-lexical.md:21" "language/L7-diff-and-migration.md:26")))
+(:probe "time-head"
+ :input nil
+ :v08 (:expect (:exit 0 :stdout-lines-include ("3"))
+       :warning nil
+       :owners ()
+       :basis ("language/L4-values-and-positions.md:13" "language/L2-resolution.md:27")))
 ;; ---- r4b-diag: error probes ----
 ;; ---- E_ARG_TYPE -------------------------------------------------------
 (:probe "cl-sort"
@@ -570,7 +576,7 @@ end
  :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 10)
                 :contains ("(capture (echo inner2))"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:9" "language/L6-execution-and-errors.md:19"
                "language/L6-execution-and-errors.md:20" "language/L6-execution-and-errors.md:22"
                "language/L6-execution-and-errors.md:52" "language/L6-execution-and-errors.md:65"
@@ -585,7 +591,7 @@ end
  :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 10)
                 :contains ("(capture (true))"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:9" "language/L6-execution-and-errors.md:20"
                "language/L6-execution-and-errors.md:22" "language/L6-execution-and-errors.md:52"
                "language/L6-execution-and-errors.md:65" "language/L6-execution-and-errors.md:25"
@@ -600,7 +606,7 @@ end
  :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 10)
                 :contains ("(capture (false))"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:9" "language/L6-execution-and-errors.md:20"
                "language/L6-execution-and-errors.md:22" "language/L6-execution-and-errors.md:52"
                "language/L6-execution-and-errors.md:65" "language/L6-execution-and-errors.md:25"
@@ -678,11 +684,10 @@ end
 (:probe "cmd-capture-dollar"
  :input nil
  ;; $(…) at word head: run the content as bare-line, stdout without the final newline as one
- ;; argument (L3.1). Owner S4 per P2-3 "(FORM) 置換と $(…)"; S2 may also be needed if the
- ;; S-expression reader must learn $( (inferred, no W3 line names it).
+ ;; argument (L3.1).
  :v08 (:expect (:exit 0 :stdout ("cap") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L3-command-forms.md:20" "language/L5-bare-line.md:26"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:337"
                "tasks/P2-language-and-cuts.md:27")))
@@ -769,7 +774,7 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("x$ y") :stdout-final-newline t)
        :warning nil
-       :owners ("S2" "S4")
+       :owners ()
        :basis ("language/L1-lexical.md:7" "language/L1-lexical.md:25" "language/L1-lexical.md:33"
                "language/L3-command-forms.md:19" "language/L2-resolution.md:14"
                "language/L2-resolution.md:64" "inventory/I4-builtins.md:51"
@@ -805,7 +810,7 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("yes" "right" "and-ok" "or-ok") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:15"
                "language/L4-values-and-positions.md:8"
                "language/L3-command-forms.md:77"
@@ -1039,7 +1044,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 0 :stdout ("or-ok") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:15" "language/L4-values-and-positions.md:8"
                "language/L3-command-forms.md:77" "language/L2-resolution.md:26"
                "language/L6-execution-and-errors.md:9" "tasks/P2-language-and-cuts.md:31"
@@ -1210,6 +1215,6 @@ EOF
   :basis ("proposal/08-robustness.md:40"))
  (:probe "time-head" :owners ()
   :basis ("proposal/08-robustness.md:40"))
- (:probe "loop-upper" :owners ("C")
+ (:probe "loop-upper" :owners ()
   :basis ("proposal/08-robustness.md:40")))
 ))

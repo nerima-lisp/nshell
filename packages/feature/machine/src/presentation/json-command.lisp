@@ -408,7 +408,7 @@ did."
       ((equal code "E_PARSE")
        (values code nil "the input could not be parsed"))
       ((and code (string/= code "E_COMMAND_FAILED"))
-       (let* ((span (and (string= code "E_REDIRECT_TARGET")
+       (let* ((span (and (member code '("E_REDIRECT_TARGET" "E_VALUE_POSITION") :test #'string=)
                          (typep condition 'nshell.application:sexp-evaluation-syntax-error)
                          (null (nshell.application:sexp-evaluation-syntax-error-source-path condition))
                          (nshell.application:sexp-evaluation-syntax-error-source-span condition)))

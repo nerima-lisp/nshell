@@ -534,6 +534,58 @@
     (let ((context (make-test-shell-context)))
       (dolist (name '("capture" "capture-lines" "capture-json" "status" "run" "glob" "files" "str"))
         (expect :host-form :to-equal (nshell.application:classify-sexp-head context name)))))
+  (it "resolves loop and function before command candidates"
+    (let ((context (make-test-shell-context)))
+      (%call-with-sexp-evaluator-test-boundaries
+       context
+       (lambda ()
+         (setf *sexp-evaluator-test-path-names* (list "loop" "function"))
+         (dolist (name (list "loop" "function"))
+           (expect :host-form :to-equal (nshell.application:classify-sexp-head context name)))))))
+  (it "prints command output in conditions and short circuits"
+    (let ((context (make-test-shell-context)))
+      (dolist (case (list (list "(and (echo a) (echo b))" (format nil "a~%b~%"))
+                          (list "(or (not (echo a)) (echo b))" (format nil "a~%b~%"))
+                          (list "(and (not (echo a)) (echo b))" (format nil "a~%"))
+                          (list "(if (echo a) (echo b))" (format nil "a~%b~%"))
+                          (list "(when (echo a) (echo b))" (format nil "a~%b~%"))
+                          (list "(unless (not (echo a)) (echo b))" (format nil "a~%b~%"))
+                          (list "(cond ((echo a) (echo b)))" (format nil "a~%b~%"))))
+        (let ((output (capture-standard-output
+                        (nshell.application:evaluate-reader-result-in-context
+                         context (first (nshell.domain.parsing:read-submission
+                                         (first case) :reader-context :sexp))))))
+          (expect (second case) :to-equal output)))))
+  (it "rejects commands in value positions with a capture rewrite"
+    (let ((context (make-test-shell-context)))
+      (dolist (source (list "(list (echo x))" "(let ((x (echo x))) x)" "(echo ,(echo x))"
+                            "(-> 1 (echo x))" "(loop for i from (echo x) to 2 do (echo ,i))"))
+        (let ((condition
+                (handler-case
+                    (progn (nshell.application:evaluate-reader-result-in-context
+                            context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))
+                           nil)
+                  (error (condition) condition))))
+          (expect (typep condition 'nshell.domain.error-codes:nshell-error-code-mixin) :to-be-truthy)
+          (when (typep condition 'nshell.domain.error-codes:nshell-error-code-mixin)
+            (expect "E_VALUE_POSITION" :to-equal (nshell.domain.error-codes:condition-error-code condition))
+            (expect (search "(capture (echo x))" (princ-to-string condition)) :to-be-truthy))))))
+  (it "substitutes a nested command in a command argument"
+    (let* ((context (make-test-shell-context))
+           (reader (first (nshell.domain.parsing:read-submission "(echo (echo x))" :reader-context :sexp)))
+           (output (capture-standard-output (nshell.application:evaluate-reader-result-in-context context reader))))
+      (expect (format nil "x~%") :to-equal output)))
+  (it "substitutes dollar-paren in a command argument"
+    (let* ((context (make-test-shell-context))
+           (reader (first (nshell.domain.parsing:read-submission "(echo $(echo cap))" :reader-context :sexp)))
+           (output (capture-standard-output (nshell.application:evaluate-reader-result-in-context context reader))))
+      (expect (format nil "cap~%") :to-equal output)))
+  (it "evaluates commands in loop bodies with lexical bindings"
+    (let* ((context (make-test-shell-context))
+           (reader (first (nshell.domain.parsing:read-submission
+                           "(loop for i from 1 to 2 do (echo ,i))" :reader-context :sexp)))
+           (output (capture-standard-output (nshell.application:evaluate-reader-result-in-context context reader))))
+      (expect (format nil "1~%2~%") :to-equal output)))
 
   (it "classifies collision and CL names without consulting PATH"
     (let ((context (make-test-shell-context)))
@@ -914,12 +966,8 @@
       (%call-with-sexp-evaluator-test-boundaries
        context
        (lambda ()
-         (multiple-value-bind (value status)
-             (%evaluate-sexp-evaluator-test-source context "(identity (echo))")
-           (expect (format nil "echo output~%") :to-equal value)
-           (expect 0 :to-equal status)
-           (expect :value :to-equal
-                   (second (first *sexp-evaluator-test-calls*))))
+         (expect (lambda () (%evaluate-sexp-evaluator-test-source context "(identity (echo))"))
+                 :to-throw 'nshell.application::value-position-error)
          (expect
           (lambda ()
             (let ((nshell.application::*command-stage-call-position* :stream))
@@ -1351,7 +1399,7 @@
                  (expect 0 :to-equal status)
                  (expect 2 :to-equal
                          (length *sexp-evaluator-test-calls*))
-                 (expect '(:stream :value)
+                 (expect '(:stream :stream)
                          :to-equal
                          (mapcar #'second *sexp-evaluator-test-calls*))
                  (expect "echo" :to-equal
@@ -1649,7 +1697,9 @@
             (lambda () "O15_QUALIFIED_HEAD_OK"))
       (unwind-protect
            (let* ((source
-                   "(cl:format cl:nil \"~A\" (concatenate (cl:quote cl:string) (nshell.test.o15.qualified-head:greeting) (string #\\Space)))")
+                   (concatenate 'string
+                    "(cl:format cl:nil \"~A\" (concatenate (cl:quote cl:string) "
+                    "(nshell.test.o15.qualified-head:greeting) (cl:string #\\Space)))"))
                   (reader-result
                    (first
                     (nshell.domain.parsing:read-submission

@@ -58,6 +58,15 @@
                       "echo before (produce) after"))
       (format nil "before alpha beta after~%")))
 
+  (it "source-command-substitution-does-not-print-nested-source-lisp-values"
+    "A nested source inside a Lisp command substitution prints no Lisp values."
+    (with-temporary-output-file (path :prefix "nshell-nested-source")
+      (with-open-file (stream path :direction :output :if-exists :supersede)
+        (format stream "(+ 1 2)~%(echo hi)~%"))
+      (with-builtins-source-ok (output code context
+                                       (list (format nil "echo $( (source ~s) )" path)))
+          (format nil "hi~%"))))
+
   (it "source-command-substitution-expands-inside-double-quotes"
     "source supports embedded command substitutions inside double-quoted words."
     (with-builtins-source-ok (output code context

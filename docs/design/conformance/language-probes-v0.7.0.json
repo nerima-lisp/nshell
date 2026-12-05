@@ -1,6 +1,6 @@
 {
  "description": "nshell v0.7.0 (main 083f1603) を SBCL 2.6.9 でビルドし、各 input をスクリプトファイルとして `nshell FILE` で実行した結果。HOME/XDG は一時ディレクトリ、NO_COLOR=1、LANG=C.UTF-8、stdin は /dev/null。$WORK は作業ディレクトリ。",
- "count": 151,
+ "count": 153,
  "cases": [
   {
    "id": "sort-in-value",
@@ -1516,6 +1516,26 @@
    "observed_v0_7_0": {
     "exit": 0,
     "stdout": "prev \nprev\n",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "lines-direction",
+   "src": "(echo ,(from-lines (list \"a\" \"b\")))\n(echo ,(length (to-lines \"a\nb\")))\n",
+   "files": {},
+   "observed_v0_7_0": {
+    "exit": 0,
+    "stdout": "a\nb\n\n2\n",
+    "stderr": ""
+   }
+  },
+  {
+   "id": "from-json-length",
+   "src": "(echo ,(length (from-json \"{\\\"k\\\":[1,2]}\")))\n",
+   "files": {},
+   "observed_v0_7_0": {
+    "exit": 0,
+    "stdout": "1\n",
     "stderr": ""
    }
   }

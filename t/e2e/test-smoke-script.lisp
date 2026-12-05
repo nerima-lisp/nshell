@@ -145,9 +145,22 @@
                                 0))
 
   (it "e2e-main-command-substitution-preserves-lisp-values"
-    (%assert-nshell-main-result '("--command" "echo $( (+ 1 2) )")
-                                (format nil "3~%")
-                                0))
+    (let ((stdout (%assert-nshell-main-result '("--command" "echo $( (+ 1 2) )")
+                                              (format nil "3~%")
+                                              0)))
+      (expect (format nil "3~%") :to-equal stdout)))
+
+  (it "e2e-main-command-substitution-omits-definition-values"
+    (let ((stdout (%assert-nshell-main-result
+                   '("--command" "echo \"[$( (defun f () 1) )]\"")
+                   nil
+                   0)))
+      (expect (format nil "[]~%") :to-equal stdout)))
+
+  (it "e2e-main-command-and-stdin-do-not-print-lisp-values"
+    (expect "" :to-equal (%assert-nshell-main-result '("--command" "(+ 1 2)") nil 0))
+    (expect "" :to-equal (%assert-nshell-main-result
+                          nil nil 0 :input (format nil "(+ 1 2)~%"))))
 
   (it "e2e-main-command-merges-stderr-with-pipe-and-ampersand"
     "The public --command path supports |& by feeding the left stage's stderr downstream."

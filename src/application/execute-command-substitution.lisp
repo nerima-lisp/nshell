@@ -1,5 +1,6 @@
 (in-package #:nshell.application)
 
+;; Declared here because this file binds it and loads before builtin-source-reader.lisp, which reads it.
 (defvar *source-print-lisp-values-p* nil)
 
 (defun %execute-command-substitution-output (context command-string)

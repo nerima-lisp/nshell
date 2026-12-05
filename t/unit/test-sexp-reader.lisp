@@ -980,6 +980,18 @@
               (nshell.domain.parsing:command-arg-value
                (first (nshell.domain.parsing:command-node-args node)))))))
 
+(defun %expect-reader-submission-output (source expected)
+  "Evaluate SOURCE in a REPL context and expect EXPECTED in its standard output."
+  (with-repl-test-state
+    (let ((output
+            (with-output-to-string (*standard-output*)
+              (multiple-value-bind (ignored status)
+                  (nshell.application::%source-evaluate-reader-submission
+                   (nshell.presentation::%make-repl-shell-context)
+                   source nil nil)
+                (declare (ignore ignored))
+                (expect 0 :to-equal status)))))
+      (expect (search expected output) :to-be-truthy))))
 (describe "S-expression lexical rules in evaluation"
   (it "expands a braced variable in a command"
     (let ((output
@@ -1002,38 +1014,12 @@
                 (expect 0 :to-equal status)))))
       (expect (format nil "~A.txt~%" (uiop:getenv "HOME")) :to-equal output)))
   (it "reads less than as a function"
-    (with-repl-test-state
-      (let ((output
-              (with-output-to-string (*standard-output*)
-                (multiple-value-bind (ignored status)
-                    (nshell.application::%source-evaluate-reader-submission
-                     (nshell.presentation::%make-repl-shell-context)
-                     "(format t \"~s\" (function <))" nil nil)
-                  (declare (ignore ignored))
-                  (expect 0 :to-equal status)))))
-        (expect (search "FUNCTION <" output) :to-be-truthy))))
+    (%expect-reader-submission-output "(format t \"~s\" (function <))" "FUNCTION <"))
   (it "reads greater than as a function"
-    (with-repl-test-state
-      (let ((output
-              (with-output-to-string (*standard-output*)
-                (multiple-value-bind (ignored status)
-                    (nshell.application::%source-evaluate-reader-submission
-                     (nshell.presentation::%make-repl-shell-context)
-                     "(format t \"~s\" (function >))" nil nil)
-                  (declare (ignore ignored))
-                  (expect 0 :to-equal status)))))
-        (expect (search "FUNCTION >" output) :to-be-truthy))))
+    (%expect-reader-submission-output "(format t \"~s\" (function >))" "FUNCTION >"))
   (it "reads a function dispatch in Lisp"
-    (with-repl-test-state
-      (let ((output
-              (with-output-to-string (*standard-output*)
-                (multiple-value-bind (ignored status)
-                    (nshell.application::%source-evaluate-reader-submission
-                     (nshell.presentation::%make-repl-shell-context)
-                     "(format t \"~s\" (mapcar #'identity (list #'<)))" nil nil)
-                  (declare (ignore ignored))
-                  (expect 0 :to-equal status)))))
-        (expect (search "FUNCTION <" output) :to-be-truthy)))))
+    (%expect-reader-submission-output
+     "(format t \"~s\" (mapcar #'identity (list #'<)))" "FUNCTION <")))
 (describe "Unicode escapes in strings"
   (it "rejects an empty escape, a surrogate, and a value above Unicode"
     (dolist (source '("(echo \"\\u{}\")"

@@ -28,7 +28,7 @@
 | (echo ,(find 2 (list 1 2 3))) | 2 | E_VALUE_POSITION。find は衝突表でコマンド。CL の find は (cl:find …) | 警告し v0.9.0 で切り替え |
 | (last (list 1 2)) | /usr/bin/last のコマンドとして扱われ、引数の型エラー | CL の last。値は (2) | 警告し v0.9.0 で切り替え |
 | (defun g (a) …) (g sym) | sym を変数として評価し空 | defun は Lisp 関数: sym が未束縛なら E_LISP_ERROR。語で渡すなら defcmd | 警告し v0.9.0 で切り替え |
-| (count #\a "banana") | CL の count で 3 | 値パイプラインの count。従来の数え上げは (cl:count #\a "banana") | 切り替え |
+| (set ys a b c) (count $ys) | 1 (組み込みの count)。`(count #\a "banana")` は CL の count で 3 | 値パイプラインの count。リストの件数で、`(echo ,(count $ys))` は 3。`(count #\a "banana")` は引数の個数エラー (invalid number of arguments: 2、終了コード 1)。従来の数え上げは `(cl:count #\a "banana")` で 3 | 切り替え |
 | (print 42) (スクリプト) | 42 が 2 回 | 1 回 | 切り替え |
 | if test 1 = 1 ⏎ echo x ⏎ end | if と end が見つからず、echo x は実行される | 実行前に E_UNSUPPORTED_SYNTAX | 切り替え |
 | echo (+ 1 2) | +: command not found | 3 | 切り替え |
@@ -37,6 +37,8 @@
 | (echo *.nomatch) | *.nomatch がそのまま渡る | E_NO_MATCH (fish と同じ)。文字なら "*.nomatch" | 警告し v0.9.0 で切り替え |
 | (echo ${x}.txt) | ${x}.txt が消える | 値 + .txt | 切り替え |
 | (echo ,(car 1)) | 同じエラーが 2 回、位置なし | 1 回、E_LISP_ERROR と位置 | 切り替え |
+| (echo ,(from-lines (list "a" "b"))) (echo ,(length (to-lines "a⏎b"))) | from-lines はリストを文字列 "a⏎b⏎" に、to-lines は文字列を行のリストにする (出力は a、b、空行、2) | 向きを入れ替える。(echo ,(to-lines (list "a" "b"))) が a と b の行、(echo ,(length (from-lines "a⏎b"))) が 2 (L4.7: to-… はテキストへ)。旧い向きの入力は型エラー | 切り替え |
+| (echo ,(length (from-json "{\"k\":[1,2]}"))) | 1 (文字列キーの alist) | 2 ((:K (1 2)) の plist。キーは keyword。L4.6) | 切り替え |
 
 ## 7.2 移行
 

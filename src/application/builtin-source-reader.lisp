@@ -3,6 +3,7 @@
 (defvar *current-source-reader-source-path* nil)
 (defun %source-evaluate-reader-result (context reader-result form-type)
   (let ((*interactive-top-level-p* (eq form-type :command-island))
+        (*source-print-lisp-values-p* nil)
         (*current-source-reader-source-path*
          (nshell.domain.parsing:reader-result-source-path reader-result)))
     (evaluate-reader-result-in-context context reader-result)))
@@ -350,9 +351,7 @@ collector."
                        ((and *source-print-lisp-values-p*
                              (consp form)
                              (symbolp (first form))
-                             (member (%reader-result-branch context reader-result)
-                                     (quote (:defun :defmacro :define-shell-function))
-                                     :test (function eq)))
+                             (member (%reader-result-branch context reader-result) (quote (:defun :defmacro :define-shell-function)) :test (function eq)))
                         :definition))))
               (multiple-value-bind (value result-code)
                   (handler-case
@@ -382,9 +381,13 @@ collector."
                         (command-macro-syntax-error-cause condition)))))
                 (%source-lines-add-chunk
                  (cond
-                   ((and (eq form-type :command-island) (stringp value)) value)
-                   ((and *source-print-lisp-values-p* (not form-type)
-                         (not (null value)) (not (eq value t)))
+                   ((and (eq form-type :command-island)
+                         (stringp value))
+                    value)
+                   ((and *source-print-lisp-values-p*
+                         (not form-type)
+                         (not (null value))
+                         (not (eq value t)))
                     (format nil "~a~%" value)))
                  output)
                 (setf code result-code)

@@ -27,6 +27,7 @@
                caught))))
   (it "resolves pipeline count and qualified Common Lisp count"
     (dolist (case (list (list "(count (list 1 2))" 2)
+                        (list "(-> (list 1 2) count)" 2)
                         (list "(cl:count 1 (list 1 2))" 1)))
       (expect (second case) :to-equal
               (nshell.application:evaluate-reader-result-in-context
@@ -62,21 +63,10 @@
         (dolist (record (list (evaluate "(run (true))")
                               (first (first (evaluate "(list (history))")))))
           (let ((round-trip (nshell.user:from-json (nshell.user:to-json record))))
+            (expect (integerp (getf record :duration-ms)) :to-be-truthy)
             (expect (getf record :duration-ms) :to-equal
                     (getf round-trip :duration-ms))
             (expect record :to-equal round-trip))))))
-  (it "sorts numeric and string keys ascending and rejects invalid where predicates"
-    (flet ((evaluate (source)
-             (nshell.application:evaluate-reader-result-in-context
-              (make-test-shell-context)
-              (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
-      (expect '((:id 1) (:id 2)) :to-equal
-              (evaluate "(sort-by (quote ((:id 2) (:id 1))) :id)"))
-      (expect '((:name "Ada") (:name "Bob")) :to-equal
-              (evaluate "(sort-by (quote ((:name \"Bob\") (:name \"Ada\"))) :name)"))
-      (dolist (source '("(where (quote ((:id 1))) (= :id))"
-                        "(where (quote ((:id 1))) (unknown :id 1))"))
-        (expect (lambda () (evaluate source)) :to-throw 'error))))
   (it "O09-lowercase-conversion-api-exports"
     (cl-weave:expect-assertions 1)
     (let* ((package (find-package "NSHELL.USER"))

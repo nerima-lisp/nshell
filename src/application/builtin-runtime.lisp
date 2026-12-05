@@ -304,9 +304,11 @@ NIL: then a function file the registry would load makes COMMAND a
          (values nil
                  (call-shell-function-status
                   binding context
-                  (mapcar (lambda (argument)
-                            (nshell.domain.parsing:make-evaluated-command-arg argument))
-                          args)
+                  (mapcar
+                   (lambda (argument)
+                     (nshell.domain.parsing:make-evaluated-command-arg
+                      argument))
+                   args)
                   :stream))))
       (:builtin (funcall binding context args))
       (:external

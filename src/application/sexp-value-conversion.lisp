@@ -206,7 +206,8 @@
   (check-type text string)
   (let ((normalized (%normalize-crlf text)))
     (when (find #\Return normalized)
-      (%conversion-failure :from-lines text "Line text contains a bare carriage return"))
+      (%conversion-failure :from-lines text
+                           "Line text contains a bare carriage return"))
     (if (zerop (length normalized))
         nil
         (let ((lines (%split-literal normalized (string #\Newline))))
@@ -220,7 +221,8 @@
     (dolist (line lines)
       (check-type line string)
       (when (or (find #\Newline line) (find #\Return line))
-        (%conversion-failure :to-lines lines "A line value cannot contain a line break"))
+        (%conversion-failure :to-lines lines
+                             "A line value cannot contain a line break"))
       (write-string line output)
       (write-char #\Newline output))))
 

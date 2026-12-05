@@ -1313,11 +1313,14 @@ name: an unknown name resolves to an uninterned symbol instead."
         ((command-failed
           (lambda (condition)
             (unless (and (not *track-defcmd-status*)
-                         (member position '(:test :status-value) :test #'eq))
+                         (member position (quote (:test :status-value))
+                                 :test (function eq)))
               (when *track-defcmd-status* (setf (car *track-defcmd-status*) t))
               (setf *current-evaluation-status*
                     (or (command-failed-pipeline-status condition)
-                        (car (last (command-failed-stage-statuses condition)))))))))
+                        (car (last
+                              (command-failed-stage-statuses
+                               condition)))))))))
       (multiple-value-bind (value status pipeline-result)
           (if (nshell.domain.parsing:sequence-node-p ast)
               (execute-reader-ast-in-context
@@ -1338,7 +1341,8 @@ name: an unknown name resolves to an uninterned symbol instead."
                      stage-context command-node))))))
         (declare (ignore pipeline-result))
         (unless (and (not *track-defcmd-status*)
-                     (member position '(:test :status-value) :test #'eq))
+                     (member position (quote (:test :status-value))
+                             :test (function eq)))
           (when *track-defcmd-status* (setf (car *track-defcmd-status*) t))
           (setf *current-evaluation-status* status))
         (values
@@ -1786,9 +1790,9 @@ name: an unknown name resolves to an uninterned symbol instead."
                   (*interactive-top-level-p* nil)
                   (*command-test-position-p* nil))
               (values (apply evaluator-function
-                     (mapcar
-                      #'nshell.domain.parsing:evaluated-command-arg-value
-                      evaluated-command-args)))))
+                             (mapcar
+                              #'nshell.domain.parsing:evaluated-command-arg-value
+                              evaluated-command-args)))))
           materialized-lambda-list
           shell-function-name
           (nshell.domain.parsing:reader-result-source-path reader-result)
@@ -2165,6 +2169,8 @@ reports what evaluation would do."
              (start (get-internal-real-time))
              (run-p (string= head "run"))
              (*current-evaluation-status* *current-evaluation-status*)
+             ;; Commands inside the capture must not mark the enclosing defcmd as having run.
+             (*track-defcmd-status* nil)
              (*foreground-terminal-runner* nil)
              (*standard-output* output)
              (*error-output* (if run-p errors *error-output*))

@@ -1599,6 +1599,18 @@
              (make-test-shell-context)
              (first (nshell.domain.parsing:read-submission
                      "(-> (quote ((:id 2) (:id 1))) (sort-by :id :desc) (take 1) count)" :reader-context :sexp)))))
+  (it "sorts numeric and string keys ascending and rejects invalid where predicates"
+    (flet ((evaluate (source)
+             (nshell.application:evaluate-reader-result-in-context
+              (make-test-shell-context)
+              (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+      (expect '((:id 1) (:id 2)) :to-equal
+              (evaluate "(sort-by (quote ((:id 2) (:id 1))) :id)"))
+      (expect '((:name "Ada") (:name "Bob")) :to-equal
+              (evaluate "(sort-by (quote ((:name \"Bob\") (:name \"Ada\"))) :name)"))
+      (dolist (source '("(where (quote ((:id 1))) (= :id))"
+                        "(where (quote ((:id 1))) (unknown :id 1))"))
+        (expect (lambda () (evaluate source)) :to-throw 'error))))
 
   (it "rechecks-agent-command-arguments-after-variable-expansion"
     (let ((context (nshell.application:make-shell-context
@@ -2205,15 +2217,27 @@ process; those children still need the shell's exported variables."
         (expect 127 :to-equal nshell.application::*function-call-depth*))
       (expect 128 :to-equal observed-depth)))
   (it "propagates real defcmd status through pipelines and sequences"
-    (dolist (case (list (list "p2-status | cat" 0)
-                        (list "p2-status && echo skipped" 7)
-                        (list "p2-status || echo recovered" 0)
+    (dolist (case (list (list "p2-status && echo skipped" 7)
                         (list "(p2-status) (cl:print $status)" 7)))
       (with-builtins-source (output code context
                              (list "(defcmd p2-status () (^sh \"-c\" \"exit 7\"))"
                                    (first case)))
         (declare (ignore output context))
         (expect (second case) :to-equal code)))
+    ;; The last stage is cat, so only $pipestatus shows the defcmd status.
+    (with-builtins-source (output code context
+                           (list "(defcmd p2-status () (^sh \"-c\" \"exit 7\"))"
+                                 "p2-status | cat"
+                                 "echo $pipestatus"))
+      (declare (ignore context))
+      (expect (format nil "7 0~%") :to-equal output)
+      (expect 0 :to-equal code))
+    (with-builtins-source (output code context
+                           (list "(defcmd p2-status () (^sh \"-c\" \"exit 7\"))"
+                                 "p2-status || echo recovered"))
+      (declare (ignore context))
+      (expect (format nil "recovered~%") :to-equal output)
+      (expect 0 :to-equal code))
     (with-builtins-source (output code context
                            (list "(defcmd p2-inherited () (cl:print $status))"
                                  "(false)" "(p2-inherited)"))
@@ -2244,6 +2268,15 @@ process; those children still need the shell's exported variables."
       (declare (ignore context))
       (expect (format nil "~%7 ") :to-equal output)
       (expect 7 :to-equal code)))
+  (it "does not let capture inside defcmd leave the inherited status as the result"
+    (dolist (body (list "(cl:print (capture (echo hi)))"
+                        "(cl:print (capture-lines (echo hi)))"
+                        "(cl:print (run (echo hi)))"))
+      (with-builtins-source (output code context
+                             (list (format nil "(defcmd p2-capture () ~a)" body)
+                                   "(false)" "(p2-capture)"))
+        (declare (ignore output context))
+        (expect 0 :to-equal code))))
   (it "reader-single-internal-stage-runs-synchronously-with-stage-io"
       (cl-weave:expect-assertions 5)
       (let* ((context (make-test-shell-context))

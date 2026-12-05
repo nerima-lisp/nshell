@@ -396,7 +396,7 @@
                          nil "expand-test" nil nil)))
           (nshell.application:register-shell-function registry "expand-test" binding)
           (with-temporary-function
-              ((quote nshell.presentation::%make-repl-shell-context) (lambda () context))
+              ('nshell.presentation::%make-repl-shell-context (lambda () context))
             (multiple-value-bind (output success-p)
                 (nshell.presentation::%invoke-repl-abbreviation-function "expand-test" "x")
               (expect "expanded" :to-equal output)
@@ -417,4 +417,16 @@
             (multiple-value-bind (output success-p)
                 (nshell.presentation::%invoke-repl-abbreviation-function "p2-abbr-failure" "x")
               (declare (ignore output))
-              (expect t :to-be success-p))))))))
+              ;; A defun reports status 0 (L4.5), so its expansion is accepted.
+              (expect t :to-be success-p))))))
+    (with-repl-test-state
+      (let ((context (make-test-shell-context)))
+        (nshell.application:source-lines
+         context
+         (list "(defcmd p2-abbr-defcmd (x) (status (false)))"))
+        (with-temporary-function
+            ('nshell.presentation::%make-repl-shell-context (lambda () context))
+          (multiple-value-bind (output success-p)
+              (nshell.presentation::%invoke-repl-abbreviation-function "p2-abbr-defcmd" "x")
+            (declare (ignore output))
+            (expect nil :to-be success-p)))))))

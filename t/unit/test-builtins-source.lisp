@@ -9,7 +9,7 @@
             (with-input-from-string (stream (format nil "echo one~%echo two~%"))
               (nshell.application:collect-source-lines stream))))
   (it "source-lines-default-to-the-production-reader-for-both-paths"
-    (let ((source (quote ("(if t 1 2)"))))
+    (let ((source '("(if t 1 2)")))
       (multiple-value-bind (batch-output batch-code)
           (nshell.application:source-lines
            (make-test-builtins-context)

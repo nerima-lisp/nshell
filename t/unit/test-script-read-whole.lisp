@@ -14,7 +14,7 @@
       (dolist (separator (list (format nil "~%") " "))
         (multiple-value-bind (status output errors logs)
             (%crash-cause-run-script
-             (format nil "(defun ~a (x) x)~a(let ((< 3)) (~a <))~%" name separator name))
+             (format nil "(defun ~a (x) x)~a(let ((< 3)) (progn (~a <) (format t \"~~a~~%\" <)))~%" name separator name))
           (expect 0 :to-equal status)
           (expect (format nil "3~%") :to-equal output)
           (expect (search "W_DEFUN_WORD_ARGS" errors) :to-be-truthy)

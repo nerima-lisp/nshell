@@ -1,5 +1,7 @@
 (in-package #:nshell.application)
 
+(defvar *source-print-lisp-values-p* nil)
+
 (defun %execute-command-substitution-output (context command-string)
   "Execute COMMAND-STRING as a command substitution within CONTEXT.
 Returns its trailing-newline-trimmed output, or NIL on error or timeout."
@@ -52,10 +54,11 @@ Returns its trailing-newline-trimmed output, or NIL on error or timeout."
                                (:incomplete nil)
                                (:empty nil))
                              (multiple-value-bind (output exit-code)
-                                 (source-lines
-                                  context
-                                  (collect-source-lines
-                                   (make-string-input-stream command-string)))
+                                 (let ((*source-print-lisp-values-p* t))
+                                   (source-lines
+                                    context
+                                    (collect-source-lines
+                                     (make-string-input-stream command-string))))
                                (declare (ignore exit-code))
                                (%trim-command-substitution-output output))))))))
             ;; exec in the substitution ends only the substitution, which

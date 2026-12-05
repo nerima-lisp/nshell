@@ -262,12 +262,12 @@ is none.  It only looks for the file; it reads nothing."
                           (lambda (call-context evaluated-command-args call-position)
                             (let ((*current-user-evaluator-context* call-context)
                                   (*current-user-evaluator-position* call-position))
-                              (apply
+                              (values (apply
                                function
                                (mapcar
                                 (function
                                  nshell.domain.parsing:evaluated-command-arg-value)
-                                evaluated-command-args))))
+                                evaluated-command-args)))))
                           (third requested-defun) name path nil)
                          :escaped-p escaped-p)))))))))))))
 

@@ -383,3 +383,38 @@
                 :to-be-falsy)
         (expect (host-kit:directory-exists-p "/definitely/not/a/nshell-directory")
                 :to-be-falsy)))))
+(describe "repl abbreviation function status"
+  (it "uses the callable status to accept an expansion"
+    (with-repl-test-state
+      (dolist (case (list (list 0 t) (list 7 nil) (list :other t)))
+        (let* ((context (make-test-shell-context))
+               (registry (nshell.application:context-shell-function-registry context))
+               (binding (nshell.application:make-shell-function-binding
+                         (lambda (context arguments position)
+                           (declare (ignore context arguments position))
+                           (values "expanded" (first case)))
+                         nil "expand-test" nil nil)))
+          (nshell.application:register-shell-function registry "expand-test" binding)
+          (with-temporary-function
+              ((quote nshell.presentation::%make-repl-shell-context) (lambda () context))
+            (multiple-value-bind (output success-p)
+                (nshell.presentation::%invoke-repl-abbreviation-function "expand-test" "x")
+              (expect "expanded" :to-equal output)
+              (expect (second case) :to-be success-p))))))
+    (with-repl-test-state
+      (host-kit:with-temporary-directory (config-home)
+        (let* ((file (merge-pathnames #P"nshell/functions/p2-abbr-failure.nsh"
+                                      (uiop:ensure-directory-pathname config-home)))
+               (environment (nshell.domain.environment:env-set
+                             (nshell.domain.environment:make-default-environment)
+                             "XDG_CONFIG_HOME" (namestring config-home) t))
+               (context (nshell.application:make-shell-context :environment environment)))
+          (ensure-directories-exist file)
+          (with-open-file (stream file :direction :output :if-exists :supersede)
+            (write-line "(defun p2-abbr-failure (x) (status (false)))" stream))
+          (with-temporary-function
+              ('nshell.presentation::%make-repl-shell-context (lambda () context))
+            (multiple-value-bind (output success-p)
+                (nshell.presentation::%invoke-repl-abbreviation-function "p2-abbr-failure" "x")
+              (declare (ignore output))
+              (expect t :to-be success-p))))))))

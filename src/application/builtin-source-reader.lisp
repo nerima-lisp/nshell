@@ -347,11 +347,13 @@ collector."
                             (%reader-pipeline-form-p form reader-result)
                             (eq classification :command-island))
                         :command-island)
-                       ((and (consp form)
+                       ((and *source-print-lisp-values-p*
+                             (consp form)
                              (symbolp (first form))
-                             (member (%reader-result-branch context reader-result) (quote (:defun :defmacro :define-shell-function)) :test (function eq)))
-                        :definition)
-                       (t :lisp-value))))
+                             (member (%reader-result-branch context reader-result)
+                                     (quote (:defun :defmacro :define-shell-function))
+                                     :test (function eq)))
+                        :definition))))
               (multiple-value-bind (value result-code)
                   (handler-case
                       (%source-evaluate-reader-result
@@ -380,12 +382,9 @@ collector."
                         (command-macro-syntax-error-cause condition)))))
                 (%source-lines-add-chunk
                  (cond
-                   ((and (eq form-type :command-island)
-                         (stringp value))
-                    value)
-                   ((and (eq form-type :lisp-value)
-                         (not (null value))
-                         (not (eq value t)))
+                   ((and (eq form-type :command-island) (stringp value)) value)
+                   ((and *source-print-lisp-values-p* (not form-type)
+                         (not (null value)) (not (eq value t)))
                     (format nil "~a~%" value)))
                  output)
                 (setf code result-code)

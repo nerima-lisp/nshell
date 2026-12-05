@@ -22,7 +22,7 @@
   "invocation": {
     "kind": "script",
     "path": "scenario.nsh",
-    "text": "(echo ,(to-json (from-json \"{\\\"name\\\":\\\"Ada\\\"}\")))\n(echo ,(to-tsv (from-tsv (concatenate (quote string) \"name\" (string #\\Tab) \"Ada\" (string #\\Newline)))))\n(echo ,(from-lines (to-lines (concatenate (quote string) \"first\" (string #\\Newline) \"second\" (string #\\Newline)))))\n"
+    "text": "(echo ,(to-json (from-json \"{\\\"name\\\":\\\"Ada\\\"}\")))\n(echo ,(to-tsv (from-tsv (concatenate (quote string) \"name\" (cl:string #\\Tab) \"Ada\" (cl:string #\\Newline)))))\n(echo ,(to-lines (from-lines (concatenate (quote string) \"first\" (cl:string #\\Newline) \"second\" (cl:string #\\Newline)))))\n"
   },
   "expected": {
     "stdout": {

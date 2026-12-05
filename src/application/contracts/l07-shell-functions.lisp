@@ -24,6 +24,11 @@
                                 :source-span
                                 source-span))
 
+(defun call-shell-function-status (binding context arguments position)
+  (let ((status (nth-value 1 (funcall (shell-function-binding-callable binding)
+                                     context arguments position))))
+    (if (integerp status) status 0)))
+
 (defstruct (shell-function-registry
             (:constructor %make-shell-function-registry
                 (&key (global-table

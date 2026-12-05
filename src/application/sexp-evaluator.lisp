@@ -12,6 +12,8 @@
 (defvar *current-user-evaluator-context* nil)
 (defvar *current-user-evaluator-position* :value)
 (defvar *current-evaluation-status* 0)
+(defvar *defcmd-arguments* nil)
+(defvar *track-defcmd-status* nil)
 (defvar *macro-expansion-origin-map* nil)
 (defvar *macro-expansion-symbol-origin-map* nil)
 (progn (defvar *generated-command-head-origin-map* nil) (defvar *sexp-command-alias-expansion-stack* nil))
@@ -118,7 +120,9 @@ macro, as the symbol INTERN would create does not."
                       (intern name package))))))
             ((and (not escaped-p)
                   (find-symbol name (find-package "COMMON-LISP")))
-             (find-symbol name (find-package "COMMON-LISP")))
+             (if (string= name "COUNT")
+                 (%find-user-symbol name :intern intern)
+                 (find-symbol name (find-package "COMMON-LISP"))))
             (t (%find-user-symbol name :intern intern)))))))
 
 (defun %materialize-reader-form (form reader-result)
@@ -470,8 +474,8 @@ macro, as the symbol INTERN would create does not."
                                                      old)))
               (mapcar (function first) old)))))
     (when
-        (or (and (eq kind :function) (intersection old (list :alias :command)))
-            (and (member kind (list :alias :command)) (member :function old)))
+        (or (and (eq kind :function) (intersection old (list :alias :command :shell-function)))
+            (and (member kind (list :alias :command :shell-function)) (member :function old)))
       (%warn-resolution-change context
                                reader-result
                                span
@@ -661,7 +665,9 @@ name: an unknown name resolves to an uninterned symbol instead."
             ((%user-package-function-or-macro-p source-name)
              (%find-user-symbol source-name :intern intern))
             ((find-symbol (string-upcase source-name) "CL")
-             (find-symbol (string-upcase source-name) "CL"))
+             (if (string-equal source-name "count")
+                 (%find-user-symbol "COUNT" :intern intern)
+                 (find-symbol (string-upcase source-name) "CL")))
             (t (%find-user-symbol (string-upcase source-name) :intern intern)))))))
 
 (defun %reader-pipeline-form-p (form reader-result)
@@ -1306,13 +1312,12 @@ name: an unknown name resolves to an uninterned symbol instead."
     (handler-bind
         ((command-failed
           (lambda (condition)
-            (unless (member position (quote (:test :status-value))
-                            :test (function eq))
+            (unless (and (not *track-defcmd-status*)
+                         (member position '(:test :status-value) :test #'eq))
+              (when *track-defcmd-status* (setf (car *track-defcmd-status*) t))
               (setf *current-evaluation-status*
                     (or (command-failed-pipeline-status condition)
-                        (car (last
-                              (command-failed-stage-statuses
-                               condition)))))))))
+                        (car (last (command-failed-stage-statuses condition)))))))))
       (multiple-value-bind (value status pipeline-result)
           (if (nshell.domain.parsing:sequence-node-p ast)
               (execute-reader-ast-in-context
@@ -1332,8 +1337,9 @@ name: an unknown name resolves to an uninterned symbol instead."
                     (evaluate-command-stage-in-context
                      stage-context command-node))))))
         (declare (ignore pipeline-result))
-        (unless (member position (quote (:test :status-value))
-                        :test (function eq))
+        (unless (and (not *track-defcmd-status*)
+                     (member position '(:test :status-value) :test #'eq))
+          (when *track-defcmd-status* (setf (car *track-defcmd-status*) t))
           (setf *current-evaluation-status* status))
         (values
          (case position
@@ -1726,12 +1732,15 @@ name: an unknown name resolves to an uninterned symbol instead."
                        :value
                      *current-user-evaluator-position*))
          (positional-args
-          (loop for binding in bindings
-                append (if (eq (car binding) rest-variable)
-                           (copy-list (cdr binding))
-                         (list (cdr binding)))))
+          (if *defcmd-arguments*
+              (first *defcmd-arguments*)
+              (loop for binding in bindings
+                    append (if (eq (car binding) rest-variable)
+                               (copy-list (cdr binding))
+                             (list (cdr binding))))))
          (*interactive-top-level-p* nil)
          (*command-test-position-p* nil)
+         (*defcmd-arguments* nil)
          ;; A function body cannot use the approval of the AI line that
          ;; called it (D-P1-5 3.1, item 5).
          (*execution-gate-parent-kind* :function)
@@ -1776,10 +1785,10 @@ name: an unknown name resolves to an uninterned symbol instead."
                   (*current-user-evaluator-position* call-position)
                   (*interactive-top-level-p* nil)
                   (*command-test-position-p* nil))
-              (apply evaluator-function
+              (values (apply evaluator-function
                      (mapcar
                       #'nshell.domain.parsing:evaluated-command-arg-value
-                      evaluated-command-args))))
+                      evaluated-command-args)))))
           materialized-lambda-list
           shell-function-name
           (nshell.domain.parsing:reader-result-source-path reader-result)
@@ -2174,7 +2183,7 @@ reports what evaluation would do."
                  (list :status *current-evaluation-status* :stdout stdout :stderr stderr
                        :duration-ms (floor (* 1000 (- (get-internal-real-time) start))
                                            internal-time-units-per-second)))
-                ((string= head "capture-lines") (nshell.user:to-lines stdout))
+                ((string= head "capture-lines") (nshell.user:from-lines stdout))
                 ((string= head "capture-json") (nshell.user:from-json stdout))
                 (t trimmed))))))
 
@@ -2365,13 +2374,19 @@ reports what evaluation would do."
               (%make-evaluator-function lambda-list body reader-result))
              (callable
               (lambda (call-context evaluated-command-args call-position)
-                (let ((*current-user-evaluator-context* call-context)
-                      (*current-user-evaluator-position* call-position)
-                      (*interactive-top-level-p* nil)
-                      (*command-test-position-p* nil))
-                  (apply evaluator-function
-                         (mapcar #'nshell.domain.parsing:evaluated-command-arg-value
-                                 evaluated-command-args)))))
+                (let* ((arguments (mapcar #'nshell.domain.parsing:evaluated-command-arg-value
+                                          evaluated-command-args))
+                       (*current-user-evaluator-context* call-context)
+                       (*current-user-evaluator-position* call-position)
+                       (*interactive-top-level-p* nil)
+                       (*command-test-position-p* nil)
+                       (*current-evaluation-status* *current-evaluation-status*)
+                       ;; Track command execution separately from the inherited status.
+                       (*track-defcmd-status* (list nil))
+                       ;; The outer list distinguishes no arguments from no defcmd binding.
+                       (*defcmd-arguments* (list arguments)))
+                  (values (apply evaluator-function arguments)
+                          (if (car *track-defcmd-status*) *current-evaluation-status* 0)))))
              (binding
               (make-shell-function-binding callable
                                            materialized-lambda-list

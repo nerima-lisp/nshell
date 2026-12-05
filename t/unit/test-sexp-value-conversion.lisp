@@ -25,17 +25,58 @@
       (expect '(2 5) :to-equal
               (nshell.application:command-argument-type-error-source-span
                caught))))
-  (it "converts JSON objects and lists with explicit empty-container behavior"
-    (let* ((value '(("name" . "Ada")
-                    ("items" . (1 2))
-                    ("profile" . (("active" . t)))))
+  (it "resolves pipeline count and qualified Common Lisp count"
+    (dolist (case (list (list "(count (list 1 2))" 2)
+                        (list "(cl:count 1 (list 1 2))" 1)))
+      (expect (second case) :to-equal
+              (nshell.application:evaluate-reader-result-in-context
+               (make-test-shell-context)
+               (first (nshell.domain.parsing:read-submission
+                       (first case) :reader-context :sexp))))))
+  (it "converts JSON records and lists"
+    (let* ((value '(:NAME "Ada" :ITEMS (1 2) :PROFILE (:ACTIVE t) :|userName| "x"))
            (text (nshell.user:to-json value)))
-      (expect "{\"name\":\"Ada\",\"items\":[1,2],\"profile\":{\"active\":true}}"
-              :to-equal text)
+      (expect "{\"name\":\"Ada\",\"items\":[1,2],\"profile\":{\"active\":true},\"userName\":\"x\"}" :to-equal text)
       (expect value :to-equal (nshell.user:from-json text)))
+    (expect "{}" :to-equal (nshell.user:to-json :empty-object))
+    (expect :empty-object :to-equal (nshell.user:from-json "{}"))
     (expect "[]" :to-equal (nshell.user:to-json nil))
-    (expect nil :to-equal (nshell.user:from-json "{}"))
-    (expect nil :to-equal (nshell.user:from-json "[]")))
+    (expect nil :to-equal (nshell.user:from-json "[]"))
+    (expect '(:FALSE :NULL t) :to-equal (nshell.user:from-json "[false,null,true]"))
+    (expect "[false,null,true]" :to-equal (nshell.user:to-json '(:FALSE :NULL t)))
+    (expect "{\"name\":1}" :to-equal (nshell.user:to-json (nshell.user:from-json "{\"NAME\":1}")))
+    (expect "{\"false\":1}" :to-equal (nshell.user:to-json (nshell.user:from-json "[false,1]")))
+    (expect '(:É 1) :to-equal (nshell.user:from-json "{\"é\":1}"))
+    (expect "{\"é\":1}" :to-equal (nshell.user:to-json (nshell.user:from-json "{\"é\":1}"))))
+  (it "round-trips JSON keys containing punctuation and digits"
+    (let ((value '(:duration-ms 7 :user_name "Ada" :v2 9)))
+      (expect value :to-equal (nshell.user:from-json (nshell.user:to-json value))))
+    (let* ((context (make-test-shell-context))
+           (history (nshell.application:shell-context-history context)))
+      (nshell.infrastructure.persistence:history-record-add
+       history "example" :duration-ms 42 :origin nil)
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission
+                                source :reader-context :sexp)))))
+        (dolist (record (list (evaluate "(run (true))")
+                              (first (first (evaluate "(list (history))")))))
+          (let ((round-trip (nshell.user:from-json (nshell.user:to-json record))))
+            (expect (getf record :duration-ms) :to-equal
+                    (getf round-trip :duration-ms))
+            (expect record :to-equal round-trip))))))
+  (it "sorts numeric and string keys ascending and rejects invalid where predicates"
+    (flet ((evaluate (source)
+             (nshell.application:evaluate-reader-result-in-context
+              (make-test-shell-context)
+              (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+      (expect '((:id 1) (:id 2)) :to-equal
+              (evaluate "(sort-by (quote ((:id 2) (:id 1))) :id)"))
+      (expect '((:name "Ada") (:name "Bob")) :to-equal
+              (evaluate "(sort-by (quote ((:name \"Bob\") (:name \"Ada\"))) :name)"))
+      (dolist (source '("(where (quote ((:id 1))) (= :id))"
+                        "(where (quote ((:id 1))) (unknown :id 1))"))
+        (expect (lambda () (evaluate source)) :to-throw 'error))))
   (it "O09-lowercase-conversion-api-exports"
     (cl-weave:expect-assertions 1)
     (let* ((package (find-package "NSHELL.USER"))
@@ -67,7 +108,7 @@
              (first
               (nshell.domain.parsing:read-submission
                (concatenate 'string
-                "(from-lines (to-lines (concatenate (cl:quote cl:string) \"first\" "
+                "(to-lines (from-lines (concatenate (cl:quote cl:string) \"first\" "
                 "(cl:string #\\Newline) \"second\" (cl:string #\\Newline))))")
                :reader-context :sexp))))
       (expect "to-json" :to-equal (symbol-name (first form)))
@@ -116,15 +157,14 @@
     (let ((text
             (concatenate 'string "first" (string #\Return) (string #\Newline)
                          "second" (string #\Newline))))
-      (expect '("first" "second") :to-equal (nshell.user:to-lines text)))
+      (expect '("first" "second") :to-equal (nshell.user:from-lines text)))
     (expect (concatenate 'string "first" (string #\Newline)
                          "second" (string #\Newline))
-            :to-equal (nshell.user:from-lines '("first" "second")))
-    (expect nil :to-equal (nshell.user:to-lines ""))
-    (expect (lambda () (nshell.user:to-lines
-                        (concatenate 'string "bad" (string #\Return) "line")))
+            :to-equal (nshell.user:to-lines '("first" "second")))
+    (expect nil :to-equal (nshell.user:from-lines ""))
+    (expect (lambda () (nshell.user:from-lines (concatenate 'string "bad" (string #\Return) "line")))
             :to-throw 'nshell.application:value-conversion-error)
-    (expect (lambda () (nshell.user:from-lines '("bad
+    (expect (lambda () (nshell.user:to-lines '("bad
 line")))
             :to-throw 'nshell.application:value-conversion-error))
   (it "returns regex captures and treats replacement strings literally"

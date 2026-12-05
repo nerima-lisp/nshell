@@ -63,6 +63,19 @@ JSON OBJECT; NIL when a member is missing."
     (let ((envelope (json-command "(defun p2-run-defcmd (x) (echo function)) (defcmd p2-run-defcmd (x) (echo command)) (p2-run-defcmd word)")))
       (expect 0 :to-equal (gethash "status" envelope))
       (expect (format nil "command~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect (find "W_NAME_CONFLICT" (gethash "warnings" envelope) :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy)))
+  (it "propagates a defcmd status"
+    (let ((envelope (json-command "(defcmd p2-status () (false)) (p2-status)")))
+      (expect 1 :to-equal (gethash "status" envelope))))
+  (it "uses the last condition command as the defcmd status"
+    (let ((envelope (json-command "(defcmd p2-condition-status () (and (false) (true))) (p2-condition-status)")))
+      (expect 1 :to-equal (gethash "status" envelope))))
+  (it "exposes only the supplied defcmd arguments in argv"
+    (let ((envelope (json-command "(defcmd p2-argv (a &optional (b \"default\")) (^printf \"[%s]\" $argv)) (p2-argv one)")))
+      (expect "[one]" :to-equal (json-at envelope "stdout" "text"))))
+  (it "warns when define-shell-function replaces a defun"
+    (let ((envelope (json-command "(defun p2-legacy (x) x) (define-shell-function p2-legacy (x) (echo new)) (p2-legacy word)")))
+      (expect (format nil "new~%") :to-equal (json-at envelope "stdout" "text"))
       (expect (find "W_NAME_CONFLICT" (gethash "warnings" envelope) :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy))))
 (describe "machine definition warnings"
   (it "reports a definition conflict in the warnings array"

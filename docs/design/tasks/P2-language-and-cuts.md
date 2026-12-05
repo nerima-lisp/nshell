@@ -34,12 +34,13 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 - [ ] 一致しない glob は、v0.8 では警告を出して語のまま渡す (次のバージョンで E_NO_MATCH)。変えるのはコマンド引数の展開だけで、補完が使う `expand-glob` には触れない
 - [ ] `$name` を Lisp の部分でも使えるように (L4.3)。Lisp の束縛なら大文字にして照合し、シェル変数と環境変数は書いたまま照合する。`$status` は整数
 - [ ] 値を返す builtin (L4.4): jobs history dirs functions abbr type complete pwd
-- [ ] defcmd (define-shell-function は別名)
-- [ ] L2 2.2 の名前は defun でも再定義を拒否する。新しく入る defcmd では v0.8 から E_PARSE。既存の書き方 (defun・define-shell-function・alias・abbr) では v0.8 は警告と `nshell migrate` で知らせ、次のバージョンで E_PARSE にする
+- [x] defcmd (define-shell-function は別名)
+- [x] L2 2.2 の予約名は、新しく入る defcmd では v0.8 から E_PARSE。既存の書き方 (defun・define-shell-function・alias・abbr) では v0.8 は警告する
+- [ ] L2 2.2 の予約名の再定義を `nshell migrate` で知らせ、次のバージョンで E_PARSE にする
 - [ ] ある名前が defun と defcmd または alias の両方で定義されたら、後の定義を採って警告する。abbr はスクリプトでは展開しない
 - [ ] `out` `view` `clip` `?-` は、P4・P5 で実装するまで E_NOT_IMPLEMENTED を返す
-- [ ] レコードと JSON の規則 (L4.6)、where の比較演算子 (L4.7)
-- [ ] スクリプトではトップレベルの値を表示しない (L4.8)
+- [x] レコードと JSON の規則 (L4.6)、where の比較演算子 (L4.7)
+- [x] スクリプトではトップレベルの値を表示しない (L4.8)
 
 ## P2-4 bare-line (L5)
 

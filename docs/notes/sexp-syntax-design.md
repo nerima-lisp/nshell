@@ -1052,17 +1052,17 @@ plist representation stated above. A source token spelled `nil` in an island
 remains the string `"nil"`; rejection applies to the Lisp value `nil`.
 
 WP-L06 also owns the user-library APIs `to-json(value)`, `from-json(text)`,
-`to-tsv(rows)`, `from-tsv(text)`, `to-lines(text)`, `from-lines(lines)`,
+`to-tsv(rows)`, `from-tsv(text)`, `to-lines(lines)`, `from-lines(text)`,
 `regex-match-p(pattern text)`,
 `regex-find(pattern text &key start) => (values match start end captures)`,
 `regex-replace(pattern replacement text &key all-p)`,
 `split-string(text separator &key omit-empty-p)`,
 `join-strings(strings separator)`, and
 `replace-string(text needle replacement &key all-p)`. JSON objects are
-string-keyed alists and arrays are lists. TSV uses unquoted tab-separated
+keyword-keyed plists and arrays are lists. TSV uses unquoted tab-separated
 string fields and LF-terminated records; fields that contain tabs or line
 breaks are not representable. Line conversion normalizes CRLF, and
-`from-lines` emits LF-terminated lines. String separators, search needles, and
+`to-lines` emits LF-terminated lines. String separators, search needles, and
 replacement text are literal. `regex-find` uses zero-based character offsets
 with an end-exclusive `end`; `captures` is an ordered list of captured strings
 or `nil` for an unmatched group. Wrong argument types signal `type-error`;

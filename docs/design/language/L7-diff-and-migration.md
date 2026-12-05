@@ -28,6 +28,7 @@
 | (echo ,(find 2 (list 1 2 3))) | 2 | E_VALUE_POSITION。find は衝突表でコマンド。CL の find は (cl:find …) | 警告し v0.9.0 で切り替え |
 | (last (list 1 2)) | /usr/bin/last のコマンドとして扱われ、引数の型エラー | CL の last。値は (2) | 警告し v0.9.0 で切り替え |
 | (defun g (a) …) (g sym) | sym を変数として評価し空 | defun は Lisp 関数: sym が未束縛なら E_LISP_ERROR。語で渡すなら defcmd | 警告し v0.9.0 で切り替え |
+| (count #\a "banana") | CL の count で 3 | 値パイプラインの count。従来の数え上げは (cl:count #\a "banana") | 切り替え |
 | (print 42) (スクリプト) | 42 が 2 回 | 1 回 | 切り替え |
 | if test 1 = 1 ⏎ echo x ⏎ end | if と end が見つからず、echo x は実行される | 実行前に E_UNSUPPORTED_SYNTAX | 切り替え |
 | echo (+ 1 2) | +: command not found | 3 | 切り替え |

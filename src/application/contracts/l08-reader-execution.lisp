@@ -443,14 +443,11 @@
            (error "function recursion limit exceeded"))
          (let ((*function-call-depth* (1+ *function-call-depth*)))
            (handler-case
-               (progn
-                 (funcall
-                  (shell-function-binding-callable binding)
-                  context
-                  (nshell.application:evaluated-command-stage-arguments
-                   evaluated-stage)
-                  :stream)
-                 (values 0 nil))
+               (values (call-shell-function-status
+                        binding context
+                        (nshell.application:evaluated-command-stage-arguments evaluated-stage)
+                        :stream)
+                       nil)
              (command-failed (condition)
                (values (command-failed-status condition)
                        (command-failed-signal condition))))))

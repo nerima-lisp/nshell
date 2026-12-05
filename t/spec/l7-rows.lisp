@@ -329,7 +329,7 @@
                "language/L7-diff-and-migration.md:49"
                "language/L2-resolution.md:16"
                "language/L2-resolution.md:50"
-               "language/L4-values-and-positions.md:102"
+               "language/L4-values-and-positions.md:104"
                "language/L6-execution-and-errors.md:9")))
 
 (:row 30
@@ -348,7 +348,7 @@
        :basis ("language/L7-diff-and-migration.md:30"
                "language/L7-diff-and-migration.md:42"
                "language/L7-diff-and-migration.md:56"
-               "language/L4-values-and-positions.md:102"
+               "language/L4-values-and-positions.md:104"
                "language/L6-execution-and-errors.md:9"
                "proposal/02-machine-interface.md:145"))
  :v09 (:expect (:exit 1 :error "E_LISP_ERROR" :position (2 5))
@@ -369,8 +369,8 @@
  :input-basis ("language/L7-diff-and-migration.md:31")
  :v08 (:expect (:exit 0 :stdout ("" "42 ") :stdout-final-newline nil)
        :warning nil
-       :owners ("S3")
-       :basis ("language/L7-diff-and-migration.md:31" "language/L4-values-and-positions.md:102"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:31" "language/L4-values-and-positions.md:104"
                "language/L2-resolution.md:16" "language/L2-resolution.md:50" "language/L6-execution-and-errors.md:9"
                "execution-plan.md:481" "execution-plan.md:338" "tasks/P2-language-and-cuts.md:42")))
 
@@ -492,7 +492,7 @@ end
        :basis ("language/L1-lexical.md:21" "language/L7-diff-and-migration.md:26")))
 (:probe "time-head"
  :input nil
- :v08 (:expect (:exit 0 :stdout-lines-include ("3"))
+ :v08 (:expect (:exit 0 :stdout-lines-include ("Evaluation took:"))
        :warning nil
        :owners ()
        :basis ("language/L4-values-and-positions.md:13" "language/L2-resolution.md:27")))
@@ -737,20 +737,20 @@ end
 
 (:probe "value-pipe"
  :input nil
- ;; :a reads as :A (L1:47, L1:50); (-> X (select :a)) is (select X :a) (L4:96) and keeps
- ;; the column (L4:91); to-json of a select result is fixed in v0.8 (L4:76) and maps :A to
+ ;; :a reads as :A (L1:47, L1:50); (-> X (select :a)) is (select X :a) (L4:98) and keeps
+ ;; the column (L4:93); to-json of a select result is fixed in v0.8 (L4:76) and maps :A to
  ;; "a" (L4:70), the list to an array (L4:71), numbers to numbers (L4:73). echo prints the
  ;; one argument (L3:27). No line fixes the JSON spacing or line layout, so stdout is
  ;; compared as one parsed JSON value with object member order ignored.
  :v08 (:expect (:exit 0 :stdout-json "[{\"a\": 1}, {\"a\": 2}]"
                 :stderr () :stderr-final-newline nil)
        :warning nil
-       :owners ("S5")
+       :owners ()
        :basis ("language/L1-lexical.md:47" "language/L1-lexical.md:50"
-               "language/L4-values-and-positions.md:96" "language/L4-values-and-positions.md:91"
+               "language/L4-values-and-positions.md:98" "language/L4-values-and-positions.md:93"
                "language/L4-values-and-positions.md:76" "language/L4-values-and-positions.md:70"
                "language/L4-values-and-positions.md:71" "language/L4-values-and-positions.md:73"
-               "language/L4-values-and-positions.md:94" "language/L3-command-forms.md:27"
+               "language/L4-values-and-positions.md:96" "language/L3-command-forms.md:27"
                "language/L3-command-forms.md:13" "language/L6-execution-and-errors.md:9"
                "execution-plan.md:340" "tasks/P2-language-and-cuts.md:41")))
 
@@ -787,8 +787,8 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("end") :stdout-final-newline t)
        :warning nil
-       :owners ("S3")
-       :basis ("language/L4-values-and-positions.md:102"
+       :owners ()
+       :basis ("language/L4-values-and-positions.md:104"
                "tasks/P2-language-and-cuts.md:42"
                "execution-plan.md:338"
                "language/L6-execution-and-errors.md:9")))
@@ -951,8 +951,8 @@ EOF
  :v08 (:expect (:exit 1 :error "E_ARG_TYPE" :position (1 8))
        :warning nil
        :owners ("S3" "S4" "S5")
-       :basis ("language/L4-values-and-positions.md:90"
-               "language/L4-values-and-positions.md:96"
+       :basis ("language/L4-values-and-positions.md:92"
+               "language/L4-values-and-positions.md:98"
                "language/L2-resolution.md:30"
                "language/L1-lexical.md:36"
                "language/L3-command-forms.md:35"
@@ -1054,8 +1054,8 @@ EOF
  :input nil
  :v08 (:expect (:exit 0 :stdout ("9") :stdout-final-newline t)
        :warning nil
-       :owners ("S3")
-       :basis ("language/L4-values-and-positions.md:102" "language/L7-diff-and-migration.md:31"
+       :owners ()
+       :basis ("language/L4-values-and-positions.md:104" "language/L7-diff-and-migration.md:31"
                "execution-plan.md:481" "language/L4-values-and-positions.md:59"
                "language/L3-command-forms.md:28" "language/L6-execution-and-errors.md:9"
                "tasks/P2-language-and-cuts.md:42" "execution-plan.md:338")))
@@ -1089,13 +1089,13 @@ EOF
 (count $ys)
 (echo after-count)
 "
- :input-basis ("language/L4-values-and-positions.md:102" "language/L6-execution-and-errors.md:5")
+ :input-basis ("language/L4-values-and-positions.md:104" "language/L6-execution-and-errors.md:5")
  :v08 (:expect (:exit 0 :stdout ("after-count") :stdout-final-newline t)
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L2-resolution.md:12" "language/L2-resolution.md:30"
-               "language/L4-values-and-positions.md:93" "language/L4-values-and-positions.md:96"
-               "language/L4-values-and-positions.md:33" "language/L4-values-and-positions.md:102"
+               "language/L4-values-and-positions.md:95" "language/L4-values-and-positions.md:98"
+               "language/L4-values-and-positions.md:33" "language/L4-values-and-positions.md:104"
                "language/L4-values-and-positions.md:59" "language/L6-execution-and-errors.md:9"
                "tasks/P2-language-and-cuts.md:20" "tasks/P2-language-and-cuts.md:42"
                "execution-plan.md:337" "execution-plan.md:338")))

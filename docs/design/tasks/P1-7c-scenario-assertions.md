@@ -2741,8 +2741,8 @@ probe はスクリプトモードで入るが、このシナリオの入力と a
 | assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
 |---|---|---|---|---|---|
 | `expected.stdout.contains[0]` | "Ada" | `t/spec/probes.lisp:217` it "language-probe json-roundtrip v0.7.0 baseline" | `NSHELL_BIN case.nsh` でスクリプトモードの nshell を起動し、stdout・stderr・終了状態を v0.7.0 の記録と比べる（`t/spec/support.lisp:281` %run-probe） | はい | (echo ,(to-json (from-json "{\"k\":[1,2]}"))) をスクリプトで実行し stdout を等値で見ている。from-json → to-json の往復をコンマの島で出す形は同じだが、値はシナリオの {"name":"Ada"} ではない（fixture :709）。 |
-| `expected.stdout.contains[1]` | "name" | `t/unit/test-sexp-value-conversion.lisp:26` it "converts JSON objects and lists with explicit empty-container behavior" | to-json / from-json を直接呼ぶ | いいえ | 変換結果を等値で見ているが、スクリプトの 2 行目の to-tsv(from-tsv ...) が name を出すことは確かめていない。 |
-| `expected.stdout.contains[2]` | "first" | `t/unit/test-sexp-value-conversion.lisp:55` it "O09-lowercase-conversion-api-dispatches-through-reader" | read-submission と評価関数を直接呼ぶ（スクリプトと stdout を通らない） | いいえ | 変換 API の名前解決を見ているが、スクリプトで from-lines(to-lines ...) を echo して first が出ることは確かめていない。 |
+| `expected.stdout.contains[1]` | "name" | `t/unit/test-sexp-value-conversion.lisp:26` it "converts JSON records and lists" | to-json / from-json を直接呼ぶ | いいえ | 変換結果を等値で見ているが、スクリプトの 2 行目の to-tsv(from-tsv ...) が name を出すことは確かめていない。 |
+| `expected.stdout.contains[2]` | "first" | `t/unit/test-sexp-value-conversion.lisp:55` it "O09-lowercase-conversion-api-dispatches-through-reader" | read-submission と評価関数を直接呼ぶ（スクリプトと stdout を通らない） | いいえ | 変換 API の名前解決を見ているが、スクリプトで to-lines(from-lines ...) を echo して first が出ることは確かめていない。 |
 | `expected.stdout.contains[3]` | "second" | `t/unit/test-sexp-value-conversion.lisp:55` it "O09-lowercase-conversion-api-dispatches-through-reader" | read-submission と評価関数を直接呼ぶ | いいえ | 同上で、second が出ることは確かめていない。 |
 | `expected.exit_code` | 0 | `t/unit/test-sexp-value-conversion.lisp:93` it "converts TSV rows and rejects malformed or unrepresentable data" | to-tsv / from-tsv を直接呼ぶ | いいえ | 関数の結果を見ており、3 行のスクリプトを実行したプロセスの終了状態ではない。 |
 

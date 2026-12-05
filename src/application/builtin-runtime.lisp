@@ -301,16 +301,13 @@ NIL: then a function file the registry would load makes COMMAND a
        (when (>= *function-call-depth* 128)
          (error "function recursion limit exceeded"))
        (let ((*function-call-depth* (1+ *function-call-depth*)))
-         (funcall
-          (shell-function-binding-callable binding)
-          context
-          (mapcar
-           (lambda (argument)
-             (nshell.domain.parsing:make-evaluated-command-arg
-              argument))
-           args)
-          :stream)
-         (values nil 0)))
+         (values nil
+                 (call-shell-function-status
+                  binding context
+                  (mapcar (lambda (argument)
+                            (nshell.domain.parsing:make-evaluated-command-arg argument))
+                          args)
+                  :stream))))
       (:builtin (funcall binding context args))
       (:external
        (%run-external-command-in-context context command args)))))

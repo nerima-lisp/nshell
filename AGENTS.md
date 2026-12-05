@@ -137,7 +137,7 @@ When running as root inside a container, these environment-only tests may fail:
 `run-external-timeout-terminates-descendant-processes`.
 
 After `nix build`, run a script with `./result/bin/nshell FILE.nsh` or a command
-with `./result/bin/nshell --command '(+ 1 2)'`; the command prints `3`.
+with `./result/bin/nshell --command '(echo ,(+ 1 2))'`; the command prints `3`.
 The `t/golden` cases run that binary: add `NSHELL_BIN="$PWD/result/bin/nshell"` and `NSHELL_SPEC_BIN_DIR=<dir>` to the `nix develop -c env` command, where `<dir>` is the absolute `bin` directory of `nix build .#spec-bin` (coreutils, bash, findutils and a `last` stub), which a case without `env.PATH` gets on its PATH after `$WORK/bin`; without them these tests skip, and with `CI` set they fail.
 
 The flake checks run in a Nix build sandbox, where PTY integration tests are skipped.

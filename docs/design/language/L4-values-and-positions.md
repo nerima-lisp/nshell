@@ -61,19 +61,23 @@ set -l -g -x -e -q はそのまま。S式からは (set -x NAME ,value)。
 
 define-shell-function は defcmd の別名として残す。
 
+defcmd の本体では条件位置と status 形式のコマンドも終了コードを更新する。
+
 functions/NAME.nsh の自動読み込みは両方に効く。
 
 ## 4.6 レコードと JSON
 
 | JSON | 値 | 備考 |
 |---|---|---|
-| object | plist (:NAME "x" :AGE 3) | キー: 小文字だけなら大文字の keyword、ほかは書いたまま (:\|userName\|)。逆変換で元に戻る |
+| object | plist (:NAME "x" :AGE 3) | キー: 大文字を含まなければ大文字の keyword、ほかは書いたまま (:\|userName\|) |
 | array | リスト | [] は nil |
 | {} | :empty-object |  |
 | string number | 文字列・数 |  |
 | true false null | t :false :null | nil は [] に戻る。false を書くなら :false |
 
-現在は select の結果 (keyword キー) を to-json できない。from-json はキーを文字列で返すので、両者を 1 つの形に揃える。
+非空のリストで、長さが偶数かつキーの位置がすべて keyword なら object として出力する。それ以外のリストは array として出力する。
+この表現では小文字を含まないキーは小文字に変わり、例えば "NAME" と "name" はどちらも "name" に戻る。
+また、`[false,1]` のように object と同じ形になる array は object として出力される。これらの場合を除き、逆変換で元に戻る。
 
 ## 4.7 値パイプライン
 
@@ -99,4 +103,4 @@ functions/NAME.nsh の自動読み込みは両方に効く。
 
 REPL では Lisp 形式の値が nil 以外なら ⇒ のあとに表示する。表示は *print-case* :downcase で行う。
 
-スクリプトでは表示しない (現在は (print 42) の 42 が 2 回出る)。
+--command、スクリプト、source、標準入力ではトップレベルの値を表示しない。コマンド置換では nil と t 以外の Lisp 値を文字列として返す。

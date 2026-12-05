@@ -100,7 +100,7 @@ Return the exit status, the error output, and the crash log count."
   (it "a-host-time-macro-runs-without-a-crash-log"
     (host-kit:with-temporary-directory (empty-bin)
       (multiple-value-bind (status output error-output crash-logs)
-          (%crash-cause-run-script (format nil "(time (+ 1 2))~%")
+          (%crash-cause-run-script (format nil "(time (format t \"~~a~~%\" (+ 1 2)))~%")
                                    :path-directory empty-bin)
         (expect 0 :to-equal crash-logs)
         (expect 0 :to-equal status)

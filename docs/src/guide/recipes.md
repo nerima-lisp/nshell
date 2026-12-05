@@ -38,10 +38,10 @@ converts newline-delimited strings to and from line values:
 (echo ,(to-json (from-json "{\"name\":\"Ada\"}")))
 (echo ,(to-tsv
          (from-tsv
-           (concatenate (quote string) "name" (string #\Tab) "Ada" (string #\Newline)))))
-(echo ,(from-lines
-         (to-lines
-           (concatenate (quote string) "first" (string #\Newline) "second" (string #\Newline)))))
+           (concatenate (quote string) "name" (cl:string #\Tab) "Ada" (cl:string #\Newline)))))
+(echo ,(to-lines
+         (from-lines
+           (concatenate (quote string) "first" (cl:string #\Newline) "second" (cl:string #\Newline)))))
 ```
 
 ## Match text with a regular expression

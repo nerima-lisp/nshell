@@ -204,7 +204,7 @@
                                 :direction :output
                                 :if-exists :supersede
                                 :if-does-not-exist :create)
-          (write-line "(defun autoloaded-from-directory (value) value)" stream))
+          (write-line "(defun autoloaded-from-directory (value) (values value 42))" stream))
         (let* ((environment
                  (nshell.domain.environment:env-set
                   (nshell.domain.environment:make-default-environment)
@@ -230,10 +230,27 @@
               :to-equal
               (mapcar (function symbol-name)
                       (nshell.application:shell-function-binding-lambda-list binding)))
-              (expect "loaded" :to-equal
-                      (funcall
-                       (nshell.application:shell-function-binding-callable binding)
-                       context
-                       (list
-                        (nshell.domain.parsing:make-evaluated-command-arg "loaded"))
-                       :value)))))))))
+              (expect (list "loaded") :to-equal
+                      (multiple-value-list
+                       (funcall
+                        (nshell.application:shell-function-binding-callable binding)
+                        context
+                        (list
+                         (nshell.domain.parsing:make-evaluated-command-arg "loaded"))
+                        :value))))))))
+    (host-kit:with-temporary-directory (config-home)
+      (let* ((file (merge-pathnames #P"nshell/functions/p2-autoload-cmd.nsh"
+                                    (uiop:ensure-directory-pathname config-home)))
+             (environment (nshell.domain.environment:env-set
+                           (nshell.domain.environment:make-default-environment)
+                           "XDG_CONFIG_HOME" (namestring config-home) t))
+             (context (nshell.application:make-shell-context :environment environment)))
+        (ensure-directories-exist file)
+        (with-open-file (stream file :direction :output :if-exists :supersede)
+          (write-line "(defcmd p2-autoload-cmd () (status (false)))" stream))
+        (multiple-value-bind (binding found-p)
+            (nshell.application:lookup-shell-function
+             (nshell.application:context-shell-function-registry context) "p2-autoload-cmd")
+          (expect t :to-be found-p)
+          (expect 1 :to-equal
+                  (nshell.application::call-shell-function-status binding context nil :stream)))))))

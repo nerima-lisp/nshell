@@ -115,8 +115,8 @@ resolves it to a builtin, a function, or an alias."
                         (nshell.application:user-definition-history context name)))
                    (span (nshell.domain.parsing:reader-result-source-span result)))
               (when
-                  (or (and (eq kind :function) (intersection old '(:alias :command)))
-                      (and (member kind '(:alias :command)) (member :function old)))
+                  (or (and (eq kind :function) (intersection old '(:alias :command :shell-function)))
+                      (and (member kind '(:alias :command :shell-function)) (member :function old)))
                 (push (migration-envelope-warning "W_NAME_CONFLICT" source span nil)
                       warnings))
               (when

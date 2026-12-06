@@ -1052,20 +1052,6 @@
       "path": "G13/ctrl-y-yank.json"
     },
     {
-      "id": "I06-enter-typed-text-only",
-      "uc": [
-        "I06"
-      ],
-      "path": "I06/enter-typed-text-only.json"
-    },
-    {
-      "id": "I06-paste-enter-typed-text-only",
-      "uc": [
-        "I06"
-      ],
-      "path": "I06/paste-enter-typed-text-only.json"
-    },
-    {
       "id": "J02-bare-file-completion",
       "uc": [
         "J02"

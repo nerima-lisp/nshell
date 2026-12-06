@@ -39,6 +39,52 @@
                  (expect (probe-file (merge-pathnames ".local/state/nshell/history" home))
                          :to-be-falsy))))
         (%terminate-pty-process pty)))))
+(defun %assert-enter-typed-suggestion (paste-p)
+  (host-kit:with-temporary-directory (home)
+    (let ((program (%absolute-sbcl-executable))
+          (history (merge-pathnames ".nshell_history" home))
+          (script (merge-pathnames "checker.sh" home))
+          (finished (if paste-p "I06_PASTE_COMMAND_FINISHED" "I06_COMMAND_FINISHED"))
+          (proof (if paste-p "I06_PASTE_TYPED_PROOF" "I06_TYPED_COMMAND_PROOF"))
+          (fault (if paste-p "I06_PASTE_SUGGESTION_EXECUTED" "I06_SUGGESTION_EXECUTED"))
+          (pty nil))
+      (unless program (skip "requires an absolute SBCL runtime path"))
+      (with-open-file (out history :direction :output :if-exists :supersede :if-does-not-exist :create)
+        (format out "# nshell-history-v2 23~%sh checker.sh suggested~%"))
+      (with-open-file (out script :direction :output :if-exists :supersede :if-does-not-exist :create)
+        (format out "case \"$1\" in~%  s) printf '%s\\n' '~A' '~A' ;;~%  suggested) printf '%s\\n' '~A' '~A' ;;~%esac~%" finished proof finished fault))
+      (unwind-protect
+           (progn
+             (setf pty (%e2e-pty-spawn
+                        program
+                        (append (list "--noinform" "--disable-debugger")
+                                (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell)))
+                                (list "--eval" "(asdf:load-system :nshell)"
+                                      "--eval" (%nshell-main-form '("--no-config"))))
+                        :environment
+                        (append (list (format nil "HOME=~A" (namestring home))
+                                      (format nil "XDG_DATA_HOME=~A" (namestring (merge-pathnames "data/" home))))
+                                (remove-if (lambda (entry)
+                                             (or (uiop:string-prefix-p "HOME=" entry)
+                                                 (uiop:string-prefix-p "XDG_DATA_HOME=" entry)))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+             (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                   (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+               (%e2e-pty-await-startup fd pid)
+               (%e2e-pty-write-line fd (format nil "cd ~S; echo I06_READY_$((1+1))" (namestring home)))
+               (%e2e-pty-read-until fd "I06_READY_2" :process-id pid)
+               (nshell.infrastructure.acl:pty-write
+                fd (if paste-p (format nil "~c[200~Ash checker.sh s~c[201~A" #\Escape "~" #\Escape "~")
+                       "sh checker.sh s"))
+               (expect (search "uggested" (%e2e-pty-read-until fd "uggested" :process-id pid)) :to-be-truthy)
+               (nshell.infrastructure.acl:pty-write fd (string #\Return))
+               (let ((screen (%e2e-pty-read-until fd proof :process-id pid)))
+                 (expect (search finished screen) :to-be-truthy)
+                 (expect (search fault screen) :to-be-falsy))
+               (%e2e-pty-write-line fd "exit")
+               (%assert-pty-child-exit pty)))
+        (%terminate-pty-process pty)))))
 (describe "e2e-history-tests"
   (it "e2e-history-persists-across-sessions"
     #-(or darwin linux)
@@ -552,7 +598,18 @@
                    (%e2e-pty-write-line fd "exit")
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty))))))
-
+  (it "e2e-enter-executes-typed-text-with-v2-history-suggestion"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "executes typed text with a history suggestion"
+      (%assert-enter-typed-suggestion nil)))
+  (it "e2e-enter-executes-pasted-text-with-v2-history-suggestion"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "executes pasted text with a history suggestion"
+      (%assert-enter-typed-suggestion t)))
   (it "e2e-history-reverse-search-filters-failed-records"
     (with-repl-test-state
       (let ((history (history-kit:make-history :capacity 10)))

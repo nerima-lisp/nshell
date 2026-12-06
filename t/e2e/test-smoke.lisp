@@ -1008,3 +1008,56 @@ The regular read timeout remains short for command-response assertions.")
         (expect (search "C11_AFTER:" stdout) :to-be-truthy)
         (expect (search "C11_AFTER:inside" stdout) :to-be-falsy)
         (expect exit-code :to-equal 0)))))
+
+(describe "e2e-shell-command-scenarios"
+  (it "runs a login shell command"
+    (let ((environment (cons "PATH=/usr/bin:/bin"
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                        (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-nshell-main '("-l" "-c" "printf 'A03_LOGIN_OK\\n'") :environment environment)
+        (expect stdout :to-equal (format nil "A03_LOGIN_OK~%"))
+        (expect stderr :to-equal "")
+        (expect exit-code :to-equal 0))))
+
+  (it "runs a quiet login shell command"
+    (let ((environment (cons "PATH=/usr/bin:/bin"
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                        (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-nshell-main '("-l" "-c" "true") :environment environment)
+        (expect stdout :to-equal "")
+        (expect stderr :to-equal "")
+        (expect exit-code :to-equal 0))))
+
+  (it "preserves stdout and stderr from a shell command"
+    (let ((environment (cons "PATH=/usr/bin:/bin"
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                        (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-nshell-main '("-c" "printf \"B06_SHELL_C\\n\"; printf \"B06_STDERR\\n\" >&2")
+                            :environment environment)
+        (expect stdout :to-equal (format nil "B06_SHELL_C~%"))
+        (expect stderr :to-equal (format nil "B06_STDERR~%"))
+        (expect exit-code :to-equal 0))))
+
+  (it "preserves stdout stderr and status from a shell command"
+    (let ((environment (cons "PATH=/usr/bin:/bin"
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                        (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-nshell-main '("-c" "printf \"B09_STDOUT\\n\"; printf \"B09_STDERR\\n\" >&2; exit 23")
+                            :environment environment)
+        (expect stdout :to-equal (format nil "B09_STDOUT~%"))
+        (expect stderr :to-equal (format nil "B09_STDERR~%"))
+        (expect exit-code :to-equal 23))))
+
+  (it "accepts arguments following an empty shell command"
+    (let ((environment (cons "PATH=/usr/bin:/bin"
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                        (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-nshell-main '("-c" "" "r04-zero" "--" "-leading") :environment environment)
+        (expect stdout :to-equal "")
+        (expect stderr :to-equal "")
+        (expect exit-code :to-equal 0)))))

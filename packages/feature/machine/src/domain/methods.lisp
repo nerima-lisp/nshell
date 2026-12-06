@@ -52,26 +52,28 @@ initialize announces it.")
                 end)))
          (fix
           (cond
+            ((and (string= code "W_BARE_LINE_UNQUOTE") source rewrite)
+             (let* ((reader (first (nshell.domain.parsing:read-submission source :reader-context :bare-line)))
+                    (node (and reader (nshell.domain.parsing:reader-result-form reader)))
+                    (node-span (and (nshell.domain.parsing:command-node-p node)
+                                    (nshell.domain.parsing:ast-node-span node))))
+               (when node-span
+                 (concatenate 'string (subseq source 0 (first node-span)) rewrite
+                              (subseq source (second node-span))))))
             ((and (string= code "W_STATUS_AS_VALUE") source start end rewrite)
              (concatenate 'string (subseq source 0 start) rewrite (subseq source end)))
             ((and (string= code "W_NO_MATCH") source start end rewrite)
              (concatenate 'string (subseq source 0 start) rewrite (subseq source end)))
             ((string= code "W_DEFUN_WORD_ARGS") rewrite)
             (find-position
-             (concatenate 'string
-                          (subseq source 0 find-position)
-                          "cl:"
-                          (subseq source find-position)))
+             (concatenate 'string (subseq source 0 find-position) "cl:" (subseq source find-position)))
             (head-position
-             (concatenate 'string
-                          (subseq source 0 head-position)
-                          "^"
-                          (subseq source head-position)))))
+             (concatenate 'string (subseq source 0 head-position) "^" (subseq source head-position)))))
          (message
           (cond
             ((string= code "W_STATUS_AS_VALUE")
              (format nil "command status used as a value; use ~a" rewrite))
-            ((member code '("W_KEYWORD_ARGUMENT" "W_LIST_SPLICE" "W_NO_MATCH" "W_DEFUN_WORD_ARGS") :test #'string=)
+            ((member code '("W_KEYWORD_ARGUMENT" "W_LIST_SPLICE" "W_NO_MATCH" "W_DEFUN_WORD_ARGS" "W_BARE_LINE_UNQUOTE") :test #'string=)
              (format nil "behavior will change~@[; use ~a~]" rewrite))
             ((string= code "W_NAME_CONFLICT")
              "conflicting user definitions; the later definition wins")

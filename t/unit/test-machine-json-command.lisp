@@ -107,7 +107,20 @@ JSON OBJECT; NIL when a member is missing."
     (let* ((envelope (json-command "(echo ,(find 2 (list 1 2 3)))"))
            (warning (aref (gethash "warnings" envelope) 0)))
       (expect "W_VALUE_POSITION" :to-equal (gethash "code" warning))
-      (expect (search "cl:find" (gethash "input" (aref (gethash "fixes" warning) 0))) :to-be-truthy))))
+      (expect (search "cl:find" (gethash "input" (aref (gethash "fixes" warning) 0))) :to-be-truthy)))
+  (it "reports a bare-line unquote warning and a command rewrite"
+    (let* ((envelope (json-command "  echo ,(+ 1 2) # c"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect "W_BARE_LINE_UNQUOTE" :to-equal (gethash "code" warning))
+      (expect "behavior will change; use (echo ,(+ 1 2))" :to-equal (gethash "message" warning))
+      (expect "  (echo ,(+ 1 2)) # c" :to-equal (gethash "input" (aref (gethash "fixes" warning) 0)))))
+  (it "reports pipeline unquote without inventing a rewrite"
+    (let* ((envelope (json-command "echo ,(+ 1 2) | cat"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect "W_BARE_LINE_UNQUOTE" :to-equal (gethash "code" warning))
+      (expect "behavior will change" :to-equal (gethash "message" warning))
+      (expect (gethash "fixes" warning) :to-be-null))))
 
 (describe "status comparison migration warning"
   (it "preserves the result and suggests an explicit status form"

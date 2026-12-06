@@ -38,13 +38,6 @@
       "path": "A08/ctrl-d-exits.json"
     },
     {
-      "id": "A08-exit-warns-about-job",
-      "uc": [
-        "A08"
-      ],
-      "path": "A08/exit-warns-about-job.json"
-    },
-    {
       "id": "WP-R10-whitespace-keeps-repl-alive",
       "uc": [
         "A08"

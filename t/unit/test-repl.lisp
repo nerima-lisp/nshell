@@ -741,3 +741,23 @@
               :to-equal
               (capture-standard-output
                 (nshell.presentation::print-session-greeting))))))
+
+(it "A08 exit warns then allows a command and exits"
+  (with-repl-test-state
+    (let* ((monitor (nshell.domain.job-control:make-job-monitor))
+           (job (make-test-job 0 "sleep"))
+           (nshell.application:*job-monitor* monitor)
+           (nshell.application::*exit-warning-state* nil))
+      (nshell.domain.job-control:monitor-add-job monitor job)
+      (with-temporary-function ('nshell.infrastructure.acl:consume-children-changed-p (lambda () nil))
+        (with-stable-repl-prompt ()
+          (with-fixed-terminal-size (24 80)
+            (flet ((run-line (line)
+                     (setf nshell.presentation::*input-state* (input-state :buffer line :cursor-pos (length line)))
+                     (capture-process-output-event :execute)))
+              (expect (search "there are active jobs. Exit again to leave." (run-line "exit")) :to-be-truthy)
+              (expect nshell.presentation::*running* :to-be-truthy)
+              (expect (search "A08_CONTINUED_8" (run-line "echo A08_CONTINUED_$((3+5))")) :to-be-truthy)
+              (run-line "exit")
+              (expect nshell.presentation::*running* :to-be nil)
+              (expect nshell.presentation::*last-exit-code* :to-equal 0))))))))

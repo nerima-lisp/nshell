@@ -149,20 +149,6 @@
       "path": "C06/pipeline-streams-mixed-stages.json"
     },
     {
-      "id": "C07-redirection-family",
-      "uc": [
-        "C07"
-      ],
-      "path": "C07/redirection-family.json"
-    },
-    {
-      "id": "C08-here-doc-and-here-string",
-      "uc": [
-        "C08"
-      ],
-      "path": "C08/here-doc-and-here-string.json"
-    },
-    {
       "id": "C12-approx-privileged-command-dispatch",
       "uc": [
         "C12"

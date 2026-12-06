@@ -2673,3 +2673,35 @@ The regular read timeout remains short for command-response assertions.")
                                        (loop for line = (read-line stream nil nil) while line count (search "echo T05_HISTORY_IMPORTED_OK" line)))))
             (%terminate-pty-process pty)
             (uiop:chdir saved)))))))
+
+(describe "e2e-l03-prompt-segments-scenario-tests"
+  (it "L03 renders status prompt segments and preserves failure status"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn
+                          program (%nshell-main-pty-arguments)
+                          :environment (append (list "NSHELL_PROMPT=L03> "
+                                                     "TEST_PROMPT_FORMAT=STATUS_{status}_EXIT_{exit}_DURATION_{duration}_JOBS_{jobs}")
+                                               (%e2e-child-environment))
+                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "prompt left \"$TEST_PROMPT_FORMAT\"; echo L03_$((1+1))")
+                 (%e2e-pty-read-until fd "L03_2" :process-id pid)
+                 (let ((prompt (%e2e-pty-read-until fd "JOBS_" :process-id pid)))
+                   (dolist (marker (list "STATUS_" "EXIT_" "DURATION_" "JOBS_"))
+                     (expect (search marker prompt) :to-be-truthy)))
+                 (%e2e-pty-write-line fd "false")
+                 (let ((prompt (%e2e-pty-read-until fd "JOBS_" :process-id pid)))
+                   (dolist (marker (list "STATUS_" "EXIT_" "[1" "DURATION_" "JOBS_"))
+                     (expect (search marker prompt) :to-be-truthy)))
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty 1)))
+          (%terminate-pty-process pty))))))

@@ -386,13 +386,6 @@
       "path": "K08/macro-expansion-error-location.json"
     },
     {
-      "id": "L03-status-duration-jobs-prompt-segments",
-      "uc": [
-        "L03"
-      ],
-      "path": "L03/status-duration-jobs-prompt-segments.json"
-    },
-    {
       "id": "L04-approx-transient-prompt-keeps-current-prompt",
       "uc": [
         "L04"

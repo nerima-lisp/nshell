@@ -73,10 +73,13 @@
     (format *error-output* "~&E2E expected=~s condition-type=~s exit=~s timed-out=~s~%"
             (getf diagnostic :expected) (type-of condition) (getf diagnostic :code)
             (getf diagnostic :timed-out))
-    (format *error-output* "stdout length=~s truncated=~s expected-present=~s (raw output suppressed)~%"
+    (format *error-output* "stdout length=~s truncated=~s expected-present=~s known-markers=~s (raw output suppressed)~%"
             (and (stringp stdout) (length stdout)) (getf diagnostic :stdout-truncated)
             (and (stringp stdout)
-                 (remove-if-not (lambda (value) (search value stdout)) (getf diagnostic :expected))))
+                 (remove-if-not (lambda (value) (search value stdout)) (getf diagnostic :expected)))
+            (and (stringp stdout)
+                 (remove-if-not (lambda (value) (search value stdout :test (function char-equal)))
+                                (quote ("restarts" "debugger invoked")))))
     (format *error-output* "stderr length=~s truncated=~s known-errors=~s (raw output suppressed)~%"
             (and (stringp stderr) (length stderr)) (getf diagnostic :stderr-truncated)
             (and (stringp stderr)

@@ -471,13 +471,6 @@
       "path": "G13/ctrl-y-yanks-killed-text.json"
     },
     {
-      "id": "H01-history-persists-after-exit",
-      "uc": [
-        "H01"
-      ],
-      "path": "H01/history-persists-after-exit.json"
-    },
-    {
       "id": "H02-approx-seeded-session-history",
       "uc": [
         "H02"

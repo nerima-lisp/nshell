@@ -471,20 +471,6 @@
       "path": "G13/ctrl-y-yanks-killed-text.json"
     },
     {
-      "id": "H02-approx-seeded-session-history",
-      "uc": [
-        "H02"
-      ],
-      "path": "H02/approx-seeded-session-history.json"
-    },
-    {
-      "id": "H02-live-history-shared-between-sessions",
-      "uc": [
-        "H02"
-      ],
-      "path": "H02/live-history-shared-between-sessions.json"
-    },
-    {
       "id": "H03-duplicate-entry-suppression",
       "uc": [
         "H03"

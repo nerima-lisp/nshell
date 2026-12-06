@@ -100,6 +100,103 @@
                        :to-be-falsy)
                (nshell.infrastructure.acl:pty-write fd (format nil "~c[A~c" #\Escape #\Return))
                (await-command fd "history-newest:<second>"))))))))
+  (it "e2e-history-searches-seeded-session-history"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "searches seeded history"
+      (host-kit:with-temporary-directory (home)
+        (let ((program (%absolute-sbcl-executable))
+              (history (merge-pathnames ".local/share/nshell/history" home))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (ensure-directories-exist history)
+          (with-open-file (out history :direction :output :if-exists :supersede)
+            (format out "# nshell-history-v3 108~%(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)~%"
+                    "echo H02_SHARED_SEED" "/scenario/work"))
+          (unwind-protect
+               (progn
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program
+                        (append (list "--noinform" "--disable-debugger")
+                                (%asdf-bootstrap-forms
+                                 (namestring (asdf:system-source-directory :nshell)))
+                                (list "--eval" "(asdf:load-system :nshell)"
+                                      "--eval" (%nshell-main-form '("--no-config"))))
+                        :environment
+                        (cons (format nil "HOME=~A" (namestring home))
+                              (remove-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry))
+                                         (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                   (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
+                   (nshell.infrastructure.acl:pty-write fd "SHARED_SEED")
+                   (expect (search "H02_SHARED_SEED" (%e2e-pty-read-until fd "H02_SHARED_SEED"))
+                           :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (format nil "~c~c~c" (code-char 3) (code-char 1) (code-char 11)))
+                   (dotimes (i 2)
+                     (declare (ignore i))
+                     (%e2e-pty-write-line fd "echo H02_AFTER_$((1+1))")
+                     (expect (search "H02_AFTER_2" (%e2e-pty-read-until fd "H02_AFTER_2"))
+                             :to-be-truthy))
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
+  (it "e2e-history-shares-live-session-records"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "shares history between live sessions"
+      (host-kit:with-temporary-directory (home)
+        (let* ((program (%absolute-sbcl-executable))
+               (arguments (append (list "--noinform" "--disable-debugger")
+                                  (%asdf-bootstrap-forms
+                                   (namestring (asdf:system-source-directory :nshell)))
+                                  (list "--eval" "(asdf:load-system :nshell)"
+                                        "--eval" (%nshell-main-form '("--no-config")))))
+               (environment (append
+                             (list (format nil "HOME=~A" (namestring home))
+                                   "SCENARIO_VALUE=H02_READER"
+                                   "SCENARIO_READY=H02_WRITER_READY"
+                                   "SCENARIO_DONE=H02_WRITER_DONE"
+                                   "SCENARIO_READER_READY=H02_READER_READY"
+                                   "SCENARIO_READER_DONE=H02_READER_DONE")
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry))
+                                        (%e2e-child-environment))))
+               (writer nil)
+               (reader nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (setf writer (%e2e-pty-spawn program arguments :environment environment :rows 24 :cols 80)
+                       reader (%e2e-pty-spawn program arguments :environment environment :rows 24 :cols 80))
+                 (let ((wfd (nshell.infrastructure.acl:pty-process-master-fd writer))
+                       (rfd (nshell.infrastructure.acl:pty-process-master-fd reader)))
+                   (%e2e-pty-await-startup wfd (nshell.infrastructure.acl:pty-process-pid writer))
+                   (%e2e-pty-await-startup rfd (nshell.infrastructure.acl:pty-process-pid reader))
+                   (%e2e-pty-write-line wfd "sh -c ': SCENARIO_READER_ONLY; test -z \"$H02_READER_FLAG\" || printf \"%s%s\" \"$SCENARIO_VALUE\" \"_VALUE\"; echo \"$SCENARIO_READY\"'")
+                   (expect (search "H02_WRITER_READY" (%e2e-pty-read-until wfd "H02_WRITER_READY")) :to-be-truthy)
+                   (%e2e-pty-write-line wfd "echo \"$SCENARIO_DONE\"")
+                   (expect (search "H02_WRITER_DONE" (%e2e-pty-read-until wfd "H02_WRITER_DONE")) :to-be-truthy)
+                   (%e2e-pty-write-line wfd "exit")
+                   (%assert-pty-child-exit writer)
+                   (%e2e-pty-write-line rfd "export H02_READER_FLAG=1 && echo \"$SCENARIO_READER_READY\"")
+                   (expect (search "H02_READER_READY" (%e2e-pty-read-until rfd "H02_READER_READY")) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write rfd (string (code-char 18)))
+                   (nshell.infrastructure.acl:pty-write rfd "SCENARIO_READER_ONLY")
+                   (nshell.infrastructure.acl:pty-write rfd (format nil "~c[C~c" #\Escape #\Return))
+                   (expect (search "H02_READER_VALUE" (%e2e-pty-read-until rfd "H02_READER_VALUE")) :to-be-truthy)
+                   (%e2e-pty-write-line rfd "echo \"$SCENARIO_READER_DONE\"")
+                   (expect (search "H02_READER_DONE" (%e2e-pty-read-until rfd "H02_READER_DONE")) :to-be-truthy)
+                   (%e2e-pty-write-line rfd "exit")
+                   (%assert-pty-child-exit reader))
+                 (expect (search "SCENARIO_READER_ONLY"
+                                 (uiop:read-file-string (merge-pathnames ".local/share/nshell/history" home)))
+                         :to-be-truthy))
+            (%terminate-pty-process writer)
+            (%terminate-pty-process reader))))))
   (it "e2e-history-saves-unexpanded-command-in-default-home"
     #-(or darwin linux)
     (skip "PTY tests are only supported on Darwin and Linux")

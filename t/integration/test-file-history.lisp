@@ -788,3 +788,46 @@ head insertion HISTORY-PREVIOUS relies on."
                  (expect (search "T05_HISTORY_IMPORTED_OK" (host-kit:read-file-string destination)) :to-be-truthy)))
           (if old-home (sb-posix:setenv "HOME" old-home 1) (sb-posix:unsetenv "HOME"))
           (if old-xdg (sb-posix:setenv "XDG_DATA_HOME" old-xdg 1) (sb-posix:unsetenv "XDG_DATA_HOME")))))))
+(describe "t05-legacy-history-idempotent-scenario-tests"
+  (it "T05 imports once across sessions with a history search"
+    (host-kit:with-temporary-directory (home)
+      (let ((old-home (nshell.infrastructure.acl:current-environment-value "HOME"))
+            (old-xdg (nshell.infrastructure.acl:current-environment-value "XDG_DATA_HOME"))
+            (legacy (merge-pathnames ".nshell_history" home))
+            (destination (merge-pathnames ".local/share/nshell/history" home))
+            (legacy-text (format nil "# nshell-history-v2 28~%echo T05_HISTORY_IMPORTED_OK~%"))
+            (nshell.infrastructure.persistence:*history-file-path-override* nil))
+        (unwind-protect
+             (progn
+               (with-open-file (stream legacy :direction :output :if-exists :supersede)
+                 (write-string legacy-text stream))
+               (sb-posix:setenv "HOME" (namestring home) 1)
+               (sb-posix:unsetenv "XDG_DATA_HOME")
+               (with-repl-test-state
+                 (nshell.presentation::initialize-repl-state :load-config-p nil :history-p t)
+                 (let ((state (reduce-once (input-state) :ctrl-r)))
+                   (dolist (ch (coerce "T05_" 'list)) (setf state (reduce-once state :char ch)))
+                   (let* ((entries (nshell.application:search-history-use-case
+                                    nshell.presentation::*history*
+                                    (nshell.presentation:input-state-search-query state) :contains))
+                          (texts (history-kit:history-entry-texts entries)))
+                     (setf state (nshell.presentation:apply-history-search-results-to-input-state state texts)))
+                   (expect "echo T05_HISTORY_IMPORTED_OK" :to-equal (nshell.presentation:input-state-buffer state)))
+                 (setf nshell.presentation::*input-state*
+                       (nshell.presentation::make-repl-input-state :buffer "echo T05_SESSION_DONE"))
+                 (capture-process-output-event :execute)
+                 (expect 1 :to-equal (with-open-file (stream destination)
+                                       (loop for line = (read-line stream nil nil) while line count (search "echo T05_HISTORY_IMPORTED_OK" line))))
+                 (expect 1 :to-equal (with-open-file (stream destination)
+                                       (loop for line = (read-line stream nil nil) while line count (search "echo T05_SESSION_DONE" line))))
+                 (setf nshell.presentation::*history* (history-kit:make-history))
+                 (nshell.presentation::initialize-repl-state :load-config-p nil :history-p t)
+                 (expect (member "echo T05_HISTORY_IMPORTED_OK"
+                                 (history-kit:history-entry-texts
+                                  (nshell.application:search-history-use-case nshell.presentation::*history* "T05_HISTORY_IMPORTED_OK" :contains))
+                                 :test #'string=) :to-be-truthy)
+                 (expect 1 :to-equal (with-open-file (stream destination)
+                                       (loop for line = (read-line stream nil nil) while line count (search "echo T05_HISTORY_IMPORTED_OK" line))))
+                 (expect legacy-text :to-equal (host-kit:read-file-string legacy))))
+          (if old-home (sb-posix:setenv "HOME" old-home 1) (sb-posix:unsetenv "HOME"))
+          (if old-xdg (sb-posix:setenv "XDG_DATA_HOME" old-xdg 1) (sb-posix:unsetenv "XDG_DATA_HOME")))))))

@@ -1114,7 +1114,7 @@ The regular read timeout remains short for command-response assertions.")
         (expect status :to-equal 0)))))
 
 (describe "e2e-expansion-binary-diagnostic-scenarios"
-  (it "expands a home directory in a batch command"
+  (it "expands a home directory and brace arguments in batch commands"
     (host-kit:with-temporary-directory (directory)
       (let ((marker (merge-pathnames "home-marker.txt" directory))
             (environment (append (list (format nil "HOME=~A" (namestring directory))
@@ -1128,6 +1128,11 @@ The regular read timeout remains short for command-response assertions.")
         (multiple-value-bind (stdout stderr status)
             (%run-nshell-main '("--command" "cat ~/home-marker.txt") :environment environment)
           (expect stdout :to-equal (format nil "C14_HOME_VALUE~%"))
+          (expect stderr :to-equal "")
+          (expect status :to-equal 0))
+        (multiple-value-bind (stdout stderr status)
+            (%run-nshell-main (list "--command" "printf '%s\\n' item-{one,two}") :environment environment)
+          (expect stdout :to-equal (format nil "item-one~%item-two~%"))
           (expect stderr :to-equal "")
           (expect status :to-equal 0)))))
   (it "reports the source filename for a script parse error"

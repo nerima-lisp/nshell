@@ -687,13 +687,6 @@
       "path": "S01/approx-S01-ask-mode-cancel.json"
     },
     {
-      "id": "S05-noninteractive-ai-status",
-      "uc": [
-        "S05"
-      ],
-      "path": "S05/S05-noninteractive-ai-status.json"
-    },
-    {
       "id": "S07-shell-without-claude",
       "uc": [
         "S07"

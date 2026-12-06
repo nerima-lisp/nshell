@@ -26,6 +26,16 @@
       (%assert-nshell-main-result (list path "World")
                                   (list "n=1" "n=2" "hi World")
                                   0)))
+  (it "e2e-main-script-ai-status-is-disabled"
+    (with-temporary-output-file (path :prefix "nshell-ai-status")
+      (with-open-file (out path :direction :output :if-exists :supersede
+                                :if-does-not-exist :create)
+        (write-line "ai status" out))
+      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect (string= stdout (format nil "AI is disabled in non-interactive sessions~%"))
+                :to-be-truthy)
+        (expect 0 :to-equal exit-code))))
 
   (it "e2e-main-script-preserves-flag-like-argv"
     "Script arguments that look like top-level flags are passed through as $argv."

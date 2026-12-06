@@ -1960,3 +1960,33 @@ The regular read timeout remains short for command-response assertions.")
         (expect (member "J12_COMPLETION_READY" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect stderr :to-equal "")
         (expect code :to-equal 0)))))
+
+(describe "scenario J17 real terminal"
+  (it "executes the next command after immediate completion cancellation"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "cancels unknown completion on a real terminal"
+      (let ((program (%absolute-sbcl-executable))
+            (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn
+                          program (%nshell-main-pty-arguments)
+                          :environment (cons "SCENARIO_VALUE=J17_IMMEDIATE_ECHO_RESPONDED"
+                                             (%e2e-child-environment))
+                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (nshell.infrastructure.acl:pty-write
+                  fd (concatenate 'string "scenario-unknown-tool "
+                                  (string #\Tab) (string (code-char 3))
+                                  (format nil "echo \"$SCENARIO_VALUE\"~%")))
+                 (expect (search "J17_IMMEDIATE_ECHO_RESPONDED"
+                                 (%e2e-pty-read-until fd "J17_IMMEDIATE_ECHO_RESPONDED" :process-id pid))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty 0)))
+          (%terminate-pty-process pty))))))

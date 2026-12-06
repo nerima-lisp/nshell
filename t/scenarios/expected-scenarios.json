@@ -478,25 +478,11 @@
       "path": "H06/multiline-reverse-search.json"
     },
     {
-      "id": "I01-history-autosuggestion",
-      "uc": [
-        "I01"
-      ],
-      "path": "I01/history-autosuggestion.json"
-    },
-    {
       "id": "I04-multiline-history-suggestion",
       "uc": [
         "I04"
       ],
       "path": "I04/multiline-history-suggestion.json"
-    },
-    {
-      "id": "I07-suggestion-keystrokes-remain-responsive",
-      "uc": [
-        "I07"
-      ],
-      "path": "I07/suggestion-keystrokes-remain-responsive.json"
     },
     {
       "id": "J01-command-name",

@@ -39,6 +39,49 @@
                  (expect (probe-file (merge-pathnames ".local/state/nshell/history" home))
                          :to-be-falsy))))
         (%terminate-pty-process pty)))))
+(defun %assert-history-suggestion-after-controls (tag controls exit-by-eof)
+  (host-kit:with-temporary-directory (home)
+    (let ((program (%absolute-sbcl-executable))
+          (history (merge-pathnames "history" home))
+          (pty nil))
+      (unless program (skip "requires an absolute SBCL runtime path"))
+      (with-open-file (out history :direction :output :if-exists :supersede :if-does-not-exist :create)
+        (format out "# nshell-history-v3 115~%(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)~%"
+                (format nil "echo ~A_HISTORY_SUGGESTION" tag) "/scenario/work"))
+      (unwind-protect
+           (progn
+             (setf pty (%e2e-pty-spawn
+                        program
+                        (append (list "--noinform" "--disable-debugger")
+                                (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell)))
+                                (list "--eval" "(asdf:load-system :nshell)"
+                                      "--eval" (format nil "(set (find-symbol ~S ~S) ~S)"
+                                                      "*HISTORY-FILE-PATH-OVERRIDE*"
+                                                      "NSHELL.INFRASTRUCTURE.PERSISTENCE" (namestring history))
+                                      "--eval" (%nshell-main-form '("--no-config"))))
+                        :environment
+                        (append (list (format nil "HOME=~A" (namestring home)) "NSHELL_PROMPT=SYNC_READY> ")
+                                (remove-if (lambda (entry) (or (uiop:string-prefix-p "HOME=" entry)
+                                                               (uiop:string-prefix-p "NSHELL_PROMPT=" entry)))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+             (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                   (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+               (%e2e-pty-await-startup fd pid)
+               (nshell.infrastructure.acl:pty-write fd (format nil "echo ~A_HISTORY" tag))
+               (let ((screen-marker (format nil "~A_HISTORY~c[38;5;242m_SUGGESTION" tag #\Escape)))
+                 (expect (search screen-marker (%e2e-pty-read-until fd screen-marker :process-id pid))
+                         :to-be-truthy))
+               (nshell.infrastructure.acl:pty-write fd (map 'string #'code-char controls))
+               (%e2e-pty-read-until fd "SYNC_READY> " :process-id pid)
+               (%e2e-pty-write-line fd (format nil "echo ~A_AFTER_$((1+1))" tag))
+               (let ((marker (format nil "~A_AFTER_2" tag)))
+                 (expect (search marker (%e2e-pty-read-until fd marker :process-id pid)) :to-be-truthy))
+               (if exit-by-eof
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
+                   (%e2e-pty-write-line fd "exit"))
+               (%assert-pty-child-exit pty)))
+        (%terminate-pty-process pty)))))
 (defun %assert-enter-typed-suggestion (paste-p)
   (host-kit:with-temporary-directory (home)
     (let ((program (%absolute-sbcl-executable))
@@ -689,6 +732,18 @@
                    (%e2e-pty-write-line fd "exit")
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty))))))
+  (it "e2e-history-suggestion-clears-after-interrupt"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "renders a history suggestion and interrupts it"
+      (%assert-history-suggestion-after-controls "I01" '(3) nil)))
+  (it "e2e-history-suggestion-keeps-keys-responsive"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "keeps keys responsive while showing a suggestion"
+      (%assert-history-suggestion-after-controls "I07" '(1 5 3 3) t)))
   (it "e2e-enter-executes-typed-text-with-v2-history-suggestion"
     #-(or darwin linux)
     (skip "PTY tests are only supported on Darwin and Linux")

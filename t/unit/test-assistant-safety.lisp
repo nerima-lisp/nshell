@@ -603,6 +603,33 @@ over the s/c/b stages: safe < confirm < block."
           (expect (assoc "classify/unclassifiable-form" (nshell.feature.assistant:assistant-safety-result-reasons result) :test (function equal)) :to-be-truthy)
           (expect (member "delete-file" subjects :test (function equal)) :to-be-falsy)))))
 
+  ;; The evaluator runs a command-island body as command-substitution text, so
+  ;; a newline in it separates commands where the S-expression reader sees
+  ;; whitespace.  MV is outside the embedded-command list, so only a read of
+  ;; the body as that text visits it.
+  (it "classifies a command-island substitution body as the evaluator runs it"
+    (flet ((subjects-of (source)
+             (let* ((subjects nil)
+                    (nshell.feature.assistant::*assistant-subject-visitor*
+                      (lambda (subject runs-p)
+                        (declare (ignore runs-p))
+                        (push (getf subject :command) subjects)))
+                    (results (nshell.domain.parsing:read-submission
+                              source :reader-context :auto)))
+               (%test-classify-ast (if (rest results) results (first results)))
+               subjects)))
+      (dolist (source (list (format nil "echo (echo hi ;~%mv a b)")
+                            (format nil "echo (echo a > f ;~%mv a b)")
+                            (format nil "echo (echo a &&~%mv a b)")
+                            "echo (echo a && mv a b)"
+                            (format nil "echo $(echo hi ;~%mv a b)")))
+        (expect (list source (and (member "mv" (subjects-of source) :test #'equal) t))
+                :to-equal (list source t)))
+      (expect (member "ls" (subjects-of "echo $(echo (ls))") :test #'equal)
+              :to-be-truthy)
+      (expect (member "echo" (subjects-of "echo $((1+2))") :test #'equal)
+              :to-be-truthy)))
+
   ;; Retained: sudo -u root, nice -n 10, time -p, env FOO=bar --,
   ;; /usr/bin/env and unknown-wrapper with rm -rf / are all :block.
   (it "blocks destructive commands through option-bearing wrappers"

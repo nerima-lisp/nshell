@@ -453,6 +453,38 @@
                 (sb-posix:unsetenv "SCENARIO_COMMAND"))
             (if old-text (sb-posix:setenv "SCENARIO_HISTORY_TEXT" old-text 1)
                 (sb-posix:unsetenv "SCENARIO_HISTORY_TEXT")))))))
+  (it "run-repl-searches-loaded-history-and-exits-search"
+    (with-repl-test-state
+      (with-temporary-output-file (path :prefix "nshell-h10-history")
+        (let* ((nshell.infrastructure.persistence:*history-file-path-override* (pathname path))
+               (events (append (list (input-key-event :ctrl-r))
+                               (map 'list (lambda (ch) (input-key-event :char ch)) "TOKEN_MATCH")
+                               (list (input-key-event :escape) (input-key-event :ctrl-a)
+                                     (input-key-event :ctrl-k))
+                               (read-key-events-from-string
+                                (format nil "echo H10_AFTER_$((1+1))~%exit~%"))))
+               (output (make-string-output-stream)))
+          (with-open-file (out path :direction :output :if-exists :supersede)
+            (format out "# nshell-history-v3 121~%(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)~%"
+                    "echo before H10_TOKEN_MATCH after" "/scenario/work"))
+          (expect :escape :to-be
+                  (nshell.infrastructure.terminal:key-event-type
+                   (first (read-key-events-from-string (string #\Escape)))))
+          (with-stable-repl-prompt ()
+            (with-fixed-terminal-size (24 80)
+              (with-temporary-functions
+                  (('nshell.presentation::install-interactive-terminal (lambda () t))
+                   ('nshell.presentation::restore-interactive-terminal (lambda () nil))
+                   ('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
+                   ('nshell.feature.assistant:assistant-model-stop (lambda () nil))
+                   ('nshell.infrastructure.terminal:read-key-event
+                    (lambda (&rest args) (declare (ignore args)) (pop events))))
+                (let ((*standard-output* output))
+                  (expect 0 :to-equal
+                          (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
+          (let ((rendered (get-output-stream-string output)))
+            (expect (search "before H10_TOKEN_MATCH after" rendered) :to-be-truthy)
+            (expect (search "H10_AFTER_2" rendered) :to-be-truthy))))))
 
   (it "repl-terminal-setup-failure-returns-explicit-exit-and-status"
     "Raw mode setup failure stops through the sentinel and keeps status one."

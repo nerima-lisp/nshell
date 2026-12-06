@@ -492,13 +492,6 @@
       "path": "H09/up-arrow-prefix-search.json"
     },
     {
-      "id": "H10-token-history-search",
-      "uc": [
-        "H10"
-      ],
-      "path": "H10/token-history-search.json"
-    },
-    {
       "id": "H11-last-argument-insertion",
       "uc": [
         "H11"

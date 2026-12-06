@@ -643,6 +643,52 @@
                    (%e2e-pty-write-line fd "exit")
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty))))))
+  (it "e2e-enter-does-not-run-suggestion"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "executes typed text without accepting a suggestion"
+      (host-kit:with-temporary-directory (home)
+        (let ((program (%absolute-sbcl-executable)) (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program
+                            (append (list "--noinform" "--disable-debugger")
+                                    (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell)))
+                                    (list "--eval" "(asdf:load-system :nshell)"
+                                          "--eval" (%nshell-main-form '("--no-config"))))
+                            :environment
+                            (append (list (format nil "HOME=~A" (namestring home))
+                                          "SCENARIO_FILE=I06_SUGGESTION_WOULD_RUN" "PATH=/usr/bin:/bin" "TERM=xterm-256color")
+                                    (remove-if (lambda (entry)
+                                                 (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
+                                                       '("HOME=" "SCENARIO_FILE=" "PATH=" "TERM=")))
+                                               (%e2e-child-environment)))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (%e2e-pty-write-line fd (format nil "cd ~S" (namestring home)))
+                   (%e2e-pty-write-line fd "(progn (touch $SCENARIO_FILE) (format t \"I06_~d~%\" (+ 1 1)))")
+                   (expect (search "I06_2" (%e2e-pty-read-until fd "I06_2" :process-id pid)) :to-be-truthy)
+                   (expect (probe-file (merge-pathnames "I06_SUGGESTION_WOULD_RUN" home)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "(progn (rm $SCENARIO_FILE) (format t \"I06_MARKER_~d~%\" (+ 1 1)))")
+                   (expect (search "I06_MARKER_2" (%e2e-pty-read-until fd "I06_MARKER_2" :process-id pid)) :to-be-truthy)
+                   (expect (probe-file (merge-pathnames "I06_SUGGESTION_WOULD_RUN" home)) :to-be-falsy)
+                   (nshell.infrastructure.acl:pty-write fd "touc")
+                   (expect (search "38;5;242mh" (%e2e-pty-read-until fd "38;5;242mh" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string #\Return))
+                   (expect (search "touc" (%e2e-pty-read-until fd "touc" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+                   (%e2e-pty-write-line fd "(format t \"I06_AFTER_~d~%\" (+ 1 1))")
+                   (expect (search "I06_AFTER_2" (%e2e-pty-read-until fd "I06_AFTER_2" :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "true")
+                   (expect (probe-file (merge-pathnames "I06_SUGGESTION_WOULD_RUN" home)) :to-be-falsy)
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
   (it "e2e-enter-executes-typed-text-with-v2-history-suggestion"
     #-(or darwin linux)
     (skip "PTY tests are only supported on Darwin and Linux")

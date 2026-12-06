@@ -492,13 +492,6 @@
       "path": "I04/multiline-history-suggestion.json"
     },
     {
-      "id": "I06-enter-does-not-accept-suggestion",
-      "uc": [
-        "I06"
-      ],
-      "path": "I06/enter-does-not-accept-suggestion.json"
-    },
-    {
       "id": "I07-suggestion-keystrokes-remain-responsive",
       "uc": [
         "I07"

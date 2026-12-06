@@ -284,6 +284,80 @@
           (call-builtin context "history" '("search" "--origin" "agent" "deploy"))
         (expect 0 :to-equal code)
         (expect (format nil "git deploy~%") :to-equal output))))
+  (it "e2e-history-filters-loaded-records"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "filters loaded history"
+      (host-kit:with-temporary-directory (dir)
+        (let* ((path (merge-pathnames "history" dir))
+               (nshell.infrastructure.persistence:*history-file-path-override* path)
+               (rows '(("CLI_CWD_STATUS_MATCH" "/scenario/work" 1 50 "beta")
+                       ("CLI_CWD_STATUS_OTHER_CWD" "/scenario/other" 1 50 "beta")
+                       ("CLI_CWD_STATUS_SUCCESS" "/scenario/work" 0 50 "beta")
+                       ("CLI_DURATION_MIN_MATCH" "/scenario/cli" 0 150 "beta")
+                       ("CLI_DURATION_MIN_MISS" "/scenario/cli" 0 50 "beta")
+                       ("CLI_DURATION_MAX_MATCH" "/scenario/cli" 0 5 "beta")
+                       ("CLI_DURATION_MAX_MISS" "/scenario/cli" 0 15 "beta")
+                       ("CLI_HOST_MATCH" "/scenario/cli" 0 50 "alpha")
+                       ("CLI_HOST_MISS" "/scenario/cli" 0 50 "beta")
+                       ("TOKEN_DURATION_MIN_MATCH" "/scenario/other" 0 150 "beta")
+                       ("TOKEN_DURATION_MIN_MISS" "/scenario/other" 0 50 "beta")
+                       ("TOKEN_DURATION_MAX_MATCH" "/scenario/other" 0 5 "beta")
+                       ("TOKEN_DURATION_MAX_MISS" "/scenario/other" 0 15 "beta")
+                       ("TOKEN_HOST_MATCH" "/scenario/other" 0 50 "alpha")
+                       ("TOKEN_HOST_MISS" "/scenario/other" 0 50 "beta")))
+               (cli '(("--failed --cwd=/scenario/work" "CWD_STATUS")
+                      ("--duration-min=100 --cwd=/scenario/cli" "DURATION_MIN")
+                      ("--duration-max=10 --cwd=/scenario/cli" "DURATION_MAX")
+                      ("--host=alpha --cwd=/scenario/cli" "HOST")))
+               (queries '(("duration-min:100 H07_TOKEN_DURATION_MIN" "DURATION_MIN")
+                          ("duration-max:10 H07_TOKEN_DURATION_MAX" "DURATION_MAX")
+                          ("host:alpha H07_TOKEN_HOST" "HOST")))
+               (program (%absolute-sbcl-executable))
+               (pty nil))
+          (with-open-file (out path :direction :output :if-exists :supersede :if-does-not-exist :create)
+            (dolist (row rows)
+              (let ((record (format nil "(:text ~S :timestamp 1 :cwd ~S :exit-code ~D :duration-ms ~D :host ~S :origin :typed)~%"
+                                    (format nil "echo H07_~A" (first row)) (second row) (third row) (fourth row) (fifth row))))
+                (format out "# nshell-history-v3 ~D~%~A" (1- (length record)) record))))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program
+                            (append (list "--noinform" "--disable-debugger")
+                                    (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell)))
+                                    (list "--eval" "(asdf:load-system :nshell)"
+                                          "--eval" (format nil "(set (find-symbol ~S ~S) ~S)"
+                                                          "*HISTORY-FILE-PATH-OVERRIDE*"
+                                                          "NSHELL.INFRASTRUCTURE.PERSISTENCE" (namestring path))
+                                          "--eval" (%nshell-main-form '("--no-config"))))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (loop for (options name) in cli for i from 1 do
+                     (%e2e-pty-write-line fd (format nil "history ~A > ~A" options (namestring (merge-pathnames name dir))))
+                     (%e2e-pty-write-line fd (format nil "echo H07_STEP~D_$((1+1))" i))
+                     (let ((marker (format nil "H07_STEP~D_2" i)))
+                       (expect (search marker (%e2e-pty-read-until fd marker :process-id pid)) :to-be-truthy))
+                     (expect (format nil "echo H07_CLI_~A_MATCH~%" name) :to-equal
+                             (uiop:read-file-string (merge-pathnames name dir))))
+                   (loop for (query name) in queries for i from 1 do
+                     (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
+                     (nshell.infrastructure.acl:pty-write fd query)
+                     (let* ((header (format nil "~A  (1" query))
+                            (screen (%e2e-pty-read-until fd header :process-id pid)))
+                       (expect (search header screen) :to-be-truthy)
+                       (expect (search (format nil "H07_TOKEN_~A_MATCH" name) screen) :to-be-truthy))
+                     (nshell.infrastructure.acl:pty-write fd (format nil "~c~c~c" #\Escape (code-char 1) (code-char 11)))
+                     (%e2e-pty-write-line fd (format nil "echo H07_TOKEN_STEP~D_$((1+1))" i))
+                     (let ((marker (format nil "H07_TOKEN_STEP~D_2" i)))
+                       (expect (search marker (%e2e-pty-read-until fd marker :process-id pid)) :to-be-truthy)))
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
 
   (it "e2e-history-reverse-search-filters-failed-records"
     (with-repl-test-state

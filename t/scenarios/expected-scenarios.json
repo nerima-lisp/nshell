@@ -478,13 +478,6 @@
       "path": "H06/multiline-reverse-search.json"
     },
     {
-      "id": "H07-approx-history-cwd-and-exit-filters",
-      "uc": [
-        "H07"
-      ],
-      "path": "H07/approx-history-cwd-and-exit-filters.json"
-    },
-    {
       "id": "H09-up-arrow-prefix-search",
       "uc": [
         "H09"

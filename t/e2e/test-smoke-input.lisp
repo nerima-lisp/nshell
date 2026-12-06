@@ -1,5 +1,34 @@
 (in-package #:nshell/test)
 
+(describe "e2e-l04-prompt-scenario-tests"
+  (it "executes L04 commands in order in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn
+                          program (%nshell-main-pty-arguments)
+                          :environment (append '("NSHELL_PROMPT=SCENARIO_L04> "
+                                                 "SCENARIO_VALUE_A=L04_FIRST"
+                                                 "SCENARIO_VALUE_B=L04_SECOND")
+                                               (%e2e-child-environment))
+                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (dolist (entry '(("echo \"$SCENARIO_VALUE_A\"" "L04_FIRST")
+                                  ("echo \"$SCENARIO_VALUE_B\"" "L04_SECOND")))
+                   (%e2e-pty-write-line fd (first entry))
+                   (%e2e-pty-read-until fd (format nil "~a~C~C" (second entry) #\Return #\Newline)
+                                        :process-id pid))
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
 (describe "e2e-tests"
   (it "e2e-seeded-completion-applies-hierarchical-subcommand-flag"
     (with-seeded-completion-knowledge-base (kb)

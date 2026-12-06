@@ -386,13 +386,6 @@
       "path": "K08/macro-expansion-error-location.json"
     },
     {
-      "id": "L04-approx-transient-prompt-keeps-current-prompt",
-      "uc": [
-        "L04"
-      ],
-      "path": "L04/approx-transient-prompt-keeps-current-prompt.json"
-    },
-    {
       "id": "M06-shell-continues-after-current-directory-is-removed",
       "uc": [
         "M06"

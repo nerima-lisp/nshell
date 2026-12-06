@@ -275,3 +275,17 @@
         (expect :execute :to-be event)
         (expect (search "P04_ABBR_OK" (capture-process-output-event event)) :to-be-truthy)
         (expect 0 :to-equal nshell.presentation::*last-exit-code*)))))
+(describe "q04-completion-scenario-tests"
+  (it "Q04 completes ec and clears the completion on Ctrl-C"
+    (with-seeded-completion-knowledge-base (kb)
+      (let* ((candidates (nshell.domain.completion:complete kb "ec"))
+             (texts (completion-texts candidates))
+             (state (input-state :buffer "ec" :cursor-pos 2 :last-candidates texts)))
+        (expect (member "echo" texts :test #'string=) :to-be-truthy)
+        (multiple-value-bind (completed event) (reduce-once state :tab)
+          (expect :complete :to-be event)
+          (expect (first texts) :to-equal (nshell.presentation:input-state-buffer completed))
+          (multiple-value-bind (cleared event) (reduce-once completed :ctrl-c)
+            (declare (ignore event))
+            (expect "" :to-equal (nshell.presentation:input-state-buffer cleared))
+            (expect nil :to-equal (nshell.presentation:input-state-last-candidates cleared))))))))

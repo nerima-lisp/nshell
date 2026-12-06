@@ -2452,3 +2452,36 @@ The regular read timeout remains short for command-response assertions.")
                    (expect (search "Backtrace" output) :to-be-null)
                    (expect (search "#S(" output) :to-be-null))))
           (%terminate-pty-process pty))))))
+(describe "e2e-q04-completion-scenario-tests"
+  (it "Q04 cancels completion and runs the next command in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn
+                          program (%nshell-main-pty-arguments)
+                          :environment (append '("PATH=/usr/bin:/bin" "TERM=xterm-256color" "NSHELL_PROMPT=Q04> "
+                                                 "SCENARIO_MARKER=Q04_AFTER_CTRL_C_OK" "SCENARIO_PRIME=Q04_READY")
+                                               (remove-if (lambda (entry)
+                                                            (or (uiop:string-prefix-p "PATH=" entry)
+                                                                (uiop:string-prefix-p "TERM=" entry)))
+                                                          (%e2e-child-environment)))
+                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "printf Q04_READY_$((1+1))")
+                 (expect (search "Q04_READY_2" (%e2e-pty-read-until fd "Q04_READY_2" :process-id pid)) :to-be-truthy)
+                 (nshell.infrastructure.acl:pty-write fd "ec")
+                 (nshell.infrastructure.acl:pty-write fd (string (code-char 9)))
+                 (expect (search "echo" (%e2e-pty-read-until fd "echo" :process-id pid)) :to-be-truthy)
+                 (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+                 (%e2e-pty-write-line fd "printf Q04_AFTER_CTRL_C_$((1+1))")
+                 (expect (search "Q04_AFTER_CTRL_C_2" (%e2e-pty-read-until fd "Q04_AFTER_CTRL_C_2" :process-id pid)) :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))

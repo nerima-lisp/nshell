@@ -456,13 +456,6 @@
       "path": "Q01/Q01-no-debug-dump.json"
     },
     {
-      "id": "Q04-cancel-completion",
-      "uc": [
-        "Q04"
-      ],
-      "path": "Q04/Q04-cancel-completion.json"
-    },
-    {
       "id": "Q06-read-only-home-session",
       "uc": [
         "Q06"

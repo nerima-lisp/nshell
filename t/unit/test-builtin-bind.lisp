@@ -128,3 +128,29 @@
       (assert-builtin-call (context "bind" '("ctrl-t" "nosuchaction"))
         :code 2
         :contains '("unknown action" "nosuchaction")))))
+(describe "p06-bind-scenario-tests"
+  (it "P06 binds ctrl-k and clears input before execution"
+    (with-bind-builtin-context (context)
+      (with-repl-test-state
+        (assert-builtin-call (context "bind" '("ctrl-k" "clear-input")) :code 0)
+        (let ((count 0))
+          (with-temporary-function
+              ('nshell.application:evaluate-reader-result-in-context
+               (lambda (context result) (declare (ignore context result)) (incf count) 0))
+            (setf nshell.presentation::*input-state*
+                  (nshell.presentation::make-repl-input-state :buffer "touch p06_should_not_run" :cursor-pos 24))
+            (multiple-value-bind (state event) (reduce-once nshell.presentation::*input-state* :ctrl-k)
+              (declare (ignore event))
+              (setf nshell.presentation::*input-state* state)
+              (expect "" :to-equal (nshell.presentation:input-state-buffer state))
+              (expect 0 :to-equal (nshell.presentation:input-state-cursor-pos state)))
+            (multiple-value-bind (state event) (reduce-once nshell.presentation::*input-state* :enter)
+              (setf nshell.presentation::*input-state* state)
+              (capture-process-output-event event)
+              (expect 0 :to-equal count))
+            (setf nshell.presentation::*input-state*
+                  (nshell.presentation::make-repl-input-state :buffer "echo P06_BIND_OK"))
+            (multiple-value-bind (state event) (reduce-once nshell.presentation::*input-state* :enter)
+              (setf nshell.presentation::*input-state* state)
+              (capture-process-output-event event)
+              (expect 1 :to-equal count))))))))

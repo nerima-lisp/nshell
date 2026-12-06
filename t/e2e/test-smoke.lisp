@@ -2183,3 +2183,44 @@ The regular read timeout remains short for command-response assertions.")
                  (%e2e-pty-write-line fd "exit")
                  (%assert-pty-child-exit pty)))
           (%terminate-pty-process pty))))))
+(describe "e2e-bind-scenario-tests"
+  (it "P06 ctrl-k clears a command in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (dir)
+        (let ((saved (nshell.infrastructure.acl:current-working-directory))
+              (program (%absolute-sbcl-executable))
+              (arguments (%nshell-main-pty-arguments))
+              (target (merge-pathnames "p06_should_not_run" dir))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (uiop:chdir dir)
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program arguments
+                        :environment
+                        (append '("NSHELL_PROMPT=P06> " "SCENARIO_BOOTSTRAP=P06_BIND_READY"
+                                  "SCENARIO_MARKER=P06_BIND_OK")
+                                (%e2e-child-environment))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-ready fd pid)
+                   (%e2e-pty-write-line fd "bind ctrl-k clear-input")
+                   (%e2e-pty-write-line fd "echo $SCENARIO_BOOTSTRAP")
+                   (expect (search "P06_BIND_READY" (%e2e-pty-read-until fd "P06_BIND_READY" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd "touch p06_should_not_run")
+                   (expect (search "p06_should_not_run" (%e2e-pty-read-until fd "p06_should_not_run" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 11)))
+                   (nshell.infrastructure.acl:pty-write fd (string #\Newline))
+                   (%e2e-pty-write-line fd "echo $SCENARIO_MARKER")
+                   (expect (search "P06_BIND_OK" (%e2e-pty-read-until fd "P06_BIND_OK" :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)
+                   (expect (probe-file target) :to-be-null)))
+            (%terminate-pty-process pty)
+            (uiop:chdir saved)))))))

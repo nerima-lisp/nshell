@@ -456,13 +456,6 @@
       "path": "P05/P05-alias-expansion.json"
     },
     {
-      "id": "P06-key-binding",
-      "uc": [
-        "P06"
-      ],
-      "path": "P06/P06-key-binding.json"
-    },
-    {
       "id": "P07-theme-selection",
       "uc": [
         "P07"

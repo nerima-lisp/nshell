@@ -228,3 +228,23 @@
                (string= buffer (nshell.presentation:input-state-buffer result))
                (= (+ (length before) 1 (length current))
                   (nshell.presentation:input-state-cursor-pos result))))))))
+
+(it "E03 blank continuation remains incomplete"
+  (let* ((source "echo $(echo X")
+         (indent (nshell.domain.parsing:scan-result-next-indent
+                  (nshell.domain.parsing:scan-input source :cursor 13 :reader-context :bare-line
+                                                   :indent-width nshell.presentation::+editor-indent-width+)))
+         (expected (concatenate 'string source (string #\Newline) (make-string indent :initial-element #\Space))))
+    (multiple-value-bind (first-state first-output) (reduce-once (input-state :buffer source :cursor-pos 13) :enter)
+      (expect first-output :to-be :suggest-update)
+      (is-input-state first-state :buffer expected :cursor-pos (length expected))
+      (multiple-value-bind (second-state second-output) (reduce-once first-state :enter)
+        (expect second-output :to-be :suggest-update)
+        (let ((buffer (nshell.presentation:input-state-buffer second-state)))
+          (expect (uiop:string-prefix-p expected buffer) :to-be-truthy)
+          (expect (count #\Newline buffer) :to-equal 2)
+          (expect (nshell.presentation:input-state-cursor-pos second-state) :to-equal (length buffer)))
+        (with-reduced-input-state (closed) (reduce-once second-state :char #\))
+          (multiple-value-bind (state output) (reduce-once closed :enter)
+            (declare (ignore state))
+            (expect output :to-be :execute)))))))

@@ -596,3 +596,20 @@
         (declare (ignore stderr))
         (expect code :to-equal 0)
         (expect (search "echo" stdout) :to-be-truthy)))))
+(describe "process substitution and theme scenario replacements"
+  (it "reads C16 process substitution from a script"
+    (with-temporary-output-file (path :prefix "nshell-c16")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (write-string "cat <(printf 'C16_PROCESS_VALUE')" out))
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main (list path) :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+        (declare (ignore stderr))
+        (expect stdout :to-equal "C16_PROCESS_VALUE")
+        (expect code :to-equal 0))))
+  (it "selects and displays the L07 theme"
+    (multiple-value-bind (stdout stderr code)
+        (%run-nshell-main '("--command" "theme use nshell; theme show") :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+      (expect code :to-equal 0)
+      (expect stderr :to-equal "")
+      (expect (search "nshell" stdout) :to-be-truthy)
+      (expect (search "prompt-path" stdout) :to-be-truthy))))

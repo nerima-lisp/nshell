@@ -40,7 +40,7 @@ file entry requires a relative `path` and can include string `content`, which
 defaults to empty text. Set `environment.terminal_size.columns` and
 `environment.terminal_size.rows` to override its dimensions. Every scenario
 must define `expected.exit_code`. See
-the [batch example](C01/batch-command.json) and
+the [batch example](C01/batch-script.json) and
 [PTY example](C01/pty-paste.json).
 
 Use `preconditions.file_sets` to generate bounded file collections. Each
@@ -290,10 +290,7 @@ home directory or exact machine environment.
   retain their manual caller checks.
 - B07 and B08 share an interactive PTY startup scenario. It does not launch
   Emacs, VS Code, or JetBrains; their manual checks cover those callers.
-- B09 has batch and PTY command cases that run the nshell `string` builtin.
-  Its `argv` case covers shell-command arguments including quotes, spaces, a
-  newline, `--`, a leading-dash value, stdin, stdout, stderr, and status. It
-  does not test a particular external caller.
+- B09 runs the nshell `string` builtin in a PTY.
 - B10 runs `-ilc env` in a PTY with `load_config: true` and
   `wait_for_prompt: false`. Its temporary
   `home/.config/nshell/init.lisp` adds a unique PATH entry and emits a startup

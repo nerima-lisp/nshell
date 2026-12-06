@@ -1061,3 +1061,58 @@ The regular read timeout remains short for command-response assertions.")
         (expect stdout :to-equal "")
         (expect stderr :to-equal "")
         (expect exit-code :to-equal 0)))))
+
+(describe "e2e-remaining-command-scenarios"
+  (it "replaces the process with exec in a batch command"
+    (let ((environment (cons "PATH=/usr/bin:/bin"
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                        (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr status)
+          (%run-nshell-main '("--command" "exec echo A10_EXEC_REPLACED") :environment environment)
+        (expect stdout :to-equal (format nil "A10_EXEC_REPLACED~%"))
+        (expect stderr :to-equal "")
+        (expect status :to-equal 0))))
+  (it "uses nshell builtins in a batch command"
+    (let ((environment (cons "PATH=/usr/bin:/bin"
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                        (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr status)
+          (%run-nshell-main '("--command" "string upper r04_nshell_builtin_guard") :environment environment)
+        (expect stdout :to-equal (format nil "R04_NSHELL_BUILTIN_GUARD~%"))
+        (expect stderr :to-equal "")
+        (expect status :to-equal 0))))
+  (it "passes shell command arguments and standard input"
+    (let ((environment (cons "PATH=/usr/bin:/bin"
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                        (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr status)
+          (%run-nshell-main (list "-c" "printf '%s\\n' \"$0\" \"$1\" \"$2\" \"$3\" \"$4\" \"$5\"; while IFS= read -r line; do printf '%s\\n' \"$line\"; done"
+                                  "r04-zero" "space arg" "single' quote" (format nil "line one~%line two") "--" "-leading")
+                            :input (format nil "R04_STDIN_OK~%") :environment environment)
+        (expect stdout :to-equal (format nil "r04-zero~%space arg~%single' quote~%line one~%line two~%--~%-leading~%R04_STDIN_OK~%"))
+        (expect stderr :to-equal "")
+        (expect status :to-equal 0))))
+  (it "executes a batch command with redirection"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((target (merge-pathnames "result.txt" directory))
+             (environment (cons "PATH=/usr/bin:/bin"
+                                (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                           (%e2e-child-environment)))))
+        (multiple-value-bind (stdout stderr status)
+            (%run-nshell-main (list "--command" (format nil "echo SCENARIO_BATCH_OK > ~S; echo SCENARIO_BATCH_COMMAND_OK" (namestring target)))
+                              :environment environment)
+          (expect (search "SCENARIO_BATCH_COMMAND_OK" stdout) :to-be-truthy)
+          (expect (search "SCENARIO_BATCH_OK" stdout) :to-be-falsy)
+          (expect stderr :to-equal "")
+          (expect status :to-equal 0)
+          (expect (probe-file target) :to-be-truthy)
+          (expect (search "SCENARIO_BATCH_OK" (uiop:read-file-string target)) :to-be-truthy)))))
+  (it "executes a batch command from standard input"
+    (let ((environment (cons "PATH=/usr/bin:/bin"
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                        (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr status)
+          (%run-nshell-main nil :input (format nil "echo SCENARIO_STDIN_OK~%") :environment environment)
+        (expect (search "SCENARIO_STDIN_OK" stdout) :to-be-truthy)
+        (expect stderr :to-equal "")
+        (expect status :to-equal 0)))))

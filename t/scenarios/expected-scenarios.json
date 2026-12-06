@@ -59,13 +59,6 @@
       "path": "A09/WP-R01-hup-forwards-to-job.json"
     },
     {
-      "id": "A10-exec-replaces-shell",
-      "uc": [
-        "A10"
-      ],
-      "path": "A10/exec-replaces-shell.json"
-    },
-    {
       "id": "A12-no-config-skips-startup",
       "uc": [
         "A12"
@@ -114,25 +107,11 @@
       "path": "B07/interactive-callers.json"
     },
     {
-      "id": "B09-batch-command-uses-nshell-builtins",
-      "uc": [
-        "B09"
-      ],
-      "path": "B09/batch-command-uses-nshell-builtins.json"
-    },
-    {
       "id": "B09-pty-command-uses-nshell-builtins",
       "uc": [
         "B09"
       ],
       "path": "B09/pty-command-uses-nshell-builtins.json"
-    },
-    {
-      "id": "B09-shell-command-argv",
-      "uc": [
-        "B09"
-      ],
-      "path": "B09/shell-command-argv.json"
     },
     {
       "id": "B10-login-command-environment",
@@ -142,25 +121,11 @@
       "path": "B10/login-command-environment.json"
     },
     {
-      "id": "C01-batch-command",
-      "uc": [
-        "C01"
-      ],
-      "path": "C01/batch-command.json"
-    },
-    {
       "id": "C01-batch-script",
       "uc": [
         "C01"
       ],
       "path": "C01/batch-script.json"
-    },
-    {
-      "id": "C01-batch-stdin",
-      "uc": [
-        "C01"
-      ],
-      "path": "C01/batch-stdin.json"
     },
     {
       "id": "C01-pty-paste",
@@ -224,13 +189,6 @@
         "C15"
       ],
       "path": "C15/approx-captured-command-value.json"
-    },
-    {
-      "id": "C16-approx-process-substitution-input",
-      "uc": [
-        "C16"
-      ],
-      "path": "C16/approx-process-substitution-input.json"
     },
     {
       "id": "C17-approx-large-binary-and-invalid-utf8-output",
@@ -945,13 +903,6 @@
         "L06"
       ],
       "path": "L06/approx-narrow-terminal-redraw.json"
-    },
-    {
-      "id": "L07-theme-can-be-selected",
-      "uc": [
-        "L07"
-      ],
-      "path": "L07/theme-can-be-selected.json"
     },
     {
       "id": "M06-shell-continues-after-current-directory-is-removed",

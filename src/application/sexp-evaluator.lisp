@@ -6,9 +6,10 @@
   parent)
 
 (defvar *command-stage-reader-result* nil)
-(defvar *alias-body-read-p* nil
-  "True while the alias builtin runs for a definition whose body the reader
-already read and checked, so the store does not read it again.")
+(defvar *alias-checked-body* nil
+  "While the alias builtin runs for a definition, the body text the reader
+already read and checked, or NIL. The store skips its own read only for a body
+equal to this string: expansion at run time can make the stored body differ.")
 (defvar *command-stage-lexical-environment* nil)
 (defvar *command-stage-call-position* :stream)
 (defvar *command-evaluation-position* :stream)
@@ -1166,7 +1167,10 @@ name: an unknown name resolves to an uninterned symbol instead."
       (make-builtin-binding
        (lambda (context argv)
          (multiple-value-bind (output status)
-             (let ((*alias-body-read-p* (and template t)))
+             (let ((*alias-checked-body*
+                    (and template
+                         (nshell.domain.parsing::command-node-alias-source
+                          command-node))))
                (funcall (builtin-binding-handler builtin-binding) context argv))
            (when (zerop status)
              (%sync-sexp-alias-table context argv template))
@@ -1207,7 +1211,8 @@ name: an unknown name resolves to an uninterned symbol instead."
                command-node)
               (nshell.domain.parsing::command-node-alias-template
                command-node)
-              (nshell.domain.parsing:command-node-name-span command-node)))
+              (nshell.domain.parsing:command-node-name-span command-node)
+              (nshell.domain.parsing::command-node-alias-source command-node)))
            (name (nshell.domain.parsing:command-node-command command-node)))
       (if (or forced-p
               (nshell.domain.parsing:command-node-force-external-p command-node))

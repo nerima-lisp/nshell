@@ -80,14 +80,14 @@ defined it."
   (if (or (string= name "")
           (string= expansion ""))
       (%alias-usage)
-      (let ((rejection (and (not *alias-body-read-p*)
-                             (%alias-body-rejection expansion))))
-        (cond
-          (rejection
-           (values (format nil "alias: ~a~%" (%reader-error-message rejection)) 2))
-          (t
-           (setf (gethash name table) expansion)
-           (values nil 0))))))
+      (let ((rejection (and (not (equal *alias-checked-body* expansion))
+                            (%alias-body-rejection expansion))))
+        (if rejection
+            (values (format nil "alias: ~a~%" (%reader-error-message rejection))
+                    2)
+            (progn
+              (setf (gethash name table) expansion)
+              (values nil 0))))))
 
 (defun %alias-query-or-list (table args)
   (values (%format-aliases table args)

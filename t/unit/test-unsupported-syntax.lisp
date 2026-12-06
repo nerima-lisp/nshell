@@ -445,12 +445,51 @@ echo $(echo |)" 21)
               (expect (list line crash-logs (probe-file marker))
                       :to-equal (list line 0 nil))))))))
 
+  (it "rejects an alias body that only expansion at run time makes unsupported"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((marker (namestring (merge-pathnames "ran" directory)))
+             (body (format nil "echo $(if true; echo ran > ~a; else; echo B; end)"
+                           marker)))
+        (dolist (definition
+                 (list "alias x=$BODY"
+                       "alias x=echo $BODY"
+                       "alias x echo $BODY"
+                       (format nil "alias x (printf \"%s\" \"echo \\$(if true; echo ran > ~a; else; echo B; end)\")"
+                               marker)))
+          (dolist (use '("builtin eval x" "echo $(x)"))
+            (multiple-value-bind (status output error-output crash-logs)
+                (%crash-cause-run-script
+                 (format nil "set BODY '~a'~%~a~%~a~%" body definition use))
+              (declare (ignore status))
+              (expect (list definition use
+                            (%unsupported-occurrences
+                             "E_UNSUPPORTED_SYNTAX"
+                             (concatenate 'string output error-output))
+                            crash-logs
+                            (probe-file marker))
+                      :to-equal (list definition use 1 0 nil)))))
+        (multiple-value-bind (status)
+            (%crash-cause-run-script
+             (format nil "set BODY '~a'~%alias x=$BODY~%" body))
+          (expect status :to-equal 2)))))
+
+  (it "locates a reader error in a nested alias body in the enclosing source"
+    (multiple-value-bind (status output error-output crash-logs)
+        (%crash-cause-run-script (format nil "alias a 'alias b \"echo |\"'~%"))
+      (expect (list status output crash-logs
+                    (%unsupported-occurrences "case.nsh:1:25: syntax error [24,24)"
+                                              error-output))
+              :to-equal (list 2 "" 0 1))))
+
   (it "accepts alias bodies that use only supported syntax"
     (dolist (line '("alias y 'echo hi'"
                     "builtin alias ll 'ls -l'"
                     "command alias ll 'ls -l'"
                     "alias d 'echo $(date)'"
-                    "alias s '(+ 1 2)'"))
+                    "alias s '(+ 1 2)'"
+                    "alias z=echo hi"
+                    "alias w echo hi"
+                    "alias q='echo a  b'"))
       (multiple-value-bind (status output error-output crash-logs)
           (%crash-cause-run-script (format nil "~a~%echo after~%" line))
         (expect (list line status output

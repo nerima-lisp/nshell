@@ -421,13 +421,6 @@
       "path": "L04/approx-transient-prompt-keeps-current-prompt.json"
     },
     {
-      "id": "L05-approx-custom-prompt-format",
-      "uc": [
-        "L05"
-      ],
-      "path": "L05/approx-custom-prompt-format.json"
-    },
-    {
       "id": "M06-shell-continues-after-current-directory-is-removed",
       "uc": [
         "M06"

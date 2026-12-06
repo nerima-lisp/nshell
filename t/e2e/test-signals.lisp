@@ -133,3 +133,37 @@
                  (%e2e-pty-write-line fd "exit")
                  (%assert-pty-child-exit pty)))
           (%terminate-pty-process pty))))))
+(describe "e2e-custom-prompt-scenario-tests"
+  (it "applies L05 prompt and retains it after a command"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty
+                     (%e2e-pty-spawn
+                      program (%nshell-main-pty-arguments)
+                      :environment
+                      (append '("TEST_PROMPT_FORMAT=CUSTOM_{path}"
+                                "SCENARIO_VALUE=L05_CUSTOM_PROMPT")
+                              (%e2e-child-environment))
+                      :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "prompt left \"$TEST_PROMPT_FORMAT\"")
+                 (%e2e-pty-read-until fd "CUSTOM_" :process-id pid)
+                 (%e2e-pty-write-line fd "echo \"$SCENARIO_VALUE\"")
+                 (let* ((line (format nil "L05_CUSTOM_PROMPT~C~C" (code-char 13) (code-char 10)))
+                        (output (%e2e-pty-read-until fd line :process-id pid))
+                        (after (+ (search line output) (length line))))
+                   (unless (search "CUSTOM_" output :start2 after)
+                     (setf output (concatenate 'string output
+                                               (%e2e-pty-read-until fd "CUSTOM_" :process-id pid))))
+                   (expect (search "CUSTOM_" output :start2 after) :to-be-truthy))
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))

@@ -264,6 +264,28 @@
                 (nshell.presentation::%process-ask-submit-output-event))
                :to-be-truthy)
               (expect 0 :to-be audit-count)))))))
+  (it "private-history-loads-existing-without-changing-file"
+    (with-repl-test-state
+      (with-temporary-output-file (path :prefix "nshell-h05-history")
+        (let ((nshell.infrastructure.persistence:*history-file-path-override* (pathname path))
+              (nshell.presentation::*history-loading-enabled-p* t)
+              (contents (format nil "# nshell-history-v3 111~%(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)~%"
+                                "echo H05_EXISTING_ENTRY" "/scenario/work")))
+          (with-open-file (out path :direction :output :if-exists :supersede)
+            (write-string contents out))
+          (with-temporary-functions
+              (('nshell.presentation::execute-ast (lambda (ast) (declare (ignore ast)) 0))
+               ('nshell.presentation::render-prompt-cont (lambda () nil)))
+            (nshell.presentation::initialize-repl-state
+             :load-config-p nil :history-p t :private-p t)
+            (expect '("echo H05_EXISTING_ENTRY") :to-equal
+                    (history-kit:history-entry-texts
+                     (history-kit:history-entries nshell.presentation::*history*)))
+            (nshell.presentation::%execute-complete-command nil "echo \"$SCENARIO_PRIVATE\"")
+            (expect '("echo H05_EXISTING_ENTRY") :to-equal
+                    (history-kit:history-entry-texts
+                     (history-kit:history-entries nshell.presentation::*history*)))
+            (expect contents :to-equal (uiop:read-file-string path)))))))
   (it "private-cli-option-and-environment-select-private-mode"
     (multiple-value-bind (invocation usage-error-p)
         (nshell::%parse-cli-arguments '("--private" "--no-history"))

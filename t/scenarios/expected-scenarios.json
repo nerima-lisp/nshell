@@ -471,13 +471,6 @@
       "path": "G13/ctrl-y-yanks-killed-text.json"
     },
     {
-      "id": "H05-private-mode-does-not-save-history",
-      "uc": [
-        "H05"
-      ],
-      "path": "H05/private-mode-does-not-save-history.json"
-    },
-    {
       "id": "H06-multiline-reverse-search",
       "uc": [
         "H06"

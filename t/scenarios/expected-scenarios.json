@@ -485,13 +485,6 @@
       "path": "H09/up-arrow-prefix-search.json"
     },
     {
-      "id": "H12-history-expansion",
-      "uc": [
-        "H12"
-      ],
-      "path": "H12/history-expansion.json"
-    },
-    {
       "id": "I01-history-autosuggestion",
       "uc": [
         "I01"

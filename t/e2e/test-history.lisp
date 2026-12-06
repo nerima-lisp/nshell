@@ -392,6 +392,42 @@
                    (%e2e-pty-write-line fd "exit")
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty))))))
+  (it "e2e-history-expands-previous-command-and-argument"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "expands history commands and arguments"
+      (host-kit:with-temporary-directory (home)
+        (let ((program (%absolute-sbcl-executable)) (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program
+                            (append (list "--noinform" "--disable-debugger")
+                                    (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell)))
+                                    (list "--eval" "(asdf:load-system :nshell)"
+                                          "--eval" (%nshell-main-form '("--no-config"))))
+                            :environment
+                            (append (list (format nil "HOME=~A" (namestring home))
+                                          "SCENARIO_VALUE=H12_EXPANSION_WORD" "PATH=/usr/bin:/bin" "TERM=xterm-256color")
+                                    (remove-if (lambda (entry)
+                                                 (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
+                                                       '("HOME=" "SCENARIO_VALUE=" "PATH=" "TERM=")))
+                                               (%e2e-child-environment)))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (%e2e-pty-write-line fd "echo \"$SCENARIO_VALUE\"")
+                   (expect (search "H12_EXPANSION_WORD" (%e2e-pty-read-until fd "H12_EXPANSION_WORD" :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "echo !$")
+                   (expect (search "H12_EXPANSION_WORD" (%e2e-pty-read-until fd "H12_EXPANSION_WORD" :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "!!")
+                   (expect (search "H12_EXPANSION_WORD" (%e2e-pty-read-until fd "H12_EXPANSION_WORD" :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
 
   (it "e2e-history-reverse-search-filters-failed-records"
     (with-repl-test-state

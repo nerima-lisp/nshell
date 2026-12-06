@@ -452,3 +452,10 @@ expanded rather than listed literally."
       (expect "git status"
               :to-equal
               (nshell.presentation:apply-completion "git stt" candidate)))))
+
+(describe "scenario-kill-completion-tests"
+  (it "completes signal names from a bare dash"
+    (assert-completion-texts-include
+     (nshell.domain.completion:complete
+      (nshell.domain.completion:make-empty-knowledge-base) "kill -")
+     "-TERM" "-KILL")))

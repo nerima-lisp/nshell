@@ -141,3 +141,16 @@ base: a command registered via -c shows up as a -C candidate."
         ('("bogus") :code 1
          :output (format nil "history: usage: history [search [--prefix|--contains|--exact|--case-sensitive] query | delete command | clear | size]; history [--failed|--success|--exit CODE|--cwd PATH|--origin SOURCE|--host HOST|--duration-min MS|--duration-max MS] [--timestamps]~%")))
       (expect 0 :to-equal (history-kit:history-count history)))))
+
+(describe "scenario-fuzzy-completion-tests"
+  (it "completes registered arguments case insensitively and fuzzily"
+    (with-builtins-context (context)
+      (assert-builtin-call (context "complete" '("-c" "scenario-search" "-a" "status stash"))
+        :code 0)
+      (multiple-value-bind (output code) (call-builtin context "complete" '("-C" "scenario-search STATUS"))
+        (expect 0 :to-equal code)
+        (expect (search "status" output) :to-be-truthy))
+      (multiple-value-bind (output code) (call-builtin context "complete" '("-C" "scenario-search stt"))
+        (expect 0 :to-equal code)
+        (expect (search "status" output) :to-be-truthy)
+        (expect (search "stash" output) :to-be-falsy)))))

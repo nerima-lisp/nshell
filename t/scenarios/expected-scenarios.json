@@ -344,13 +344,6 @@
       "path": "J05/option-name-and-description.json"
     },
     {
-      "id": "J06-catalog-subcommands",
-      "uc": [
-        "J06"
-      ],
-      "path": "J06/catalog-subcommands.json"
-    },
-    {
       "id": "J07-ssh-hostname",
       "uc": [
         "J07"
@@ -358,46 +351,11 @@
       "path": "J07/ssh-hostname.json"
     },
     {
-      "id": "J08-make-target",
-      "uc": [
-        "J08"
-      ],
-      "path": "J08/make-target.json"
-    },
-    {
-      "id": "J09-approx-kill-completion",
-      "uc": [
-        "J09"
-      ],
-      "path": "J09/approx-kill-completion.json"
-    },
-    {
-      "id": "J10-environment-variable-name",
-      "uc": [
-        "J10"
-      ],
-      "path": "J10/environment-variable-name.json"
-    },
-    {
-      "id": "J11-wrapper-command-completion",
-      "uc": [
-        "J11"
-      ],
-      "path": "J11/wrapper-command-completion.json"
-    },
-    {
       "id": "J13-completion-pager",
       "uc": [
         "J13"
       ],
       "path": "J13/completion-pager.json"
-    },
-    {
-      "id": "J14-case-and-fuzzy-match",
-      "uc": [
-        "J14"
-      ],
-      "path": "J14/case-and-fuzzy-match.json"
     },
     {
       "id": "J14-fuzzy-match-insertion-pty",

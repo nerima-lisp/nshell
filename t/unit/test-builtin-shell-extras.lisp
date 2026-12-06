@@ -468,3 +468,26 @@ the way to the top-level environment."
       (let ((environment (nshell.application:shell-context-environment context)))
         (expect (nshell.domain.environment:env-defined-p environment "a") :to-be-falsy)
         (expect "g-value" :to-equal (nshell.domain.environment:env-get environment "shared"))))))
+
+(describe "scenario-builtin-completion-tests"
+  (it "completes make targets from the current directory"
+    (host-kit:with-temporary-directory (dir)
+      (with-open-file (out (merge-pathnames "Makefile" dir) :direction :output :if-exists :supersede)
+        (format out ".PHONY: scenario-test~%scenario-test: dependency~%~c@echo ignored-target:~%build deploy:~%%.o: %.c~%SOURCE := generated~%" #\Tab))
+      (with-rebound-function (nshell.infrastructure.acl:current-working-directory
+                              (lambda () (namestring dir)))
+        (with-builtins-context (context)
+          (multiple-value-bind (output code) (call-builtin context "complete" '("-C" "make scenario"))
+            (expect 0 :to-equal code)
+            (expect (search "scenario-test" output) :to-be-truthy)
+            (expect (search "ignored-target" output) :to-be-falsy))))))
+  (it "completes variables and usernames from the shell environment"
+    (with-builtins-context-environment (context (make-test-builtins-context)
+                                        ("USER" "scenario-user") ("LOGNAME" "scenario-user")
+                                        ("SCENARIO_COMPLETION_VALUE" "marker"))
+      (multiple-value-bind (output code) (call-builtin context "complete" '("-C" "echo $SCENARIO_COMPLETION_"))
+        (expect 0 :to-equal code)
+        (expect (search "$SCENARIO_COMPLETION_VALUE" output) :to-be-truthy))
+      (multiple-value-bind (output code) (call-builtin context "complete" '("-C" "cd ~scenario"))
+        (expect 0 :to-equal code)
+        (expect (search "~scenario-user/" output) :to-be-truthy)))))

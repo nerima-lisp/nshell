@@ -898,3 +898,65 @@ The regular read timeout remains short for command-response assertions.")
         (write-line "(when t (defun o05_nested (name) (echo $name)))" stream)
         (write-line "(o05_nested \"O05_NESTED_OK\")" stream))
       (%assert-nshell-main-result (list path) '("O05_TOPLEVEL_OK" "O05_NESTED_OK") 0))))
+
+(describe "e2e-external-command-scenarios"
+  (it "resolves relative PATH entries and absolute executable paths"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((bin (merge-pathnames "bin/" directory))
+             (relative (merge-pathnames "scenario-tool" bin))
+             (absolute (merge-pathnames "absolute-tool" bin))
+             (environment
+               (cons "PATH=bin:/usr/bin:/bin"
+                     (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                (%e2e-child-environment)))))
+        (ensure-directories-exist relative)
+        (loop for path in (list relative absolute)
+              for marker in '("C03_PATH_FOUND" "C03_ABSOLUTE")
+              do (with-open-file (stream path :direction :output :if-exists :supersede)
+                   (format stream "#!/bin/sh~%printf '%s\\n' ~a~%" marker))
+                 (sb-posix:chmod (namestring path) #o755))
+        (multiple-value-bind (stdout stderr exit-code)
+            (%run-nshell-main
+             (list "--command" (format nil "cd ~S; scenario-tool; ~S"
+                                        (namestring directory) (namestring absolute)))
+             :environment environment)
+          (declare (ignore stderr))
+          (expect exit-code :to-equal 0)
+          (expect (search "C03_PATH_FOUND" stdout) :to-be-truthy)
+          (expect (search "C03_ABSOLUTE" stdout) :to-be-truthy)))))
+
+  (it "reports a missing command and its suggestion"
+    (let ((environment
+            (cons "PATH=/usr/bin:/bin"
+                  (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                             (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-nshell-main '("--command" "echp C04") :environment environment)
+        (expect stdout :to-equal "")
+        (expect (search "command not found" stderr) :to-be-truthy)
+        (expect (search "echo" stderr) :to-be-truthy)
+        (expect exit-code :to-equal 127))))
+
+  (it "expands the quoted status of the previous command"
+    (let ((environment
+            (cons "PATH=/usr/bin:/bin"
+                  (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                             (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-nshell-main '("--command" "false; printf \"C05_STATUS:%s\\n\" \"$?\"")
+                            :environment environment)
+        (declare (ignore stderr))
+        (expect (search "C05_STATUS:1" stdout) :to-be-truthy)
+        (expect exit-code :to-equal 0))))
+
+  (it "streams output through all three external pipeline stages"
+    (let ((environment
+            (cons "PATH=/usr/bin:/bin"
+                  (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                             (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-nshell-main '("--command" "printf \"C06_PIPELINE\\n\" | cat | cat")
+                            :environment environment)
+        (expect stdout :to-equal (format nil "C06_PIPELINE~%"))
+        (expect stderr :to-equal "")
+        (expect exit-code :to-equal 0)))))

@@ -212,34 +212,6 @@
       "path": "C02/quoted-unicode-arguments.json"
     },
     {
-      "id": "C03-path-search-and-absolute-path",
-      "uc": [
-        "C03"
-      ],
-      "path": "C03/path-search-and-absolute-path.json"
-    },
-    {
-      "id": "C04-missing-command-suggestion-and-status",
-      "uc": [
-        "C04"
-      ],
-      "path": "C04/missing-command-suggestion-and-status.json"
-    },
-    {
-      "id": "C05-last-exit-status-is-visible",
-      "uc": [
-        "C05"
-      ],
-      "path": "C05/last-exit-status-is-visible.json"
-    },
-    {
-      "id": "C06-pipeline-streams-all-stages",
-      "uc": [
-        "C06"
-      ],
-      "path": "C06/pipeline-streams-all-stages.json"
-    },
-    {
       "id": "C06-pipeline-streams-mixed-stages",
       "uc": [
         "C06"

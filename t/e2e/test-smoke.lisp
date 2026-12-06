@@ -1368,3 +1368,73 @@ The regular read timeout remains short for command-response assertions.")
                (%e2e-pty-write-line fd "exit")
                (%assert-pty-child-exit pty)))
         (%terminate-pty-process pty)))))
+
+(it "G12 backspace deletes an entire grapheme under PTY"
+  #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+  #+(or darwin linux)
+  (skip-when-pty-unavailable "executes grapheme deletion under a PTY"
+    (host-kit:with-temporary-directory (directory)
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (with-open-file (out (merge-pathnames "checker.sh" directory) :direction :output :if-exists :supersede)
+          (format out "case \"$1\" in ab) printf '%s\\n' G12_GRAPHEME_BOUNDARY_OK;; esac~%printf '%s\\n' G12_COMMAND_FINISHED~%"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments) :rows 24 :cols 100))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                 (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+                 (%e2e-pty-write-line fd (format nil "cd ~A" (namestring directory)))
+                 (dolist (text (list "sh checker.sh a👩‍💻b" (string (code-char 5)) (esc-sequence "[D") (string (code-char 127)) (string #\Newline)))
+                   (nshell.infrastructure.acl:pty-write fd text) (sleep 0.12))
+                 (expect (search "G12_GRAPHEME_BOUNDARY_OK" (%e2e-pty-read-until fd "G12_COMMAND_FINISHED")) :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(it "G13 yank executes the restored command under PTY"
+  #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+  #+(or darwin linux)
+  (skip-when-pty-unavailable "executes yanked command under a PTY"
+    (host-kit:with-temporary-directory (directory)
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (with-open-file (out (merge-pathnames "checker.sh" directory) :direction :output :if-exists :supersede)
+          (format out "case \"$1\" in proof) printf '%s\\n' G13_CTRL_Y_YANK_OK;; esac~%printf '%s\\n' G13_COMMAND_FINISHED~%"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments) :rows 24 :cols 100))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                 (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+                 (%e2e-pty-write-line fd (format nil "cd ~A" (namestring directory)))
+                 (dolist (text (list "sh checker.sh proof" (string (code-char 1)) (string (code-char 11)) (string (code-char 25)) (string #\Newline)))
+                   (nshell.infrastructure.acl:pty-write fd text) (sleep 0.12))
+                 (expect (search "G13_CTRL_Y_YANK_OK" (%e2e-pty-read-until fd "G13_COMMAND_FINISHED")) :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(it "G13 yanked expansion runs and accepts another command"
+  #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+  #+(or darwin linux)
+  (skip-when-pty-unavailable "executes yanked expansion under a PTY"
+    (let ((program (%absolute-sbcl-executable)) (pty nil))
+      (unless program (skip "requires an absolute SBCL runtime path"))
+      (unwind-protect
+           (progn
+             (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments)
+                                       :environment (cons "G13_MESSAGE=G13_YANK" (%e2e-child-environment))
+                                       :rows 24 :cols 100))
+             (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+               (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+               (dolist (text (list "echo $G13_MESSAGE" (string (code-char 1)) (string (code-char 11)) (string (code-char 25)) (string #\Newline)))
+                 (nshell.infrastructure.acl:pty-write fd text) (sleep 0.12))
+               (expect (search (format nil "G13_YANK~C~C" #\Return #\Newline)
+                               (%e2e-pty-read-until fd (format nil "G13_YANK~C~C" #\Return #\Newline))) :to-be-truthy)
+               (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+               (sleep 0.12)
+               (%e2e-pty-write-line fd "echo G13_AFTER_$((1+1))")
+               (expect (search (format nil "G13_AFTER_2~C~C" #\Return #\Newline)
+                               (%e2e-pty-read-until fd (format nil "G13_AFTER_2~C~C" #\Return #\Newline))) :to-be-truthy)
+               (%e2e-pty-write-line fd "exit")
+               (%assert-pty-child-exit pty)))
+        (%terminate-pty-process pty)))))

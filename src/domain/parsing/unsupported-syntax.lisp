@@ -512,6 +512,20 @@ plist of :HEAD, :SPAN (offset by OFFSET) and :REWRITE, or NIL."
     (loop for index from 0 below (length commands)
           thereis (%find-in-statement source commands separators index offset))))
 
+(defun reject-unsupported-alias-template (template template-source start fallback-span)
+  "Signal UNSUPPORTED-SYNTAX-ERROR when TEMPLATE, the AST of an alias body read
+from TEMPLATE-SOURCE, uses rejected syntax, so the alias fails when it is
+defined. START is where TEMPLATE-SOURCE begins in the enclosing source, or NIL
+when it cannot be located there; the error then covers FALLBACK-SPAN."
+  (let ((finding (%find-unsupported-syntax template template-source (or start 0))))
+    (when finding
+      (let ((outer *sexp-reader-state*))
+        (signal-unsupported-syntax (getf finding :head)
+                                   (if start (getf finding :span) fallback-span)
+                                   :source-path (and outer (%sexp-reader-state-source-path outer))
+                                   :source-map (and outer (%sexp-reader-state-source-map outer))
+                                   :rewrite (getf finding :rewrite))))))
+
 (defun reject-unsupported-bare-line-syntax (form source &key source-path source-map)
   "Signal UNSUPPORTED-SYNTAX-ERROR when FORM, the bare-line AST READ-SUBMISSION
 read from SOURCE, uses syntax +UNSUPPORTED-BARE-LINE-SYNTAX+ rejects."

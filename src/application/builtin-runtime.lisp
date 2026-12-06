@@ -215,15 +215,14 @@
 
 (defun %builtin-eval (context args)
   ;; This legacy handler still serves `builtin eval' and `command eval', so it
-  ;; refuses what the reader rejects before the line reaches the legacy parser.
+  ;; fails closed on any reader error before the line reaches the legacy parser.
   (let* ((command-line (%string-join args " "))
          (rejection (handler-case
                         (progn (nshell.domain.parsing:read-submission
                                 command-line :reader-context :bare-line)
                                nil)
-                      (nshell.domain.parsing:unsupported-syntax-error (condition)
-                        condition)
-                      (nshell.domain.parsing:sexp-reader-error () nil))))
+                      (nshell.domain.parsing:sexp-reader-error (condition)
+                        condition))))
     (if rejection
         (multiple-value-bind (output code) (%eval-reader-error-result rejection)
           (values output (%record-last-exit-code context code)))

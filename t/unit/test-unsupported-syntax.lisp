@@ -248,7 +248,7 @@ echo $(echo |)" 21)
                      "(function car)" "(if (not (false)) (echo yes))"
                      "echo not and or break continue function"
                      "echo '$(not true)'" "^not x" "'and' x" "\"break\""
-                     "echo $((1 + 2))" "alias x='not false'"
+                     "echo $((1 + 2))"
                      "count a b" "contains a b" "seq 3" "math 1+2"
                      "prevd" "nextd" "pipeline-graph 'a | b'"))
       (expect (list input (%unsupported-read input)) :to-equal (list input :accepted)))))
@@ -399,14 +399,25 @@ echo $(echo |)" 21)
                           (probe-file marker))
                     :to-equal (list prefix 2 t nil)))))))
 
-  (it "does not run a control block that an alias holds"
+  (it "rejects an alias that holds an unsupported construct when it is defined"
     (host-kit:with-temporary-directory (directory)
       (let ((marker (namestring (merge-pathnames "ran" directory))))
-        (multiple-value-bind (status output error-output)
-            (%crash-cause-run-script
-             (format nil "alias x 'if true; echo ran > ~a; end'~%x~%" marker))
-          (declare (ignore output error-output))
-          (expect (list (zerop status) (probe-file marker)) :to-equal (list nil nil))))))
+        (dolist (case (list (list "if" "alias x 'if true; echo ran > ~a; end'")
+                            (list "if" "alias x 'echo $(if true; echo ran > ~a; else; echo B; end)'")
+                            (list "for" "alias x 'echo $(for i in a; echo ran > ~a; end)'")
+                            (list "begin" "alias x 'echo $(begin; echo ran > ~a; end)'")))
+          (destructuring-bind (head template) case
+            (let ((line (format nil template marker)))
+              (multiple-value-bind (status output error-output crash-logs)
+                  (%crash-cause-run-script (format nil "~a~%x~%echo after~%" line))
+                (expect (list line status output
+                              (%unsupported-occurrences "E_UNSUPPORTED_SYNTAX" error-output)
+                              (%unsupported-occurrences
+                               (format nil "case.nsh:1:~d:" (1+ (search head line)))
+                               error-output)
+                              crash-logs
+                              (probe-file marker))
+                        :to-equal (list line 2 "" 1 1 0 nil)))))))))
 
   (it "does not expand a command substitution inside an S-expression string"
     (host-kit:with-temporary-directory (directory)

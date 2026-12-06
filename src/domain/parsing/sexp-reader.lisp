@@ -2292,13 +2292,21 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
                        body))))
                (alias-template
                  (when alias-source
-                   (let* ((*sexp-reader-alias-template-depth* t)
-                          (*sexp-reader-state*
-                            (%make-sexp-reader-state :source alias-source)))
-                     (multiple-value-bind (template span)
-                         (%sexp-reader-read-bare-line alias-source)
-                       (declare (ignore span))
-                       template)))))
+                   (let ((template
+                           (let* ((*sexp-reader-alias-template-depth* t)
+                                  (*sexp-reader-state*
+                                    (%make-sexp-reader-state
+                                     :source alias-source)))
+                             (values (%sexp-reader-read-bare-line
+                                      alias-source)))))
+                     (when template
+                       (reject-unsupported-alias-template
+                        template alias-source
+                        (search alias-source
+                                (%sexp-reader-state-source *sexp-reader-state*)
+                                :start2 command-start :end2 command-end)
+                        (list command-start command-end)))
+                     template))))
           (make-command-node
            command
            ordered-arguments

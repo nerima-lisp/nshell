@@ -213,7 +213,7 @@ executable scenarios and manual checks.
 | Q02 | direct | 1 | 0 | `t/scenarios/Q02/Q02-bounded-recursion-recovery.json` |
 | Q03 | direct, manual | 1 | 1 | `t/scenarios/Q03/Q03-real-heap-exhaustion.json`, `t/scenarios/Q03/manual.md` |
 | Q04 | direct | 1 | 0 | `t/scenarios/Q04/Q04-cancel-completion.json` |
-| Q05 | direct | 1 | 0 | `t/scenarios/Q05/git-probe-timeout-does-not-block-input.json` |
+| Q05 | none | 0 | 0 | — |
 | Q06 | approximation | 1 | 0 | `t/scenarios/Q06/approx-Q06-read-only-home-session.json` |
 | Q07 | direct, manual | 1 | 1 | `t/scenarios/Q07/history-write-failure-on-bounded-filesystem.json`, `t/scenarios/Q07/manual.md` |
 | Q08 | direct, manual | 2 | 1 | `t/scenarios/Q08/fault-injected-key-handler-preserves-input.json`, `t/scenarios/Q08/normal-key-handler-remains-usable.json`, `t/scenarios/Q08/manual.md` |
@@ -230,4 +230,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | none | 0 | 0 | — |
-| Total | expected corpus | 243 | 48 | — |
+| Total | expected corpus | 242 | 48 | — |

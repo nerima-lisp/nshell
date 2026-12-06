@@ -260,3 +260,60 @@
             (%terminate-pty-process pty)
 
             (uiop:chdir saved)))))))
+(describe "e2e-delayed-git-scenario-tests"
+  (it "accepts Q05 input while git symbolic-ref is running"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (dir)
+        (let* ((saved (nshell.infrastructure.acl:current-working-directory))
+               (program (%absolute-sbcl-executable))
+               (arguments (%nshell-main-pty-arguments))
+               (git (merge-pathnames "git" dir))
+               (log (merge-pathnames "calls.log" dir))
+               (pid-path (merge-pathnames "git.pid" dir))
+               (pty nil)
+               (git-pid nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (with-open-file (stream git :direction :output :if-exists :supersede)
+                   (format stream "#!/bin/sh~%printf '%s\\n' \"$*\" >> \"$GIT_LOG\"~%shift 2~%case \"$1\" in~% symbolic-ref) echo $$ > \"$GIT_PID\"; exec /bin/sleep 20 ;;~% *) exit 2 ;;~%esac~%"))
+                 (sb-posix:chmod (namestring git) #o755)
+                 (uiop:chdir dir)
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program arguments
+                        :environment
+                        (append (list (format nil "PATH=~A:/usr/bin:/bin" (namestring dir))
+                                      (format nil "GIT_LOG=~A" (namestring log))
+                                      (format nil "GIT_PID=~A" (namestring pid-path))
+                                      "NSHELL_PROMPT=Q05_DELAYED_GIT {git} "
+                                      "NSHELL_Q05_OUTPUT=Q05_GIT_PROBE_RESPONSE")
+                                (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (loop repeat 500 until (probe-file pid-path) do (sleep 0.01))
+                   (expect (probe-file pid-path) :to-be-truthy)
+                   (setf git-pid (parse-integer (uiop:read-file-string pid-path) :junk-allowed t))
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (expect (search "symbolic-ref --quiet --short HEAD" (uiop:read-file-string log)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd "echo $NSHELL_Q05_OUTPUT")
+                   (%e2e-pty-read-until fd "NSHELL_Q05_OUTPUT" :timeout 2 :process-id pid)
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 10)))
+                   (%e2e-pty-read-until fd
+                                        (format nil "Q05_GIT_PROBE_RESPONSE~C~C" (code-char 13) (code-char 10))
+                                        :timeout 2 :process-id pid)
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (%e2e-pty-write-line fd "exit")
+                   (expect (list pid :exited 0) :to-equal
+                           (%wait-pty-child-exit pty :attempts 200 :delay 0.05))))
+            (%terminate-pty-process pty)
+            (when git-pid
+              (loop repeat 2100 while (ignore-errors (sb-posix:kill git-pid 0) t) do (sleep 0.01)))
+            (uiop:chdir saved)))))))

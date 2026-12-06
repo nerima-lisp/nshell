@@ -681,13 +681,6 @@
       "path": "Q03/Q03-real-heap-exhaustion.json"
     },
     {
-      "id": "Q05-git-probe-timeout-does-not-block-input",
-      "uc": [
-        "Q05"
-      ],
-      "path": "Q05/git-probe-timeout-does-not-block-input.json"
-    },
-    {
       "id": "Q07-history-write-failure-on-bounded-filesystem",
       "uc": [
         "Q07"

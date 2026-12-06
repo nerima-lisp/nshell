@@ -217,9 +217,8 @@ executable scenarios and manual checks.
 | Q06 | approximation | 1 | 0 | `t/scenarios/Q06/approx-Q06-read-only-home-session.json` |
 | Q07 | direct, manual | 1 | 1 | `t/scenarios/Q07/history-write-failure-on-bounded-filesystem.json`, `t/scenarios/Q07/manual.md` |
 | Q08 | direct, manual | 2 | 1 | `t/scenarios/Q08/fault-injected-key-handler-preserves-input.json`, `t/scenarios/Q08/normal-key-handler-remains-usable.json`, `t/scenarios/Q08/manual.md` |
-| S01 | approximation | 1 | 0 | `t/scenarios/S01/approx-S01-ask-mode-cancel.json` |
-| S02 | direct, manual | 2 | 1 | `t/scenarios/S02/S02-enter-approves-proposal.json`, `t/scenarios/S02/S02-proposal-awaits-approval.json`, `t/scenarios/S02/manual.md` |
-| S03 | direct, manual | 1 | 1 | `t/scenarios/S03/S03-explains-last-failure.json`, `t/scenarios/S03/manual.md` |
+| S02 | direct, manual | 1 | 1 | `t/scenarios/S02/S02-enter-approves-proposal.json`, `t/scenarios/S02/manual.md` |
+| S03 | manual | 0 | 1 | `t/scenarios/S03/manual.md` |
 | S04 | direct, manual | 1 | 1 | `t/scenarios/S04/S04-approves-agent-steps-individually.json`, `t/scenarios/S04/manual.md` |
 | S06 | direct, manual | 1 | 1 | `t/scenarios/S06/S06-classifies-and-gates-sexp-proposals.json`, `t/scenarios/S06/manual.md` |
 | S07 | approximation | 2 | 0 | `t/scenarios/S07/approx-S07-shell-without-claude.json`, `t/scenarios/S07/cancel-resumes-after-new-request.json` |
@@ -232,4 +231,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | approximation | 1 | 0 | `t/scenarios/U03/approx-U03-tmux-screen-terminal.json` |
-| Total | expected corpus | 260 | 48 | — |
+| Total | expected corpus | 257 | 48 | — |

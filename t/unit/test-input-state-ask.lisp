@@ -64,6 +64,24 @@
         (expect nil :to-be (nshell.presentation:input-state-suggestion ask-state))
         (expect "git status" :to-equal
                 (nshell.presentation:input-state-buffer ask-state)))))
+  (it "s01-ctrl-c-cancels-ask-and-next-command-executes"
+    (let ((state (input-state :buffer "" :cursor-pos 0)))
+      (multiple-value-bind (asking output) (reduce-once state :ctrl-right-bracket)
+        (expect :ask-start :to-be output)
+        (expect :ask :to-be (nshell.presentation:input-state-mode asking))
+        (loop for char across "summarize the previous command"
+              do (setf asking (nth-value 0 (reduce-once asking :char char))))
+        (multiple-value-bind (cancelled cancel-output) (reduce-once asking :ctrl-c)
+          (expect :ask-cancel :to-be cancel-output)
+          (expect :insert :to-be (nshell.presentation:input-state-mode cancelled))
+          (expect "" :to-equal (nshell.presentation:input-state-buffer cancelled))
+          (expect 0 :to-equal (nshell.presentation:input-state-cursor-pos cancelled))
+          (loop for char across "echo S01_AFTER_2"
+                do (setf cancelled (nth-value 0 (reduce-once cancelled :char char))))
+          (multiple-value-bind (submitted submit-output) (reduce-once cancelled :enter)
+            (expect :execute :to-be submit-output)
+            (expect "echo S01_AFTER_2" :to-equal
+                    (nshell.presentation:input-state-buffer submitted)))))))
 
   ;; Retained: :ask mode and non-nil :abbreviation-expander are outside gen-input-state's defaults.
   (it "keeps-natural-language-editing-free-of-suggestions-abbreviations-and-history-expansion"

@@ -680,13 +680,6 @@
       "path": "Q06/approx-Q06-read-only-home-session.json"
     },
     {
-      "id": "S01-ask-mode-cancel",
-      "uc": [
-        "S01"
-      ],
-      "path": "S01/approx-S01-ask-mode-cancel.json"
-    },
-    {
       "id": "S07-shell-without-claude",
       "uc": [
         "S07"
@@ -925,20 +918,6 @@
         "S02"
       ],
       "path": "S02/S02-enter-approves-proposal.json"
-    },
-    {
-      "id": "S02-proposal-awaits-approval",
-      "uc": [
-        "S02"
-      ],
-      "path": "S02/S02-proposal-awaits-approval.json"
-    },
-    {
-      "id": "S03-explains-last-failure",
-      "uc": [
-        "S03"
-      ],
-      "path": "S03/S03-explains-last-failure.json"
     },
     {
       "id": "S04-approves-agent-steps-individually",

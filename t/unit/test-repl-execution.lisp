@@ -1049,3 +1049,15 @@ path must be converted from a pathname before being appended."
       (let ((code (nshell.presentation:run-repl-batch :line "true")))
         (expect 7 :to-equal code)
         (expect 7 :to-equal nshell.presentation::*last-exit-code*))))))
+
+(it "R10 whitespace execution resets the edit state"
+  (with-repl-test-state
+    (setf nshell.presentation::*last-command-duration-ms* 10)
+    (with-stable-repl-prompt ()
+      (with-fixed-terminal-size (24 80)
+        (with-repl-input-state (:buffer "   " :cursor-pos 3)
+          (let ((output (capture-process-output-event :execute)))
+            (expect (search (format nil "~%") output) :to-be-truthy)
+            (expect nshell.presentation::*last-exit-code* :to-equal 0)
+            (expect nshell.presentation::*last-command-duration-ms* :to-be-null)
+            (is-input-state nshell.presentation::*input-state* :buffer "" :cursor-pos 0)))))))

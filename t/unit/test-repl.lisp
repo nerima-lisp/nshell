@@ -761,3 +761,22 @@
               (run-line "exit")
               (expect nshell.presentation::*running* :to-be nil)
               (expect nshell.presentation::*last-exit-code* :to-equal 0))))))))
+
+(it "R10 whitespace input keeps the repl alive"
+  (with-repl-test-state
+    (with-stable-repl-prompt ()
+      (with-fixed-terminal-size (24 80)
+        (let ((events (read-key-events-from-string (format nil "   ~%printf '%s%s\\n' CPS_WS_ ALIVE~%exit~%")))
+              (output (make-string-output-stream)))
+          (with-temporary-functions
+              (('nshell.presentation::install-interactive-terminal (lambda () t))
+               ('nshell.presentation::restore-interactive-terminal (lambda () nil))
+               ('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
+               ('nshell.feature.assistant:assistant-model-stop (lambda () nil))
+               ('nshell.infrastructure.terminal:read-key-event (lambda (&rest args) (declare (ignore args)) (pop events))))
+            (let ((*standard-output* output) (*error-output* output))
+              (expect (nshell.presentation:run-repl :load-config-p nil :history-p nil) :to-equal 0)))
+          (let ((rendered (get-output-stream-string output)))
+            (expect (search "CPS_WS_ALIVE" rendered) :to-be-truthy)
+            (expect (search "Goodbye!" rendered) :to-be-truthy)
+            (expect (search "nshell error" rendered) :to-be-falsy)))))))

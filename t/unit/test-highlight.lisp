@@ -72,7 +72,26 @@
               (let ((output (capture-standard-output (nshell.presentation::render-prompt-cont))))
                 (expect (search (concatenate 'string (esc-sequence "[1;38;5;203m") input) output)
                         :to-be-truthy)))))))))
-
+(describe "scenario-path-highlight-tests"
+  (it "K02 underlines only the existing relative path"
+    (host-kit:with-temporary-directory (dir)
+      (let ((saved (nshell.infrastructure.acl:current-working-directory))
+            (*default-pathname-defaults* dir))
+        (unwind-protect
+             (progn
+               (with-open-file (stream (merge-pathnames "known-path.txt" dir) :direction :output :if-exists :supersede)
+                 (write-string "known" stream))
+               (uiop:chdir dir)
+               (with-repl-test-state
+                 (with-stable-repl-prompt ()
+                   (with-fixed-terminal-size (24 80)
+                     (dolist (case '(("echo ./known-path.txt" "./known-path.txt" t)
+                                     ("echo ./missing-path.txt" "./missing-path.txt" nil)))
+                       (with-repl-input-state (:buffer (first case) :cursor-pos (length (first case)))
+                         (let ((output (capture-standard-output (nshell.presentation::render-prompt-cont))))
+                           (expect (search (concatenate 'string (esc-sequence "[4m") (second case) (esc-sequence "[0m")) output)
+                                   (if (third case) :to-be-truthy :to-be-falsy)))))))))
+          (uiop:chdir saved))))))
 (defun %highlight-span-role-at (spans position)
   (nshell.presentation:highlight-span-role
    (find-if (lambda (span)

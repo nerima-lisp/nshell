@@ -72,3 +72,32 @@
                  (%e2e-pty-write-line fd "exit")
                  (%assert-pty-child-exit pty)))
           (%terminate-pty-process pty))))))
+(describe "e2e-path-highlight-tests"
+  (it "K02 highlights a relative path in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (dir)
+        (let ((saved (nshell.infrastructure.acl:current-working-directory))
+              (program (%absolute-sbcl-executable))
+              (arguments (%nshell-main-pty-arguments))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (with-open-file (stream (merge-pathnames "known-path.txt" dir) :direction :output :if-exists :supersede)
+                   (write-string "known" stream))
+                 (uiop:chdir dir)
+                 (setf pty (%e2e-pty-spawn program arguments :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty))
+                       (highlight (concatenate 'string (esc-sequence "[4m") "./known-path.txt" (esc-sequence "[0m"))))
+                   (%e2e-pty-await-ready fd pid)
+                   (nshell.infrastructure.acl:pty-write fd "echo ./known-path.txt")
+                   (expect (search highlight (%e2e-pty-read-until fd highlight :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)
+            (uiop:chdir saved)))))))

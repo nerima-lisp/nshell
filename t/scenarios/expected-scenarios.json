@@ -485,13 +485,6 @@
       "path": "H09/up-arrow-prefix-search.json"
     },
     {
-      "id": "H11-last-argument-insertion",
-      "uc": [
-        "H11"
-      ],
-      "path": "H11/last-argument-insertion.json"
-    },
-    {
       "id": "H12-history-expansion",
       "uc": [
         "H12"

@@ -478,13 +478,6 @@
       "path": "H06/multiline-reverse-search.json"
     },
     {
-      "id": "H09-up-arrow-prefix-search",
-      "uc": [
-        "H09"
-      ],
-      "path": "H09/up-arrow-prefix-search.json"
-    },
-    {
       "id": "I01-history-autosuggestion",
       "uc": [
         "I01"

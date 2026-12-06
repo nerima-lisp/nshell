@@ -428,6 +428,47 @@
                    (%e2e-pty-write-line fd "exit")
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty))))))
+  (it "e2e-history-up-searches-current-prefix"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "searches history by prefix"
+      (host-kit:with-temporary-directory (home)
+        (let ((program (%absolute-sbcl-executable)) (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program
+                            (append (list "--noinform" "--disable-debugger")
+                                    (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell)))
+                                    (list "--eval" "(asdf:load-system :nshell)"
+                                          "--eval" (%nshell-main-form '("--no-config"))))
+                            :environment
+                            (append (list (format nil "HOME=~A" (namestring home))
+                                          "H09_RUN=0" "PATH=/usr/bin:/bin" "TERM=xterm-256color")
+                                    (remove-if (lambda (entry)
+                                                 (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
+                                                       '("HOME=" "H09_RUN=" "PATH=" "TERM=")))
+                                               (%e2e-child-environment)))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (%e2e-pty-write-line fd (format nil "cd ~S" (namestring home)))
+                   (%e2e-pty-write-line fd "echo H09_PREFIX_RESULT >> prefix-results.txt; H09_RUN=$((H09_RUN+1)); echo H09_REPLAY_READY_$H09_RUN")
+                   (expect (search "H09_REPLAY_READY_1" (%e2e-pty-read-until fd "H09_REPLAY_READY_1" :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "echo \"H09_DECOY_$((1+1)) echo H09_PREFIX_INTERNAL\"")
+                   (expect (search "H09_DECOY_2" (%e2e-pty-read-until fd "H09_DECOY_2" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (format nil "echo H09_PREFIX_~c[A~c" #\Escape #\Return))
+                   (expect (search "H09_REPLAY_READY_2" (%e2e-pty-read-until fd "H09_REPLAY_READY_2" :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "sed -n '2p' prefix-results.txt; echo H09_REPLAY_READBACK_$((1+1))")
+                   (expect (search "H09_REPLAY_READBACK_2" (%e2e-pty-read-until fd "H09_REPLAY_READBACK_2" :process-id pid)) :to-be-truthy)
+                   (expect (format nil "H09_PREFIX_RESULT~%H09_PREFIX_RESULT~%") :to-equal
+                           (uiop:read-file-string (merge-pathnames "prefix-results.txt" home)))
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
 
   (it "e2e-history-reverse-search-filters-failed-records"
     (with-repl-test-state

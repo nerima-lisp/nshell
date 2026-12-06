@@ -449,13 +449,6 @@
       "path": "O17/O17-force-external-command.json"
     },
     {
-      "id": "P04-abbreviation-expansion",
-      "uc": [
-        "P04"
-      ],
-      "path": "P04/approx-P04-abbreviation-expansion.json"
-    },
-    {
       "id": "P05-alias-expansion",
       "uc": [
         "P05"

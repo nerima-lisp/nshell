@@ -259,3 +259,19 @@
         (expect (probe-file (merge-pathnames "discarded" directory)) :to-be-truthy)
         (expect (search "G04_2" stdout) :to-be-truthy)
         (expect code :to-equal 0)))))
+(describe "p04-abbreviation-scenario-tests"
+  (it "P04 registers and executes the expanded abbreviation"
+    (with-repl-test-state
+      (repl-test-set-env "SCENARIO_MARKER" "P04_ABBR_OK" t)
+      (multiple-value-bind (output builtin-p code)
+          (call-repl-builtin "abbr" '("-a" "-p" "command" "p04" "echo $SCENARIO_MARKER"))
+        (declare (ignore output))
+        (expect builtin-p :to-be-truthy)
+        (expect 0 :to-equal code))
+      (setf nshell.presentation::*input-state* (nshell.presentation::make-repl-input-state :buffer "p04"))
+      (multiple-value-bind (state event) (reduce-once nshell.presentation::*input-state* :enter)
+        (setf nshell.presentation::*input-state* state)
+        (expect "echo $SCENARIO_MARKER" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :execute :to-be event)
+        (expect (search "P04_ABBR_OK" (capture-process-output-event event)) :to-be-truthy)
+        (expect 0 :to-equal nshell.presentation::*last-exit-code*)))))

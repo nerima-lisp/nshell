@@ -2156,3 +2156,30 @@ The regular read timeout remains short for command-response assertions.")
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty)))))))
+(describe "e2e-abbreviation-scenario-tests"
+  (it "P04 executes an abbreviation in an interactive PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty
+                     (%e2e-pty-spawn
+                      program (%nshell-main-pty-arguments)
+                      :environment
+                      (append '("NSHELL_PROMPT=P04> " "SCENARIO_MARKER=P04_ABBR_OK")
+                              (%e2e-child-environment))
+                      :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "abbr -a -p command p04 'echo $SCENARIO_MARKER'")
+                 (%e2e-pty-write-line fd "p04")
+                 (expect (search "P04_ABBR_OK" (%e2e-pty-read-until fd "P04_ABBR_OK" :process-id pid))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))

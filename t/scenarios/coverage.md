@@ -200,7 +200,7 @@ executable scenarios and manual checks.
 | P01 | none | 0 | 0 | — |
 | P02 | none | 0 | 0 | — |
 | P03 | none | 0 | 0 | — |
-| P04 | approximation | 1 | 0 | `t/scenarios/P04/approx-P04-abbreviation-expansion.json` |
+| P04 | none | 0 | 0 | — |
 | P05 | direct | 1 | 0 | `t/scenarios/P05/P05-alias-expansion.json` |
 | P06 | direct | 1 | 0 | `t/scenarios/P06/P06-key-binding.json` |
 | P07 | direct | 1 | 0 | `t/scenarios/P07/P07-theme-selection.json` |
@@ -230,4 +230,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | none | 0 | 0 | — |
-| Total | expected corpus | 239 | 48 | — |
+| Total | expected corpus | 238 | 48 | — |

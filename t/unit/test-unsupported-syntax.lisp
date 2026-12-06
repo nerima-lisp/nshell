@@ -419,6 +419,45 @@ echo $(echo |)" 21)
                               (probe-file marker))
                         :to-equal (list line 2 "" 1 1 0 nil)))))))))
 
+  (it "rejects an unsupported construct in an alias body however the alias is defined"
+    (host-kit:with-temporary-directory (directory)
+      (let ((marker (namestring (merge-pathnames "ran" directory))))
+        (dolist (template
+                 (list "builtin alias x 'echo $(if true; echo ran > ~a; else; echo B; end)'"
+                       "command alias x 'echo $(if true; echo ran > ~a; else; echo B; end)'"
+                       "builtin alias x 'echo $(for i in a; echo ran > ~a; end)'"
+                       "alias a 'alias b \"if true; echo ran > ~a; end\"'"))
+          (let ((line (format nil template marker)))
+            (multiple-value-bind (status output error-output crash-logs)
+                (%crash-cause-run-script (format nil "~a~%" line))
+              (expect (list line status
+                            (%unsupported-occurrences
+                             "E_UNSUPPORTED_SYNTAX"
+                             (concatenate 'string output error-output))
+                            crash-logs
+                            (probe-file marker))
+                      :to-equal (list line 2 1 0 nil)))
+            ;; The rejected body must not be stored: calling it finds no alias.
+            (multiple-value-bind (status output error-output crash-logs)
+                (%crash-cause-run-script
+                 (format nil "~a~%builtin eval x~%echo $(x)~%x~%" line))
+              (declare (ignore status output error-output))
+              (expect (list line crash-logs (probe-file marker))
+                      :to-equal (list line 0 nil))))))))
+
+  (it "accepts alias bodies that use only supported syntax"
+    (dolist (line '("alias y 'echo hi'"
+                    "builtin alias ll 'ls -l'"
+                    "command alias ll 'ls -l'"
+                    "alias d 'echo $(date)'"
+                    "alias s '(+ 1 2)'"))
+      (multiple-value-bind (status output error-output crash-logs)
+          (%crash-cause-run-script (format nil "~a~%echo after~%" line))
+        (expect (list line status output
+                      (%unsupported-occurrences "E_UNSUPPORTED_SYNTAX" error-output)
+                      crash-logs)
+                :to-equal (list line 0 (format nil "after~%") 0 0)))))
+
   (it "does not expand a command substitution inside an S-expression string"
     (host-kit:with-temporary-directory (directory)
       (let ((marker (namestring (merge-pathnames "ran" directory))))

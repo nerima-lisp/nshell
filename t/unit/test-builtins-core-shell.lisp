@@ -288,6 +288,22 @@
         :code 1
         :contains '("alias: usage: alias name expansion..."))))
 
+  (it "alias-rejects-an-unsupported-body-without-storing-it"
+    "alias reads the body as a bare line and refuses to store unsupported syntax."
+    (with-builtins-context (context)
+      (assert-builtin-call (context "alias"
+                                    '("x" "echo $(if true; echo A; else; echo B; end)"))
+        :code 2
+        :contains '("E_UNSUPPORTED_SYNTAX"))
+      (expect 0 :to-equal
+              (hash-table-count
+               (nshell.application:shell-context-alias-table context)))
+      (assert-builtin-call (context "alias" '("y" "echo $(date)"))
+        :code 0
+        :output-null t)
+      (expect "echo $(date)" :to-equal
+              (gethash "y" (nshell.application:shell-context-alias-table context)))))
+
   (it "alias-queries-a-single-name-without-assignment"
     "A single non-assignment argument queries one stored alias by name."
     (with-builtins-context (context)

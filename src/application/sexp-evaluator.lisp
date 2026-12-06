@@ -6,6 +6,9 @@
   parent)
 
 (defvar *command-stage-reader-result* nil)
+(defvar *alias-body-read-p* nil
+  "True while the alias builtin runs for a definition whose body the reader
+already read and checked, so the store does not read it again.")
 (defvar *command-stage-lexical-environment* nil)
 (defvar *command-stage-call-position* :stream)
 (defvar *command-evaluation-position* :stream)
@@ -1163,7 +1166,8 @@ name: an unknown name resolves to an uninterned symbol instead."
       (make-builtin-binding
        (lambda (context argv)
          (multiple-value-bind (output status)
-             (funcall (builtin-binding-handler builtin-binding) context argv)
+             (let ((*alias-body-read-p* (and template t)))
+               (funcall (builtin-binding-handler builtin-binding) context argv))
            (when (zerop status)
              (%sync-sexp-alias-table context argv template))
            (values output status)))

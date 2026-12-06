@@ -51,4 +51,6 @@ bare-line の ,expr は 5.1 の文法にない。v0.8 では今までどおり�
 
 builtin の and・or・not・break・continue・function も同じく拒否する。
 
+alias の本体にこれらの構文を含む定義は、定義するときに拒否する。`alias`、`builtin alias`、`command alias`、入れ子の `alias` のどれで定義しても、本体を bare-line として読み、拒否される構文があれば終了コード 2 の `E_UNSUPPORTED_SYNTAX` にして、alias を格納しない。
+
 この拒否は v0.8 から行う。警告つきで動かす段階は設けない。

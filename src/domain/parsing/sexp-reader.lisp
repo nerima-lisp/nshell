@@ -47,7 +47,7 @@
   (form-spans (make-hash-table :test #'eq))
   (symbol-origins (make-hash-table :test #'eq))
   (list-elements (make-hash-table :test #'eq)))
-(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-alias-template-depth* nil) (defvar *sexp-reader-bare-value-p* nil) (defvar *sexp-reader-escaped-top-level-p* nil))
+(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-bare-value-p* nil) (defvar *sexp-reader-escaped-top-level-p* nil))
 (progn (defvar *sexp-reader-backquote-depth* 0) (defvar *sexp-reader-nesting-depth* 0) (defparameter +sexp-reader-max-nesting-depth+ 256))
 (defparameter *sexp-reader-eof* (gensym "READER-EOF-"))
 (defparameter *sexp-reader-skipped* (gensym "READER-SKIPPED-"))
@@ -2244,7 +2244,6 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
                (ordered-argument-forms (nreverse argument-forms))
                (alias-source
                  (when (and (string= command "alias")
-                            (not *sexp-reader-alias-template-depth*)
                             (every #'command-arg-p ordered-arguments))
                    (let* ((values
                             (mapcar #'command-arg-value ordered-arguments))
@@ -2292,20 +2291,23 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
                        body))))
                (alias-template
                  (when alias-source
-                   (let ((template
-                           (let* ((*sexp-reader-alias-template-depth* t)
-                                  (*sexp-reader-state*
-                                    (%make-sexp-reader-state
-                                     :source alias-source)))
-                             (values (%sexp-reader-read-bare-line
-                                      alias-source)))))
+                   (let* ((start
+                            (search alias-source
+                                    (%sexp-reader-state-source *sexp-reader-state*)
+                                    :start2 command-start :end2 command-end))
+                          (fallback-span (list command-start command-end))
+                          (template
+                            (call-with-nested-alias-location
+                             (lambda ()
+                               (let ((*sexp-reader-state*
+                                       (%make-sexp-reader-state
+                                        :source alias-source)))
+                                 (values (%sexp-reader-read-bare-line
+                                          alias-source))))
+                             start fallback-span)))
                      (when template
                        (reject-unsupported-alias-template
-                        template alias-source
-                        (search alias-source
-                                (%sexp-reader-state-source *sexp-reader-state*)
-                                :start2 command-start :end2 command-end)
-                        (list command-start command-end)))
+                        template alias-source start fallback-span))
                      template))))
           (make-command-node
            command

@@ -526,6 +526,25 @@ when it cannot be located there; the error then covers FALLBACK-SPAN."
                                    :source-map (and outer (%sexp-reader-state-source-map outer))
                                    :rewrite (getf finding :rewrite))))))
 
+(defun call-with-nested-alias-location (thunk start fallback-span)
+  "Call THUNK, which reads an alias body. An UNSUPPORTED-SYNTAX-ERROR from an
+alias nested in that body has a span relative to the body; signal it again at
+the span START places in the enclosing source, or at FALLBACK-SPAN when START
+is NIL."
+  (handler-case (funcall thunk)
+    (unsupported-syntax-error (condition)
+      (let ((span (sexp-reader-error-source-span condition))
+            (outer *sexp-reader-state*))
+        (signal-unsupported-syntax
+         (unsupported-syntax-error-head condition)
+         (if (and start span)
+             (list (+ start (first span)) (+ start (second span)))
+             fallback-span)
+         :source-path (and outer (%sexp-reader-state-source-path outer))
+         :source-map (and outer (%sexp-reader-state-source-map outer))
+         :rewrite (or (unsupported-syntax-error-rewrite condition)
+                      :unavailable))))))
+
 (defun reject-unsupported-bare-line-syntax (form source &key source-path source-map)
   "Signal UNSUPPORTED-SYNTAX-ERROR when FORM, the bare-line AST READ-SUBMISSION
 read from SOURCE, uses syntax +UNSUPPORTED-BARE-LINE-SYNTAX+ rejects."

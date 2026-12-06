@@ -204,14 +204,17 @@
     (:empty
      (values nil (%record-last-exit-code context 0)))))
 
+(defun %reader-error-message (condition)
+  (let ((cause (nshell.domain.parsing:sexp-reader-error-cause condition)))
+    (if (typep cause 'simple-condition)
+        (apply #'format nil
+               (simple-condition-format-control cause)
+               (simple-condition-format-arguments cause))
+        (princ-to-string cause))))
+
 (defun %eval-reader-error-result (condition)
-  (let* ((cause (nshell.domain.parsing:sexp-reader-error-cause condition))
-         (message (if (typep cause 'simple-condition)
-                      (apply #'format nil
-                             (simple-condition-format-control cause)
-                             (simple-condition-format-arguments cause))
-                      (princ-to-string cause))))
-    (values (format nil "eval: parse error: ~a~%" message) 2)))
+  (values (format nil "eval: parse error: ~a~%" (%reader-error-message condition))
+          2))
 
 (defun %builtin-eval (context args)
   ;; This legacy handler still serves `builtin eval' and `command eval', so it

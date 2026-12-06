@@ -66,13 +66,28 @@
 (defun %alias-usage ()
   (%builtin-usage "alias" "alias name expansion..."))
 
+(defun %alias-body-rejection (expansion)
+  "The reader error that reading EXPANSION as a bare line signals, or NIL. Every
+route that defines an alias ends in %ALIAS-STORE, so a body the reader rejects
+is refused here whichever command (`alias', `builtin alias', `command alias')
+defined it."
+  (handler-case (progn (nshell.domain.parsing:read-submission
+                        expansion :reader-context :bare-line)
+                       nil)
+    (nshell.domain.parsing:sexp-reader-error (condition) condition)))
+
 (defun %alias-store (table name expansion)
   (if (or (string= name "")
           (string= expansion ""))
       (%alias-usage)
-      (progn
-        (setf (gethash name table) expansion)
-        (values nil 0))))
+      (let ((rejection (and (not *alias-body-read-p*)
+                             (%alias-body-rejection expansion))))
+        (cond
+          (rejection
+           (values (format nil "alias: ~a~%" (%reader-error-message rejection)) 2))
+          (t
+           (setf (gethash name table) expansion)
+           (values nil 0))))))
 
 (defun %alias-query-or-list (table args)
   (values (%format-aliases table args)

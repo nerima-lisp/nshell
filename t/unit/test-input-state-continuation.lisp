@@ -248,3 +248,12 @@
           (multiple-value-bind (state output) (reduce-once closed :enter)
             (declare (ignore state))
             (expect output :to-be :execute)))))))
+
+(it "G06 redraw highlights nested matching delimiters"
+  (with-repl-test-state
+    (with-stable-repl-prompt ()
+      (with-fixed-terminal-size (24 80)
+        (with-repl-render-state (:buffer "echo $( (echo X) )" :cursor-pos 8)
+          (let ((output (capture-process-output-event :unrecognized)))
+            (expect (search (format nil "~c[7m(" #\Esc) output) :to-be-truthy)
+            (expect (search (format nil "~c[7m)" #\Esc) output) :to-be-truthy)))))))

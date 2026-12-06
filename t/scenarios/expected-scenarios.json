@@ -330,13 +330,6 @@
       "path": "F12/approx-term-dumb-command-line.json"
     },
     {
-      "id": "G06-nested-matching-delimiters",
-      "uc": [
-        "G06"
-      ],
-      "path": "G06/nested-matching-delimiters.json"
-    },
-    {
       "id": "G07-nested-continuation-indentation-and-single-execution",
       "uc": [
         "G07"

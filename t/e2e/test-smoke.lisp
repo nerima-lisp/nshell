@@ -843,7 +843,10 @@ The regular read timeout remains short for command-response assertions.")
                             :environment environment)
         (declare (ignore stderr))
         (expect exit-code :to-equal 0)
-        (expect (member "PATH=a:/usr/bin:/bin" (uiop:split-string stdout :separator (list #\Newline)) :test (function string=)) :to-be-truthy))))
+        (expect (member "PATH=a:/usr/bin:/bin"
+                        (uiop:split-string stdout :separator (list #\Newline))
+                        :test #'string=)
+                :to-be-truthy))))
 
   (it "reports an unset variable as absent"
     (multiple-value-bind (stdout stderr exit-code)

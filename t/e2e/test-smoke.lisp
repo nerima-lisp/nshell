@@ -912,7 +912,7 @@ The regular read timeout remains short for command-response assertions.")
 
   (it "exports a path list separated by colons"
     (let ((environment
-            (cons "PATH=/usr/bin:/bin"
+            (cons (format nil "PATH=~A" (or (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR") (sb-ext:posix-getenv "PATH")))
                   (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
                              (nshell.infrastructure.acl:current-environment-entries)))))
       (multiple-value-bind (stdout stderr exit-code)
@@ -920,7 +920,7 @@ The regular read timeout remains short for command-response assertions.")
                             :environment environment)
         (declare (ignore stderr))
         (expect exit-code :to-equal 0)
-        (expect (member "PATH=a:/usr/bin:/bin"
+        (expect (member (format nil "PATH=a:~A" (or (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR") (sb-ext:posix-getenv "PATH")))
                         (uiop:split-string stdout :separator (list #\Newline))
                         :test #'string=)
                 :to-be-truthy))))
@@ -1026,7 +1026,7 @@ The regular read timeout remains short for command-response assertions.")
 
   (it "streams output through all three external pipeline stages"
     (let ((environment
-            (cons "PATH=/usr/bin:/bin"
+            (cons (format nil "PATH=~A" (or (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR") (sb-ext:posix-getenv "PATH")))
                   (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
                              (%e2e-child-environment)))))
       (multiple-value-bind (stdout stderr exit-code)
@@ -1068,7 +1068,7 @@ The regular read timeout remains short for command-response assertions.")
 
   (it "limits an environment assignment to its command"
     (let ((environment
-            (cons "PATH=/usr/bin:/bin"
+            (cons (format nil "PATH=~A" (or (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR") (sb-ext:posix-getenv "PATH")))
                   (remove-if (lambda (entry)
                                (or (uiop:string-prefix-p "PATH=" entry)
                                    (uiop:string-prefix-p "C11_VALUE=" entry)))
@@ -1138,7 +1138,7 @@ The regular read timeout remains short for command-response assertions.")
 
 (describe "e2e-remaining-command-scenarios"
   (it "replaces the process with exec in a batch command"
-    (let ((environment (cons "PATH=/usr/bin:/bin"
+    (let ((environment (cons (format nil "PATH=~A" (or (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR") (sb-ext:posix-getenv "PATH")))
                              (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment)))))
       (multiple-value-bind (stdout stderr status)
           (%run-nshell-main '("--command" "exec echo A10_EXEC_REPLACED; echo A10_AFTER_EXEC") :environment environment)
@@ -1195,7 +1195,7 @@ The regular read timeout remains short for command-response assertions.")
     (host-kit:with-temporary-directory (directory)
       (let ((marker (merge-pathnames "home-marker.txt" directory))
             (environment (append (list (format nil "HOME=~A" (namestring directory))
-                                       "PATH=/usr/bin:/bin" "TERM=dumb")
+                                       (format nil "PATH=~A" (or (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR") (sb-ext:posix-getenv "PATH"))) "TERM=dumb")
                                  (remove-if (lambda (entry)
                                               (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
                                                     '("HOME=" "PATH=" "TERM=")))

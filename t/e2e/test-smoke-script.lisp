@@ -612,7 +612,7 @@
       (with-open-file (out path :direction :output :if-exists :supersede)
         (write-string "cat <(printf 'C16_PROCESS_VALUE')" out))
       (multiple-value-bind (stdout stderr code)
-          (%run-nshell-main (list path) :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+          (%run-nshell-main (list path) :environment (cons (format nil "PATH=~A" (or (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR") (sb-ext:posix-getenv "PATH"))) (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
         (declare (ignore stderr))
         (expect stdout :to-equal "C16_PROCESS_VALUE")
         (expect code :to-equal 0))))

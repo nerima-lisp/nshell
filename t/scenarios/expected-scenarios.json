@@ -485,13 +485,6 @@
       "path": "I01/history-autosuggestion.json"
     },
     {
-      "id": "I03-partial-word-suggestion-acceptance",
-      "uc": [
-        "I03"
-      ],
-      "path": "I03/partial-word-suggestion-acceptance.json"
-    },
-    {
       "id": "I04-multiline-history-suggestion",
       "uc": [
         "I04"

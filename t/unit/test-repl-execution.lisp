@@ -1103,3 +1103,26 @@ path must be converted from a pathname before being appended."
                       (nshell.presentation::%execute-command-line "echo Q02_AFTER_$((1+1))"))))
         (expect (search "Q02_AFTER_2" output) :to-be-truthy))
       (expect nshell.presentation::*running* :to-be-truthy))))
+(describe "q08-normal-key-scenario-tests"
+  (it "Q08 processes Ctrl-F and remains usable"
+    (with-repl-test-state
+      (let ((nshell.presentation::*input-state* (nshell.presentation::make-repl-input-state))
+            (original (symbol-function 'nshell.presentation::reduce-input-state))
+            (calls 0))
+        (with-temporary-functions
+            (('nshell.presentation::reduce-input-state
+              (lambda (state event)
+                (incf calls)
+                (funcall original state event)))
+             ('nshell.presentation::render-prompt-cont (lambda () nil)))
+          (let ((output (capture-standard-output
+                          (nshell.presentation::%process-input-event
+                           (nshell.domain.input:make-key-event :ctrl-f)))))
+            (expect 1 :to-equal calls)
+            (dolist (text '("input processing failed; input was preserved" "Q08_TEST_CONDITION" "Backtrace" "#S("))
+              (expect (search text output) :to-be-null))
+            (expect "" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))
+          (repl-test-set-env "Q08_NORMAL_MARKER" "Q08_NORMAL_OK" t)
+          (let ((output (capture-standard-output
+                          (nshell.presentation::%execute-command-line "echo $Q08_NORMAL_MARKER"))))
+            (expect (search "Q08_NORMAL_OK" output) :to-be-truthy)))))))

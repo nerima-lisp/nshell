@@ -611,13 +611,6 @@
       "path": "Q08/fault-injected-key-handler-preserves-input.json"
     },
     {
-      "id": "Q08-normal-key-handler-remains-usable",
-      "uc": [
-        "Q08"
-      ],
-      "path": "Q08/normal-key-handler-remains-usable.json"
-    },
-    {
       "id": "S02-enter-approves-proposal",
       "uc": [
         "S02"

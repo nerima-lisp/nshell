@@ -469,6 +469,47 @@
                    (%e2e-pty-write-line fd "exit")
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty))))))
+  (it "e2e-completion-suggestion-accepts-word"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "accepts a completion suggestion"
+      (host-kit:with-temporary-directory (home)
+        (let ((program (%absolute-sbcl-executable)) (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (let ((config (merge-pathnames ".config/nshell/init.lisp" home)))
+            (ensure-directories-exist config)
+            (with-open-file (out config :direction :output :if-exists :supersede :if-does-not-exist :create)
+              (format out "complete -c echo -a \"--blue --bold\"~%")))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program
+                            (append (list "--noinform" "--disable-debugger")
+                                    (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell)))
+                                    (list "--eval" "(asdf:load-system :nshell)"
+                                          "--eval" (%nshell-main-form '())))
+                            :environment
+                            (append (list (format nil "HOME=~A" (namestring home))
+                                          (format nil "XDG_CONFIG_HOME=~A" (namestring (merge-pathnames ".config/" home)))
+                                          "PATH=/usr/bin:/bin" "TERM=xterm-256color")
+                                    (remove-if (lambda (entry)
+                                                 (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
+                                                       '("HOME=" "XDG_CONFIG_HOME=" "PATH=" "TERM=")))
+                                               (%e2e-child-environment)))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (nshell.infrastructure.acl:pty-write fd "echo --bl")
+                   (expect (search "ue" (%e2e-pty-read-until fd "ue" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (format nil "~c[1;3C~c" #\Escape #\Return))
+                   (%e2e-pty-write-line fd "echo I02_AFTER_$((1+1))")
+                   (let ((screen (%e2e-pty-read-until fd "I02_AFTER_2" :process-id pid)))
+                     (expect (search "--blue" screen) :to-be-truthy))
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
 
   (it "e2e-history-reverse-search-filters-failed-records"
     (with-repl-test-state

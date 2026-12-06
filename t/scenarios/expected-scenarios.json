@@ -485,13 +485,6 @@
       "path": "I01/history-autosuggestion.json"
     },
     {
-      "id": "I02-completion-autosuggestion",
-      "uc": [
-        "I02"
-      ],
-      "path": "I02/completion-autosuggestion.json"
-    },
-    {
       "id": "I03-partial-word-suggestion-acceptance",
       "uc": [
         "I03"

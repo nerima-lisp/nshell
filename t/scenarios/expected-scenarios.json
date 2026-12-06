@@ -372,13 +372,6 @@
       "path": "J18/approx-completion-candidate-preview.json"
     },
     {
-      "id": "K01-command-existence-colors",
-      "uc": [
-        "K01"
-      ],
-      "path": "K01/command-existence-colors.json"
-    },
-    {
       "id": "K02-existing-path-is-underlined",
       "uc": [
         "K02"
@@ -398,13 +391,6 @@
         "K04"
       ],
       "path": "K04/unbalanced-parenthesis-diagnostic.json"
-    },
-    {
-      "id": "K05-string-highlighting",
-      "uc": [
-        "K05"
-      ],
-      "path": "K05/string-highlighting.json"
     },
     {
       "id": "K06-sexp-and-command-island-evaluation",
@@ -679,27 +665,6 @@
         "F04"
       ],
       "path": "F04/ctrl-quit-stops-cat-and-shell-recovers.json"
-    },
-    {
-      "id": "F11-16-color-sgr",
-      "uc": [
-        "F11"
-      ],
-      "path": "F11/16-color-sgr.json"
-    },
-    {
-      "id": "F11-256-color-sgr",
-      "uc": [
-        "F11"
-      ],
-      "path": "F11/256-color-sgr.json"
-    },
-    {
-      "id": "F11-no-color-sgr",
-      "uc": [
-        "F11"
-      ],
-      "path": "F11/no-color-sgr.json"
     },
     {
       "id": "F11-truecolor-sgr",

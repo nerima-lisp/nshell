@@ -94,7 +94,7 @@ executable scenarios and manual checks.
 | F08 | approximation | 1 | 0 | `t/scenarios/F08/approx-large-bracketed-paste.json` |
 | F09 | approximation, manual | 1 | 1 | `t/scenarios/F09/approx-mouse-report-default-off.json`, `t/scenarios/F09/manual.md` |
 | F10 | direct | 1 | 0 | `t/scenarios/F10/unicode-grapheme-cursor-edit.json` |
-| F11 | direct, manual | 4 | 1 | `t/scenarios/F11/16-color-sgr.json`, `t/scenarios/F11/256-color-sgr.json`, `t/scenarios/F11/no-color-sgr.json`, `t/scenarios/F11/truecolor-sgr.json`, `t/scenarios/F11/manual.md` |
+| F11 | direct, manual | 1 | 1 | `t/scenarios/F11/truecolor-sgr.json`, `t/scenarios/F11/manual.md` |
 | F12 | approximation, manual | 1 | 1 | `t/scenarios/F12/approx-term-dumb-command-line.json`, `t/scenarios/F12/manual.md` |
 | F13 | direct, manual | 1 | 1 | `t/scenarios/F13/startup-cursor-report-is-consumed.json`, `t/scenarios/F13/manual.md` |
 | G01 | direct, approximation | 8 | 0 | `t/scenarios/G01/case-conversion.json`, `t/scenarios/G01/char-transpose.json`, `t/scenarios/G01/word-forward-motion.json`, `t/scenarios/G01/word-motion-deletion.json`, `t/scenarios/G01/word-transpose.json`, `t/scenarios/G01/approx-emacs-case-transform.json`, `t/scenarios/G01/approx-emacs-transpose.json`, `t/scenarios/G01/approx-emacs-word-delete.json` |
@@ -151,11 +151,11 @@ executable scenarios and manual checks.
 | J16 | approximation | 1 | 0 | `t/scenarios/J16/approx-user-defined-completion.json` |
 | J17 | approximation | 2 | 0 | `t/scenarios/J17/approx-unknown-command-learning-responsiveness.json`, `t/scenarios/J17/ctrl-c-immediate-next-command.json` |
 | J18 | approximation | 1 | 0 | `t/scenarios/J18/approx-completion-candidate-preview.json` |
-| K01 | direct | 1 | 0 | `t/scenarios/K01/command-existence-colors.json` |
+| K01 | none | 0 | 0 | — |
 | K02 | direct | 1 | 0 | `t/scenarios/K02/existing-path-is-underlined.json` |
 | K03 | direct | 1 | 0 | `t/scenarios/K03/redirection-target-is-not-an-error.json` |
 | K04 | direct | 1 | 0 | `t/scenarios/K04/unbalanced-parenthesis-diagnostic.json` |
-| K05 | direct | 1 | 0 | `t/scenarios/K05/string-highlighting.json` |
+| K05 | none | 0 | 0 | — |
 | K06 | direct | 1 | 0 | `t/scenarios/K06/sexp-and-command-island-evaluation.json` |
 | K07 | direct | 1 | 0 | `t/scenarios/K07/one-line-source-diagnostic.json` |
 | K08 | direct | 1 | 0 | `t/scenarios/K08/macro-expansion-error-location.json` |
@@ -230,4 +230,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | none | 0 | 0 | — |
-| Total | expected corpus | 253 | 48 | — |
+| Total | expected corpus | 248 | 48 | — |

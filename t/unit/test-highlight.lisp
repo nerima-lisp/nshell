@@ -1,4 +1,77 @@
 (in-package #:nshell/test)
+(defun call-with-color-test-environment (term colorterm no-color function)
+  (let* ((names '("TERM" "COLORTERM" "NO_COLOR"))
+         (values (list term colorterm no-color))
+         (old-values (mapcar #'host-kit:getenv names)))
+    (unwind-protect
+         (progn
+           (loop for name in names for value in values do
+             (if value (sb-posix:setenv name value 1) (sb-posix:unsetenv name)))
+           (funcall function))
+      (loop for name in names for old in old-values do
+        (if old (sb-posix:setenv name old 1) (sb-posix:unsetenv name))))))
+(defun assert-f11-color-and-execution (term colorterm no-color depth prefix)
+  (call-with-color-test-environment
+   term colorterm no-color
+   (lambda ()
+     (let ((nshell.infrastructure.terminal:*terminal-color-depth* nil)
+           (nshell.presentation::*highlight-command-resolver* nil)
+           (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil)))
+       (expect depth :to-be (nshell.infrastructure.terminal::%detect-terminal-color-depth))
+       (expect depth :to-be (nshell.infrastructure.terminal:terminal-color-depth))
+       (let* ((input "echo \"$F11_MARKER\"")
+              (rendered (nshell.presentation:highlight->ansi
+                         (nshell.presentation:highlight-line input) input
+                         (nshell.domain.configuration:default-theme))))
+         (expect 0 :to-equal (search (concatenate 'string (esc-sequence prefix) "echo" (esc-sequence "[0m")) rendered))
+         (expect input :to-equal (%strip-sgr-sequences rendered))
+         (when (eq depth :none)
+           (dolist (sgr '("[1;94m" "[1;38;5;75m" "[1;38;2;95;175;255m"))
+             (expect (search (esc-sequence sgr) rendered) :to-be-null)))
+         (with-repl-test-state
+           (repl-test-set-env "F11_MARKER" "F11_COMMAND_OK")
+           (with-stable-repl-prompt ()
+             (with-fixed-terminal-size (24 80)
+               (with-repl-input-state (:buffer input :cursor-pos (length input))
+                 (expect (search "F11_COMMAND_OK" (capture-process-output-event :execute)) :to-be-truthy))))))))))
+(describe "scenario-color-render-tests"
+  (it "F11 detects and renders 16 color"
+    (assert-f11-color-and-execution "xterm" "" nil :16 "[1;94m"))
+  (it "F11 detects and renders 256 color"
+    (assert-f11-color-and-execution "xterm-256color" "" nil :256 "[1;38;5;75m"))
+  (it "F11 detects and renders no color"
+    (assert-f11-color-and-execution "xterm-256color" "truecolor" "1" :none "[1m"))
+  (it "K05 renders quoted text in 256 color"
+    (call-with-color-test-environment
+     "xterm-256color" nil nil
+     (lambda ()
+       (let ((nshell.infrastructure.terminal:*terminal-color-depth* nil)
+             (nshell.presentation::*highlight-command-resolver* nil)
+             (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil)))
+         (expect :256 :to-be (nshell.infrastructure.terminal:terminal-color-depth))
+         (expect (search (esc-sequence "[38;5;") (nshell.presentation:theme-color->ansi (nshell.domain.configuration:default-theme) :quote)) :to-be-truthy)
+         (let* ((input "echo \"K05_STRING_VALUE\"")
+                (theme (nshell.domain.configuration:default-theme))
+                (rendered (nshell.presentation:highlight->ansi
+                           (nshell.presentation:highlight-line input) input theme)))
+           (expect (search (concatenate 'string (nshell.presentation:theme-color->ansi theme :quote)
+                                        "\"K05_STRING_VALUE\"" (esc-sequence "[0m")) rendered)
+                   :to-be-truthy)
+           (expect input :to-equal (%strip-sgr-sequences rendered))))))))
+(describe "scenario-prompt-highlight-tests"
+  (it "K01 renders an unknown command in error color"
+    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :256)
+          (input "nshell-command-that-does-not-exist"))
+      (expect (esc-sequence "[1;38;5;203m") :to-equal
+              (nshell.presentation:theme-color->ansi (nshell.domain.configuration:default-theme) :error))
+      (with-repl-test-state
+        (repl-test-set-env "PATH" "/usr/bin:/bin")
+        (with-stable-repl-prompt ()
+          (with-fixed-terminal-size (24 80)
+            (with-repl-input-state (:buffer input :cursor-pos (length input))
+              (let ((output (capture-standard-output (nshell.presentation::render-prompt-cont))))
+                (expect (search (concatenate 'string (esc-sequence "[1;38;5;203m") input) output)
+                        :to-be-truthy)))))))))
 
 (defun %highlight-span-role-at (spans position)
   (nshell.presentation:highlight-span-role

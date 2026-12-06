@@ -1,25 +1,30 @@
 (in-package #:nshell/test)
-(defun %assert-default-history-command (value)
+(defun %assert-default-history-command (value &key cwd-home check-state)
   (host-kit:with-temporary-directory (home)
     (let ((program (%absolute-sbcl-executable))
           (pty nil))
       (unless program (skip "requires an absolute SBCL runtime path"))
       (unwind-protect
            (progn
-             (setf pty
-                   (%e2e-pty-spawn
-                    program
-                    (append (list "--noinform" "--disable-debugger")
-                            (%asdf-bootstrap-forms
-                             (namestring (asdf:system-source-directory :nshell)))
-                            (list "--eval" "(asdf:load-system :nshell)"
-                                  "--eval" (%nshell-main-form '("--no-config"))))
-                    :environment
-                    (append (list (format nil "HOME=~A" (namestring home))
-                                  (format nil "SCENARIO_VALUE=~A" value))
-                            (remove-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry))
-                                       (%e2e-child-environment)))
-                    :rows 24 :cols 80))
+             (let ((saved-cwd (sb-posix:getcwd)))
+               (unwind-protect
+                    (progn
+                      (when cwd-home (sb-posix:chdir (namestring home)))
+                      (setf pty
+                            (%e2e-pty-spawn
+                             program
+                             (append (list "--noinform" "--disable-debugger")
+                                     (%asdf-bootstrap-forms
+                                      (namestring (asdf:system-source-directory :nshell)))
+                                     (list "--eval" "(asdf:load-system :nshell)"
+                                           "--eval" (%nshell-main-form '("--no-config"))))
+                             :environment
+                             (append (list (format nil "HOME=~A" (namestring home))
+                                           (format nil "SCENARIO_VALUE=~A" value))
+                                     (remove-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry))
+                                                (%e2e-child-environment)))
+                             :rows 24 :cols 80)))
+                 (sb-posix:chdir saved-cwd)))
              (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
                (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
                (%e2e-pty-write-line fd "echo \"$SCENARIO_VALUE\"")
@@ -29,7 +34,10 @@
              (let ((file (merge-pathnames ".local/share/nshell/history" home)))
                (expect (probe-file file) :to-be-truthy)
                (expect (search "echo \\\"$SCENARIO_VALUE\\\""
-                               (uiop:read-file-string file)) :to-be-truthy)))
+                               (uiop:read-file-string file)) :to-be-truthy)
+               (when check-state
+                 (expect (probe-file (merge-pathnames ".local/state/nshell/history" home))
+                         :to-be-falsy))))
         (%terminate-pty-process pty)))))
 (describe "e2e-history-tests"
   (it "e2e-history-persists-across-sessions"
@@ -104,6 +112,18 @@
     #+(or darwin linux)
     (skip-when-pty-unavailable "saves history in the default HOME"
       (%assert-default-history-command "H14_TIMESTAMP_ENTRY")))
+  (it "e2e-history-ignores-default-state-directory"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "saves history in the data directory"
+      (%assert-default-history-command "H15_XDG_HISTORY" :cwd-home t :check-state t)))
+  (it "e2e-history-uses-default-data-directory"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "saves history in the data directory"
+      (%assert-default-history-command "H15_XDG_HISTORY")))
 
   (it "e2e-history-builtin-filters-failed-records"
     (let* ((history (history-kit:make-history :capacity 10))

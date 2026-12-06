@@ -569,20 +569,6 @@
       "path": "H14/history-timestamps-display-utc.json"
     },
     {
-      "id": "H15-history-ignores-xdg-state-home",
-      "uc": [
-        "H15"
-      ],
-      "path": "H15/history-ignores-xdg-state-home.json"
-    },
-    {
-      "id": "H15-history-uses-xdg-data-home",
-      "uc": [
-        "H15"
-      ],
-      "path": "H15/history-uses-xdg-data-home.json"
-    },
-    {
       "id": "I01-history-autosuggestion",
       "uc": [
         "I01"

@@ -337,13 +337,6 @@
       "path": "F12/approx-term-dumb-command-line.json"
     },
     {
-      "id": "G05-approx-multiline-buffer-navigation",
-      "uc": [
-        "G05"
-      ],
-      "path": "G05/approx-multiline-buffer-navigation.json"
-    },
-    {
       "id": "G06-nested-matching-delimiters",
       "uc": [
         "G06"

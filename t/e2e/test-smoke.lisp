@@ -1461,3 +1461,34 @@ The regular read timeout remains short for command-response assertions.")
                (%e2e-pty-write-line fd "exit")
                (%assert-pty-child-exit pty)))
         (%terminate-pty-process pty)))))
+
+(it "G05 multiline navigation edits the earlier command under PTY"
+  #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+  #+(or darwin linux)
+  (skip-when-pty-unavailable "executes multiline editing under a PTY"
+    (host-kit:with-temporary-directory (directory)
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments) :rows 24 :cols 100))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                 (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+                 (progn (sleep 0.3) (%e2e-pty-write-line fd (format nil "cd ~A; printf G05_%s READY" (namestring directory))) (expect (search "G05_READY" (%e2e-pty-read-until fd "G05_READY")) :to-be-truthy))
+                 (loop for tail on (list "(progn" (string #\Newline) "(^touch G05_FIRST" (string #\Newline)
+                                     ")" (string #\Newline) "(^touch G05_SECOND)"
+                                     (esc-sequence "[A") (esc-sequence "[A") (string (code-char 5)) "X"
+                                     (esc-sequence "[B") (esc-sequence "[B") (string (code-char 5))
+                                     (string #\Newline) ")" (string #\Newline)
+                                     (string (code-char 3)) (string (code-char 1)) (string (code-char 11))
+                                     "echo G05_AFTER_$((1+1))" (string #\Newline))
+                       for text = (first tail) do
+                   (nshell.infrastructure.acl:pty-write fd text) (sleep 0.2)
+                   (unless (null (rest tail)) (%e2e-pty-read-available fd :timeout-usec 0)))
+                 (expect (search (format nil "G05_AFTER_2~C~C" #\Return #\Newline)
+                                 (%e2e-pty-read-until fd (format nil "G05_AFTER_2~C~C" #\Return #\Newline))) :to-be-truthy)
+                 (expect (probe-file (merge-pathnames "G05_FIRSTX" directory)) :to-be-truthy)
+                 (expect (probe-file (merge-pathnames "G05_SECOND" directory)) :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))

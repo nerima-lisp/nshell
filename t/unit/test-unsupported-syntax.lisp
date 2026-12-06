@@ -6,13 +6,13 @@
 ;;; removes count, contains, seq, math, prevd, nextd and pipeline-graph (P2-6).
 
 (defparameter +unsupported-syntax-cases+
-  '(("not false" "not" 1 "(not (false))")
-    ("true; and echo yes" "and" 7 "(and (true) (echo yes))")
-    ("false; or echo yes" "or" 8 "(or (false) (echo yes))")
-    ("break" "break" 1 "(return)")
-    ("continue" "continue" 1
-     "restructure the loop body with (when …) or (unless …)")
-    ("function greet; echo hi; end" "function" 1 "(defcmd greet () (echo hi))"))
+  '(("! false" "!" 1 "(not (false))")
+        ("not false" "not" 1 "(not (false))")
+        ("true; and echo yes" "and" 7 "(and (true) (echo yes))")
+        ("false; or echo yes" "or" 8 "(or (false) (echo yes))")
+        ("break" "break" 1 "(return)")
+        ("continue" "continue" 1 "restructure the loop body with (when …) or (unless …)")
+        ("function greet; echo hi; end" "function" 1 "(defcmd greet () (echo hi))"))
   "(INPUT HEAD COLUMN TEXT): INPUT is rejected at the HEAD that starts at
 COLUMN of its line, with a message holding TEXT, its rewrite or advice.")
 

@@ -253,7 +253,10 @@ function."
   (let ((head (getf row :head)))
     (cond
       ((string= head "function") (%function-rewrite source commands index))
-      ((member head '("and" "or" "not") :test #'string=)
+      ((string= head "!")
+       (let ((operand (%after-head-rewrite source (nth index commands))))
+         (and operand (format nil "(not ~a)" operand))))
+      ((member head (list "and" "or" "not") :test (function string=))
        (%connective-rewrite source commands separators index)))))
 
 (defun %finding (node row rewrite offset)

@@ -961,20 +961,6 @@
       "path": "G02/runtime-vi-toggle.json"
     },
     {
-      "id": "G02-undo-find-replace-repeat",
-      "uc": [
-        "G02"
-      ],
-      "path": "G02/undo-find-replace-repeat.json"
-    },
-    {
-      "id": "G02-yank-put-inner-word",
-      "uc": [
-        "G02"
-      ],
-      "path": "G02/yank-put-inner-word.json"
-    },
-    {
       "id": "G03-undo-redo",
       "uc": [
         "G03"

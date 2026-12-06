@@ -2293,3 +2293,48 @@ The regular read timeout remains short for command-response assertions.")
                    (%e2e-pty-write-line fd "exit")
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty)))))))
+(describe "e2e-k03-redirection-scenario-tests"
+  (it "K03 redirects and reads a relative file in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (dir)
+        (let ((saved (nshell.infrastructure.acl:current-working-directory))
+              (program (%absolute-sbcl-executable))
+              (arguments (%nshell-main-pty-arguments))
+              (target (merge-pathnames "redirected.txt" dir))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (uiop:chdir dir)
+                 (setf pty (%e2e-pty-spawn
+                            program arguments
+                            :environment (append '("PATH=/usr/bin:/bin" "NSHELL_PROMPT=K03> ")
+                                                 (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                                            (%e2e-child-environment)))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (let ((output (%e2e-pty-read-until fd "K03> " :timeout +e2e-pty-cold-start-timeout+ :process-id pid))
+                         (status nil))
+                     (%e2e-pty-write-line fd "echo K03_$((1+1)) > redirected.txt")
+                     (%e2e-pty-write-line fd "cat redirected.txt")
+                     (setf output (concatenate 'string output
+                                               (%e2e-pty-read-until fd (format nil "K03_2~c~c" #\Return #\Newline) :process-id pid)))
+                     (expect (probe-file target) :to-be-truthy)
+                     (expect "K03_2" :to-equal (read-test-file-line target))
+                     (%e2e-pty-write-line fd "exit")
+                     (loop repeat 80
+                           do (multiple-value-bind (chunk kind) (%e2e-pty-read-available fd :timeout-usec 50000)
+                                (when (eq kind :data) (setf output (concatenate 'string output chunk))))
+                              (setf status (multiple-value-list (nshell.infrastructure.acl:wait-job pid :nohang t)))
+                           when (member (second status) '(:exited :signaled :no-child)) do (return))
+                     (loop for chunk = (%e2e-pty-read-available fd :timeout-usec 0)
+                           while chunk do (setf output (concatenate 'string output chunk)))
+                     (expect (list pid :exited 0) :to-equal status)
+                     (expect (search "command not found" output) :to-be-null)
+                     (expect (search "redirection target" output) :to-be-null))))
+            (%terminate-pty-process pty)
+            (uiop:chdir saved)))))))

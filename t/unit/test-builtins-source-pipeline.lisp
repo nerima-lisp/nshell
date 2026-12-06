@@ -250,3 +250,17 @@
         (expect t :to-equal (required-p :cps (list external)))
         (expect t :to-equal (required-p :os-pipes (list internal)))
         (expect nil :to-equal (required-p :os-pipes (list external)))))))
+(describe "k03-relative-redirection-scenario-tests"
+  (it "K03 sources a relative redirection in the current directory"
+    (with-builtins-source-tree (context root source :prefix "nshell-test-k03")
+      (let ((saved (nshell.infrastructure.acl:current-working-directory))
+            (target (merge-pathnames "redirected.txt" root)))
+        (unwind-protect
+             (progn
+               (write-test-lines source (list (format nil "cd ~a" (namestring root))
+                                              "echo K03_$((1+1)) > redirected.txt"))
+               (multiple-value-bind (output code) (call-source-file context source)
+                 (expect "" :to-equal output)
+                 (expect 0 :to-equal code)
+                 (expect "K03_2" :to-equal (read-test-file-line target))))
+          (uiop:chdir saved))))))

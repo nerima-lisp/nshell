@@ -610,13 +610,6 @@
       "path": "U02/approx-U02-osc-133-markers.json"
     },
     {
-      "id": "U03-tmux-screen-terminal",
-      "uc": [
-        "U03"
-      ],
-      "path": "U03/approx-U03-tmux-screen-terminal.json"
-    },
-    {
       "id": "G02-insert-command-cursor-shape",
       "uc": [
         "G02"

@@ -42,3 +42,33 @@
                  (expect (search "Goodbye!" (%e2e-pty-read-until fd "Goodbye!")) :to-be-truthy)
                  (%assert-pty-child-exit pty)))
           (%terminate-pty-process pty))))))
+(describe "e2e-screen-terminal-tests"
+  (it "executes U03 marker in a screen terminal"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable))
+            (pty nil))
+        (unless program
+          (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty
+                     (%e2e-pty-spawn
+                      program (%nshell-main-pty-arguments)
+                      :environment
+                      (append '("TERM=screen-256color" "SCENARIO_MARKER=U03_TMUX_SCREEN_OK")
+                              (remove-if (lambda (entry) (uiop:string-prefix-p "TERM=" entry))
+                                         (%e2e-child-environment)))
+                      :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                 (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+                 (%e2e-pty-write-line fd "echo $SCENARIO_MARKER")
+                 (expect (search "U03_TMUX_SCREEN_OK"
+                                 (%e2e-pty-read-until fd "U03_TMUX_SCREEN_OK"
+                                                      :process-id (nshell.infrastructure.acl:pty-process-pid pty)))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))

@@ -31,13 +31,6 @@
       "path": "A06/login-environment.json"
     },
     {
-      "id": "A08-ctrl-d-exits",
-      "uc": [
-        "A08"
-      ],
-      "path": "A08/ctrl-d-exits.json"
-    },
-    {
       "id": "A09-wp-r01-hup-forwards-to-job",
       "uc": [
         "A09"

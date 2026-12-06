@@ -1,5 +1,7 @@
 # P1-7c シナリオコーパスの選別
 
+P2-6b で 130 本を削除・置き換え済みです。この文書は判定の記録で、現在の一覧は `t/scenarios/expected-scenarios.json` にあります。
+
 `t/scenarios/` のシナリオ 260 本を 1 本ずつ判定した一覧です。v0.8 では、[I9](../inventory/I9-dev-quality-release.md) の 41 行のとおり、PTY 中心の 30〜40 本を目安に残し、batch のものは `--json` の golden test へ移し、それ以外は 1 本ずつ削除の理由を記録します。この文書は [P1-machine-interface.md](P1-machine-interface.md) の P1-7 の最後の項目にあたる選別の結果です。
 
 シナリオを実際に消したり golden へ移したりするのは、[P2-language-and-cuts.md](P2-language-and-cuts.md) の P2-6 です。P2-6 ではこの一覧を作業の指示として使い、P2-6 の「batch のものは golden へ移す」より、この一覧の判定を優先します。判定を変えるときは、この文書の該当する行と、集計と残す本数の内訳を直してから作業してください。

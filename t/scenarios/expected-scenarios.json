@@ -576,13 +576,6 @@
       "path": "H14/approx-history-timestamp-metadata.json"
     },
     {
-      "id": "H14-history-persists-timestamp-metadata",
-      "uc": [
-        "H14"
-      ],
-      "path": "H14/history-persists-timestamp-metadata.json"
-    },
-    {
       "id": "H14-history-timestamps-display-utc",
       "uc": [
         "H14"

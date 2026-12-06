@@ -863,20 +863,6 @@
       "path": "U03/approx-U03-tmux-screen-terminal.json"
     },
     {
-      "id": "G02-delete-a-word",
-      "uc": [
-        "G02"
-      ],
-      "path": "G02/delete-a-word.json"
-    },
-    {
-      "id": "G02-delete-inner-word",
-      "uc": [
-        "G02"
-      ],
-      "path": "G02/delete-inner-word.json"
-    },
-    {
       "id": "G02-goto-end",
       "uc": [
         "G02"

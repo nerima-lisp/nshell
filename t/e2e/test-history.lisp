@@ -598,6 +598,51 @@
                    (%e2e-pty-write-line fd "exit")
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty))))))
+  (it "e2e-history-suggestion-prefers-current-directory"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "ranks history suggestions by directory"
+      (host-kit:with-temporary-directory (home)
+        (let ((program (%absolute-sbcl-executable)) (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program
+                            (append (list "--noinform" "--disable-debugger")
+                                    (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell)))
+                                    (list "--eval" "(asdf:load-system :nshell)"
+                                          "--eval" (%nshell-main-form '("--no-config"))))
+                            :environment
+                            (append (list (format nil "HOME=~A" (namestring home))
+                                          "NSHELL_AI_COMMAND=/nonexistent" "PATH=/usr/bin:/bin" "TERM=xterm-256color")
+                                    (remove-if (lambda (entry)
+                                                 (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
+                                                       '("HOME=" "NSHELL_AI_COMMAND=" "PATH=" "TERM=")))
+                                               (%e2e-child-environment)))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (%e2e-pty-write-line fd (format nil "cd ~S" (namestring home)))
+                   (loop for command in '("mkdir -p a b" "cd a" "touch I05_A_FILE" "rm I05_A_FILE"
+                                          "cd ../b" "touch I05_B_FILE" "rm I05_B_FILE" "cd ../a")
+                         for i from 1 do
+                     (%e2e-pty-write-line fd (format nil "~A; echo I05_SETUP_$((1+~D))" command i))
+                     (let ((marker (format nil "I05_SETUP_~D" (1+ i))))
+                       (expect (search marker (%e2e-pty-read-until fd marker :process-id pid)) :to-be-truthy)))
+                   (nshell.infrastructure.acl:pty-write fd "touch I05_")
+                   (expect (search "A_FILE" (%e2e-pty-read-until fd "A_FILE" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (format nil "~c[1;3C~c" #\Escape #\Return))
+                   (%e2e-pty-write-line fd "echo I05_AFTER_$((1+1))")
+                   (expect (search "I05_AFTER_2" (%e2e-pty-read-until fd "I05_AFTER_2" :process-id pid)) :to-be-truthy)
+                   (expect (probe-file (merge-pathnames "a/I05_A_FILE" home)) :to-be-truthy)
+                   (expect (probe-file (merge-pathnames "b/I05_B_FILE" home)) :to-be-falsy)
+                   (expect (probe-file (merge-pathnames "a/I05_" home)) :to-be-falsy)
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
   (it "e2e-enter-executes-typed-text-with-v2-history-suggestion"
     #-(or darwin linux)
     (skip "PTY tests are only supported on Darwin and Linux")

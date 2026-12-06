@@ -492,13 +492,6 @@
       "path": "I04/multiline-history-suggestion.json"
     },
     {
-      "id": "I05-cwd-ranked-history-suggestion",
-      "uc": [
-        "I05"
-      ],
-      "path": "I05/cwd-ranked-history-suggestion.json"
-    },
-    {
       "id": "I06-enter-does-not-accept-suggestion",
       "uc": [
         "I06"

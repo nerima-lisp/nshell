@@ -61,37 +61,37 @@
                (nshell.infrastructure.acl:pty-write fd (format nil "~c[A~c" #\Escape #\Return))
                (await-command fd "history-newest:<second>"))))))))
   (it "e2e-history-saves-unexpanded-command-in-default-home"
-  #-(or darwin linux)
-  (skip "PTY tests are only supported on Darwin and Linux")
-  #+(or darwin linux)
-  (skip-when-pty-unavailable "saves history in the default HOME"
-    (host-kit:with-temporary-directory (home)
-      (let ((program (%absolute-sbcl-executable))
-            (pty nil))
-        (unless program (skip "requires an absolute SBCL runtime path"))
-        (unwind-protect
-             (progn
-               (setf pty
-                     (%e2e-pty-spawn
-                      program (append (list "--noinform" "--disable-debugger") (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell))) (list "--eval" "(asdf:load-system :nshell)" "--eval" (%nshell-main-form (quote ("--no-config")))))
-                      :environment
-                      (append (list (format nil "HOME=~A" (namestring home))
-                                    "SCENARIO_VALUE=H01_PERSISTED_ENTRY")
-                              (remove-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry))
-                                         (%e2e-child-environment)))
-                      :rows 24 :cols 80))
-               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
-                 (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
-                 (%e2e-pty-write-line fd "echo \"$SCENARIO_VALUE\"")
-                 (expect (search "H01_PERSISTED_ENTRY"
-                                 (%e2e-pty-read-until fd "H01_PERSISTED_ENTRY")) :to-be-truthy)
-                 (%e2e-pty-write-line fd "exit")
-                 (%assert-pty-child-exit pty))
-               (let ((file (merge-pathnames ".local/share/nshell/history" home)))
-                 (expect (probe-file file) :to-be-truthy)
-                 (expect (search "echo \\\"$SCENARIO_VALUE\\\""
-                                 (uiop:read-file-string file)) :to-be-truthy)))
-          (%terminate-pty-process pty))))))
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "saves history in the default HOME"
+      (host-kit:with-temporary-directory (home)
+        (let ((program (%absolute-sbcl-executable))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program (append (list "--noinform" "--disable-debugger") (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell))) (list "--eval" "(asdf:load-system :nshell)" "--eval" (%nshell-main-form (quote ("--no-config")))))
+                        :environment
+                        (append (list (format nil "HOME=~A" (namestring home))
+                                      "SCENARIO_VALUE=H01_PERSISTED_ENTRY")
+                                (remove-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                   (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
+                   (%e2e-pty-write-line fd "echo \"$SCENARIO_VALUE\"")
+                   (expect (search "H01_PERSISTED_ENTRY"
+                                   (%e2e-pty-read-until fd "H01_PERSISTED_ENTRY")) :to-be-truthy)
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty))
+                 (let ((file (merge-pathnames ".local/share/nshell/history" home)))
+                   (expect (probe-file file) :to-be-truthy)
+                   (expect (search "echo \\\"$SCENARIO_VALUE\\\""
+                                   (uiop:read-file-string file)) :to-be-truthy)))
+            (%terminate-pty-process pty))))))
 
   (it "e2e-history-builtin-filters-failed-records"
     (let* ((history (history-kit:make-history :capacity 10))

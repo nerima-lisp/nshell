@@ -152,32 +152,32 @@ merged when the next prompt is drawn."
         (expect "echo own-run" :to-equal (%history-refresh-prev-key))
         (expect reads-after-execution :to-equal reads))))
   (it "execution-persists-generated-history-metadata"
-      (with-history-refresh-session (reads)
-                                    (declare (ignorable reads))
-                                    (with-stable-repl-prompt ()
-                                                             (with-fixed-terminal-size (24 80)
-                                                                                       (repl-test-set-env "SCENARIO_VALUE" "H14_TIMESTAMP_ENTRY")
-                                                                                       (let ((text "echo \"$SCENARIO_VALUE\""))
-                                                                                         (with-repl-input-state (:buffer text :cursor-pos (length text))
-                                                                                                                (expect (search "H14_TIMESTAMP_ENTRY"
-                                                                                                                                (capture-process-output-event :execute)) :to-be-truthy))
-                                                                                         (let ((file (uiop:read-file-string
-                                                                                                      nshell.infrastructure.persistence:*history-file-path-override*))
-                                                                                               (record (first (nshell.infrastructure.persistence:load-history-file))))
-                                                                                           (dolist (fragment '("# nshell-history-v3" ":TIMESTAMP " ":CWD"
-                                                                                                                                     ":EXIT-CODE" ":DURATION-MS " ":ORIGIN :TYPED"
-                                                                                                                                     "echo \\\"$SCENARIO_VALUE\\\""))
-                                                                                             (expect (search fragment file) :to-be-truthy))
-                                                                                           (dolist (fragment '(":TIMESTAMP NIL" ":CWD NIL" ":EXIT-CODE NIL"
-                                                                                                                                ":DURATION-MS NIL"))
-                                                                                             (expect (search fragment file) :to-be-falsy))
-                                                                                           (expect text :to-equal (nshell.infrastructure.persistence:history-record-text record))
-                                                                                           (expect (integerp (nshell.infrastructure.persistence:history-record-timestamp record)) :to-be-truthy)
-                                                                                           (expect (stringp (nshell.infrastructure.persistence:history-record-cwd record)) :to-be-truthy)
-                                                                                           (expect 0 :to-equal (nshell.infrastructure.persistence:history-record-exit-code record))
-                                                                                           (expect (and (integerp (nshell.infrastructure.persistence:history-record-duration-ms record))
-                                                                                                        (<= 0 (nshell.infrastructure.persistence:history-record-duration-ms record))) :to-be-truthy)
-                                                                                           (expect :typed :to-be (nshell.infrastructure.persistence:history-record-origin record))))))))
+    (with-history-refresh-session (reads)
+      (declare (ignorable reads))
+      (with-stable-repl-prompt ()
+        (with-fixed-terminal-size (24 80)
+          (repl-test-set-env "SCENARIO_VALUE" "H14_TIMESTAMP_ENTRY")
+          (let ((text "echo \"$SCENARIO_VALUE\""))
+            (with-repl-input-state (:buffer text :cursor-pos (length text))
+              (expect (search "H14_TIMESTAMP_ENTRY"
+                              (capture-process-output-event :execute)) :to-be-truthy))
+            (let ((file (uiop:read-file-string
+                         nshell.infrastructure.persistence:*history-file-path-override*))
+                  (record (first (nshell.infrastructure.persistence:load-history-file))))
+              (dolist (fragment '("# nshell-history-v3" ":TIMESTAMP " ":CWD"
+                                  ":EXIT-CODE" ":DURATION-MS " ":ORIGIN :TYPED"
+                                  "echo \\\"$SCENARIO_VALUE\\\""))
+                (expect (search fragment file) :to-be-truthy))
+              (dolist (fragment '(":TIMESTAMP NIL" ":CWD NIL" ":EXIT-CODE NIL"
+                                  ":DURATION-MS NIL"))
+                (expect (search fragment file) :to-be-falsy))
+              (expect text :to-equal (nshell.infrastructure.persistence:history-record-text record))
+              (expect (integerp (nshell.infrastructure.persistence:history-record-timestamp record)) :to-be-truthy)
+              (expect (stringp (nshell.infrastructure.persistence:history-record-cwd record)) :to-be-truthy)
+              (expect 0 :to-equal (nshell.infrastructure.persistence:history-record-exit-code record))
+              (expect (and (integerp (nshell.infrastructure.persistence:history-record-duration-ms record))
+                           (<= 0 (nshell.infrastructure.persistence:history-record-duration-ms record))) :to-be-truthy)
+              (expect :typed :to-be (nshell.infrastructure.persistence:history-record-origin record))))))))
 
   ;; Retained: real file replacement and stamp detection.
   (it "a-rewritten-history-file-adds-new-records-and-keeps-loaded-ones"

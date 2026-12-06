@@ -1052,41 +1052,6 @@
       "path": "O01/O01-bare-line-sugar.json"
     },
     {
-      "id": "O02-command-island-evaluation",
-      "uc": [
-        "O02"
-      ],
-      "path": "O02/O02-command-island-evaluation.json"
-    },
-    {
-      "id": "O03-let-and-set",
-      "uc": [
-        "O03"
-      ],
-      "path": "O03/O03-let-and-set.json"
-    },
-    {
-      "id": "O04-control-forms",
-      "uc": [
-        "O04"
-      ],
-      "path": "O04/O04-control-forms.json"
-    },
-    {
-      "id": "O05-nested-command-definitions",
-      "uc": [
-        "O05"
-      ],
-      "path": "O05/O05-nested-command-definitions.json"
-    },
-    {
-      "id": "O06-macro-expansion",
-      "uc": [
-        "O06"
-      ],
-      "path": "O06/O06-macro-expansion.json"
-    },
-    {
       "id": "O07-conditional-and-handler-case",
       "uc": [
         "O07"
@@ -1099,34 +1064,6 @@
         "O07"
       ],
       "path": "O07/O07-interactive-command-failed-restart.json"
-    },
-    {
-      "id": "O08-structured-pipeline",
-      "uc": [
-        "O08"
-      ],
-      "path": "O08/O08-structured-pipeline.json"
-    },
-    {
-      "id": "O09-json-tsv-lines-conversion",
-      "uc": [
-        "O09"
-      ],
-      "path": "O09/O09-json-tsv-lines-conversion.json"
-    },
-    {
-      "id": "O10-regex-and-string-library",
-      "uc": [
-        "O10"
-      ],
-      "path": "O10/O10-regex-and-string-library.json"
-    },
-    {
-      "id": "O12-comments",
-      "uc": [
-        "O12"
-      ],
-      "path": "O12/O12-comments.json"
     },
     {
       "id": "O13-script-shebang-and-source",

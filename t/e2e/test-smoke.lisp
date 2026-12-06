@@ -855,3 +855,46 @@ The regular read timeout remains short for command-response assertions.")
       (expect exit-code :to-equal 0)
       (expect stderr :to-equal "")
       (expect stdout :to-equal (format nil "1~%")))))
+
+(describe "e2e-script-expression-scenarios"
+  (it "evaluates variables and expression islands together"
+    (with-temporary-output-file (path :prefix "nshell-o02")
+      (with-open-file (stream path :direction :output :if-exists :supersede)
+        (write-line "(set o02_value \"preserved\")" stream)
+        (write-line "(echo $o02_value ,(+ 2 3))" stream))
+      (%assert-nshell-main-result (list path) '("preserved" "5") 0)))
+
+  (it "retains the shell variable after a lexical binding"
+    (with-temporary-output-file (path :prefix "nshell-o03")
+      (with-open-file (stream path :direction :output :if-exists :supersede)
+        (write-line "(set o03_shared \"outer\")" stream)
+        (write-line "(let ((o03_local \"inner\")) (echo $o03_local))" stream)
+        (write-line "(echo $o03_shared)" stream))
+      (%assert-nshell-main-result (list path) '("inner" "outer") 0)))
+
+  (it "runs the selected control-form branches"
+    (with-temporary-output-file (path :prefix "nshell-o04")
+      (with-open-file (stream path :direction :output :if-exists :supersede)
+        (write-line "(if (= 1 1) (echo O04_IF_OK) (echo O04_IF_WRONG))" stream)
+        (write-line "(when (= 1 1) (echo O04_WHEN_OK))" stream)
+        (write-line "(unless (= 1 2) (echo O04_UNLESS_OK))" stream)
+        (write-line "(cond ((= 1 2) (echo O04_COND_WRONG)) ((= 2 2) (echo O04_COND_OK)))" stream)
+        (write-line "(case 2 ((1) (echo O04_CASE_WRONG)) ((2) (echo O04_CASE_OK)))" stream)
+        (write-line "(dotimes (o04_i 2) (echo O04_LOOP_OK))" stream))
+      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect exit-code :to-equal 0)
+        (dolist (expected '("O04_IF_OK" "O04_WHEN_OK" "O04_UNLESS_OK"
+                            "O04_COND_OK" "O04_CASE_OK" "O04_LOOP_OK"))
+          (expect (search expected stdout) :to-be-truthy))
+        (dolist (unexpected '("O04_IF_WRONG" "O04_COND_WRONG" "O04_CASE_WRONG"))
+          (expect (search unexpected stdout) :to-be-falsy)))))
+
+  (it "runs functions defined at the top level and inside when"
+    (with-temporary-output-file (path :prefix "nshell-o05")
+      (with-open-file (stream path :direction :output :if-exists :supersede)
+        (write-line "(defun o05_greet (name) (echo $name))" stream)
+        (write-line "(o05_greet \"O05_TOPLEVEL_OK\")" stream)
+        (write-line "(when t (defun o05_nested (name) (echo $name)))" stream)
+        (write-line "(o05_nested \"O05_NESTED_OK\")" stream))
+      (%assert-nshell-main-result (list path) '("O05_TOPLEVEL_OK" "O05_NESTED_OK") 0))))

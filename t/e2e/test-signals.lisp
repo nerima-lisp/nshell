@@ -203,3 +203,60 @@
                  (%e2e-pty-write-line fd "exit")
                  (%assert-pty-child-exit pty)))
           (%terminate-pty-process pty))))))
+(describe "e2e-slow-git-scenario-tests"
+  (it "accepts L02 input while git status is running"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (dir)
+        (let* ((saved (nshell.infrastructure.acl:current-working-directory))
+               (program (%absolute-sbcl-executable))
+               (arguments (%nshell-main-pty-arguments))
+               (git (merge-pathnames "git" dir))
+               (log (merge-pathnames "calls.log" dir))
+               (pid-path (merge-pathnames "git.pid" dir))
+               (pty nil)
+               (git-pid nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (with-open-file (stream git :direction :output :if-exists :supersede)
+                   (format stream "#!/bin/sh~%printf '%s\\n' \"$*\" >> \"$GIT_LOG\"~%shift 2~%case \"$1\" in~% symbolic-ref) printf 'nshell-l02-slow\\n' ;;~% status) echo $$ > \"$GIT_PID\"; exec /bin/sleep 2 ;;~% *) exit 2 ;;~%esac~%"))
+                 (sb-posix:chmod (namestring git) #o755)
+                 (uiop:chdir dir)
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program arguments
+                        :environment
+                        (append (list (format nil "PATH=~A:/usr/bin:/bin" (namestring dir))
+                                      (format nil "GIT_LOG=~A" (namestring log))
+                                      (format nil "GIT_PID=~A" (namestring pid-path))
+                                      "NSHELL_PROMPT=L02_SLOW_PROMPT {git} "
+                                      "NSHELL_L02_OUTPUT=L02_SLOW_GIT_OUTPUT")
+                                (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (loop repeat 500 until (probe-file pid-path) do (sleep 0.01))
+                   (expect (probe-file pid-path) :to-be-truthy)
+                   (setf git-pid (parse-integer (uiop:read-file-string pid-path) :junk-allowed t))
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (let ((calls (uiop:read-file-string log)))
+                     (expect (search "symbolic-ref --quiet --short HEAD" calls) :to-be-truthy)
+                     (expect (search "status --porcelain" calls) :to-be-truthy))
+                   (nshell.infrastructure.acl:pty-write fd "echo $NSHELL_L02_OUTPUT")
+                   (%e2e-pty-read-until fd "NSHELL_L02_OUTPUT" :timeout 0.5 :process-id pid)
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 10)))
+                   (%e2e-pty-read-until fd
+                                        (format nil "L02_SLOW_GIT_OUTPUT~C~C" (code-char 13) (code-char 10))
+                                        :timeout 0.5 :process-id pid)
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)
+
+            (uiop:chdir saved)))))))

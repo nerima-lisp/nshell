@@ -160,7 +160,7 @@ executable scenarios and manual checks.
 | K07 | direct | 1 | 0 | `t/scenarios/K07/one-line-source-diagnostic.json` |
 | K08 | direct | 1 | 0 | `t/scenarios/K08/macro-expansion-error-location.json` |
 | L01 | none | 0 | 0 | — |
-| L02 | direct, manual | 2 | 1 | `t/scenarios/L02/git-prompt-responsiveness.json`, `t/scenarios/L02/slow-git-status-does-not-block-input.json`, `t/scenarios/L02/manual.md` |
+| L02 | direct, manual | 1 | 1 | `t/scenarios/L02/git-prompt-responsiveness.json`, `t/scenarios/L02/manual.md` |
 | L03 | direct | 1 | 0 | `t/scenarios/L03/status-duration-jobs-prompt-segments.json` |
 | L04 | approximation | 1 | 0 | `t/scenarios/L04/approx-transient-prompt-keeps-current-prompt.json` |
 | L05 | none | 0 | 0 | — |
@@ -230,4 +230,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | none | 0 | 0 | — |
-| Total | expected corpus | 244 | 48 | — |
+| Total | expected corpus | 243 | 48 | — |

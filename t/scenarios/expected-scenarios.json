@@ -660,13 +660,6 @@
       "path": "L02/git-prompt-responsiveness.json"
     },
     {
-      "id": "L02-slow-git-status-does-not-block-input",
-      "uc": [
-        "L02"
-      ],
-      "path": "L02/slow-git-status-does-not-block-input.json"
-    },
-    {
       "id": "P09-hooks-order-arguments-and-error-recovery",
       "uc": [
         "P09"

@@ -167,3 +167,39 @@
                  (%e2e-pty-write-line fd "exit")
                  (%assert-pty-child-exit pty)))
           (%terminate-pty-process pty))))))
+(describe "e2e-both-prompt-scenario-tests"
+  (it "applies L01 left and right prompts in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty
+                     (%e2e-pty-spawn
+                      program (%nshell-main-pty-arguments)
+                      :environment
+                      (append '("TEST_LEFT=LEFT_L01" "TEST_RIGHT=RIGHT_L01"
+                                "TEST_READY=L01_PROMPT_READY")
+                              (%e2e-child-environment))
+                      :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "prompt left \"$TEST_LEFT\"; echo L01_$((1+1))")
+                 (let ((output (%e2e-pty-read-until fd "LEFT_L01" :process-id pid)))
+                   (expect (search (format nil "L01_2~C~C" (code-char 13) (code-char 10)) output)
+                           :to-be-truthy))
+                 (%e2e-pty-write-line fd "prompt right \"$TEST_RIGHT\"; echo L01_$((1+2))")
+                 (let ((output (%e2e-pty-read-until fd "RIGHT_L01" :process-id pid)))
+                   (expect (search (format nil "L01_3~C~C" (code-char 13) (code-char 10)) output)
+                           :to-be-truthy))
+                 (%e2e-pty-write-line fd "echo \"$TEST_READY\"")
+                 (%e2e-pty-read-until fd
+                                      (format nil "L01_PROMPT_READY~C~C" (code-char 13) (code-char 10))
+                                      :process-id pid)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))

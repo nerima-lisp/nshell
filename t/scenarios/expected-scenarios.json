@@ -400,13 +400,6 @@
       "path": "K08/macro-expansion-error-location.json"
     },
     {
-      "id": "L01-left-and-right-prompt",
-      "uc": [
-        "L01"
-      ],
-      "path": "L01/left-and-right-prompt.json"
-    },
-    {
       "id": "L03-status-duration-jobs-prompt-segments",
       "uc": [
         "L03"

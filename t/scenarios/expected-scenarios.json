@@ -373,13 +373,6 @@
       "path": "F12/approx-term-dumb-command-line.json"
     },
     {
-      "id": "G02-approx-vi-mode-editing",
-      "uc": [
-        "G02"
-      ],
-      "path": "G02/approx-vi-mode-editing.json"
-    },
-    {
       "id": "G04-approx-kill-ring-yank",
       "uc": [
         "G04"

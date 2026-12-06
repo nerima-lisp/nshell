@@ -1088,3 +1088,18 @@ path must be converted from a pathname before being appended."
           (let ((output (capture-process-output-event :execute)))
             (expect (search "E03_SHELL_CONTINUES" output) :to-be-truthy)
             (expect (search "nshell error" output) :to-be-falsy)))))))
+(describe "q02-recursion-scenario-tests"
+  (it "Q02 bounds an S-expression function and recovers"
+    (with-repl-test-state
+      (nshell.presentation::%execute-command-line "(define-shell-function q02_recurse () (q02_recurse))")
+      (let ((output (with-output-to-string (stream)
+                      (let ((*standard-output* stream) (*error-output* stream))
+                        (nshell.presentation::%execute-command-line "q02_recurse")))))
+        (expect (search "recursion" output) :to-be-truthy)
+        (expect (search "Backtrace" output) :to-be-null)
+        (expect (search "#S(" output) :to-be-null)
+        (expect 0 :to-equal nshell.application::*function-call-depth*))
+      (let ((output (capture-standard-output
+                      (nshell.presentation::%execute-command-line "echo Q02_AFTER_$((1+1))"))))
+        (expect (search "Q02_AFTER_2" output) :to-be-truthy))
+      (expect nshell.presentation::*running* :to-be-truthy))))

@@ -456,13 +456,6 @@
       "path": "Q01/Q01-no-debug-dump.json"
     },
     {
-      "id": "Q02-bounded-recursion-recovery",
-      "uc": [
-        "Q02"
-      ],
-      "path": "Q02/Q02-bounded-recursion-recovery.json"
-    },
-    {
       "id": "Q04-cancel-completion",
       "uc": [
         "Q04"

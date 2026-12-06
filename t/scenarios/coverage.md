@@ -210,7 +210,7 @@ executable scenarios and manual checks.
 | P11 | none | 0 | 0 | — |
 | P12 | direct, manual | 1 | 1 | `t/scenarios/P12/public-api-stability.json`, `t/scenarios/P12/manual.md` |
 | Q01 | direct | 1 | 0 | `t/scenarios/Q01/Q01-no-debug-dump.json` |
-| Q02 | direct | 1 | 0 | `t/scenarios/Q02/Q02-bounded-recursion-recovery.json` |
+| Q02 | none | 0 | 0 | — |
 | Q03 | direct, manual | 1 | 1 | `t/scenarios/Q03/Q03-real-heap-exhaustion.json`, `t/scenarios/Q03/manual.md` |
 | Q04 | direct | 1 | 0 | `t/scenarios/Q04/Q04-cancel-completion.json` |
 | Q05 | none | 0 | 0 | — |
@@ -230,4 +230,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | none | 0 | 0 | — |
-| Total | expected corpus | 232 | 48 | — |
+| Total | expected corpus | 231 | 48 | — |

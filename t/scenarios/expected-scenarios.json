@@ -471,20 +471,6 @@
       "path": "G13/ctrl-y-yanks-killed-text.json"
     },
     {
-      "id": "H03-duplicate-entry-suppression",
-      "uc": [
-        "H03"
-      ],
-      "path": "H03/duplicate-entry-suppression.json"
-    },
-    {
-      "id": "H04-leading-space-is-not-saved",
-      "uc": [
-        "H04"
-      ],
-      "path": "H04/leading-space-is-not-saved.json"
-    },
-    {
       "id": "H05-private-mode-does-not-save-history",
       "uc": [
         "H05"

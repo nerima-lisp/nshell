@@ -7,17 +7,23 @@
 
 (describe "builtin-tests"
   (it "defun-pipeline-keeps-external-command-output"
-    (with-builtins-source-ok
-        (output code context
-                (list "(defun f () (sh -c \"echo x\"))"
-                      "f | cat"))
-      (format nil "x~%")))
+    (let* ((cat (namestring (merge-pathnames "cat" (uiop:ensure-directory-pathname
+                                                    (or (uiop:getenv "NSHELL_SPEC_BIN_DIR") "/bin")))))
+           (context (make-test-builtins-context :filesystem (%make-source-pipeline-test-filesystem cat))))
+      (with-called-source (output code context
+                           (list "(defun f () (sh -c \"echo x\"))"
+                                 (format nil "f | ~a" cat)))
+        (expect 0 :to-equal code)
+        (expect (format nil "x~%") :to-equal output))))
 
   (it "command-substitution-pipeline-resolves-defun"
-    (with-builtins-source (output code context '("(defun f () (echo a))"))
-      (expect 0 :to-equal code)
-      (expect "a" :to-equal
-              (nshell.application::%execute-command-substitution-output context "f | cat"))))
+    (let* ((cat (namestring (merge-pathnames "cat" (uiop:ensure-directory-pathname
+                                                    (or (uiop:getenv "NSHELL_SPEC_BIN_DIR") "/bin")))))
+           (context (make-test-builtins-context :filesystem (%make-source-pipeline-test-filesystem cat))))
+      (with-called-source (output code context '("(defun f () (echo a))"))
+        (expect 0 :to-equal code)
+        (expect "a" :to-equal
+                (nshell.application::%execute-command-substitution-output context (format nil "f | ~a" cat))))))
 
   (it "source-pipeline-feeds-builtin-output-to-read"
     "source executes builtin pipeline stages in the current shell context."

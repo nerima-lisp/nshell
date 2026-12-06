@@ -2225,13 +2225,15 @@ process; those children still need the shell's exported variables."
         (declare (ignore output context))
         (expect (second case) :to-equal code)))
     ;; The last stage is cat, so only $pipestatus shows the defcmd status.
-    (with-builtins-source (output code context
+    (let* ((cat (namestring (merge-pathnames "cat" (uiop:ensure-directory-pathname
+                                                    (or (uiop:getenv "NSHELL_SPEC_BIN_DIR") "/bin")))))
+           (context (make-test-builtins-context :filesystem (%make-source-pipeline-test-filesystem cat))))
+      (with-called-source (output code context
                            (list "(defcmd p2-status () (^sh \"-c\" \"exit 7\"))"
-                                 "p2-status | cat"
+                                 (format nil "p2-status | ~a" cat)
                                  "echo $pipestatus"))
-      (declare (ignore context))
-      (expect (format nil "7 0~%") :to-equal output)
-      (expect 0 :to-equal code))
+        (expect (format nil "7 0~%") :to-equal output)
+        (expect 0 :to-equal code)))
     (with-builtins-source (output code context
                            (list "(defcmd p2-status () (^sh \"-c\" \"exit 7\"))"
                                  "p2-status || echo recovered"))

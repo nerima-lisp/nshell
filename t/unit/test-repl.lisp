@@ -438,7 +438,7 @@
                                (setf was-present
                                      (search "eval \\\"$SCENARIO_COMMAND\\\""
                                              (uiop:read-file-string path))))
-                             (pop events))))
+                             (or (pop events) (error "REPL read past exit")))))
                        (let ((*standard-output* output) (*error-output* output))
                          (expect 0 :to-equal
                                  (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
@@ -448,7 +448,12 @@
                    (expect (search "H08_CREATED_2" rendered) :to-be-truthy)
                    (expect (search "H08_DELETE_FINISHED_2" rendered) :to-be-truthy)
                    (expect (search "eval \\\"$SCENARIO_COMMAND\\\"" file) :to-be-falsy)
-                   (expect (member line1 (%history-refresh-texts) :test #'string=) :to-be-falsy)))
+                   (expect (member line1 (%history-refresh-texts) :test #'string=) :to-be-falsy)
+                   (expect (member line2
+                                   (mapcar #'nshell.infrastructure.persistence:history-record-text
+                                           (nshell.infrastructure.persistence:load-history-file))
+                                   :test #'string=)
+                           :to-be-truthy)))
             (if old-command (sb-posix:setenv "SCENARIO_COMMAND" old-command 1)
                 (sb-posix:unsetenv "SCENARIO_COMMAND"))
             (if old-text (sb-posix:setenv "SCENARIO_HISTORY_TEXT" old-text 1)
@@ -478,7 +483,7 @@
                    ('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
                    ('nshell.feature.assistant:assistant-model-stop (lambda () nil))
                    ('nshell.infrastructure.terminal:read-key-event
-                    (lambda (&rest args) (declare (ignore args)) (pop events))))
+                    (lambda (&rest args) (declare (ignore args)) (or (pop events) (error "REPL read past exit")))))
                 (let ((*standard-output* output))
                   (expect 0 :to-equal
                           (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
@@ -514,7 +519,7 @@
                           ('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
                           ('nshell.feature.assistant:assistant-model-stop (lambda () nil))
                           ('nshell.infrastructure.terminal:read-key-event
-                           (lambda (&rest args) (declare (ignore args)) (pop events))))
+                           (lambda (&rest args) (declare (ignore args)) (or (pop events) (error "REPL read past exit")))))
                        (let ((*standard-output* output) (*error-output* errors))
                          (expect 0 :to-equal (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
                  (let ((rendered (get-output-stream-string output))

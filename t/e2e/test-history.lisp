@@ -1,5 +1,5 @@
 (in-package #:nshell/test)
-(defun %assert-default-history-command (value &key cwd-home check-state)
+(defun %assert-default-history-command (value &key cwd-home check-state xdg-home)
   (host-kit:with-temporary-directory (home)
     (let ((program (%absolute-sbcl-executable))
           (pty nil))
@@ -21,7 +21,11 @@
                              :environment
                              (append (list (format nil "HOME=~A" (namestring home))
                                            (format nil "SCENARIO_VALUE=~A" value))
-                                     (remove-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry))
+                                     (when xdg-home
+                                       (list (format nil "XDG_DATA_HOME=~A" (namestring (merge-pathnames ".local/share/" home)))
+                                             (format nil "XDG_STATE_HOME=~A" (namestring (merge-pathnames ".local/state/" home)))))
+                                     (remove-if (lambda (entry) (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
+                                                                            '("HOME=" "XDG_DATA_HOME=" "XDG_STATE_HOME=")))
                                                 (%e2e-child-environment)))
                              :rows 24 :cols 80)))
                  (sb-posix:chdir saved-cwd)))
@@ -75,7 +79,7 @@
                (nshell.infrastructure.acl:pty-write fd (map 'string #'code-char controls))
                (%e2e-pty-read-until fd "SYNC_READY> " :process-id pid)
                (%e2e-pty-write-line fd (format nil "echo ~A_AFTER_$((1+1))" tag))
-               (let ((marker (format nil "~A_AFTER_2" tag)))
+               (let ((marker (format nil "~c\\~A_AFTER_2~c~c" #\Escape tag #\Return #\Newline)))
                  (expect (search marker (%e2e-pty-read-until fd marker :process-id pid)) :to-be-truthy))
                (if exit-by-eof
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
@@ -303,13 +307,13 @@
     (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)
     (skip-when-pty-unavailable "saves history in the data directory"
-      (%assert-default-history-command "H15_XDG_HISTORY" :cwd-home t :check-state t)))
+      (%assert-default-history-command "H15_XDG_HISTORY" :cwd-home t :check-state t :xdg-home t)))
   (it "e2e-history-uses-default-data-directory"
     #-(or darwin linux)
     (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)
     (skip-when-pty-unavailable "saves history in the data directory"
-      (%assert-default-history-command "H15_XDG_HISTORY")))
+      (%assert-default-history-command "H15_XDG_HISTORY" :xdg-home t)))
   (it "e2e-history-displays-seeded-utc-timestamp"
     #-(or darwin linux)
     (skip "PTY tests are only supported on Darwin and Linux")
@@ -350,8 +354,7 @@
                    (%e2e-pty-write-line fd "echo H14_AFTER_TIMESTAMP_LIST_$((1+1))")
                    (let ((output (%e2e-pty-read-until fd "H14_AFTER_TIMESTAMP_LIST_2")))
                      (expect (search "H14_AFTER_TIMESTAMP_LIST_2" output) :to-be-truthy)
-                     (expect (search "1900-01-01T00:00:01Z" output) :to-be-truthy)
-                     (expect (search "H14_TIMESTAMP_SEEDED_RECORD" output) :to-be-truthy))
+                     (expect (search "1900-01-01T00:00:01Z echo H14_TIMESTAMP_SEEDED_RECORD" output) :to-be-truthy))
                    (%e2e-pty-write-line fd "exit")
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty))))))
@@ -436,7 +439,9 @@
                    (loop for (query name) in queries for i from 1 do
                      (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
                      (nshell.infrastructure.acl:pty-write fd query)
-                     (let* ((header (format nil "~A  (1" query))
+                     (let* ((header (map 'string #'code-char
+                                         (sb-ext:string-to-octets (format nil "~A  (1 件)" query)
+                                                                  :external-format :utf-8)))
                             (screen (%e2e-pty-read-until fd header :process-id pid)))
                        (expect (search header screen) :to-be-truthy)
                        (expect (search (format nil "H07_TOKEN_~A_MATCH" name) screen) :to-be-truthy))
@@ -581,17 +586,18 @@
                             :environment
                             (append (list (format nil "HOME=~A" (namestring home))
                                           (format nil "XDG_CONFIG_HOME=~A" (namestring (merge-pathnames ".config/" home)))
-                                          "PATH=/usr/bin:/bin" "TERM=xterm-256color")
+                                          "PATH=/usr/bin:/bin" "TERM=xterm-256color" "NSHELL_PROMPT=SYNC_READY> ")
                                     (remove-if (lambda (entry)
                                                  (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
-                                                       '("HOME=" "XDG_CONFIG_HOME=" "PATH=" "TERM=")))
+                                                       '("HOME=" "XDG_CONFIG_HOME=" "PATH=" "TERM=" "NSHELL_PROMPT=")))
                                                (%e2e-child-environment)))
                             :rows 24 :cols 80))
                  (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
                        (pid (nshell.infrastructure.acl:pty-process-pid pty)))
                    (%e2e-pty-await-startup fd pid)
                    (nshell.infrastructure.acl:pty-write fd "echo --bl")
-                   (expect (search "ue" (%e2e-pty-read-until fd "ue" :process-id pid)) :to-be-truthy)
+                   (let ((marker (format nil "--bl~c[0m~c[38;5;242mue" #\Escape #\Escape)))
+                     (expect (search marker (%e2e-pty-read-until fd marker :process-id pid)) :to-be-truthy))
                    (nshell.infrastructure.acl:pty-write fd (format nil "~c[1;3C~c" #\Escape #\Return))
                    (%e2e-pty-write-line fd "echo I02_AFTER_$((1+1))")
                    (let ((screen (%e2e-pty-read-until fd "I02_AFTER_2" :process-id pid)))
@@ -692,8 +698,13 @@
     #+(or darwin linux)
     (skip-when-pty-unavailable "executes typed text without accepting a suggestion"
       (host-kit:with-temporary-directory (home)
-        (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (let ((program (%absolute-sbcl-executable)) (pty nil)
+              (probe (merge-pathnames "bin/i06-suggest-probe" home)))
           (unless program (skip "requires an absolute SBCL runtime path"))
+          (ensure-directories-exist probe)
+          (with-open-file (out probe :direction :output :if-exists :supersede :if-does-not-exist :create)
+            (format out "#!/bin/sh~%touch I06_SUGGESTION_WOULD_RUN~%"))
+          (sb-posix:chmod (namestring probe) #o755)
           (unwind-protect
                (progn
                  (setf pty (%e2e-pty-spawn
@@ -704,7 +715,8 @@
                                           "--eval" (%nshell-main-form '("--no-config"))))
                             :environment
                             (append (list (format nil "HOME=~A" (namestring home))
-                                          "SCENARIO_FILE=I06_SUGGESTION_WOULD_RUN" "PATH=/usr/bin:/bin" "TERM=xterm-256color")
+                                          "SCENARIO_FILE=I06_SUGGESTION_WOULD_RUN"
+                                          (format nil "PATH=~A:/usr/bin:/bin" (namestring (merge-pathnames "bin/" home))) "TERM=xterm-256color")
                                     (remove-if (lambda (entry)
                                                  (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
                                                        '("HOME=" "SCENARIO_FILE=" "PATH=" "TERM=")))
@@ -720,10 +732,11 @@
                    (%e2e-pty-write-line fd "(progn (rm $SCENARIO_FILE) (format t \"I06_MARKER_~d~%\" (+ 1 1)))")
                    (expect (search "I06_MARKER_2" (%e2e-pty-read-until fd "I06_MARKER_2" :process-id pid)) :to-be-truthy)
                    (expect (probe-file (merge-pathnames "I06_SUGGESTION_WOULD_RUN" home)) :to-be-falsy)
-                   (nshell.infrastructure.acl:pty-write fd "touc")
-                   (expect (search "38;5;242mh" (%e2e-pty-read-until fd "38;5;242mh" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd "i06-suggest-pro")
+                   (let ((marker (format nil "i06-suggest-pro~c[0m~c[38;5;242mbe" #\Escape #\Escape)))
+                     (expect (search marker (%e2e-pty-read-until fd marker :process-id pid)) :to-be-truthy))
                    (nshell.infrastructure.acl:pty-write fd (string #\Return))
-                   (expect (search "touc" (%e2e-pty-read-until fd "touc" :process-id pid)) :to-be-truthy)
+                   (expect (search "i06-suggest-pro" (%e2e-pty-read-until fd "i06-suggest-pro" :process-id pid)) :to-be-truthy)
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
                    (%e2e-pty-write-line fd "(format t \"I06_AFTER_~d~%\" (+ 1 1))")
                    (expect (search "I06_AFTER_2" (%e2e-pty-read-until fd "I06_AFTER_2" :process-id pid)) :to-be-truthy)

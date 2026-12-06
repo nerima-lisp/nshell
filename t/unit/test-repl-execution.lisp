@@ -314,7 +314,10 @@
             (expect (list nil t) :to-equal captured)
             (setf captured nil)
             (nshell::%run-default-invocation :history-p nil)
-            (expect (list nil t) :to-equal captured))))))
+            (expect (list nil t) :to-equal captured)
+            (setf captured nil)
+            (nshell::%run-default-invocation)
+            (expect (list t t) :to-equal captured))))))
   (it "repl-execute-expands-history-designator-before-parsing"
     "Interactive execution expands history references before parsing and persistence."
     (let ((persisted nil))

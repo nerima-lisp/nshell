@@ -192,6 +192,8 @@ merged when the next prompt is drawn."
                         :to-be-truthy)))
             (expect 1 :to-equal (count text (%history-refresh-texts) :test #'string=))
             (expect 1 :to-equal (history-kit:history-count nshell.presentation::*history*))
+            (expect 1 :to-equal
+                    (length (nshell.infrastructure.persistence:load-history-file)))
             (let ((command "history delete 'echo \"$SCENARIO_VALUE\"'"))
               (with-repl-input-state (:buffer command :cursor-pos (length command))
                 (expect (search (format nil "~%1~%") (capture-process-output-event :execute))

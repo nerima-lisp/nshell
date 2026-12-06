@@ -884,13 +884,6 @@
       "path": "G01/char-transpose.json"
     },
     {
-      "id": "G01-word-motion-deletion",
-      "uc": [
-        "G01"
-      ],
-      "path": "G01/word-motion-deletion.json"
-    },
-    {
       "id": "G02-delete-a-word",
       "uc": [
         "G02"

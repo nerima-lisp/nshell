@@ -355,3 +355,15 @@
                 (expect 1 :to-equal scan-count))))))))
 
 )
+(it "G01 redraws line after word deletion"
+    (let ((state (input-state :buffer "sh checker.sh remove proof" :cursor-pos 26)))
+      (with-reduced-input-states state (((back1) :alt-b) ((back2) :alt-b) ((deleted) :alt-d))
+                                 (is-input-state deleted :buffer "sh checker.sh  proof" :cursor-pos 14)
+                                 (with-repl-test-state
+                                  (with-stable-repl-prompt ()
+                                                           (with-fixed-terminal-size (24 80)
+                                                                                     (with-repl-render-state (:buffer (nshell.presentation:input-state-buffer deleted)
+                                                                                                                      :cursor-pos (nshell.presentation:input-state-cursor-pos deleted))
+                                                                                                             (let ((output (%strip-sgr-sequences
+                                                                                                                            (capture-standard-output (nshell.presentation::render-prompt-cont)))))
+                                                                                                               (expect (search "checker.sh  proof" output) :to-be-truthy)))))))))

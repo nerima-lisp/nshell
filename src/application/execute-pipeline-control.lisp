@@ -136,7 +136,10 @@ evaluated reader stage, the program exec runs) to their dispatch kind."
   (lambda (node path)
     (let ((known (assoc node stage-kinds :test #'eq)))
       (cond
-        (known (values (cdr known) node))
+        ((or known (eq path :sexp-head))
+         (if known
+             (values (cdr known) node)
+             (classify-sexp-head context (nshell.domain.parsing:command-node-command node))))
         ((eq path :query-tilde)
          (let ((value (nshell.domain.parsing:command-node-command node)))
            (not (string= value

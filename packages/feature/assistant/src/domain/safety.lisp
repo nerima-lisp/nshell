@@ -164,8 +164,8 @@ as a command line, anything else goes through the auto reader
             "the command substitution could not be read")))))))
 
 (defparameter +assistant-substitution-markers+
-  '(("$(" . :substitution) ("(" . :substitution)
-    ("<(" . :command-line) (">(" . :command-line))
+  '(("$(" . :substitution) ("(" . :sexp)
+          ("<(" . :command-line) (">(" . :command-line))
   "Substitution openers and the reader their body runs with.")
 
 (defun %assistant-substituted-word-p (word)
@@ -189,6 +189,20 @@ precaution but do not run."
                                  ((eq text :incomplete)
                                   (%assistant-unparsable-result
                                    "an incomplete command substitution cannot be classified safely"))
+                                 ((eq reader :sexp)
+                                  (handler-case
+                                      (let* ((source (format nil "(~a)" text))
+                                             (results (nshell.domain.parsing:read-submission source :reader-context :sexp))
+                                             (result (first results))
+                                             (form (nshell.domain.parsing:reader-result-form result))
+                                             (ast (and (consp form)
+                                                       (nshell.domain.parsing:command-form->ast source form (nshell.domain.parsing:reader-result-form-span-map result) (lambda (head) (declare (ignore head)) :command-island))))
+                                             (span (and (nshell.domain.parsing:command-node-p ast) (nshell.domain.parsing:command-node-name-span ast)))
+                                             (head (and span (subseq source (nshell.domain.parsing:text-span-start span) (nshell.domain.parsing:text-span-end span)))))
+                                        (if (and resolve head (eq (funcall resolve (nshell.domain.parsing:make-command-node head nil) :sexp-head) :host-form))
+                                            (%assistant-unclassifiable-result "Lisp substitution requires confirmation")
+                                            (%assistant-classify-node results :reader resolve)))
+                                    (error () (%assistant-unparsable-result "the S-expression substitution could not be read"))))
                                  ((eq reader :command-line)
                                   (%assistant-classify-command-line text resolve))
                                  (t (%assistant-classify-substitution-text text resolve))))

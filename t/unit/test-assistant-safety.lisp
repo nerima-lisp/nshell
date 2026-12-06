@@ -591,6 +591,17 @@ over the s/c/b stages: safe < confirm < block."
                   (nshell.feature.assistant:assistant-safety-result-classification
                    (%test-classify-ast ast)))
         (error "confirmable command substitution was not classified as confirm"))))
+  ;; Retained: echo $(ls) :safe, echo $(rm -rf /) :block, echo (rm -rf /)
+  ;; :block and echo $(git push --force) :confirm follow the inner command.
+  (it "classifies bare substitutions as S-expression evaluation"
+    (with-complete-ast (ast "echo (delete-file \"x\")")
+      (let ((subjects nil))
+        (let* ((nshell.feature.assistant::*assistant-subject-visitor*
+                 (lambda (subject runs-p) (declare (ignore runs-p)) (push (getf subject :command) subjects)))
+               (result (%test-classify-ast ast)))
+          (expect :confirm :to-be (nshell.feature.assistant:assistant-safety-result-classification result))
+          (expect (assoc "classify/unclassifiable-form" (nshell.feature.assistant:assistant-safety-result-reasons result) :test (function equal)) :to-be-truthy)
+          (expect (member "delete-file" subjects :test (function equal)) :to-be-falsy)))))
 
   ;; Retained: sudo -u root, nice -n 10, time -p, env FOO=bar --,
   ;; /usr/bin/env and unknown-wrapper with rm -rf / are all :block.

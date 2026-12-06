@@ -25,9 +25,9 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 ## P2-3 コマンド形式と値 (L3・L4)
 
 - [ ] 引数の書き方の表 (L3.1) と値の変換表 (L3.2)。`(FORM)` 置換と `$(…)`。defun の既知の不具合 2 つ (どちらも v0.7.0 からある) もここで直す。BUG-6: defun をパイプラインの段にすると、本体で動かした外部コマンドの出力が消える (`eval '(defun f () (sh -c "echo x"))'; f | cat` が何も出力しない)。このため F3 は、`t/e2e/test-machine-json-golden.lisp` の it "keeps a function stage's output from before its exec in order" の本体から exec の前の `sh -c 'echo x'` を外し、期待する出力から `X` の行を外した。BUG-6 を直したら、defun の本体の exec の前に `(sh -c "echo x")` を戻し、期待する出力を `A`・`X`・`B`・`after` の 4 行に戻す。BUG-7: `$(…)` の中のパイプラインでは defun が見つからず、`$(f | cat)` が `f: command not found` になる (`$(f)` は動く)。このため F3 は、同じファイルの it "keeps a function stage's output from before its exec in a command substitution" (`echo $(f | cat); echo after` が `a b` と `after` を出す) を削除した。BUG-7 を直したら、f を defun で定義してこの it を戻す
-- [ ] `:kw` をコマンドの引数にしたときは、v0.8 から `":kw"` として渡し、警告を出す
+- [x] `:kw` をコマンドの引数にしたときは、v0.8 から `":kw"` として渡し、警告を出す
 - [ ] リダイレクトの対象に `,EXPR`、`2>&1` などの複製。L3.4 の表にない `>|`・`<&`・`0<`・`1>` も残す
-- [ ] `(& FORM)`・`with-env`
+- [x] `(& FORM)`・`with-env`
 - [ ] 位置の規則 (L4.1): 値の位置のコマンドは E_VALUE_POSITION。`and`/`or`/`not` は常に条件として評価
 - [ ] CL のマクロの中では、暗黙の本体を文の位置、引数を値の位置として扱う。コードウォーカーか lowering で実装する
 - [ ] capture / capture-lines / capture-json / status / run / glob / files / str
@@ -44,10 +44,11 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 
 ## P2-4 bare-line (L5)
 
-- [ ] bare-line の制御構文 (if・for・while・switch・function・begin)、here-doc (`<<`・`<<-`)、`!`、`not cmd; and cmd2` の形を v0.8 で削除する。実行前に E_UNSUPPORTED_SYNTAX で入力全体を拒否し、L5.3 の表にある同じ意味の S式を示す
-- [ ] 語の中の ( … ) を S式の置換に
-- [ ] `$xs[2]` の添字
-- [ ] bare-line の `,expr` は L5.1 の文法にないので、v0.8 では警告し、次のバージョンで削る
+- [x] bare-line の制御構文 (if・for・while・switch・function・begin)、here-doc (`<<`・`<<-`)、`!`、`not cmd; and cmd2` の形を v0.8 で削除する。実行前に E_UNSUPPORTED_SYNTAX で入力全体を拒否し、L5.3 の表にある同じ意味の S式を示す
+  - 注記: 制御構文を本体に持つ alias の定義は、定義時に整った E_ 拒否ではなく内部エラーとクラッシュログを出して失敗する。本体は実行されないので拒否は成り立つが、整った E_ 拒否にするのは後続
+- [x] 語の中の ( … ) を S式の置換に
+- [x] `$xs[2]` の添字
+- [x] bare-line の `,expr` は L5.1 の文法にないので、v0.8 では警告し、次のバージョンで削る
 
 ## P2-5 移行
 

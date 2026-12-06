@@ -1899,3 +1899,64 @@ The regular read timeout remains short for command-response assertions.")
                      (%e2e-pty-read-until fd "Goodbye!" :process-id pid)
                      (%assert-pty-child-exit pty)))
               (%terminate-pty-process pty))))))))
+(describe "completion scenario replacements"
+  (it "completes command names through main"
+    (%assert-nshell-main-result '("--no-config" "--command" "complete -C \"ec\"")
+                                "echo" 0))
+  (it "updates symlink completion after its target changes kind"
+    (host-kit:with-temporary-directory (dir)
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main
+           (list "--no-config" "--command"
+                 (format nil "cd ~a; mkdir target; touch target/swap; ln -s target/swap link_swap; complete -C 'cd link_swap'; rm target/swap; mkdir target/swap; complete -C 'cd link_swap'" (namestring dir))))
+        (expect (member "link_swap/" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
+        (expect stderr :to-equal "")
+        (expect code :to-equal 0))))
+  (it "completes bare file names through main"
+    (host-kit:with-temporary-directory (dir)
+      (dolist (name '("space name.txt" "日本語.txt" "ordinary.txt" ".hidden.txt" ".hidden-dir/item" "folder/item"))
+        (let ((path (merge-pathnames name dir)))
+          (ensure-directories-exist path)
+          (with-open-file (out path :direction :output :if-does-not-exist :create)
+            (write-string "fixture" out))))
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main
+           (list "--no-config" "--command"
+                 (format nil "cd ~a; ln -s ordinary.txt file-link.txt; ln -s folder directory-link; ln -s missing.txt broken-link; complete -C 'cat space'; complete -C 'cat 日'; complete -C 'cat o'; complete -C 'ls f'; complete -C 'cat file'; complete -C 'ls dir'; complete -C 'cat bro'; complete -C 'ls .'" (namestring dir))))
+        (dolist (name '("space name.txt" "日本語.txt" "ordinary.txt" "folder/" "file-link.txt" "directory-link/" "broken-link" ".hidden.txt" ".hidden-dir/"))
+          (expect (member name (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy))
+        (expect stderr :to-equal "")
+        (expect code :to-equal 0))))
+  (it "completes file name variants through main"
+    (host-kit:with-temporary-directory (dir)
+      (dolist (name '("plain.txt" ".hidden.txt" "space name.txt" "café.txt"))
+        (with-open-file (out (merge-pathnames name dir) :direction :output :if-does-not-exist :create)
+          (write-string "fixture" out)))
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main
+           (list "--no-config" "--command"
+                 (format nil "cd ~a; ln -s plain.txt link.txt; complete -C \"cat plain\"; complete -C \"cat .\"; complete -C \"cat space\"; complete -C \"cat café\"; complete -C \"cat link\"" (namestring dir))))
+        (dolist (name '("plain.txt" ".hidden.txt" "space name.txt" "café.txt" "link.txt"))
+          (expect (member name (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy))
+        (expect stderr :to-equal "")
+        (expect code :to-equal 0))))
+  (it "completes a directory of twenty thousand files through main"
+    (:tags '(:slow))
+    (host-kit:with-temporary-directory (dir)
+      (dotimes (i 20000)
+        (with-open-file (out (merge-pathnames (format nil "entry_~d.txt" i) dir)
+                             :direction :output :if-does-not-exist :create)
+          (write-string "fixture" out)))
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main (list "--no-config" "--command"
+                                  (format nil "cd ~a; complete -C 'cat ./entry_'" (namestring dir))))
+        (expect (member "./entry_19999.txt" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
+        (expect stderr :to-equal "")
+        (expect code :to-equal 0))
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main (list "--no-config" "--command"
+                                  (format nil "cd ~a; complete -C 'cat entry_19999'; echo J12_COMPLETION_READY" (namestring dir))))
+        (expect (member "entry_19999.txt" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
+        (expect (member "J12_COMPLETION_READY" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
+        (expect stderr :to-equal "")
+        (expect code :to-equal 0)))))

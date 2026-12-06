@@ -323,20 +323,6 @@
       "path": "I04/multiline-history-suggestion.json"
     },
     {
-      "id": "J01-command-name",
-      "uc": [
-        "J01"
-      ],
-      "path": "J01/command-name.json"
-    },
-    {
-      "id": "J02-filename-variants",
-      "uc": [
-        "J02"
-      ],
-      "path": "J02/filename-variants.json"
-    },
-    {
       "id": "J03-cd-and-cdpath",
       "uc": [
         "J03"
@@ -398,13 +384,6 @@
         "J11"
       ],
       "path": "J11/wrapper-command-completion.json"
-    },
-    {
-      "id": "J12-twenty-thousand-entry-directory",
-      "uc": [
-        "J12"
-      ],
-      "path": "J12/twenty-thousand-entry-directory.json"
     },
     {
       "id": "J13-completion-pager",
@@ -729,13 +708,6 @@
       "path": "G10/external-editor.json"
     },
     {
-      "id": "J02-bare-file-completion",
-      "uc": [
-        "J02"
-      ],
-      "path": "J02/bare-file-completion.json"
-    },
-    {
       "id": "J02-filename-insertion-pty",
       "uc": [
         "J02"
@@ -749,21 +721,6 @@
         "J12"
       ],
       "path": "J02/J02-same-second-directory-cache-invalidation.json"
-    },
-    {
-      "id": "J02-symlink-target-kind-cache-invalidation",
-      "uc": [
-        "J02",
-        "J12"
-      ],
-      "path": "J02/J02-symlink-target-kind-cache-invalidation.json"
-    },
-    {
-      "id": "J12-large-directory-completion",
-      "uc": [
-        "J12"
-      ],
-      "path": "J12/large-directory-completion.json"
     },
     {
       "id": "F01-foreground-child-restores-terminal-output",

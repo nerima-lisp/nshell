@@ -2013,3 +2013,49 @@ The regular read timeout remains short for command-response assertions.")
                  (expect (list pid :exited 0)
                          :to-equal (%wait-pty-child-exit pty :attempts 200 :delay 0.05))))
           (%terminate-pty-process pty))))))
+(describe "e2e-function-directory-scenario-tests"
+  (it "P03 autoloads a function and continues interactive input"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (home)
+        (let* ((program (%absolute-sbcl-executable))
+               (root (namestring (asdf:system-source-directory :nshell)))
+               (arguments (append (list "--noinform" "--disable-debugger")
+                                  (%asdf-bootstrap-forms root)
+                                  (list "--eval" (%nshell-main-form '("--no-history")))))
+               (function-file (merge-pathnames ".config/nshell/functions/p03_greet.nsh" home))
+               (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (ensure-directories-exist function-file)
+          (with-open-file (stream function-file :direction :output :if-exists :supersede)
+            (write-line "(defun p03_greet () (echo P03_FUNCTION_DIRECTORY_OK))" stream))
+          (unwind-protect
+               (progn
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program arguments
+                        :environment
+                        (append (list (format nil "HOME=~a" (namestring home))
+                                      "PATH=/usr/bin:/bin" "NSHELL_PROMPT=P03> "
+                                      "SCENARIO_MARKER=P03_AFTER_2")
+                                (remove-if (lambda (entry)
+                                             (or (uiop:string-prefix-p "HOME=" entry)
+                                                 (uiop:string-prefix-p "PATH=" entry)))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-ready fd pid)
+                   (%e2e-pty-write-line fd "p03_greet")
+                   (expect (search "P03_FUNCTION_DIRECTORY_OK"
+                                   (%e2e-pty-read-until fd "P03_FUNCTION_DIRECTORY_OK" :process-id pid))
+                           :to-be-truthy)
+                   (%e2e-pty-write-line fd "echo $SCENARIO_MARKER")
+                   (expect (search "P03_AFTER_2"
+                                   (%e2e-pty-read-until fd "P03_AFTER_2" :process-id pid))
+                           :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)))))))

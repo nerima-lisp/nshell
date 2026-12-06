@@ -463,13 +463,6 @@
       "path": "P02/approx-P02-conf-d-order.json"
     },
     {
-      "id": "P03-function-directory",
-      "uc": [
-        "P03"
-      ],
-      "path": "P03/approx-P03-function-directory.json"
-    },
-    {
       "id": "P04-abbreviation-expansion",
       "uc": [
         "P04"

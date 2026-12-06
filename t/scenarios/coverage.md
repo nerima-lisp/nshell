@@ -199,7 +199,7 @@ executable scenarios and manual checks.
 | O18 | direct | 1 | 0 | `t/scenarios/O18/O18-alias-eval-and-string-execution.json` |
 | P01 | approximation | 1 | 0 | `t/scenarios/P01/approx-P01-xdg-init-file.json` |
 | P02 | approximation | 1 | 0 | `t/scenarios/P02/approx-P02-conf-d-order.json` |
-| P03 | approximation | 1 | 0 | `t/scenarios/P03/approx-P03-function-directory.json` |
+| P03 | none | 0 | 0 | — |
 | P04 | approximation | 1 | 0 | `t/scenarios/P04/approx-P04-abbreviation-expansion.json` |
 | P05 | direct | 1 | 0 | `t/scenarios/P05/P05-alias-expansion.json` |
 | P06 | direct | 1 | 0 | `t/scenarios/P06/P06-key-binding.json` |
@@ -230,4 +230,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | none | 0 | 0 | — |
-| Total | expected corpus | 242 | 48 | — |
+| Total | expected corpus | 241 | 48 | — |

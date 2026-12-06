@@ -64,6 +64,48 @@
         (assert-builtin-call (context "disown" (list (format nil "~d" job-id)))
           :code 1
           :output (format nil "disown: job [~d] not found~%" job-id)))))
+  (it "resumes a stopped descendant in the background"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((context (make-test-builtins-context))
+             (registry (nshell.application::shell-context-process-registry context))
+             (file (merge-pathnames "e02-bg-child.txt" directory)))
+        (unwind-protect
+             (progn
+               (expect (+ 128 sb-unix:sigtstp) :to-equal
+                       (nth-value 1 (nshell.application::%run-terminal-command
+                                     context "/bin/sh"
+                                     (list "-c" (format nil "sleep 1 & kill -STOP 0; wait; printf E02_BG_CHILD_REAPED_1 > ~A" file)))))
+               (assert-builtin-call (context "bg" '("%1")) :code 0)
+               (loop repeat 100 until (probe-file file) do (sleep 0.05))
+               (expect (probe-file file) :to-be-truthy)
+               (expect "E02_BG_CHILD_REAPED_1" :to-equal (uiop:read-file-string file)))
+          (maphash (lambda (id entry)
+                     (declare (ignore id))
+                     (nshell.infrastructure.acl:%abort-pipeline
+                      (reverse (nshell.application::%job-process-list entry)) nil))
+                   registry)))))
+  (it "lists, resumes, and waits for a stopped job"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((context (make-test-builtins-context))
+             (registry (nshell.application::shell-context-process-registry context))
+             (file (merge-pathnames "e02-child.txt" directory)))
+        (unwind-protect
+             (progn
+               (expect (+ 128 sb-unix:sigtstp) :to-equal
+                       (nth-value 1 (nshell.application::%run-terminal-command
+                                     context "/bin/sh"
+                                     (list "-c" (format nil "kill -STOP $$; sleep 1; printf E02_CHILD_DONE > ~A" file)))))
+               (assert-builtin-call (context "jobs" nil) :code 0 :contains '("Stopped" "sleep 1"))
+               (assert-builtin-call (context "bg" '("%1")) :code 0)
+               (assert-builtin-call (context "jobs" nil) :code 0 :contains '("Running" "sleep 1"))
+               (assert-builtin-call (context "fg" '("%1")) :code 0)
+               (expect "E02_CHILD_DONE" :to-equal (uiop:read-file-string file))
+               (assert-builtin-call (context "jobs" nil) :code 0 :output-empty t))
+          (maphash (lambda (id entry)
+                     (declare (ignore id))
+                     (nshell.infrastructure.acl:%abort-pipeline
+                      (reverse (nshell.application::%job-process-list entry)) nil))
+                   registry)))))
 
   (it "disown-without-a-job-id-operates-on-the-current-job"
     "Bare disown targets the current job when one exists, and reports a clear error otherwise."

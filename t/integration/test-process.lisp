@@ -390,6 +390,36 @@
             (expect expected :to-equal statuses)
             (expect (if pipefail-p 127 (car (last expected))) :to-equal status)
             (expect (length failed-stages) :to-equal (count #\Newline diagnostics)))))))
+  (it "registers a stopped pipeline as one job and can continue afterward"
+    (let* ((context (make-test-shell-context))
+           (monitor (nshell.application:shell-context-job-monitor context))
+           (registry (nshell.application::shell-context-process-registry context))
+           (commands (list (nshell.domain.parsing:make-command-node "/bin/sh" '("-c" "kill -STOP 0; sleep 30"))
+                           (nshell.domain.parsing:make-command-node "/bin/cat" nil))))
+      (unwind-protect
+           (progn
+             (expect (+ 128 sb-unix:sigtstp) :to-equal
+                     (nth-value 1 (nshell.application::%run-terminal-pipeline context commands nil)))
+             (let* ((listings (nshell.application:jobs monitor))
+                    (output (apply #'concatenate 'string (mapcar #'nshell.application:format-job-listing listings)))
+                    (job-id (first (loop for id being the hash-keys of registry collect id))))
+               (expect 1 :to-equal (length listings))
+               (expect "Stopped" :to-equal (nshell.application:job-listing-status (first listings)))
+               (expect (search " | /bin/cat" (nshell.application:job-listing-command (first listings))) :to-be-truthy)
+               (expect 1 :to-equal (count-if (lambda (line) (search "Stopped" line)) (uiop:split-string output :separator '(#\Newline))))
+               (expect 1 :to-equal (hash-table-count registry))
+               (expect 2 :to-equal (length (gethash job-id registry)))
+               (nshell.application::signal-job job-id :sigterm monitor registry)
+               (nshell.application:wait-for-job job-id registry monitor)
+               (expect nil :to-equal (nshell.application:jobs monitor))
+               (expect 0 :to-equal (hash-table-count registry)))
+             (expect 0 :to-equal
+                     (nth-value 1 (nshell.application::%run-terminal-pipeline
+                                   context (list (nshell.domain.parsing:make-command-node "/bin/sh" '("-c" "exit 0"))) nil))))
+        (maphash (lambda (id processes)
+                   (declare (ignore id))
+                   (nshell.infrastructure.acl:%abort-pipeline (reverse processes) nil))
+                 registry))))
   (it "BUG-3 preserves background completion statuses after command-not-found"
     (cl-weave:expect-assertions 50)
     (dolist (failed-stages '((0) (1) (2) (0 1 2)))

@@ -722,3 +722,100 @@ The regular read timeout remains short for command-response assertions.")
                                 nil
                                 1
                                 :expected-error +main-usage-line+))
+
+(describe "e2e-job-scenario-replacements"
+  (it "interrupts a foreground child group and runs the next command"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (directory)
+        (let ((program (%absolute-sbcl-executable))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (with-open-file (stream (merge-pathnames "input.txt" directory)
+                                  :direction :output :if-exists :supersede)
+            (write-line "D12_CHILD_STOPPED" stream))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program (%nshell-main-pty-arguments)
+                            :environment
+                            (append '("PATH=/usr/bin:/bin" "NSHELL_RIGHT_PROMPT={time}")
+                                    (remove-if (lambda (entry)
+                                                 (or (uiop:string-prefix-p "PATH=" entry)
+                                                     (uiop:string-prefix-p "NSHELL_RIGHT_PROMPT=" entry)))
+                                               (%e2e-child-environment)))
+                            :rows 24 :cols 100))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                   (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+                   (%e2e-pty-write-line fd (format nil "cd ~S" (namestring directory)))
+                   (%e2e-pty-write-line fd "sh -c 'printf \"D12_CHILD_%s\\n\" STARTED; sleep 10'")
+                   (expect (search "D12_CHILD_STARTED" (%e2e-pty-read-until fd "D12_CHILD_STARTED"))
+                           :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+                   (%e2e-pty-write-line fd "cat input.txt")
+                   (expect (search "D12_CHILD_STOPPED" (%e2e-pty-read-until fd "D12_CHILD_STOPPED"))
+                           :to-be-truthy)
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
+
+  (it "reports and removes completed background jobs at the prompt"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (directory)
+        (let ((program (%absolute-sbcl-executable))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program (%nshell-main-pty-arguments)
+                            :environment
+                            (cons "PATH=/usr/bin:/bin"
+                                  (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                             (%e2e-child-environment)))
+                            :rows 24 :cols 100))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                   (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+                   (%e2e-pty-write-line fd (format nil "cd ~S" (namestring directory)))
+                   (%e2e-pty-write-line fd "sleep 1 &")
+                   (%e2e-pty-write-line fd "sleep 2; echo E06_WORK_DONE_$((2+4))")
+                   (let ((output (%e2e-pty-read-until fd "E06_WORK_DONE_6")))
+                     (expect (search "E06_WORK_DONE_6" output) :to-be-truthy)
+                     (expect (or (search "Done" output) (search "Done" (%e2e-pty-read-until fd "Done"))) :to-be-truthy))
+                   (%e2e-pty-write-line fd "jobs > completed-jobs.txt; echo E06_AFTER_DONE_$((3+4))")
+                   (expect (search "E06_AFTER_DONE_7" (%e2e-pty-read-until fd "E06_AFTER_DONE_7"))
+                           :to-be-truthy)
+                   (let ((path (merge-pathnames "completed-jobs.txt" directory)))
+                     (expect (probe-file path) :to-be-truthy)
+                     (expect (uiop:read-file-string path) :to-equal ""))
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
+
+  (it "updates the job list during script execution"
+    (host-kit:with-temporary-directory (directory)
+      (let ((before (merge-pathnames "e09-before.txt" directory))
+            (after (merge-pathnames "e09-after.txt" directory)))
+        (with-temporary-output-file (script-path :prefix "nshell-e2e-jobs-script")
+          (with-open-file (stream script-path :direction :output :if-exists :supersede)
+            (write-line "sleep 1 &" stream)
+            (format stream "jobs > ~S~%" (namestring before))
+            (write-line "wait %1" stream)
+            (format stream "test $? -eq 0 && jobs > ~S && printf \"E09_SCRIPT_DONE_$((1+2))\\n\"~%"
+                    (namestring after)))
+          (multiple-value-bind (stdout stderr exit-code)
+              (%run-nshell-main (list (namestring script-path)))
+            (expect stdout :to-equal (format nil "E09_SCRIPT_DONE_3~%"))
+            (expect stderr :to-equal "")
+            (expect exit-code :to-equal 0)
+            (expect (probe-file before) :to-be-truthy)
+            (let ((contents (uiop:read-file-string before)))
+              (expect (search "Running" contents) :to-be-truthy)
+              (expect (search "sleep 1" contents) :to-be-truthy))
+            (expect (probe-file after) :to-be-truthy)
+            (expect (uiop:read-file-string after) :to-equal "")))))))

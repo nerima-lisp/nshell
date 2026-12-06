@@ -390,3 +390,11 @@ one UNREAD-CHAR of the character most recently read."))
       (expect (nshell.infrastructure.terminal:key-event-type
                (next-scripted-key input))
               :to-be :alt-enter))))
+
+(it "F10 G12 moves left across a grapheme before insertion"
+  (let* ((buffer "echo A👩‍💻")
+         (state (input-state :buffer buffer :cursor-pos (length buffer))))
+    (with-reduced-input-state (moved) (reduce-once state :ctrl-b)
+      (is-input-state moved :buffer buffer :cursor-pos 6)
+      (with-reduced-input-state (edited) (reduce-once moved :char #\X)
+        (is-input-state edited :buffer "echo AX👩‍💻" :cursor-pos 7)))))

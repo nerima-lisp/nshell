@@ -359,13 +359,6 @@
       "path": "F09/approx-mouse-report-default-off.json"
     },
     {
-      "id": "F10-unicode-grapheme-cursor-edit",
-      "uc": [
-        "F10"
-      ],
-      "path": "F10/unicode-grapheme-cursor-edit.json"
-    },
-    {
       "id": "F12-approx-term-dumb-command-line",
       "uc": [
         "F12"
@@ -427,13 +420,6 @@
         "G11"
       ],
       "path": "G11/clear-screen-keeps-prompt.json"
-    },
-    {
-      "id": "G12-approx-grapheme-cursor-boundary",
-      "uc": [
-        "G12"
-      ],
-      "path": "G12/approx-grapheme-cursor-boundary.json"
     },
     {
       "id": "G13-ctrl-y-yanks-killed-text",
@@ -875,13 +861,6 @@
         "G02"
       ],
       "path": "G02/runtime-vi-toggle.json"
-    },
-    {
-      "id": "G03-undo-redo",
-      "uc": [
-        "G03"
-      ],
-      "path": "G03/undo-redo.json"
     },
     {
       "id": "G04-kill-ring-yank-pop",

@@ -251,3 +251,15 @@ one row that got cleared."
                             for position = (search needle output :start2 start)
                             while position
                             count position)))))))))
+
+(it "G03 undo after redo restores the command"
+  (let* ((prefix (concatenate 'string "sh checker.sh proofx" (string (code-char 31)) (esc-sequence "r")))
+         (redone (apply-key-events-to-input-state (input-state) (read-key-events-from-string prefix)))
+         (undone (apply-key-events-to-input-state (input-state)
+                   (read-key-events-from-string (concatenate 'string prefix (string (code-char 31))))))
+         (line (nshell.presentation:input-state-buffer undone)))
+    (expect (nshell.presentation:input-state-buffer redone) :to-equal "sh checker.sh proofx")
+    (expect line :to-equal "sh checker.sh proof")
+    (with-complete-command-line (result ast line)
+      (expect (nshell.domain.parsing:command-node-command ast) :to-equal "sh")
+      (expect (nshell.domain.parsing:command-node-arg-values ast) :to-equal '("checker.sh" "proof")))))

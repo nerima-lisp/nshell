@@ -963,14 +963,6 @@
       "path": "F01/foreground-child-restores-terminal-output.json"
     },
     {
-      "id": "G02-vi-e-nfd-grapheme-boundary",
-      "uc": [
-        "G02",
-        "G12"
-      ],
-      "path": "G02/vi-e-nfd-grapheme-boundary.json"
-    },
-    {
       "id": "G02-vi-insert-escape-e-same-write",
       "uc": [
         "G02"

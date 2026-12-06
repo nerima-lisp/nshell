@@ -655,6 +655,17 @@
            (reader (first (nshell.domain.parsing:read-submission "(echo $(echo cap))" :reader-context :sexp)))
            (output (capture-standard-output (nshell.application:evaluate-reader-result-in-context context reader))))
       (expect (format nil "cap~%") :to-equal output)))
+  (it "does not leak bare S-expression expansion into nested POSIX substitution"
+    (let ((observed :unset)
+          (nshell.application::*bare-sexp-substitution* (lambda (text) (declare (ignore text)) (error "unexpected expansion"))))
+      (with-temporary-function
+          ((quote nshell.application::%execute-command-substitution-fields)
+           (lambda (context text)
+             (declare (ignore context text))
+             (setf observed nshell.application::*bare-sexp-substitution*)
+             (list "ok")))
+        (expect (list "ok") :to-equal (nshell.application::%command-sub-fields-at nil "(echo x)" 0))
+        (expect nil :to-equal observed))))
   (it "evaluates commands in loop bodies with lexical bindings"
     (let* ((context (make-test-shell-context))
            (reader (first (nshell.domain.parsing:read-submission

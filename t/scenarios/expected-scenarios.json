@@ -372,13 +372,6 @@
       "path": "J18/approx-completion-candidate-preview.json"
     },
     {
-      "id": "K04-unbalanced-parenthesis-diagnostic",
-      "uc": [
-        "K04"
-      ],
-      "path": "K04/unbalanced-parenthesis-diagnostic.json"
-    },
-    {
       "id": "K06-sexp-and-command-island-evaluation",
       "uc": [
         "K06"

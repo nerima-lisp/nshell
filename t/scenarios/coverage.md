@@ -154,7 +154,7 @@ executable scenarios and manual checks.
 | K01 | none | 0 | 0 | — |
 | K02 | none | 0 | 0 | — |
 | K03 | none | 0 | 0 | — |
-| K04 | direct | 1 | 0 | `t/scenarios/K04/unbalanced-parenthesis-diagnostic.json` |
+| K04 | none | 0 | 0 | — |
 | K05 | none | 0 | 0 | — |
 | K06 | direct | 1 | 0 | `t/scenarios/K06/sexp-and-command-island-evaluation.json` |
 | K07 | direct | 1 | 0 | `t/scenarios/K07/one-line-source-diagnostic.json` |
@@ -230,4 +230,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | none | 0 | 0 | — |
-| Total | expected corpus | 234 | 48 | — |
+| Total | expected corpus | 233 | 48 | — |

@@ -2338,3 +2338,41 @@ The regular read timeout remains short for command-response assertions.")
                      (expect (search "redirection target" output) :to-be-null))))
             (%terminate-pty-process pty)
             (uiop:chdir saved)))))))
+(describe "e2e-k04-continuation-scenario-tests"
+  (it "K04 cancels an incomplete form and executes the next command"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (dir)
+        (let ((saved (nshell.infrastructure.acl:current-working-directory))
+              (program (%absolute-sbcl-executable))
+              (arguments (%nshell-main-pty-arguments))
+              (target (merge-pathnames "K04_SHOULD_NOT_EXIST" dir))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (uiop:chdir dir)
+                 (setf pty (%e2e-pty-spawn
+                            program arguments
+                            :environment (append '("PATH=/usr/bin:/bin" "TERM=xterm-256color"
+                                                   "NSHELL_PROMPT=K04_READY " "NSHELL_RIGHT_PROMPT={time}")
+                                                 (remove-if (lambda (entry)
+                                                              (or (uiop:string-prefix-p "PATH=" entry)
+                                                                  (uiop:string-prefix-p "TERM=" entry)))
+                                                            (%e2e-child-environment)))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-ready fd pid)
+                   (%e2e-pty-write-line fd "(touch K04_SHOULD_NOT_EXIST")
+                   (expect (search "> " (%e2e-pty-read-until fd "> " :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+                   (%e2e-pty-write-line fd "printf K04_AFTER_%s RECOVERED")
+                   (expect (search "K04_AFTER_RECOVERED" (%e2e-pty-read-until fd "K04_AFTER_RECOVERED" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
+                   (%assert-pty-child-exit pty)
+                   (expect (probe-file target) :to-be-null)))
+            (%terminate-pty-process pty)
+            (uiop:chdir saved)))))))

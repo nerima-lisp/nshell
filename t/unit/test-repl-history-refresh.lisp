@@ -165,7 +165,7 @@ merged when the next prompt is drawn."
                          nshell.infrastructure.persistence:*history-file-path-override*))
                   (record (first (nshell.infrastructure.persistence:load-history-file))))
               (dolist (fragment '("# nshell-history-v3" ":TIMESTAMP" ":CWD"
-                                  ":EXIT-CODE" ":DURATION-MS " ":ORIGIN"
+                                  ":EXIT-CODE" ":DURATION-MS " ":ORIGIN" ":TYPED"
                                   "echo \\\"$SCENARIO_VALUE\\\""))
                 (progn (unless (search fragment file) (format *error-output* "~&H14 fragment=~s present=NIL~%" fragment)) (expect (search fragment file) :to-be-truthy)))
               (dolist (fragment '(":TIMESTAMP NIL" ":CWD NIL" ":EXIT-CODE NIL"

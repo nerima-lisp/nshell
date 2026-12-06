@@ -263,3 +263,16 @@ one row that got cleared."
     (with-complete-command-line (result ast line)
       (expect (nshell.domain.parsing:command-node-command ast) :to-equal "sh")
       (expect (nshell.domain.parsing:command-node-arg-values ast) :to-equal '("checker.sh" "proof")))))
+
+(it "G04 yank pop selects the previous killed word"
+  (let* ((prefix (concatenate 'string "sh checker.sh unused wrong" (esc-sequence "b")
+                              (esc-sequence "d") (esc-sequence "b") (esc-sequence "d")))
+         (killed (apply-key-events-to-input-state (input-state) (read-key-events-from-string prefix)))
+         (input (concatenate 'string prefix (string (code-char 25)) (esc-sequence "y")))
+         (state (apply-key-events-to-input-state (input-state) (read-key-events-from-string input)))
+         (line (nshell.presentation:input-state-buffer state)))
+    (expect (subseq (nshell.presentation:input-state-kill-ring killed) 0 2) :to-equal '("unused" "wrong"))
+    (expect line :to-equal "sh checker.sh wrong ")
+    (with-complete-command-line (result ast line)
+      (expect (nshell.domain.parsing:command-node-command ast) :to-equal "sh")
+      (expect (nshell.domain.parsing:command-node-arg-values ast) :to-equal '("checker.sh" "wrong")))))

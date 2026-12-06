@@ -366,13 +366,6 @@
       "path": "F12/approx-term-dumb-command-line.json"
     },
     {
-      "id": "G04-approx-kill-ring-yank",
-      "uc": [
-        "G04"
-      ],
-      "path": "G04/approx-kill-ring-yank.json"
-    },
-    {
       "id": "G05-approx-multiline-buffer-navigation",
       "uc": [
         "G05"
@@ -861,13 +854,6 @@
         "G02"
       ],
       "path": "G02/runtime-vi-toggle.json"
-    },
-    {
-      "id": "G04-kill-ring-yank-pop",
-      "uc": [
-        "G04"
-      ],
-      "path": "G04/kill-ring-yank-pop.json"
     },
     {
       "id": "G10-external-editor",

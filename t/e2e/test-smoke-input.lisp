@@ -243,3 +243,11 @@
                       :completion-base-cursor nil
                       :last-candidates nil
                       :suggestion nil))))
+
+(it "G04 inserts killed text after later typing"
+  (let* ((input (concatenate 'string "discarded" (string (code-char 1))
+                             (string (code-char 11)) "touch " (string (code-char 25))
+                             "; echo G04_$((1+1))"))
+         (state (apply-key-events-to-input-state (input-state) (read-key-events-from-string input))))
+    (expect (nshell.presentation:input-state-buffer state) :to-equal "touch discarded; echo G04_$((1+1))")
+    (expect (first (nshell.presentation:input-state-kill-ring state)) :to-equal "discarded")))

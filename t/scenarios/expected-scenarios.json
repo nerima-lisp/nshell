@@ -877,13 +877,6 @@
       "path": "U03/approx-U03-tmux-screen-terminal.json"
     },
     {
-      "id": "G01-char-transpose",
-      "uc": [
-        "G01"
-      ],
-      "path": "G01/char-transpose.json"
-    },
-    {
       "id": "G02-delete-a-word",
       "uc": [
         "G02"

@@ -102,13 +102,17 @@ each string in `invocation.arguments` as one argument after a prepended
 `--no-config` flag. It sends `invocation.stdin` to standard input; omitted
 `stdin` means empty input.
 
-Use case J12 creates 20,000 files in one directory. The unit test
-`filesystem-candidate-membership-probes-scale-linearly` counts candidate-set
-lookups for 2,000 and 20,000 entries and asserts that the count scales by the
-same factor as the input. This count-based check is independent of wall-clock
-load. Run the repository test suite, which includes this unit test, with
-`nix build .#checks.aarch64-darwin.default` on Apple Silicon macOS or
-`nix build .#checks.x86_64-linux.default` on Linux. For end-to-end timing, run
+J12 の 20,000 ファイルのシナリオは `t/e2e/test-smoke.lisp` の
+`completes a directory of twenty thousand files through main` に置き換えた。
+このテストは `:slow` を指定している。単体テスト
+`filesystem-candidate-membership-probes-scale-linearly` は 2,000 件と
+20,000 件の候補集合の検索回数を数え、入力と同じ倍率で増えることを確かめる。
+この回数による検査は実行時間の負荷に依存しない。この単体テストを含む
+リポジトリのテストスイートは、次のコマンドで実行する。
+Apple Silicon macOS では `nix build .#checks.aarch64-darwin.default`、
+Linux では `nix build .#checks.x86_64-linux.default`。
+
+For end-to-end timing, run
 `bash bench/completion-filesystem.sh
 <before-binary> <after-binary>` with binaries built from the baseline and
 change revisions. In a checkout of each revision, build `nshell` with the
@@ -285,8 +289,9 @@ home directory or exact machine environment.
   and remote-copy behavior. These scenarios do not launch
   Vim, SSH, scp, rsync, Git, make, fzf, xargs, cron, or launchd; B04 and B05
   retain their manual caller checks.
-- B07 and B08 share an interactive PTY startup scenario. It does not launch
-  Emacs, VS Code, or JetBrains; their manual checks cover those callers.
+- B07 と B08 の対話起動は `t/e2e/test-smoke.lisp` の
+  `B07 interactive flag runs caller input under PTY` で確かめる。
+  Emacs、VS Code、JetBrains は起動せず、各 manual check で確認する。
 - B09 runs the nshell `string` builtin in a PTY.
 - B10 runs `-ilc env` in a PTY with `load_config: true` and
   `wait_for_prompt: false`. Its temporary
@@ -324,7 +329,7 @@ Repeat `--scenario-id` to select more than one scenario. For example:
 binary=$(nix build .#packages.aarch64-darwin.default --no-link --print-out-paths)
 nix develop .#scenarios -c python3 scripts/run-scenarios.py \
   --binary "$binary/bin/nshell" \
-  --scenario-id C06-pipeline-streams-mixed-stages
+  --scenario-id C01-batch-script
 ```
 
 Batch scenarios also run in a

@@ -423,6 +423,10 @@
                (progn
                  (sb-posix:setenv "SCENARIO_COMMAND" "echo H08_CREATED_$((1+1))" 1)
                  (sb-posix:setenv "SCENARIO_HISTORY_TEXT" line1 1)
+                 (with-open-file (out path :direction :output :if-exists :supersede)
+                   (dolist (text (list "echo H08_KEEP_BEFORE" line1 "echo H08_KEEP_AFTER"))
+                     (let ((record (format nil "(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)" text "/scenario/work")))
+                       (format out "# nshell-history-v3 ~D~%~A~%" (length record) record))))
                  (with-stable-repl-prompt ()
                    (with-fixed-terminal-size (24 80)
                      (with-temporary-functions
@@ -449,6 +453,13 @@
                    (expect (search "H08_DELETE_FINISHED_2" rendered) :to-be-truthy)
                    (expect (search "eval \\\"$SCENARIO_COMMAND\\\"" file) :to-be-falsy)
                    (expect (member line1 (%history-refresh-texts) :test #'string=) :to-be-falsy)
+                   (dolist (text (list "echo H08_KEEP_BEFORE" "echo H08_KEEP_AFTER"))
+                     (expect (member text (%history-refresh-texts) :test #'string=) :to-be-truthy)
+                     (expect (member text
+                                     (mapcar #'nshell.infrastructure.persistence:history-record-text
+                                             (nshell.infrastructure.persistence:load-history-file))
+                                     :test #'string=)
+                             :to-be-truthy))
                    (expect (member line2
                                    (mapcar #'nshell.infrastructure.persistence:history-record-text
                                            (nshell.infrastructure.persistence:load-history-file))
@@ -488,6 +499,7 @@
                   (expect 0 :to-equal
                           (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
           (let ((rendered (get-output-stream-string output)))
+            (expect (search "履歴: TOKEN_MATCH  (1 件)" rendered) :to-be-truthy)
             (expect (search "before H10_TOKEN_MATCH after" rendered) :to-be-truthy)
             (expect (search "H10_AFTER_2" rendered) :to-be-truthy))))))
   (it "run-repl-recovers-and-replays-malformed-history"

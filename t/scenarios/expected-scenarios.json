@@ -463,13 +463,6 @@
       "path": "P07/P07-theme-selection.json"
     },
     {
-      "id": "P08-prompt-format",
-      "uc": [
-        "P08"
-      ],
-      "path": "P08/approx-P08-prompt-format.json"
-    },
-    {
       "id": "P10-completion-definition",
       "uc": [
         "P10"

@@ -308,6 +308,6 @@
           (expect (search (namestring config-path) message) :to-be-truthy))
         (with-stable-repl-prompt ()
           (with-fixed-terminal-size (24 80)
-            (with-repl-input-state (:buffer "echo A13_CONFIG_READY" :cursor-pos 21)
-              (expect (search "A13_CONFIG_READY" (capture-process-output-event :execute)) :to-be-truthy)
+            (with-repl-input-state (:buffer "echo A13_$((1+1))" :cursor-pos 17)
+              (expect (search "A13_2" (capture-process-output-event :execute)) :to-be-truthy)
               (expect 0 :to-equal nshell.presentation::*last-exit-code*))))))))

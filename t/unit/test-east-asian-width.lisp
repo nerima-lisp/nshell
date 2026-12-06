@@ -393,8 +393,16 @@ one UNREAD-CHAR of the character most recently read."))
 
 (it "F10 G12 moves left across a grapheme before insertion"
   (let* ((buffer "echo A👩‍💻")
+         (events (read-key-events-from-string (string (code-char 2))))
          (state (input-state :buffer buffer :cursor-pos (length buffer))))
-    (with-reduced-input-state (moved) (reduce-once state :ctrl-b)
+    (expect (length events) :to-equal 1)
+    (expect (nshell.domain.input:key-event-type (first events)) :to-be :ctrl-b)
+    (with-reduced-input-state (moved) (reduce-once state (nshell.domain.input:key-event-type (first events)))
       (is-input-state moved :buffer buffer :cursor-pos 6)
       (with-reduced-input-state (edited) (reduce-once moved :char #\X)
-        (is-input-state edited :buffer "echo AX👩‍💻" :cursor-pos 7)))))
+        (is-input-state edited :buffer "echo AX👩‍💻" :cursor-pos 7)
+        (with-repl-test-state
+          (setf nshell.presentation::*input-state* edited)
+          (let ((output (capture-process-output-event :execute)))
+            (expect (search "AX👩‍💻" output) :to-be-truthy)
+            (expect nshell.presentation::*last-exit-code* :to-equal 0)))))))

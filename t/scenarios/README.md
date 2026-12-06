@@ -41,7 +41,7 @@ defaults to empty text. Set `environment.terminal_size.columns` and
 `environment.terminal_size.rows` to override its dimensions. Every scenario
 must define `expected.exit_code`. See
 the [batch example](C01/batch-script.json) and
-[PTY example](C01/pty-paste.json).
+[PTY example](F08/approx-large-bracketed-paste.json).
 
 Use `preconditions.file_sets` to generate bounded file collections. Each
 entry requires a `directory` relative to the scenario's isolated root, a

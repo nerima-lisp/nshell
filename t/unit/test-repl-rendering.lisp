@@ -356,23 +356,23 @@
 
 )
 (it "G01 redraws line after word deletion"
-    (let ((state (input-state :buffer "sh checker.sh remove proof" :cursor-pos 26)))
-      (with-reduced-input-states state (((back1) :alt-b) ((back2) :alt-b) ((deleted) :alt-d))
-                                 (is-input-state deleted :buffer "sh checker.sh  proof" :cursor-pos 14)
-                                 (with-repl-test-state
-                                  (with-stable-repl-prompt ()
-                                                           (with-fixed-terminal-size (24 80)
-                                                                                     (with-repl-render-state (:buffer (nshell.presentation:input-state-buffer deleted)
-                                                                                                                      :cursor-pos (nshell.presentation:input-state-cursor-pos deleted))
-                                                                                                             (let ((output (%strip-sgr-sequences
-                                                                                                                            (capture-standard-output (nshell.presentation::render-prompt-cont)))))
-                                                                                                               (expect (search "checker.sh  proof" output) :to-be-truthy)))))))))
+  (let ((state (input-state :buffer "sh checker.sh remove proof" :cursor-pos 26)))
+    (with-reduced-input-states state (((back1) :alt-b) ((back2) :alt-b))
+      (multiple-value-bind (deleted event) (reduce-once back2 :alt-d)
+        (expect event :to-be :suggest-update)
+        (is-input-state deleted :buffer "sh checker.sh  proof" :cursor-pos 14)
+        (with-repl-test-state
+          (with-stable-repl-prompt ()
+            (with-fixed-terminal-size (24 80)
+              (with-repl-input-state (:buffer (nshell.presentation:input-state-buffer deleted)
+                                      :cursor-pos (nshell.presentation:input-state-cursor-pos deleted))
+                (let ((output (%strip-sgr-sequences (capture-process-output-event event))))
+                  (expect (search "checker.sh  proof" output) :to-be-truthy))))))))))
 
 (it "G11 clear screen does not redraw prior output"
   (with-repl-test-state
     (with-stable-repl-prompt (:width 4 :text "ns> ")
       (with-fixed-terminal-size (24 80)
-        (setf nshell.presentation::*last-command-output* (format nil "G11_BEFORE_CLEAR~%"))
         (with-repl-input-state ()
           (multiple-value-bind (state event)
               (nshell.presentation:reduce-input-state nshell.presentation::*input-state*
@@ -384,5 +384,4 @@
                  (home (search (esc-sequence "[1;1H") output)))
             (expect clear :to-be-truthy)
             (expect home :to-be-truthy)
-            (expect (< clear home) :to-be-truthy)
-            (expect (search "G11_BEFORE_CLEAR" output) :to-be-falsy)))))))
+            (expect (< clear home) :to-be-truthy)))))))

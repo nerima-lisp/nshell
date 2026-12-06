@@ -699,13 +699,15 @@
             (expect (probe-file (merge-pathnames "err.txt" directory)) :to-be-truthy)))))))
 
 (it "C18 external SIGPIPE pipeline remains quiet"
+  (skip-in-sandbox "Requires external commands on the host PATH."
   (multiple-value-bind (stdout stderr status)
       (%run-nshell-main (list "--command" "yes | head -1"))
     (expect stdout :to-equal (format nil "y~%"))
     (expect stderr :to-equal "")
-    (expect status :to-equal 0)))
+    (expect status :to-equal 0))))
 
 (it "C12 dispatches arguments through sudo and doas wrappers"
+  (skip-in-sandbox "Requires external commands on the host PATH."
   (host-kit:with-temporary-directory (directory)
     (let* ((bin (merge-pathnames "bin/" directory))
            (environment (append (list (format nil "PATH=~A:/usr/bin:/bin" (namestring bin))
@@ -723,4 +725,4 @@
         (declare (ignore stderr))
         (expect 0 :to-equal code)
         (dolist (marker '("C12_SUDO_WRAPPER" "C12_SUDO_OK" "C12_DOAS_WRAPPER" "C12_DOAS_OK"))
-          (expect (search marker stdout) :to-be-truthy))))))
+          (expect (search marker stdout) :to-be-truthy)))))))

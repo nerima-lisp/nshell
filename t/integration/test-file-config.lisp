@@ -293,3 +293,21 @@
                                                               (concatenate 'string input (esc-sequence "b") (esc-sequence key))))
                                                      (state (apply-key-events-to-input-state (input-state) events)))
                                                 (expect expected :to-equal (nshell.presentation:input-state-buffer state)))))))))
+
+(it "A13 malformed startup config reports its path"
+  (host-kit:with-temporary-directory (directory)
+    (let* ((config-path (merge-pathnames "init.lisp" directory))
+           (history-path (merge-pathnames "history" directory))
+           (nshell.infrastructure.persistence::*config-file-path-override* config-path)
+           (nshell.infrastructure.persistence::*history-file-path-override* history-path))
+      (with-open-file (stream config-path :direction :output :if-exists :supersede)
+        (write-line ")" stream))
+      (with-repl-test-state
+        (let ((message (with-output-to-string (*error-output*)
+                         (nshell.presentation::initialize-repl-state))))
+          (expect (search (namestring config-path) message) :to-be-truthy))
+        (with-stable-repl-prompt ()
+          (with-fixed-terminal-size (24 80)
+            (with-repl-input-state (:buffer "echo A13_CONFIG_READY" :cursor-pos 21)
+              (expect (search "A13_CONFIG_READY" (capture-process-output-event :execute)) :to-be-truthy)
+              (expect 0 :to-equal nshell.presentation::*last-exit-code*))))))))

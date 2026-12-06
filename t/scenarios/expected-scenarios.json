@@ -45,13 +45,6 @@
       "path": "A12/no-config-skips-startup.json"
     },
     {
-      "id": "A13-config-error-keeps-prompt",
-      "uc": [
-        "A13"
-      ],
-      "path": "A13/config-error-keeps-prompt.json"
-    },
-    {
       "id": "B01-B06-shell-caller-handoff",
       "uc": [
         "B01",

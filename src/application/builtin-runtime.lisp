@@ -204,8 +204,31 @@
     (:empty
      (values nil (%record-last-exit-code context 0)))))
 
+(defun %eval-reader-error-result (condition)
+  (let* ((cause (nshell.domain.parsing:sexp-reader-error-cause condition))
+         (message (if (typep cause 'simple-condition)
+                      (apply #'format nil
+                             (simple-condition-format-control cause)
+                             (simple-condition-format-arguments cause))
+                      (princ-to-string cause))))
+    (values (format nil "eval: parse error: ~a~%" message) 2)))
+
 (defun %builtin-eval (context args)
-  (%execute-eval-command-line-in-context context (%string-join args " ")))
+  ;; This legacy handler still serves `builtin eval' and `command eval', so it
+  ;; refuses what the reader rejects before the line reaches the legacy parser.
+  (let* ((command-line (%string-join args " "))
+         (rejection (handler-case
+                        (progn (nshell.domain.parsing:read-submission
+                                command-line :reader-context :bare-line)
+                               nil)
+                      (nshell.domain.parsing:unsupported-syntax-error (condition)
+                        condition)
+                      (nshell.domain.parsing:sexp-reader-error () nil))))
+    (if rejection
+        (multiple-value-bind (output code) (%eval-reader-error-result rejection)
+          (values output (%record-last-exit-code context code)))
+        (%execute-eval-command-line-in-context context command-line))))
+
 (defun %builtin-eval-sexp (context args)
   (handler-case
       (let ((status 0))
@@ -222,15 +245,7 @@
                 (setf status next-status)))))
          status))
     (nshell.domain.parsing:sexp-reader-error (condition)
-      (let* ((cause
-               (nshell.domain.parsing:sexp-reader-error-cause condition))
-             (message
-               (if (typep cause 'simple-condition)
-                   (apply #'format nil
-                          (simple-condition-format-control cause)
-                          (simple-condition-format-arguments cause))
-                   (princ-to-string cause))))
-        (values (format nil "eval: parse error: ~a~%" message) 2)))))
+      (%eval-reader-error-result condition))))
 
 (defun %command-path-spec (command)
   (cdr (assoc command nshell.domain.completion:+command-path-builtin-specs+

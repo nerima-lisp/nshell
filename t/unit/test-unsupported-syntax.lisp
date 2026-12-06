@@ -208,6 +208,41 @@ external-NAME and its arguments."
       (when condition
         (expect "E_PARSE" :to-equal (nshell.domain.error-codes:condition-error-code condition)))))
 
+  (it "locates an unreadable substitution body in the enclosing source and file"
+    ;; The body error is at offset 6 of the body, which starts after "$(".
+    (dolist (case '(("echo $(echo |)" 13)
+                    ("echo ok
+echo $(echo |)" 21)
+                    ("(echo $(echo |))" 14)))
+      (destructuring-bind (input offset) case
+        (let ((source-map (coerce (loop for index from 0 below (length input)
+                                        collect (list (+ index 100) (+ index 101)))
+                                  'vector)))
+          (let ((condition (handler-case
+                               (progn (nshell.domain.parsing:read-submission
+                                       input :source-path "case.nsh" :source-map source-map)
+                                      nil)
+                             (nshell.domain.parsing:sexp-reader-error (error) error))))
+            (expect condition :to-be-truthy)
+            (when condition
+              (expect (list input
+                            (nshell.domain.parsing:sexp-reader-error-source-span condition)
+                            (nshell.domain.parsing:sexp-reader-error-source-path condition)
+                            (eq source-map
+                                (nshell.domain.parsing:sexp-reader-error-source-map condition))
+                            (and (search (format nil "case.nsh: syntax error [~d,~d)"
+                                                 (+ 100 offset) (+ 100 offset))
+                                         (princ-to-string condition))
+                                 t))
+                      :to-equal (list input (list offset offset) "case.nsh" t t))))))))
+  (it "gives no rewrite for a control body whose and or or would repeat a statement"
+    (dolist (case '(("if true; a; and b; end" "if")
+                    ("if true; a; and b; else; c; or d; end" "if")
+                    ("while true; a; or b; end" "while")
+                    ("begin; a; and b; end" "begin")))
+      (let ((finding (%unsupported-finding (first case))))
+        (expect (list (first case) (second finding) (fourth finding))
+                :to-equal (list (first case) (second case) nil)))))
   (it "accepts the names where they are not a bare-line command head"
     (dolist (input '("(not (false))" "(and (true) (echo x))" "(or (false) (echo x))"
                      "(function car)" "(if (not (false)) (echo yes))"
@@ -346,3 +381,39 @@ external-NAME and its arguments."
                                      error-output)
                              t))
                   :to-equal (list name 127 "" t)))))))
+
+(describe "unsupported bare-line syntax: indirect routes"
+  ;; Each case would run the marker command if the control block reached the
+  ;; bare-line parser.
+  (it "rejects a control block given to eval through builtin and command"
+    (host-kit:with-temporary-directory (directory)
+      (dolist (prefix '("builtin eval" "command eval"))
+        (let ((marker (namestring (merge-pathnames "ran" directory))))
+          (multiple-value-bind (status output error-output)
+              (%crash-cause-run-script
+               (format nil "~a \"if true; echo ran > ~a; end\"~%" prefix marker))
+            (expect (list prefix status
+                          (and (search "E_UNSUPPORTED_SYNTAX"
+                                       (concatenate 'string output error-output))
+                               t)
+                          (probe-file marker))
+                    :to-equal (list prefix 2 t nil)))))))
+
+  (it "does not run a control block that an alias holds"
+    (host-kit:with-temporary-directory (directory)
+      (let ((marker (namestring (merge-pathnames "ran" directory))))
+        (multiple-value-bind (status output error-output)
+            (%crash-cause-run-script
+             (format nil "alias x 'if true; echo ran > ~a; end'~%x~%" marker))
+          (declare (ignore output error-output))
+          (expect (list (zerop status) (probe-file marker)) :to-equal (list nil nil))))))
+
+  (it "does not expand a command substitution inside an S-expression string"
+    (host-kit:with-temporary-directory (directory)
+      (let ((marker (namestring (merge-pathnames "ran" directory))))
+        (multiple-value-bind (status output error-output)
+            (%crash-cause-run-script
+             (format nil "(echo \"$(echo ran > ~a)\")~%" marker))
+          (expect (list status error-output (probe-file marker))
+                  :to-equal (list 0 "" nil))
+          (expect (search "$(echo ran" output) :to-be-truthy))))))

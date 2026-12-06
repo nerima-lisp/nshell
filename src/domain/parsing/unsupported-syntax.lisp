@@ -275,7 +275,12 @@ function."
         while (< index end)
         for node = (nth index commands)
         for row = (%rejected-head-row (first (%stage-nodes node)))
-        do (let ((rewrite (if row (%statement-rewrite source commands separators index row)
+        ;; An and or or statement's rewrite folds in the statements before it,
+        ;; which this loop has already written: no rewrite rather than a doubled
+        ;; statement.
+        do (when (and row (member (getf row :head) (list "and" "or") :test (function string=)))
+             (return-from %control-body-rewrite nil))
+           (let ((rewrite (if row (%statement-rewrite source commands separators index row)
                               (%operand-rewrite source node))))
              (unless rewrite (return-from %control-body-rewrite nil))
              (push rewrite result)
@@ -409,11 +414,23 @@ outside single quotes. $(( )) is arithmetic, not a command."
           when span collect span)))
 
 (defun %find-in-substitution (source body-span offset)
-  "Find rejected syntax in the substitution body, propagating reader errors."
+  "Find rejected syntax in the substitution body, propagating reader errors
+located in SOURCE as the enclosing read sees it."
   (destructuring-bind (start end) body-span
     (let* ((body (subseq source start end))
-           (form (let ((*sexp-reader-state* (%make-sexp-reader-state :source body)))
-                   (%sexp-reader-read-bare-line body))))
+           (outer *sexp-reader-state*)
+           (form (handler-case
+                     (let ((*sexp-reader-state* (%make-sexp-reader-state :source body)))
+                       (%sexp-reader-read-bare-line body))
+                   (sexp-reader-error (condition)
+                     (let ((span (sexp-reader-error-source-span condition)))
+                       (error 'sexp-reader-error
+                              :source-span (and (consp span)
+                                                (list (+ offset start (first span))
+                                                      (+ offset start (second span))))
+                              :source-path (and outer (%sexp-reader-state-source-path outer))
+                              :source-map (and outer (%sexp-reader-state-source-map outer))
+                              :cause (sexp-reader-error-cause condition)))))))
       (and form (%find-unsupported-syntax form body (+ offset start))))))
 (defun reject-unsupported-sexp-substitutions (source &key source-path source-map)
   (let ((scan (scan-input source :reader-context :sexp :head-classifier (lambda (&rest args) (declare (ignore args)) :command-island))))

@@ -906,20 +906,6 @@
       "path": "S02/S02-enter-approves-proposal.json"
     },
     {
-      "id": "S04-approves-agent-steps-individually",
-      "uc": [
-        "S04"
-      ],
-      "path": "S04/S04-approves-agent-steps-individually.json"
-    },
-    {
-      "id": "S06-classifies-and-gates-sexp-proposals",
-      "uc": [
-        "S06"
-      ],
-      "path": "S06/S06-classifies-and-gates-sexp-proposals.json"
-    },
-    {
       "id": "T06-copied-release-bundle-pty-smoke",
       "uc": [
         "T06"

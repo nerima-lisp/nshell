@@ -411,6 +411,41 @@
             (nshell.presentation::%process-agent-panel-event (input-key-event :enter))
             (expect 2 :to-equal dispatches)
             (expect nil :to-be nshell.presentation::*assistant-command-approval*))))))
+  (it "s04-approves-one-step-and-skips-the-next"
+    (host-kit:with-temporary-directory (directory)
+      (let ((saved (uiop:getcwd))
+            (first-file (merge-pathnames "S04_FIRST" directory))
+            (second-file (merge-pathnames "S04_SECOND" directory)))
+        (unwind-protect
+             (progn
+               (uiop:chdir directory)
+               (with-repl-test-state
+                 (let ((panel nil) (nshell.presentation::*history-persistence-enabled-p* nil))
+                   (setf nshell.presentation::*agent-session*
+                         (nshell.application:make-agent-session "run the two prepared steps" :max-steps 2))
+                   (with-repl-input-state (:mode :ask-waiting :buffer "")
+                     (with-temporary-functions
+                         (('nshell.presentation::render-transient-panel
+                           (lambda (content &rest args) (declare (ignore args)) (setf panel content)))
+                          ('nshell.presentation::%process-ask-submit-output-event (lambda () nil))
+                          ('nshell.presentation::read-key-cont (lambda () nil))
+                          ('nshell.presentation::render-prompt-cont (lambda () nil)))
+                       (nshell.presentation::%handle-agent-model-event
+                        (nshell.feature.assistant::make-assistant-model-event 1 :result '(("command" . "(^touch S04_FIRST)"))))
+                       (expect (some (lambda (line) (search "step 1/2" line)) panel) :to-be-truthy)
+                       (expect (some (lambda (line) (search "(^touch S04_FIRST)" line)) panel) :to-be-truthy)
+                       (expect nil :to-be (probe-file first-file))
+                       (expect nil :to-be (probe-file second-file))
+                       (capture-standard-output (nshell.presentation::%process-agent-panel-event (input-key-event :enter)))
+                       (expect (probe-file first-file) :to-be-truthy)
+                       (nshell.presentation::%handle-agent-model-event
+                        (nshell.feature.assistant::make-assistant-model-event 2 :result '(("command" . "(^touch S04_SECOND)"))))
+                       (expect (some (lambda (line) (search "step 2/2" line)) panel) :to-be-truthy)
+                       (expect (some (lambda (line) (search "(^touch S04_SECOND)" line)) panel) :to-be-truthy)
+                       (nshell.presentation::%process-agent-panel-event (input-key-event :char #\s))
+                       (expect nil :to-be (probe-file second-file))
+                       (expect nil :to-be nshell.presentation::*agent-session*))))))
+          (uiop:chdir saved)))))
   (it "skips-a-step-with-s-and-does-not-execute-the-rest"
     (with-repl-test-state
       (let ((session (nshell.application:make-agent-session "list files"

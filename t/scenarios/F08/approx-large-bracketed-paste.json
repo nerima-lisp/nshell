@@ -30,6 +30,7 @@
         "F08_CANCEL_RECOVERED"
       ]
     },
+    "screen": {"contains": ["F08_PASTE_FINISHED"]},
     "exit_code": 0
   },
   "steps": [

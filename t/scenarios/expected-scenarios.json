@@ -92,13 +92,6 @@
       "path": "C01/batch-script.json"
     },
     {
-      "id": "C01-pty-paste",
-      "uc": [
-        "C01"
-      ],
-      "path": "C01/pty-paste.json"
-    },
-    {
       "id": "C02-quoted-unicode-arguments",
       "uc": [
         "C02"

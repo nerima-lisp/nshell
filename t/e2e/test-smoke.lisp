@@ -1568,3 +1568,27 @@ The regular read timeout remains short for command-response assertions.")
                (%e2e-pty-write-line fd "exit")
                (%assert-pty-child-exit pty)))
         (%terminate-pty-process pty)))))
+
+(it "C01 bracketed paste executes command under PTY"
+  #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+  #+(or darwin linux)
+  (skip-when-pty-unavailable "executes a pasted command under a PTY"
+    (host-kit:with-temporary-directory (directory)
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (with-open-file (out (merge-pathnames "answer.txt" directory) :direction :output :if-exists :supersede)
+          (write-line "SCENARIO_PTY_PASTE_OK" out))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments) :rows 24 :cols 100))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                 (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+                 (%e2e-pty-write-line fd (format nil "cd ~A" (namestring directory)))
+                 (sleep 0.3)
+                 (%e2e-pty-read-available fd :timeout-usec 0)
+                 (dolist (text (list (esc-sequence "[200~") "cat answer.txt" (esc-sequence "[201~") (string #\Newline)))
+                   (nshell.infrastructure.acl:pty-write fd text) (sleep 0.12))
+                 (expect (search "SCENARIO_PTY_PASTE_OK" (%e2e-pty-read-until fd "SCENARIO_PTY_PASTE_OK")) :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))

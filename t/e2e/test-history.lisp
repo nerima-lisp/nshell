@@ -124,6 +124,51 @@
     #+(or darwin linux)
     (skip-when-pty-unavailable "saves history in the data directory"
       (%assert-default-history-command "H15_XDG_HISTORY")))
+  (it "e2e-history-displays-seeded-utc-timestamp"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "displays loaded history timestamps"
+      (host-kit:with-temporary-directory (home)
+        (let ((program (%absolute-sbcl-executable))
+              (history (merge-pathnames ".local/share/nshell/history" home))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (ensure-directories-exist history)
+          (with-open-file (out history :direction :output :if-exists :supersede)
+            (format out "# nshell-history-v3 120~%(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)~%"
+                    "echo H14_TIMESTAMP_SEEDED_RECORD" "/scenario/work"))
+          (unwind-protect
+               (progn
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program
+                        (append (list "--noinform" "--disable-debugger")
+                                (%asdf-bootstrap-forms
+                                 (namestring (asdf:system-source-directory :nshell)))
+                                (list "--eval" "(asdf:load-system :nshell)"
+                                      "--eval" (%nshell-main-form '("--no-config"))))
+                        :environment
+                        (append (list (format nil "HOME=~A" (namestring home))
+                                      "SCENARIO_COMMAND=echo H14_FRESH_TIMESTAMP_OUTPUT_$((1+1))")
+                                (remove-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                   (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
+                   (%e2e-pty-write-line fd "eval \"$SCENARIO_COMMAND\"")
+                   (expect (search "H14_FRESH_TIMESTAMP_OUTPUT_2"
+                                   (%e2e-pty-read-until fd "H14_FRESH_TIMESTAMP_OUTPUT_2"))
+                           :to-be-truthy)
+                   (%e2e-pty-write-line fd "history --timestamps")
+                   (%e2e-pty-write-line fd "echo H14_AFTER_TIMESTAMP_LIST_$((1+1))")
+                   (let ((output (%e2e-pty-read-until fd "H14_AFTER_TIMESTAMP_LIST_2")))
+                     (expect (search "H14_AFTER_TIMESTAMP_LIST_2" output) :to-be-truthy)
+                     (expect (search "1900-01-01T00:00:01Z" output) :to-be-truthy)
+                     (expect (search "H14_TIMESTAMP_SEEDED_RECORD" output) :to-be-truthy))
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
 
   (it "e2e-history-builtin-filters-failed-records"
     (let* ((history (history-kit:make-history :capacity 10))

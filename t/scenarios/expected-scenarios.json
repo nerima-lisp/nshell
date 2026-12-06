@@ -562,13 +562,6 @@
       "path": "H13/malformed-history-recovers.json"
     },
     {
-      "id": "H14-history-timestamps-display-utc",
-      "uc": [
-        "H14"
-      ],
-      "path": "H14/history-timestamps-display-utc.json"
-    },
-    {
       "id": "I01-history-autosuggestion",
       "uc": [
         "I01"

@@ -2376,3 +2376,40 @@ The regular read timeout remains short for command-response assertions.")
                    (expect (probe-file target) :to-be-null)))
             (%terminate-pty-process pty)
             (uiop:chdir saved)))))))
+(describe "e2e-o07-restart-scenario-tests"
+  (it "O07 continues from the restart menu in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (dir)
+        (let ((saved (nshell.infrastructure.acl:current-working-directory))
+              (program (%absolute-sbcl-executable))
+              (arguments (%nshell-main-pty-arguments))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (uiop:chdir dir)
+                 (setf pty (%e2e-pty-spawn
+                            program arguments
+                            :environment (append '("PATH=/usr/bin:/bin" "TERM=xterm-256color"
+                                                   "NSHELL_PROMPT=O07> " "SCENARIO_MARKER=O07_RESTART_CONTINUED_2")
+                                                 (remove-if (lambda (entry)
+                                                              (or (uiop:string-prefix-p "PATH=" entry)
+                                                                  (uiop:string-prefix-p "TERM=" entry)))
+                                                            (%e2e-child-environment)))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-ready fd pid)
+                   (%e2e-pty-write-line fd "(defun o07_fail () (^cat missing-o07-file))")
+                   (%e2e-pty-write-line fd "(o07_fail)")
+                   (expect (search "Ignore and continue" (%e2e-pty-read-until fd "Ignore and continue" :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "1")
+                   (%e2e-pty-write-line fd "echo $SCENARIO_MARKER")
+                   (expect (search "O07_RESTART_CONTINUED_2" (%e2e-pty-read-until fd "O07_RESTART_CONTINUED_2" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)
+            (uiop:chdir saved)))))))

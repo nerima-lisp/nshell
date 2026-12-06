@@ -185,7 +185,7 @@ executable scenarios and manual checks.
 | O04 | direct | 1 | 0 | `t/scenarios/O04/O04-control-forms.json` |
 | O05 | direct | 1 | 0 | `t/scenarios/O05/O05-nested-command-definitions.json` |
 | O06 | direct | 1 | 0 | `t/scenarios/O06/O06-macro-expansion.json` |
-| O07 | direct | 2 | 0 | `t/scenarios/O07/O07-conditional-and-handler-case.json`, `t/scenarios/O07/O07-interactive-command-failed-restart.json` |
+| O07 | direct | 1 | 0 | `t/scenarios/O07/O07-conditional-and-handler-case.json` |
 | O08 | direct | 1 | 0 | `t/scenarios/O08/O08-structured-pipeline.json` |
 | O09 | direct | 1 | 0 | `t/scenarios/O09/O09-json-tsv-lines-conversion.json` |
 | O10 | direct | 1 | 0 | `t/scenarios/O10/O10-regex-and-string-library.json` |
@@ -230,4 +230,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | none | 0 | 0 | — |
-| Total | expected corpus | 233 | 48 | — |
+| Total | expected corpus | 232 | 48 | — |

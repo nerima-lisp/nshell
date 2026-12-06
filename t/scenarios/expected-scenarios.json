@@ -421,13 +421,6 @@
       "path": "O07/O07-conditional-and-handler-case.json"
     },
     {
-      "id": "O07-interactive-command-failed-restart",
-      "uc": [
-        "O07"
-      ],
-      "path": "O07/O07-interactive-command-failed-restart.json"
-    },
-    {
       "id": "O17-force-external-command",
       "uc": [
         "O17"

@@ -697,3 +697,10 @@
                 (dolist (marker (rest pair))
                   (expect (search marker (uiop:read-file-string file)) :to-be-truthy))))
             (expect (probe-file (merge-pathnames "err.txt" directory)) :to-be-truthy)))))))
+
+(it "C18 external SIGPIPE pipeline remains quiet"
+  (multiple-value-bind (stdout stderr status)
+      (%run-nshell-main (list "--command" "yes | head -1"))
+    (expect stdout :to-equal (format nil "y~%"))
+    (expect stderr :to-equal "")
+    (expect status :to-equal 0)))

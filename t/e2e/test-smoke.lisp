@@ -1438,3 +1438,26 @@ The regular read timeout remains short for command-response assertions.")
                (%e2e-pty-write-line fd "exit")
                (%assert-pty-child-exit pty)))
         (%terminate-pty-process pty)))))
+
+(it "B07 interactive flag runs caller input under PTY"
+  #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+  #+(or darwin linux)
+  (skip-when-pty-unavailable "executes -i under a PTY"
+    (let ((program (%absolute-sbcl-executable)) (pty nil)
+          (root (namestring (asdf:system-source-directory :nshell))))
+      (unless program (skip "requires an absolute SBCL runtime path"))
+      (unwind-protect
+           (progn
+             (setf pty (%e2e-pty-spawn program
+                        (append (list "--noinform" "--disable-debugger") (%asdf-bootstrap-forms root)
+                                (list "--eval" (%nshell-main-form '("-i" "--no-config" "--no-history"))))
+                        :environment (cons "R04_INTERACTIVE_MARKER=R04_INTERACTIVE_CALLER_OK" (%e2e-child-environment))
+                        :rows 24 :cols 100))
+             (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+               (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+               (%e2e-pty-write-line fd "printf '%s\\n' \"$R04_INTERACTIVE_MARKER\"")
+               (expect (search (format nil "R04_INTERACTIVE_CALLER_OK~C~C" #\Return #\Newline)
+                               (%e2e-pty-read-until fd (format nil "R04_INTERACTIVE_CALLER_OK~C~C" #\Return #\Newline))) :to-be-truthy)
+               (%e2e-pty-write-line fd "exit")
+               (%assert-pty-child-exit pty)))
+        (%terminate-pty-process pty)))))

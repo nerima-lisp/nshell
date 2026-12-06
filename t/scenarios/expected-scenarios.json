@@ -99,14 +99,6 @@
       "path": "B03/approx-remote-copy-output-is-clean.json"
     },
     {
-      "id": "B07-B08-interactive-callers",
-      "uc": [
-        "B07",
-        "B08"
-      ],
-      "path": "B07/interactive-callers.json"
-    },
-    {
       "id": "B09-pty-command-uses-nshell-builtins",
       "uc": [
         "B09"
@@ -175,13 +167,6 @@
         "C17"
       ],
       "path": "C17/approx-large-binary-and-invalid-utf8-output.json"
-    },
-    {
-      "id": "C18-approx-sigpipe-is-quiet",
-      "uc": [
-        "C18"
-      ],
-      "path": "C18/approx-sigpipe-is-quiet.json"
     },
     {
       "id": "D01-approx-editor-tty",

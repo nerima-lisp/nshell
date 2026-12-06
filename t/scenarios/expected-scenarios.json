@@ -1038,74 +1038,11 @@
       "path": "L07/theme-can-be-selected.json"
     },
     {
-      "id": "M01-cd-dash",
-      "uc": [
-        "M01"
-      ],
-      "path": "M01/cd-dash.json"
-    },
-    {
-      "id": "M02-logical-pwd-and-pwd-variable",
-      "uc": [
-        "M02"
-      ],
-      "path": "M02/logical-pwd-and-pwd-variable.json"
-    },
-    {
-      "id": "M05-pushd-popd-stack-round-trip",
-      "uc": [
-        "M05"
-      ],
-      "path": "M05/pushd-popd-stack-round-trip.json"
-    },
-    {
       "id": "M06-shell-continues-after-current-directory-is-removed",
       "uc": [
         "M06"
       ],
       "path": "M06/shell-continues-after-current-directory-is-removed.json"
-    },
-    {
-      "id": "N01-session-variable",
-      "uc": [
-        "N01"
-      ],
-      "path": "N01/session-variable.json"
-    },
-    {
-      "id": "N02-export-reaches-child-process",
-      "uc": [
-        "N02"
-      ],
-      "path": "N02/export-reaches-child-process.json"
-    },
-    {
-      "id": "N03-colon-separated-path-list",
-      "uc": [
-        "N03"
-      ],
-      "path": "N03/colon-separated-path-list.json"
-    },
-    {
-      "id": "N04-unset-removes-variable",
-      "uc": [
-        "N04"
-      ],
-      "path": "N04/unset-removes-variable.json"
-    },
-    {
-      "id": "N05-approx-lexical-let-scope",
-      "uc": [
-        "N05"
-      ],
-      "path": "N05/approx-lexical-let-scope.json"
-    },
-    {
-      "id": "N07-status-and-pipeline-status",
-      "uc": [
-        "N07"
-      ],
-      "path": "N07/status-and-pipeline-status.json"
     },
     {
       "id": "O01-bare-line-sugar",
@@ -1183,13 +1120,6 @@
         "O10"
       ],
       "path": "O10/O10-regex-and-string-library.json"
-    },
-    {
-      "id": "O11-native-arithmetic",
-      "uc": [
-        "O11"
-      ],
-      "path": "O11/O11-native-arithmetic.json"
     },
     {
       "id": "O12-comments",

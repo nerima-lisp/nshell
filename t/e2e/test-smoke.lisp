@@ -819,3 +819,36 @@ The regular read timeout remains short for command-response assertions.")
               (expect (search "sleep 1" contents) :to-be-truthy))
             (expect (probe-file after) :to-be-truthy)
             (expect (uiop:read-file-string after) :to-equal "")))))))
+
+(describe "e2e-session-variable-scenarios"
+  (it "reads a session variable in the same command"
+    (%assert-nshell-main-result
+     '("--no-config" "--command" "set SCENARIO_SESSION_VALUE hello; echo $SCENARIO_SESSION_VALUE")
+     "hello" 0))
+
+  (it "exports a variable to a child process"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-nshell-main '("--command" "export SCENARIO_EXPORTED_VALUE=exported; env"))
+      (declare (ignore stderr))
+      (expect exit-code :to-equal 0)
+      (expect (search "SCENARIO_EXPORTED_VALUE=exported" stdout) :to-be-truthy)))
+
+  (it "exports a path list separated by colons"
+    (let ((environment
+            (cons "PATH=/usr/bin:/bin"
+                  (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                             (nshell.infrastructure.acl:current-environment-entries)))))
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-nshell-main '("--command" "set -x PATH a $PATH; env")
+                            :environment environment)
+        (declare (ignore stderr))
+        (expect exit-code :to-equal 0)
+        (expect (member "PATH=a:/usr/bin:/bin" (uiop:split-string stdout :separator (list #\Newline)) :test (function string=)) :to-be-truthy))))
+
+  (it "reports an unset variable as absent"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-nshell-main
+         '("--command" "set SCENARIO_REMOVE_VALUE present; unset SCENARIO_REMOVE_VALUE; set -q SCENARIO_REMOVE_VALUE; echo $status"))
+      (expect exit-code :to-equal 0)
+      (expect stderr :to-equal "")
+      (expect stdout :to-equal (format nil "1~%")))))

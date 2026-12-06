@@ -337,13 +337,6 @@
       "path": "G07/nested-continuation-indentation-and-single-execution.json"
     },
     {
-      "id": "G11-clear-screen-keeps-prompt",
-      "uc": [
-        "G11"
-      ],
-      "path": "G11/clear-screen-keeps-prompt.json"
-    },
-    {
       "id": "I04-multiline-history-suggestion",
       "uc": [
         "I04"
@@ -783,13 +776,6 @@
         "G10"
       ],
       "path": "G10/external-editor.json"
-    },
-    {
-      "id": "G11-clear-screen",
-      "uc": [
-        "G11"
-      ],
-      "path": "G11/clear-screen.json"
     },
     {
       "id": "J02-bare-file-completion",

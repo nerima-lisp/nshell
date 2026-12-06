@@ -367,3 +367,22 @@
                                                                                                              (let ((output (%strip-sgr-sequences
                                                                                                                             (capture-standard-output (nshell.presentation::render-prompt-cont)))))
                                                                                                                (expect (search "checker.sh  proof" output) :to-be-truthy)))))))))
+
+(it "G11 clear screen does not redraw prior output"
+  (with-repl-test-state
+    (with-stable-repl-prompt (:width 4 :text "ns> ")
+      (with-fixed-terminal-size (24 80)
+        (setf nshell.presentation::*last-command-output* (format nil "G11_BEFORE_CLEAR~%"))
+        (with-repl-input-state ()
+          (multiple-value-bind (state event)
+              (nshell.presentation:reduce-input-state nshell.presentation::*input-state*
+                (first (read-key-events-from-string (string (code-char 12)))))
+            (declare (ignore state))
+            (expect :clear-screen :to-be event))
+          (let* ((output (capture-process-output-event :clear-screen))
+                 (clear (search (esc-sequence "[2J") output))
+                 (home (search (esc-sequence "[1;1H") output)))
+            (expect clear :to-be-truthy)
+            (expect home :to-be-truthy)
+            (expect (< clear home) :to-be-truthy)
+            (expect (search "G11_BEFORE_CLEAR" output) :to-be-falsy)))))))

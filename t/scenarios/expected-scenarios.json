@@ -373,13 +373,6 @@
       "path": "F12/approx-term-dumb-command-line.json"
     },
     {
-      "id": "G01-approx-emacs-case-transform",
-      "uc": [
-        "G01"
-      ],
-      "path": "G01/approx-emacs-case-transform.json"
-    },
-    {
       "id": "G01-approx-emacs-word-delete",
       "uc": [
         "G01"
@@ -884,13 +877,6 @@
       "path": "U03/approx-U03-tmux-screen-terminal.json"
     },
     {
-      "id": "G01-case-conversion",
-      "uc": [
-        "G01"
-      ],
-      "path": "G01/case-conversion.json"
-    },
-    {
       "id": "G01-char-transpose",
       "uc": [
         "G01"
@@ -903,13 +889,6 @@
         "G01"
       ],
       "path": "G01/word-motion-deletion.json"
-    },
-    {
-      "id": "G01-word-transpose",
-      "uc": [
-        "G01"
-      ],
-      "path": "G01/word-transpose.json"
     },
     {
       "id": "G02-delete-a-word",

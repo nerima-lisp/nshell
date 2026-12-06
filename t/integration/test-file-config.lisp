@@ -271,3 +271,25 @@
                  (list conf-directory nshell-directory xdg-directory
                        (uiop:ensure-directory-pathname (pathname home))))
           (ignore-errors (sb-posix:rmdir (namestring directory))))))))
+(it "G01 startup configuration installs editing bindings"
+    (host-kit:with-temporary-directory (directory)
+                                       (let* ((config-path (merge-pathnames "init.lisp" directory))
+                                              (history-path (merge-pathnames "history" directory))
+                                              (nshell.infrastructure.persistence::*config-file-path-override* config-path)
+                                              (nshell.infrastructure.persistence::*history-file-path-override* history-path))
+                                         (with-open-file (stream config-path :direction :output :if-exists :supersede)
+                                           (dolist (line '("bind alt-u upcase-word" "bind alt-l downcase-word"
+                                                                                    "bind alt-c capitalize-word" "bind alt-t transpose-words"))
+                                             (write-line line stream)))
+                                         (with-fresh-input-dispatch-bindings
+                                          (nshell.presentation::initialize-repl-state)
+                                          (dolist (case '(("echo beta" "u" "echo BETA")
+                                                          ("sh checker.sh upcase" "u" "sh checker.sh UPCASE")
+                                                          ("sh checker.sh LOWER" "l" "sh checker.sh lower")
+                                                          ("sh checker.sh tITLE" "c" "sh checker.sh Title")
+                                                          ("sh checker.sh second first" "t" "sh checker.sh first second")))
+                                            (destructuring-bind (input key expected) case
+                                              (let* ((events (read-key-events-from-string
+                                                              (concatenate 'string input (esc-sequence "b") (esc-sequence key))))
+                                                     (state (apply-key-events-to-input-state (input-state) events)))
+                                                (expect expected :to-equal (nshell.presentation:input-state-buffer state)))))))))

@@ -72,6 +72,13 @@
              (uiop:string-prefix-p (concatenate 'string name "=") entry))
            environment))
 
+(defun %e2e-test-path (&optional (spec-bin (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR"))
+                                 (parent-path (sb-ext:posix-getenv "PATH")))
+  (format nil "~{~a~^:~}"
+          (remove-if (lambda (part) (or (null part) (string= part "")))
+                     (list spec-bin parent-path))))
+
+
 (defun %e2e-sensitive-text-p (text environment)
   (or (some (lambda (marker) (search marker text :test #'char-equal))
             '("token" "secret" "password" "credential" "api_key" "authorization"
@@ -121,6 +128,32 @@
             (if (zerop (sb-posix:access (subseq entry (1+ (length name))) 2)) :yes :no)
           (error () :unavailable)))))
 
+(defun %e2e-compiler-executable-p (path)
+  (handler-case
+      (let ((mode (sb-posix:stat-mode (sb-posix:stat (namestring path)))))
+        (and (= (logand mode #o170000) #o100000)
+             (zerop (sb-posix:access (namestring path) 1))))
+    (error () nil)))
+
+(defun %e2e-report-compilers (environment)
+  (let ((entry (%e2e-environment-entry "PATH" environment)))
+    (when entry
+      (let* ((path (subseq entry 5))
+             (sensitive (%e2e-sensitive-text-p path environment))
+             (directories (if (string= path "") (list "")
+                              (uiop:split-string path :separator '(#\:)))))
+        (dolist (directory directories)
+          (let ((display (if sensitive "[redacted]" directory)))
+            (handler-case
+                (let* ((base (uiop:ensure-directory-pathname (if (string= directory "") "." directory)))
+                       (cc (merge-pathnames "cc" base))
+                       (gcc (merge-pathnames "gcc" base)))
+                  (format *error-output* "PATH directory=~s cc=~a gcc=~a~%" display
+                          (if (%e2e-compiler-executable-p cc) "yes" "no")
+                          (if (%e2e-compiler-executable-p gcc) "yes" "no")))
+              (error () (format *error-output* "PATH directory=~s cc=unknown gcc=unknown~%" display)))))))))
+
+
 (defun %report-e2e-failure (condition diagnostic)
   (let ((stdout (getf diagnostic :stdout))
         (stderr (getf diagnostic :stderr))
@@ -149,6 +182,7 @@
       (let ((entry (%e2e-environment-entry name environment)))
         (format *error-output* "~a present=~s value=~s~%" name (not (null entry))
                 (%e2e-safe-environment-value name entry environment))))
+    (%e2e-report-compilers environment)
     (format *error-output* "existing-path writability before launch=~s~%"
             (getf diagnostic :writability))
     (format *error-output* "HOME writable before launch=~s~%ASDF source classes=~s~%child network proxy variables present=~s~%parent NIX_BUILD_TOP present=~s~%"
@@ -2030,7 +2064,7 @@ The regular read timeout remains short for command-response assertions.")
     (host-kit:with-temporary-directory (dir)
       (multiple-value-bind (stdout stderr code)
           (%run-nshell-main (list "--no-config" "--command" "complete -C \"ec\"")
-                            :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+                            :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
                                                (format nil "HOME=~a" (namestring dir))))
         (expect (search "echo" stdout) :to-be-truthy)
         (expect stderr :to-equal "")
@@ -2042,7 +2076,7 @@ The regular read timeout remains short for command-response assertions.")
           (%run-nshell-main
            (list "--no-config" "--command"
                  (format nil "cd ~a; mkdir target; touch target/swap; ln -s target/swap link_swap; complete -C 'cd link_swap'; rm target/swap; mkdir target/swap; complete -C 'cd link_swap'" (namestring dir)))
-           :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+           :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
                               (format nil "HOME=~a" (namestring dir))))
         (expect 1 :to-equal (count "link_swap/" (uiop:split-string stdout :separator (list #\Newline)) :test #'string=))
         (expect stderr :to-equal "")
@@ -2059,7 +2093,7 @@ The regular read timeout remains short for command-response assertions.")
           (%run-nshell-main
            (list "--no-config" "--command"
                  (format nil "cd ~a; ln -s ordinary.txt file-link.txt; ln -s folder directory-link; ln -s missing.txt broken-link; complete -C 'cat space'; complete -C 'cat 日'; complete -C 'cat o'; complete -C 'ls f'; complete -C 'cat file'; complete -C 'ls dir'; complete -C 'cat bro'; complete -C 'ls .'" (namestring dir)))
-           :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+           :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
                               (format nil "HOME=~a" (namestring dir))))
         (dolist (name '("space name.txt" "日本語.txt" "ordinary.txt" "folder/" "file-link.txt" "directory-link/" "broken-link" ".hidden.txt" ".hidden-dir/"))
           (expect (member name (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy))
@@ -2075,7 +2109,7 @@ The regular read timeout remains short for command-response assertions.")
           (%run-nshell-main
            (list "--no-config" "--command"
                  (format nil "cd ~a; ln -s plain.txt link.txt; complete -C \"cat plain\"; complete -C \"cat .\"; complete -C \"cat space\"; complete -C \"cat café\"; complete -C \"cat link\"" (namestring dir)))
-           :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+           :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
                               (format nil "HOME=~a" (namestring dir))))
         (dolist (name '("plain.txt" ".hidden.txt" "space name.txt" "café.txt" "link.txt"))
           (expect (member name (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy))
@@ -2093,7 +2127,7 @@ The regular read timeout remains short for command-response assertions.")
           (%run-nshell-main
            (list "--no-config" "--command"
                  (format nil "cd ~a; complete -C 'cat ./entry_'" (namestring dir)))
-           :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+           :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
                               (format nil "HOME=~a" (namestring dir))))
         (expect (member "./entry_19999.txt" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect stderr :to-equal "")
@@ -2102,7 +2136,7 @@ The regular read timeout remains short for command-response assertions.")
           (%run-nshell-main
            (list "--no-config" "--command"
                  (format nil "cd ~a; complete -C 'cat entry_19999'; echo J12_COMPLETION_READY" (namestring dir)))
-           :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+           :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
                               (format nil "HOME=~a" (namestring dir))))
         (expect (member "entry_19999.txt" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect (member "J12_COMPLETION_READY" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)

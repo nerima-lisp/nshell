@@ -668,7 +668,7 @@
         (with-temporary-output-file (script :prefix "nshell-o15")
           (with-open-file (out script :direction :output :if-exists :supersede)
             (format out "(eval-when (:EXECUTE) (pushnew (truename ~S) asdf:*central-registry* :TEST #'equal))~%(asdf:load-system \"scenario-helper\")~%(format t \"~~a~~%\" (scenario-helper:greeting))~%" (namestring directory)))
-          (let ((environment (append (list (format nil "XDG_CACHE_HOME=~Acache" directory) (format nil "NSHELL_ASDF_OUTPUT_DIR=~Acache/asdf" directory) "PATH=/usr/bin:/bin")
+          (let ((environment (append (list (format nil "XDG_CACHE_HOME=~Acache" directory) (format nil "NSHELL_ASDF_OUTPUT_DIR=~Acache/asdf" directory) (format nil "PATH=~a" (%e2e-test-path)))
                                      (remove-if (lambda (entry) (some (lambda (prefix) (uiop:string-prefix-p prefix entry)) '("XDG_CACHE_HOME=" "NSHELL_ASDF_OUTPUT_DIR=" "PATH="))) (%e2e-child-environment)))))
             (multiple-value-bind (stdout stderr code) (%run-nshell-main (list script) :environment environment)
               (declare (ignore stderr))

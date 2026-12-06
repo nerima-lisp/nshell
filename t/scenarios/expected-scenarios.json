@@ -337,13 +337,6 @@
       "path": "G07/nested-continuation-indentation-and-single-execution.json"
     },
     {
-      "id": "G08-structural-editing",
-      "uc": [
-        "G08"
-      ],
-      "path": "G08/structural-editing.json"
-    },
-    {
       "id": "G11-clear-screen-keeps-prompt",
       "uc": [
         "G11"

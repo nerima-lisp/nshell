@@ -688,8 +688,8 @@
     (host-kit:with-temporary-directory (directory)
       (with-temporary-output-file (path :prefix "nshell-c07")
         (with-open-file (out path :direction :output :if-exists :supersede)
-          (format out "printf 'C07_OVERWRITE\\n' > redirected.txt; printf 'C07_APPEND\\n' >> redirected.txt; cat < redirected.txt; printf 'C07_DUP\\n' 3>dup.txt 1>&3; printf 'C07_FORCE\\n' >| force.txt; printf 'C07_BOTH\\n' &> both.txt; printf 'C07_ERR\\n' 2>err.txt; printf 'C07_MERGED\\n' >&2 2>&1; /bin/sh -c 'printf \"C07_PIPE_ERR\\n\" >&2' |& cat~%" ))
-        (let ((environment (cons "PATH=/usr/bin:/bin"
+          (format out "printf 'C07_OVERWRITE\\n' > redirected.txt; printf 'C07_APPEND\\n' >> redirected.txt; cat < redirected.txt; printf 'C07_DUP\\n' 3>dup.txt 1>&3; printf 'C07_FORCE\\n' >| force.txt; printf 'C07_BOTH\\n' &> both.txt; printf 'C07_ERR\\n' 2>err.txt; printf 'C07_MERGED\\n' >&2 2>&1; sh -c 'printf \"C07_PIPE_ERR\\n\" >&2' |& cat~%" ))
+        (let ((environment (cons (format nil "PATH=~A" (or (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR") (sb-ext:posix-getenv "PATH")))
                                  (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
                                             (%e2e-child-environment)))))
           (multiple-value-bind (stdout stderr exit-code)

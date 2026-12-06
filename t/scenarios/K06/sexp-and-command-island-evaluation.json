@@ -23,7 +23,7 @@
   "invocation": {
     "kind": "script",
     "path": "scenario.nsh",
-    "text": "(progn (echo K06_COMMAND_ISLAND) (+ 20 22))"
+    "text": "(progn (echo K06_COMMAND_ISLAND) (echo ,(+ 20 22)))"
   },
   "expected": {
     "stdout": {

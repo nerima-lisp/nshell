@@ -48,7 +48,7 @@
         (write-string (format nil "(echo bad~%(echo should-not-run)~%") out))
       (multiple-value-bind (stdout stderr exit-code)
           (%run-nshell-main (list path))
-        (expect 1 :to-equal exit-code)
+        (expect 2 :to-equal exit-code)
         (expect (search "syntax error" stderr) :to-be-truthy)
         (expect (search "should-not-run" stdout) :to-be-falsy))))
 
@@ -328,8 +328,8 @@
     "The no-argument non-interactive entry point must not run later forms after a parse error."
     (multiple-value-bind (stdout stderr exit-code)
         (%run-nshell-main nil :input (format nil "(echo bad~%(echo should-not-run)~%"))
-      (expect 1 :to-equal exit-code)
-      (progn (expect (search "nshell error:" stderr) :to-be-truthy) (expect (search "should-not-run" stdout) :to-be-falsy))))
+      (expect 2 :to-equal exit-code)
+      (progn (expect (search "E_PARSE" stderr) :to-be-truthy) (expect (search "should-not-run" stdout) :to-be-falsy))))
 
   (it "e2e-main-here-string-feeds-external-stdin"
     "The batch command path should feed here-strings to external stdin."
@@ -337,18 +337,19 @@
                                 (format nil "hello~%")
                                 0))
 
-  (it "e2e-main-here-document-feeds-external-stdin"
-    "The batch command path should feed here-documents to external stdin."
-    (%assert-nshell-main-result (list "--command" (format nil "cat << EOF~%hello~%EOF"))
-                                (format nil "hello~%")
-                                0))
+  (it "e2e-main-rejects-here-document"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-nshell-main (list "--command" (format nil "cat << EOF~%hello~%EOF")))
+      (expect 2 :to-equal exit-code)
+      (expect "" :to-equal stdout)
+      (expect (search "E_UNSUPPORTED_SYNTAX" stderr) :to-be-truthy)))
 
-  (it "e2e-main-here-document-quoted-delimiter-keeps-body-literal"
-    "The public batch command path must not expand a quoted here-document body."
-    (%assert-nshell-main-result
-     (list "--command" (format nil "cat << \"EOF\"~%$HOME $(printf substituted)~%EOF"))
-     (format nil "$HOME $(printf substituted)~%")
-     0))
+  (it "e2e-main-rejects-quoted-here-document"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-nshell-main (list "--command" (format nil "cat << \"EOF\"~%$HOME $(printf substituted)~%EOF")))
+      (expect 2 :to-equal exit-code)
+      (expect "" :to-equal stdout)
+      (expect (search "E_UNSUPPORTED_SYNTAX" stderr) :to-be-truthy)))
 
   (it "e2e-main-type-command-executes-cleanly"
     "The entry point executes type through the --command path."

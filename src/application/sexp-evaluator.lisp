@@ -426,7 +426,7 @@ macro, as the symbol INTERN would create does not."
         (cond
           ((string= code "W_STATUS_AS_VALUE")
            (format *error-output* "~&~a: command status used as a value; use ~a~%" code rewrite))
-          ((member code '("W_KEYWORD_ARGUMENT" "W_LIST_SPLICE" "W_NO_MATCH" "W_DEFUN_WORD_ARGS") :test #'string=)
+          ((member code '("W_KEYWORD_ARGUMENT" "W_LIST_SPLICE" "W_NO_MATCH" "W_DEFUN_WORD_ARGS" "W_BARE_LINE_UNQUOTE") :test #'string=)
            (format *error-output* "~&~a: behavior will change~@[; use ~a~]~%" code rewrite))
           (t (format *error-output* "~&~a: name resolution will change; use ~a~%" code rewrite)))))))
 
@@ -833,21 +833,49 @@ name: an unknown name resolves to an uninterned symbol instead."
              (positional-reference-fields (source-form)
                (multiple-value-bind (source-name escaped-p package-qualifier)
                    (%reader-symbol-origin-info reader-result source-form)
-                 (if (and source-name
-                          (not escaped-p)
-                          (null package-qualifier)
-                          (or (string= source-name "argv")
-                              (and (>= (length source-name) 6)
-                                   (string= source-name "argv[" :end1 5 :end2 5))))
-                     (nshell.domain.expansion:argv-reference-fields
-                      (concatenate 'string "$" source-name))
-                     (values nil nil))))
+                 (cond
+                   ((and source-name (not escaped-p) (null package-qualifier)
+                         (or (string= source-name "argv")
+                             (and (>= (length source-name) 6)
+                                  (string= source-name "argv[" :end1 5 :end2 5))))
+                    (nshell.domain.expansion:argv-reference-fields (concatenate 'string "$" source-name)))
+                   ((and source-name (not escaped-p) (null package-qualifier)
+                         span (char= (char (nshell.domain.parsing:reader-result-source reader-result) (first span)) #\$)
+                         (position #\[ source-name) (char= (char source-name (1- (length source-name))) #\]))
+                    (let* ((name (subseq source-name 0 (position #\[ source-name)))
+                           (symbol (find-symbol (string-upcase name) (or (symbol-package source-form) (find-package "NSHELL.USER"))))
+                           (environment (shell-context-environment context))
+                           (text (concatenate 'string "$" source-name)))
+                      (multiple-value-bind (value found-p) (%lexical-value lexical-environment symbol)
+                        (when found-p
+                          (setf environment (nshell.domain.environment:env-set-values
+                                             environment name
+                                             (cond ((null value) nil)
+                                                   ((listp value) (mapcar (function argv-scalar-string) value))
+                                                   (t (list (argv-scalar-string value)))) nil))))
+                      (multiple-value-bind (fields next recognized-p)
+                          (nshell.domain.expansion::%variable-reference-at text 0 (length text) environment)
+                        (declare (ignore next))
+                        (values fields recognized-p))))
+                   (t (values nil nil)))))
              (field-arguments (fields)
                (mapcar (lambda (field)
                          (nshell.domain.parsing:make-evaluated-command-arg
                           field span nil nil))
                        fields)))
-      (%reject-opaque-dispatch-markers (or (source-form-at-span) form) reader-result)
+      (progn
+        (%reject-opaque-dispatch-markers (or (source-form-at-span) form) reader-result)
+        (let* ((source (nshell.domain.parsing:reader-result-source reader-result))
+               (root (nshell.domain.parsing:reader-result-form reader-result)))
+          (when (and source span (nshell.domain.parsing::ast-node-p root)
+                     (< (first span) (length source)) (char= (char source (first span)) #\,))
+            (let* ((node-span (and (nshell.domain.parsing:command-node-p root)
+                                   (null (nshell.domain.parsing:command-node-environment-assignments root))
+                                   (null (nshell.domain.parsing:command-node-redirects root))
+                                   (nshell.domain.parsing:ast-node-span root)))
+                   (rewrite (and node-span
+                                 (format nil "(~a)" (subseq source (first node-span) (second node-span))))))
+              (%warn-resolution-change context reader-result span "W_BARE_LINE_UNQUOTE" rewrite)))))
       (let* ((source-form (source-form-at-span))
              (origin (and (consp source-form) (%reader-symbol-origin reader-result (first source-form))))
              (name (and (symbolp form) (nth-value 0 (%reader-symbol-origin-info reader-result form)))))
@@ -944,7 +972,16 @@ name: an unknown name resolves to an uninterned symbol instead."
                                      "W_KEYWORD_ARGUMENT" nil))
           (when (and (nshell.domain.parsing:command-arg-expand-p argument)
                      (some (lambda (name)
-                             (cdr (nshell.domain.environment:env-get-values (expansion-environment) name)))
+                             (and (cdr (nshell.domain.environment:env-get-values (expansion-environment) name))
+                                  (let* ((text (nshell.domain.parsing:command-arg-value argument))
+                                         (needle (concatenate 'string "$" name)))
+                                    (or (not (search needle text))
+                                        (loop for start = (search needle text) then (search needle text :start2 (1+ start))
+                                              while start
+                                              thereis (let ((end (+ start (length needle))))
+                                                        (not (and (< end (length text))
+                                                                  (char= (char text end) #\[)
+                                                                  (position #\] text :start (1+ end))))))))))
                            (nshell.domain.expansion:variable-reference-names
                             (nshell.domain.parsing:command-arg-value argument))))
             (%warn-resolution-change context reader-result
@@ -952,12 +989,23 @@ name: an unknown name resolves to an uninterned symbol instead."
                                      "W_LIST_SPLICE" nil))
           (loop for value in
                 (if (nshell.domain.parsing:command-arg-expand-p argument)
-                    (%expand-source-arg-in-context
-                     context argument (expansion-environment)
-                     (lambda ()
-                       (%warn-resolution-change
-                        context reader-result (nshell.domain.parsing:command-arg-source-span argument)
-                        "W_NO_MATCH" (prin1-to-string (nshell.domain.parsing:command-arg-value argument)))))
+                    (let ((*bare-sexp-substitution*
+                             (lambda (text)
+                               (let* ((reader (first (nshell.domain.parsing:read-submission text :reader-context :sexp)))
+                                      (form (nshell.domain.parsing:reader-result-form reader)))
+                                 (if (eq (%form-classification context form reader) :command-island)
+                                     (let ((*bare-sexp-substitution* nil))
+                                       (%execute-command-substitution-fields context (subseq text 1 (1- (length text)))))
+                                     (let ((argument (nshell.domain.parsing:make-command-value-form :value form (list 0 (length text)))))
+                                       (remove nil (mapcar (lambda (item)
+                                                             (argv-scalar-string (nshell.domain.parsing:evaluated-command-arg-value item)))
+                                                           (%evaluate-command-value-form context argument reader lexical-environment)))))))))
+                      (%expand-source-arg-in-context
+                       context argument (expansion-environment)
+                       (lambda ()
+                         (%warn-resolution-change context reader-result
+                                                  (nshell.domain.parsing:command-arg-source-span argument)
+                                                  "W_NO_MATCH" (prin1-to-string (nshell.domain.parsing:command-arg-value argument))))))
                     (list
                      (nshell.domain.parsing:command-arg-value argument)))
               collect

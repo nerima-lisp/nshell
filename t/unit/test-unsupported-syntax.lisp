@@ -6,7 +6,18 @@
 ;;; removes count, contains, seq, math, prevd, nextd and pipeline-graph (P2-6).
 
 (defparameter +unsupported-syntax-cases+
-  '(("! false" "!" 1 "(not (false))")
+  '(("if true; echo yes; end" "if" 1 "(if (true) (echo yes))")
+        ("while true; echo yes; end" "while" 1 "(loop (unless (true) (return)) (echo yes))")
+        ("for x in a; echo x; end" "for" 1 "(dolist (x (list \"a\")) (echo x))")
+        ("switch x; case a; end" "switch" 1 "(cond ((equal \"x\" \"a\") nil))")
+        ("begin; echo x; end" "begin" 1 "(progn (echo x))")
+        ("cat <<EOF
+x
+EOF" "<<" 5 "(cat <<<")
+        ("cat <<-EOF
+x
+EOF" "<<-" 5 "(cat <<<")
+        ("! false" "!" 1 "(not (false))")
         ("not false" "not" 1 "(not (false))")
         ("true; and echo yes" "and" 7 "(and (true) (echo yes))")
         ("false; or echo yes" "or" 8 "(or (false) (echo yes))")
@@ -82,7 +93,7 @@ external-NAME and its arguments."
     (dolist (case '(("not false; and echo not-and" "(and (not (false)) (echo not-and))")
                     ("true; and not false" "(and (true) (not (false)))")
                     ("a; and b; or c" "(or (and (a) (b)) (c))")
-                    ("not grep x | wc -l" "(not (grep x | wc -l))")
+                    ("not grep x | wc -l" "(not (| (grep x) (wc -l)))")
                     ;; && and || bind tighter than ; (L5.1) and fold from the left.
                     ("a && b; and c" "(and (and (a) (b)) (c))")
                     ("a || b; or c" "(or (or (a) (b)) (c))")
@@ -128,7 +139,7 @@ external-NAME and its arguments."
                     ;; Each further not wraps the command it negates.
                     ("not not true" "(not (not (true)))")
                     ("true; and not not false" "(and (true) (not (not (false))))")
-                    ("not not grep x | wc -l" "(not (not (grep x | wc -l)))")
+                    ("not not grep x | wc -l" "(not (not (| (grep x) (wc -l))))")
                     ;; No command name follows the head: the generic form.
                     ("not" "(not (cmd))")
                     ("not <<< x" "(not (cmd))")
@@ -158,6 +169,44 @@ external-NAME and its arguments."
             :to-equal '("E_UNSUPPORTED_SYNTAX" "break" (15 20) "(return)"))
     (expect (%unsupported-finding "cat <(not ls)")
             :to-equal '("E_UNSUPPORTED_SYNTAX" "not" (6 9) "(not (ls))")))
+  (it "suggests here-string rewrites for literal here-documents"
+    (dolist (case (list (list (format nil "cat <<E~%x~%E") "(cat <<< \"x\")")
+                        (list (format nil "grep x <<E~%x~%E") "(grep x <<< \"x\")")
+                        (list (format nil "wc -l <<-E~%~cx~%E" #\Tab) "(wc -l <<< \"x\")")))
+      (let ((rewrite (fourth (%unsupported-finding (first case)))))
+        (expect (second case) :to-equal rewrite)
+        (expect (nshell.domain.parsing:read-submission rewrite :reader-context :sexp) :to-be-truthy))))
+  (it "suggests readable rewrites for if branches and pipelines"
+    (dolist (case (list (list "if true; echo a; else; echo b; end" "(if (true) (echo a) (echo b))")
+                        (list "if true; echo a; echo b; end" "(if (true) (progn (echo a) (echo b)))")
+                        (list "if true; if false; echo a; end; end" "(if (true) (if (false) (echo a)))")
+                        (list "if echo a | wc -l; echo b | wc -l; end" "(if (| (echo a) (wc -l)) (| (echo b) (wc -l)))")))
+      (let ((rewrite (fourth (%unsupported-finding (first case)))))
+        (expect (list (first case) (second case)) :to-equal (list (first case) rewrite))
+        (when rewrite (expect (nshell.domain.parsing:read-submission rewrite :reader-context :sexp) :to-be-truthy)))))
+  (it "rejects bare-line controls in S-expression substitutions"
+    (dolist (input (list "(echo $(if true; echo y; end))"
+                         "(defcmd blocked () (echo $(if true; echo y; end)))"))
+      (let ((finding (%unsupported-finding input)))
+        (expect "E_UNSUPPORTED_SYNTAX" :to-equal (first finding))
+        (expect "if" :to-equal (second finding))))
+    (expect :accepted :to-equal (%unsupported-read "(echo \"$(if true; echo y; end)\")")))
+  (it "rewrites stderr pipelines without changing their edge kinds"
+    (dolist (case (list (list "not echo x |& cat" "(not (|& (echo x) (cat)))")
+                        (list "if echo x |& cat; echo y |& cat; end" "(if (|& (echo x) (cat)) (|& (echo y) (cat)))")))
+      (let ((rewrite (fourth (%unsupported-finding (first case)))))
+        (expect (second case) :to-equal rewrite)
+        (expect (nshell.domain.parsing:read-submission rewrite :reader-context :sexp) :to-be-truthy)))
+    (let ((error (%unsupported-read "not echo x |& cat | wc")))
+      (expect (nshell.domain.parsing:unsupported-syntax-error-rewrite error) :to-be-falsy)
+      (expect (search "no automatic rewrite is available" (princ-to-string error)) :to-be-truthy)))
+  (it "rejects an unreadable substitution body"
+    (let ((condition (handler-case
+                         (progn (nshell.domain.parsing:read-submission "echo $(echo |)") nil)
+                       (nshell.domain.parsing:sexp-reader-error (error) error))))
+      (expect condition :to-be-truthy)
+      (when condition
+        (expect "E_PARSE" :to-equal (nshell.domain.error-codes:condition-error-code condition)))))
 
   (it "accepts the names where they are not a bare-line command head"
     (dolist (input '("(not (false))" "(and (true) (echo x))" "(or (false) (echo x))"
@@ -205,6 +254,27 @@ external-NAME and its arguments."
                             (json-at envelope "stdout" "text")
                             (probe-file marker))
                       :to-equal (list input 2 "E_UNSUPPORTED_SYNTAX" 1 "" nil))))))))
+  (it "rejects S-expression command substitutions at each entry point"
+    (let ((input "(echo $(if true; echo y; end))"))
+      (multiple-value-bind (output status) (%unsupported-repl-run input)
+        (expect 2 :to-equal status)
+        (expect (search "E_UNSUPPORTED_SYNTAX" output) :to-be-truthy))
+      (multiple-value-bind (envelope status) (json-command input)
+        (expect 2 :to-equal status)
+        (expect "E_UNSUPPORTED_SYNTAX" :to-equal (json-at envelope "error" "code"))
+        (expect "" :to-equal (json-at envelope "stdout" "text")))
+      (multiple-value-bind (status output error-output) (%crash-cause-run-script input)
+        (expect 2 :to-equal status)
+        (expect "" :to-equal output)
+        (expect (search "E_UNSUPPORTED_SYNTAX" error-output) :to-be-truthy))
+      (with-temporary-output-file (path :prefix "nshell-substitution-source")
+        (with-open-file (stream path :direction :output :if-exists :supersede)
+          (write-line input stream))
+        (multiple-value-bind (status output error-output)
+            (%crash-cause-run-script (format nil "(source ~s)" (namestring path)))
+          (expect 2 :to-equal status)
+          (expect "" :to-equal output)
+          (expect (search "E_UNSUPPORTED_SYNTAX" error-output) :to-be-truthy)))))
 
   (it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs"
     (host-kit:with-temporary-directory (directory)

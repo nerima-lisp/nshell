@@ -21,12 +21,14 @@
   },
   "expected": {
     "stdout": {
+      "equals": ""
+    },
+    "stderr": {
       "contains": [
-        "C08_HEREDOC",
-        "C08_HERESTRING"
+        "E_UNSUPPORTED_SYNTAX"
       ]
     },
-    "exit_code": 0
+    "exit_code": 2
   },
   "invocation": {
     "kind": "script",

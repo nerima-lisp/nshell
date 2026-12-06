@@ -405,7 +405,7 @@ end
  :v08 (:expect (:exit 2 :error "E_UNSUPPORTED_SYNTAX" :position (1 1)
                 :contains ("(if (test 1 = 1)") :absent ("FISH-IF"))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:33" "language/L7-diff-and-migration.md:51" "language/L5-bare-line.md:34"
                "language/L5-bare-line.md:38" "language/L6-execution-and-errors.md:50" "language/L5-bare-line.md:54" "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27"
                "language/L6-execution-and-errors.md:29" "language/L6-execution-and-errors.md:64" "execution-plan.md:63"
@@ -418,7 +418,7 @@ end
  :input-basis ("language/L7-diff-and-migration.md:34")
  :v08 (:expect (:exit 0 :stdout ("3") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:34" "language/L5-bare-line.md:24" "language/L3-command-forms.md:19"
                "language/L3-command-forms.md:28" "inventory/I4-builtins.md:51" "language/L6-execution-and-errors.md:9"
                "execution-plan.md:336" "tasks/P2-language-and-cuts.md:47")))
@@ -447,7 +447,7 @@ end
  :input-basis ("language/L7-diff-and-migration.md:36")
  :v08 (:expect (:exit 0 :stdout ("b" "b") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:36" "language/L3-command-forms.md:15" "language/L5-bare-line.md:19"
                "language/L4-values-and-positions.md:31" "inventory/I4-builtins.md:51"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:336" "tasks/P2-language-and-cuts.md:48")))
@@ -934,7 +934,7 @@ end
  :v08 (:expect (:exit 2 :error "E_UNSUPPORTED_SYNTAX" :position (1 1)
                 :contains ("(dolist (i") :absent ("I="))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L5-bare-line.md:34"
                "language/L5-bare-line.md:39"
                "language/L5-bare-line.md:54"
@@ -958,7 +958,7 @@ EOF
  :v08 (:expect (:exit 2 :error "E_UNSUPPORTED_SYNTAX" :position (1 5)
                 :contains ("(cat <<<") :absent ("LINE1"))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L3-command-forms.md:61"
                "language/L5-bare-line.md:34"
                "language/L5-bare-line.md:44"

@@ -19,7 +19,7 @@
 
 (defun %unsupported-syntax-message (row rewrite)
   (format nil "E_UNSUPPORTED_SYNTAX: bare-line `~a` is not supported; ~:[~a~;use ~:*~a~]"
-          (getf row :head) rewrite (getf row :advice)))
+          (getf row :head) rewrite (or (getf row :advice) "no automatic rewrite is available")))
 
 (defun signal-unsupported-syntax (head span &key source-path source-map rewrite)
   "Signal UNSUPPORTED-SYNTAX-ERROR for HEAD, a :HEAD of
@@ -28,7 +28,7 @@ SOURCE-MAP maps to the file SOURCE-PATH names. REWRITE replaces the row's
 generic S-expression."
   (let* ((row (or (%unsupported-syntax-row head)
                   (error "~s is not rejected bare-line syntax" head)))
-         (rewrite (or rewrite (getf row :rewrite))))
+         (rewrite (if (eq rewrite :unavailable) nil (or rewrite (getf row :rewrite)))))
     (error 'unsupported-syntax-error
            :source-span span
            :source-path source-path
@@ -98,28 +98,34 @@ it, read as one space."
        (command-arg-source-span form)))
 
 (defun %after-head-rewrite (source node)
-  "The S-expression for what NODE, a command or pipeline node, runs after the
-head word of its first command: each further leading not wraps it in (not …).
-NIL when no command name follows, as in `not <<< x'."
-  (let* ((first-command (first (%stage-nodes node)))
+  "Return an S-expression for the command following the first head."
+  (let* ((stages (%stage-nodes node))
+         (first-command (first stages))
          (arguments (command-node-argument-forms first-command))
          (start (text-span-end (command-node-name-span first-command)))
-         (end (second (ast-node-span node)))
+         (end (second (ast-node-span first-command)))
          (nots 0))
     (loop while (and arguments (%not-word-p (first arguments)))
           do (setf start (second (command-arg-source-span (pop arguments))))
              (incf nots))
     (let ((next (first arguments)))
-      (when (and (command-arg-p next)
-                 (command-arg-source-span next)
-                 (null (%trimmed-source-text
-                        source start (first (command-arg-source-span next)))))
+      (when (and (command-arg-p next) (command-arg-source-span next)
+                 (null (%trimmed-source-text source start (first (command-arg-source-span next)))))
         (let ((text (%trimmed-source-text source start end)))
           (when text
-            (let ((expression (format nil "(~a)" text)))
-              (loop repeat nots
-                    do (setf expression (format nil "(not ~a)" expression)))
-              expression)))))))
+            (let* ((first (format nil "(~a)" text))
+                   (tail (mapcar (lambda (stage) (%operand-rewrite source stage)) (rest stages)))
+                   (expression (and (and (every (function identity) tail)
+                                         (or (not (pipeline-node-p node))
+                                             (let ((edges (pipeline-node-edges node)))
+                                               (or (every (lambda (edge) (eq (pipeline-edge-kind edge) :pipe)) edges)
+                                                   (every (lambda (edge) (eq (pipeline-edge-kind edge) :pipe-stderr-to-stdout)) edges)))))
+                                    (if tail
+                                        (format nil "(~a ~a ~{~a~^ ~})" (if (eq (pipeline-edge-kind (first (pipeline-node-edges node))) :pipe) "|" "|&") first tail)
+                                        first))))
+              (when expression
+                (loop repeat nots do (setf expression (format nil "(not ~a)" expression)))
+                expression))))))))
 
 (defun %operand-rewrite (source node)
   "NODE, a command or pipeline node, as an S-expression operand, or NIL when
@@ -127,8 +133,15 @@ it holds a rejected head other than a leading not."
   (let ((rejected (remove-if-not #'%rejected-head-row (%stage-nodes node))))
     (cond
       ((null rejected)
-       (let ((text (%node-source-text source node)))
-         (and text (format nil "(~a)" text))))
+       (if (pipeline-node-p node)
+           (let ((stages (mapcar (lambda (stage) (%operand-rewrite source stage)) (%stage-nodes node))))
+             (let ((edges (pipeline-node-edges node)))
+               (and (every (function identity) stages)
+                    (or (every (lambda (edge) (eq (pipeline-edge-kind edge) :pipe)) edges)
+                        (every (lambda (edge) (eq (pipeline-edge-kind edge) :pipe-stderr-to-stdout)) edges))
+                    (format nil "(~a ~{~a~^ ~})" (if (eq (pipeline-edge-kind (first edges)) :pipe) "|" "|&") stages))))
+           (let ((text (%node-source-text source node)))
+             (and text (format nil "(~a)" text)))))
       ((and (equal rejected (list (first (%stage-nodes node))))
             (%rejected-head-p (first rejected) "not"))
        (let ((operand (%after-head-rewrite source node)))
@@ -248,6 +261,30 @@ function."
                 (if (and body (every #'identity body))
                     (format nil "~{~a~^ ~}" body)
                     "…"))))))
+(defun %control-block-boundaries (commands start)
+  (loop with depth = 0 with alternate = nil
+        for index from (1+ start) below (length commands)
+        for node = (first (%stage-nodes (nth index commands)))
+        for head = (and (command-node-p node) (null (command-node-command-quote-style node)) (command-node-command node))
+        do (cond ((member head (list "if" "for" "while" "switch" "function" "begin") :test (function equal)) (incf depth))
+                 ((equal head "end")
+                  (if (zerop depth) (return (values index alternate)) (decf depth)))
+                 ((and (zerop depth) (equal head "else")) (setf alternate index)))))
+(defun %control-body-rewrite (source commands separators start end)
+  (loop with result = nil with index = start
+        while (< index end)
+        for node = (nth index commands)
+        for row = (%rejected-head-row (first (%stage-nodes node)))
+        do (let ((rewrite (if row (%statement-rewrite source commands separators index row)
+                              (%operand-rewrite source node))))
+             (unless rewrite (return-from %control-body-rewrite nil))
+             (push rewrite result)
+             (if (and row (member (getf row :head) (list "if" "for" "while" "switch" "function" "begin") :test (function string=)))
+                 (let ((block-end (%control-block-boundaries commands index)))
+                   (unless (and block-end (< block-end end)) (return-from %control-body-rewrite nil))
+                   (setf index (1+ block-end)))
+                 (incf index)))
+        finally (return (nreverse result))))
 
 (defun %statement-rewrite (source commands separators index row)
   (let ((head (getf row :head)))
@@ -256,6 +293,69 @@ function."
       ((string= head "!")
        (let ((operand (%after-head-rewrite source (nth index commands))))
          (and operand (format nil "(not ~a)" operand))))
+      ((string= head "if")
+       (multiple-value-bind (end alternate) (%control-block-boundaries commands index)
+         (when end
+           (let* ((condition (%after-head-rewrite source (nth index commands)))
+                  (then-body (%control-body-rewrite source commands separators (1+ index) (or alternate end)))
+                  (else-body (and alternate (%control-body-rewrite source commands separators (1+ alternate) end))))
+             (when (and condition then-body (or (null alternate) (and else-body (null (command-node-args (nth alternate commands)))))
+                        (every (lambda (separator) (eq separator :semi)) (subseq separators index end)))
+               (flet ((body-form (body) (if (rest body) (format nil "(progn ~{~a~^ ~})" body) (first body))))
+                 (if alternate
+                     (format nil "(if ~a ~a ~a)" condition (body-form then-body) (body-form else-body))
+                     (format nil "(if ~a ~a)" condition (body-form then-body)))))))))
+      ((member head (list "begin" "while") :test (function string=))
+       (let* ((end (%control-block-boundaries commands index))
+              (body (and end (%control-body-rewrite source commands separators (1+ index) end)))
+              (condition (and (string= head "while") (%after-head-rewrite source (nth index commands)))))
+         (when (and end body (every (lambda (separator) (eq separator :semi)) (subseq separators index end)))
+           (if (string= head "begin")
+               (format nil "(progn ~{~a~^ ~})" body)
+               (and condition (format nil "(loop (unless ~a (return)) ~{~a~^ ~})" condition body))))))
+      ((string= head "for")
+       (let* ((node (nth index commands))
+              (args (and (command-node-p node) (command-node-args node)))
+              (words (mapcar (function command-arg-value) args))
+              (end (%control-block-boundaries commands index))
+              (body (and end (%control-body-rewrite source commands separators (1+ index) end)))
+              (name (first words))
+              (values (cddr words)))
+         (when (and name (plusp (length name)) (every (lambda (ch) (or (alphanumericp ch) (char= ch #\_))) name)
+                    (and (equal (second words) "in")
+                         (or (= (length values) 1)
+                             (notany (lambda (word) (some (lambda (ch) (find ch "*?[")) word)) values))) values body
+                    (every (lambda (arg) (and (null (command-arg-quote-style arg))
+                                              (notany (lambda (ch) (find (char-code ch) (list 36 40 92 96 123))) (command-arg-value arg)))) (cddr args))
+                    (every (lambda (separator) (eq separator :semi)) (subseq separators index end)))
+           (let ((collection (if (and (= 1 (length values)) (some (lambda (ch) (find ch "*?[")) (first values)))
+                                 (format nil "(glob ~s)" (first values))
+                                 (format nil "(list ~{~s~^ ~})" values))))
+             (format nil "(dolist (~a ~a) ~{~a~^ ~})" name collection body)))))
+      ((string= head "switch")
+       (let* ((node (nth index commands))
+              (args (and (command-node-p node) (command-node-args node)))
+              (end (%control-block-boundaries commands index))
+              (case-node (and end (nth (1+ index) commands)))
+              (patterns (and (command-node-p case-node) (string= (command-node-command case-node) "case")
+                             (command-node-args case-node)))
+              (body (and end (< (+ index 2) end) (%control-body-rewrite source commands separators (+ index 2) end)))
+              (word (and (= (length args) 1) (command-arg-value (first args)))))
+         (when (and word patterns end (null (command-arg-quote-style (first args)))
+                    (if (and (> (length word) 1) (char= (char word 0) #\$))
+                        (every (lambda (ch) (or (alphanumericp ch) (char= ch #\_))) (subseq word 1))
+                        (notany (lambda (ch) (find (char-code ch) (list 36 40 42 63 91 92 96))) word))
+                    (and (or (= (+ index 2) end) body)
+                         (notany (lambda (item) (and (command-node-p item) (string= (command-node-command item) "case")))
+                                 (subseq commands (+ index 2) end)))
+                    (every (lambda (arg) (and (null (command-arg-quote-style arg))
+                                              (notany (lambda (ch) (find (char-code ch) (list 36 40 42 63 91 92 96))) (command-arg-value arg)))) patterns)
+                    (every (lambda (separator) (eq separator :semi)) (subseq separators index end)))
+           (let* ((value (if (and (> (length word) 1) (char= (char word 0) #\$)) word (format nil "~s" word)))
+                  (tests (mapcar (lambda (arg) (format nil "(equal ~a ~s)" value (command-arg-value arg))) patterns))
+                  (condition (if (rest tests) (format nil "(or ~{~a~^ ~})" tests) (first tests))))
+             (format nil "(cond (~a ~a))" condition
+                     (cond ((null body) "nil") ((rest body) (format nil "(progn ~{~a~^ ~})" body)) (t (first body))))))))
       ((member head (list "and" "or" "not") :test (function string=))
        (%connective-rewrite source commands separators index)))))
 
@@ -309,26 +409,62 @@ outside single quotes. $(( )) is arithmetic, not a command."
           when span collect span)))
 
 (defun %find-in-substitution (source body-span offset)
-  "The finding in the $( ) body at BODY-SPAN of SOURCE. A body the bare-line
-reader cannot read is left to run time."
+  "Find rejected syntax in the substitution body, propagating reader errors."
   (destructuring-bind (start end) body-span
     (let* ((body (subseq source start end))
-           (form (handler-case
-                     (let ((*sexp-reader-state* (%make-sexp-reader-state :source body)))
-                       (%sexp-reader-read-bare-line body))
-                   (error () nil))))
+           (form (let ((*sexp-reader-state* (%make-sexp-reader-state :source body)))
+                   (%sexp-reader-read-bare-line body))))
       (and form (%find-unsupported-syntax form body (+ offset start))))))
-
+(defun reject-unsupported-sexp-substitutions (source &key source-path source-map)
+  (let ((scan (scan-input source :reader-context :sexp :head-classifier (lambda (&rest args) (declare (ignore args)) :command-island))))
+    (dolist (token (scan-result-tokens scan))
+      (when (eq (scan-token-kind token) :dollar-unquote)
+        (let* ((start (first (scan-token-span token)))
+               (end (and (< (1+ start) (length source))
+                         (= 40 (char-code (char source (1+ start))))
+                         (and (or (>= (+ start 2) (length source)) (/= 40 (char-code (char source (+ start 2))))) (%balanced-substitution-end source (1+ start))))))
+          (when end
+            (let ((finding (%find-in-substitution source (list (+ start 2) end) 0)))
+              (when finding
+                (signal-unsupported-syntax (getf finding :head) (getf finding :span)
+                                           :source-path source-path :source-map source-map
+                                           :rewrite (getf finding :rewrite))))))))))
 (defun %find-in-command (source node offset)
   (or (loop for span in (%command-word-spans node)
             thereis (loop for body in (%command-substitution-bodies
                                        source (first span) (second span))
                           thereis (%find-in-substitution source body offset)))
       (loop for redirect in (command-node-redirects node)
+            for kind = (ast-redirect-entry-kind redirect)
+            for span = (ast-redirect-entry-source-span redirect)
             for target = (ast-redirect-entry-target redirect)
-            thereis (and (redirect-procsub-target-p target)
-                         (%find-unsupported-syntax
-                          (redirect-procsub-target-form target) source offset)))))
+            thereis (cond
+                      ((member kind (list :here-document :here-document-strip-tabs))
+                       (let* ((head (if (eq kind :here-document) "<<" "<<-"))
+                              (start (+ offset (or (search "<<" source :start2 (first span) :end2 (second span))
+                                                   (first span))))
+                              (body (let ((raw (redirect-heredoc-target-body target)))
+                                      (if (eq kind :here-document-strip-tabs)
+                                          (with-output-to-string (out)
+                                            (loop with leading = t for character across raw
+                                                  do (cond ((and leading (char= character #\Tab)))
+                                                           (t (write-char character out)
+                                                              (setf leading (char= character #\Newline))))))
+                                          raw)))
+                              (rewrite (let* ((name-span (command-node-name-span node))
+                                              (command (and name-span (%trimmed-source-text source (text-span-start name-span) (first span)))))
+                                         (and command (member (command-node-command node) (list "cat" "grep" "wc") :test (function string=))
+                                              (notany (lambda (ch) (find (char-code ch) (list 34 36 39 40 42 63 91 92 96 123))) command)
+                                              (null (command-node-environment-assignments node))
+                                              (= 1 (length (command-node-redirects node)))
+                                              (plusp (length body))
+                                              (char= (char body (1- (length body))) #\Newline)
+                                              (notany (lambda (ch) (find ch (list #\$ #\\ #\`))) body)
+                                              (format nil "(~a <<< ~s)" command (subseq body 0 (1- (length body))))))))
+                         (list :head head :span (list start (+ start (length head))) :rewrite rewrite)))
+                      ((redirect-procsub-target-p target)
+                       (%find-unsupported-syntax
+                        (redirect-procsub-target-form target) source offset))))))
 
 (defun %find-in-statement (source commands separators index offset)
   (let ((statement (nth index commands)))
@@ -336,9 +472,15 @@ reader cannot read is left to run time."
           for row = (%rejected-head-row stage)
           thereis (if row
                       (%finding stage row
-                                (and (eq stage (first (%stage-nodes statement)))
-                                     (%statement-rewrite source commands separators
-                                                         index row))
+                                (let ((rewrite (and (eq stage (first (%stage-nodes statement)))
+                                              (%statement-rewrite source commands separators index row))))
+                                  (or rewrite
+                                      (and (some (lambda (node)
+                                                   (and (pipeline-node-p node)
+                                                        (some (lambda (edge) (eq (pipeline-edge-kind edge) :pipe-stderr-to-stdout))
+                                                              (pipeline-node-edges node))))
+                                                 commands)
+                                           :unavailable)))
                                 offset)
                       (and (command-node-p stage)
                            (%find-in-command source stage offset))))))

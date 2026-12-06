@@ -980,7 +980,7 @@ unchanged when it cannot be mapped."
                   :bare-line))))
     (handler-case
         (if (eq context :sexp)
-            (%sexp-reader-read-sexps)
+            (progn (reject-unsupported-sexp-substitutions source :source-path source-path :source-map source-map) (%sexp-reader-read-sexps))
             (multiple-value-bind (form span)
                 (%sexp-reader-read-bare-line source)
               (when form
@@ -1754,7 +1754,10 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
                 (= (char-code (char source (1+ form-start))) 40))))
     (when (and first-character
                (not command-substitution-p)
-               (member (char-code first-character) '(36 44))
+               (not (and (char= first-character #\$)
+                         (let ((open (position #\[ source :start (1+ form-start) :end form-end)))
+                           (and open (position #\] source :start (1+ open) :end form-end)))))
+               (member (char-code first-character) (list 36 44))
                (not (and escaped-zero-p (not double-quoted-prefix-p))))
       (let ((saved-position (%sexp-reader-current-position)))
         (unwind-protect

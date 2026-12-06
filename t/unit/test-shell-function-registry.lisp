@@ -253,4 +253,20 @@
              (nshell.application:context-shell-function-registry context) "p2-autoload-cmd")
           (expect t :to-be found-p)
           (expect 1 :to-equal
-                  (nshell.application::call-shell-function-status binding context nil :stream)))))))
+                  (nshell.application::call-shell-function-status binding context nil :stream))))))
+  (it "rejects unsupported substitution in an autoloaded function file"
+    (host-kit:with-temporary-directory (config-home)
+      (let* ((file (merge-pathnames #P"nshell/functions/p2-reject.nsh" (uiop:ensure-directory-pathname config-home)))
+             (environment (nshell.domain.environment:env-set (nshell.domain.environment:make-default-environment)
+                                                              "XDG_CONFIG_HOME" (namestring config-home) t))
+             (context (nshell.application:make-shell-context :environment environment)))
+        (ensure-directories-exist file)
+        (with-open-file (stream file :direction :output :if-exists :supersede)
+          (write-line "(defcmd p2-reject () (echo $(if true; echo y; end)))" stream))
+        (let ((condition (handler-case
+                             (progn (nshell.application:lookup-shell-function
+                                     (nshell.application:context-shell-function-registry context) "p2-reject") nil)
+                           (nshell.domain.parsing:unsupported-syntax-error (error) error))))
+          (expect condition :to-be-truthy)
+          (when condition
+            (expect "E_UNSUPPORTED_SYNTAX" :to-equal (nshell.domain.error-codes:condition-error-code condition))))))))

@@ -438,6 +438,8 @@
                        (expect nil :to-be (probe-file second-file))
                        (capture-standard-output (nshell.presentation::%process-agent-panel-event (input-key-event :enter)))
                        (expect (probe-file first-file) :to-be-truthy)
+                       (expect nil :to-be (probe-file second-file))
+                       (expect nil :to-be nshell.presentation::*assistant-command-approval*)
                        (nshell.presentation::%handle-agent-model-event
                         (nshell.feature.assistant::make-assistant-model-event 2 :result '(("command" . "(^touch S04_SECOND)"))))
                        (expect (some (lambda (line) (search "step 2/2" line)) panel) :to-be-truthy)

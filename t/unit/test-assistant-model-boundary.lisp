@@ -1308,38 +1308,55 @@
           (delete-file script)))))
   (it "s07-canceled-version-probe-never-finishes"
     (:tags '(:slow))
-    (host-kit:with-temporary-directory (directory)
-      (let* ((script (merge-pathnames "sidecar.sh" directory))
-             (started (merge-pathnames "started" directory))
-             (finished (merge-pathnames "finished" directory))
-             (context nil))
-        (with-open-file (out script :direction :output :if-exists :supersede :if-does-not-exist :create)
-          (format out "#!/bin/sh~%printf started > '~A'~%sleep 3~%printf FAKE_CANCELED_STARTUP_FINISHED > '~A'~%printf FAKE_CANCELED_STARTUP_FINISHED~%" started finished))
-        (sb-posix:chmod (namestring script) #o700)
-        (unwind-protect
-             (let* ((boundary (nshell.feature.assistant:make-assistant-sidecar-boundary :command (namestring script)))
-                    (nshell.feature.assistant:*assistant-boundaries*
-                      (setf context (nshell.feature.assistant:make-assistant-boundary-context boundary)))
-                    (result (nshell.feature.assistant:assistant-model-start)))
-               (expect :ok :to-be (nshell.feature.assistant:assistant-boundary-status result))
-               (expect :ok :to-be (nshell.feature.assistant:assistant-boundary-status
-                                    (nshell.feature.assistant:assistant-model-request
-                                     1 (nshell.feature.assistant:make-assistant-user-payload "first delayed startup"))))
-               (let ((deadline (+ (get-internal-real-time) (* 10 internal-time-units-per-second))))
-                 (loop until (or (probe-file started) (> (get-internal-real-time) deadline)) do (sleep 0.01)))
-               (expect (probe-file started) :to-be-truthy)
-               (let ((output (capture-standard-output
-                               (nshell.feature.assistant:assistant-model-stop)
-                               (sleep 4))))
-                 (expect nil :to-be (search "FAKE_CANCELED_STARTUP_FINISHED" output)))
-               (expect nil :to-be (probe-file finished))
-               (loop for polled = (nshell.feature.assistant:assistant-model-poll 1)
-                     while (eq :event (nshell.feature.assistant:assistant-boundary-status polled))
-                     do (expect nil :to-be
-                                (search "FAKE_CANCELED_STARTUP_FINISHED"
-                                        (prin1-to-string (nshell.feature.assistant:assistant-model-event-payload
-                                                          (nshell.feature.assistant:assistant-boundary-value polled)))))))
-          (%assistant-test-with-sidecar-cleanup context)))))
+    (skip-in-sandbox "runs /bin/sh sidecar fixture"
+      (host-kit:with-temporary-directory (directory)
+        (let* ((script (merge-pathnames "sidecar.sh" directory))
+               (started (merge-pathnames "started" directory))
+               (finished (merge-pathnames "finished" directory))
+               (context nil))
+          (with-open-file (out script :direction :output :if-exists :supersede :if-does-not-exist :create)
+            (format out "#!/bin/sh~%printf started > '~A'~%sleep 3~%printf FAKE_CANCELED_STARTUP_FINISHED > '~A'~%printf FAKE_CANCELED_STARTUP_FINISHED~%" started finished))
+          (sb-posix:chmod (namestring script) #o700)
+          (unwind-protect
+               (let* ((boundary (nshell.feature.assistant:make-assistant-sidecar-boundary :command (namestring script)))
+                      (nshell.feature.assistant:*assistant-boundaries*
+                        (setf context (nshell.feature.assistant:make-assistant-boundary-context boundary)))
+                      (result (nshell.feature.assistant:assistant-model-start)))
+                 (expect :ok :to-be (nshell.feature.assistant:assistant-boundary-status result))
+                 (expect :ok :to-be (nshell.feature.assistant:assistant-boundary-status
+                                      (nshell.feature.assistant:assistant-model-request
+                                       1 (nshell.feature.assistant:make-assistant-user-payload "first delayed startup"))))
+                 (let ((deadline (+ (get-internal-real-time) (* 10 internal-time-units-per-second))))
+                   (loop until (or (probe-file started) (> (get-internal-real-time) deadline)) do (sleep 0.01)))
+                 (expect (probe-file started) :to-be-truthy)
+                 (let ((output (capture-standard-output
+                                 (nshell.feature.assistant:assistant-model-stop)
+                                 (sleep 4))))
+                   (expect nil :to-be (search "FAKE_CANCELED_STARTUP_FINISHED" output)))
+                 (expect nil :to-be (probe-file finished))
+                 (delete-file started)
+                 (expect :ok :to-be
+                         (nshell.feature.assistant:assistant-boundary-status
+                          (nshell.feature.assistant:assistant-model-start)))
+                 (expect :ok :to-be
+                         (nshell.feature.assistant:assistant-boundary-status
+                          (nshell.feature.assistant:assistant-model-request
+                           2 (nshell.feature.assistant:make-assistant-user-payload "control"))))
+                 (let ((deadline (+ (get-internal-real-time)
+                                    (* 4 internal-time-units-per-second))))
+                   (loop until (or (probe-file finished)
+                                   (> (get-internal-real-time) deadline))
+                         do (sleep 0.01)))
+                 (expect (probe-file started) :to-be-truthy)
+                 (expect (probe-file finished) :to-be-truthy)
+                 (nshell.feature.assistant:assistant-model-stop)
+                 (loop for polled = (nshell.feature.assistant:assistant-model-poll 1)
+                       while (eq :event (nshell.feature.assistant:assistant-boundary-status polled))
+                       do (expect nil :to-be
+                                  (search "FAKE_CANCELED_STARTUP_FINISHED"
+                                          (prin1-to-string (nshell.feature.assistant:assistant-model-event-payload
+                                                            (nshell.feature.assistant:assistant-boundary-value polled)))))))
+            (%assistant-test-with-sidecar-cleanup context))))))
 
   ;; Retained: a real failing version probe; the :unavailable reason must contain stdout, stderr and exit code 17. The process interaction requires this real fixture.
   (it "reports-version-probe-output-when-the-sidecar-exits-with-an-error"

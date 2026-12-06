@@ -164,7 +164,7 @@ executable scenarios and manual checks.
 | L03 | direct | 1 | 0 | `t/scenarios/L03/status-duration-jobs-prompt-segments.json` |
 | L04 | approximation | 1 | 0 | `t/scenarios/L04/approx-transient-prompt-keeps-current-prompt.json` |
 | L05 | approximation | 1 | 0 | `t/scenarios/L05/approx-custom-prompt-format.json` |
-| L06 | approximation | 1 | 0 | `t/scenarios/L06/approx-narrow-terminal-redraw.json` |
+| L06 | none | 0 | 0 | — |
 | L07 | direct | 1 | 0 | `t/scenarios/L07/theme-can-be-selected.json` |
 | M01 | direct | 1 | 0 | `t/scenarios/M01/cd-dash.json` |
 | M02 | direct | 1 | 0 | `t/scenarios/M02/logical-pwd-and-pwd-variable.json` |
@@ -230,4 +230,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | none | 0 | 0 | — |
-| Total | expected corpus | 247 | 48 | — |
+| Total | expected corpus | 246 | 48 | — |

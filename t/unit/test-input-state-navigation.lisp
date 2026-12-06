@@ -323,3 +323,22 @@
                                  (is-input-state killed :buffer "sh checker.sh wrong " :cursor-pos 20)
                                  (let ((final (apply-key-events-to-input-state killed (read-key-events-from-string " proof"))))
                                    (is-input-state final :buffer "sh checker.sh wrong  proof" :cursor-pos 26)))))
+(describe "scenario-narrow-redraw-tests"
+  (it "L06 moves across and redraws a long input at width 20"
+    (let* ((input "echo \"$SCENARIO_VALUE\"")
+           (state (input-state :buffer input :cursor-pos (length input))))
+      (multiple-value-bind (home home-output) (reduce-once state :home)
+        (expect :redraw :to-be home-output)
+        (is-input-state home :buffer input :cursor-pos 0)
+        (multiple-value-bind (end end-output) (reduce-once home :end)
+          (expect :redraw :to-be end-output)
+          (is-input-state end :buffer input :cursor-pos (length input))
+          (multiple-value-bind (submitted output) (reduce-once end :enter)
+            (declare (ignore submitted))
+            (expect :execute :to-be output))))
+      (with-repl-test-state
+        (with-stable-repl-prompt (:width 44 :text "SCENARIO_L06-approx-narrow-terminal-redraw> ")
+          (with-repl-render-state (:buffer input :cursor-pos (length input))
+            (with-fixed-terminal-size (24 20)
+              (capture-standard-output (nshell.presentation::render-prompt-cont))
+              (expect (> nshell.presentation::*prompt-rendered-lines* 1) :to-be-truthy))))))))

@@ -101,3 +101,35 @@
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty)
             (uiop:chdir saved)))))))
+(describe "e2e-narrow-redraw-scenario-tests"
+  (it "executes L06 input after Home and End in a narrow PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty
+                     (%e2e-pty-spawn
+                      program (%nshell-main-pty-arguments)
+                      :environment
+                      (append '("SCENARIO_VALUE=L06_LONG_LINE_REDRAW"
+                                "NSHELL_PROMPT=SCENARIO_L06-approx-narrow-terminal-redraw> ")
+                              (%e2e-child-environment))
+                      :rows 24 :cols 20))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (nshell.infrastructure.acl:pty-write fd "echo \"$SCENARIO_VALUE\"")
+                 (%e2e-pty-read-until fd "SCENARIO_VALUE" :process-id pid)
+                 (nshell.infrastructure.acl:pty-write fd (esc-sequence "[H"))
+                 (nshell.infrastructure.acl:pty-write fd (esc-sequence "[F"))
+                 (nshell.infrastructure.acl:pty-write fd (string (code-char 10)))
+                 (let* ((line (format nil "L06_LONG_LINE_REDRAW~C~C" (code-char 13) (code-char 10)))
+                        (output (%e2e-pty-read-until fd line :process-id pid)))
+                   (expect (search line output) :to-be-truthy))
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))

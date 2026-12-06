@@ -428,13 +428,6 @@
       "path": "L05/approx-custom-prompt-format.json"
     },
     {
-      "id": "L06-approx-narrow-terminal-redraw",
-      "uc": [
-        "L06"
-      ],
-      "path": "L06/approx-narrow-terminal-redraw.json"
-    },
-    {
       "id": "M06-shell-continues-after-current-directory-is-removed",
       "uc": [
         "M06"

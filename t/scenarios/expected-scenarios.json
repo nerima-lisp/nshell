@@ -358,27 +358,6 @@
       "path": "J13/completion-pager.json"
     },
     {
-      "id": "J14-fuzzy-match-insertion-pty",
-      "uc": [
-        "J14"
-      ],
-      "path": "J14/fuzzy-match-insertion-pty.json"
-    },
-    {
-      "id": "J15-sexp-context",
-      "uc": [
-        "J15"
-      ],
-      "path": "J15/sexp-context.json"
-    },
-    {
-      "id": "J16-approx-user-defined-completion",
-      "uc": [
-        "J16"
-      ],
-      "path": "J16/approx-user-defined-completion.json"
-    },
-    {
       "id": "J17-approx-unknown-command-learning-responsiveness",
       "uc": [
         "J17"

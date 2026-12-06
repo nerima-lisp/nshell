@@ -385,3 +385,29 @@
             (expect clear :to-be-truthy)
             (expect home :to-be-truthy)
             (expect (< clear home) :to-be-truthy)))))))
+
+(describe "scenario completion insertion"
+  (it "inserts fuzzy completion before executing the function"
+    (with-repl-test-state
+      (nshell.domain.completion:kb-add-command nshell.presentation::*kb* "scenario-search" :subcommands '("status"))
+      (with-repl-input-state (:buffer "(defun scenario-search (&rest argv) (echo J14_SEARCH_LINE $argv))" :cursor-pos 62)
+        (capture-process-output-event :execute))
+      (with-repl-input-state (:buffer "scenario-search stt" :cursor-pos 19)
+        (capture-process-output-event :complete)
+        (expect "scenario-search status" :to-equal
+                (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+        (let ((output (capture-process-output-event :execute)))
+          (expect (search "J14_SEARCH_LINE status" output) :to-be-truthy)))))
+  (it "renders registered completion and clears it on ctrl-c"
+    (with-repl-test-state
+      (nshell.domain.completion:kb-add-command nshell.presentation::*kb* "local-tool" :subcommands (list "north" "south"))
+      (with-test-filesystem ()
+        (let ((nshell.presentation::*repl-filesystem* *completion-test-filesystem*))
+          (with-repl-input-state (:buffer "local-tool n" :cursor-pos 12)
+            (let ((output (capture-process-output-event :complete)))
+              (expect (or (search "north" output)
+                          (search "north" (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))
+                      :to-be-truthy))
+            (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :ctrl-c))
+            (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :ctrl-c))
+            (is-input-state nshell.presentation::*input-state* :buffer "" :last-candidates nil)))))))

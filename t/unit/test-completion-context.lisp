@@ -883,3 +883,23 @@
               (nshell.domain.completion:completion-context-command-position-p context))
       (expect nil :to-be
               (nshell.domain.completion:completion-context-redirection-target-p context)))))
+
+(describe "scenario J15 completion"
+  (it "completes a command in an unfinished sexp"
+    (let* ((source "(progn (git st")
+           (cursor (length source))
+           (scan (nshell.domain.parsing:scan-input
+                  source :cursor cursor :reader-context :auto
+                  :head-classifier (lambda (head)
+                                     (if (string-equal head "progn")
+                                         :host-form :command-island))))
+           (context (nshell.domain.completion:completion-context-for-scan scan cursor)))
+      (expect :argument :to-be (nshell.domain.parsing:scan-result-cursor-role scan))
+      (expect "git" :to-equal (nshell.domain.completion:completion-context-command context))
+      (expect "st" :to-equal (nshell.domain.completion:completion-context-argument-prefix context))
+      (with-seeded-completion-knowledge-base (kb)
+        (with-test-file-filesystem ((constantly nil) (constantly nil))
+          (assert-completion-texts-include
+           (nshell.domain.completion:complete-in-context
+            kb source context :filesystem *completion-test-filesystem*)
+           "status"))))))

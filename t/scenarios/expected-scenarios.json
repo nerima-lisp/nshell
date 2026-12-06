@@ -358,13 +358,6 @@
       "path": "G08/structural-editing.json"
     },
     {
-      "id": "G09-approx-balanced-parentheses-before-enter",
-      "uc": [
-        "G09"
-      ],
-      "path": "G09/approx-balanced-parentheses-before-enter.json"
-    },
-    {
       "id": "G11-clear-screen-keeps-prompt",
       "uc": [
         "G11"

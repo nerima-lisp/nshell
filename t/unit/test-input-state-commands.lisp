@@ -467,3 +467,7 @@
     (expect :ok :to-be
             (nshell.presentation::input-dispatch-set-binding
              key-name "clear-input"))))
+(it "G01 transpose at end of line"
+    (let ((state (input-state :buffer "echo ab" :cursor-pos 7)))
+      (with-reduced-input-state (transposed) (reduce-once state :ctrl-t)
+                                (is-input-state transposed :buffer "echo ba" :cursor-pos 7))))

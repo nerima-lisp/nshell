@@ -313,3 +313,13 @@
                  (zerop (nshell.presentation:input-state-cursor-pos left))
                  (= (length buffer)
                     (nshell.presentation:input-state-cursor-pos right)))))))))
+(it "G01 word forward motion and kill"
+    (let ((state (input-state :buffer "sh checker.sh wrong proof" :cursor-pos 25)))
+      (with-reduced-input-states state (((back1) :alt-b) ((back2) :alt-b)
+                                        ((forward) :alt-f) ((killed) :ctrl-k))
+                                 (is-input-state back1 :buffer "sh checker.sh wrong proof" :cursor-pos 20)
+                                 (is-input-state back2 :buffer "sh checker.sh wrong proof" :cursor-pos 14)
+                                 (is-input-state forward :buffer "sh checker.sh wrong proof" :cursor-pos 20)
+                                 (is-input-state killed :buffer "sh checker.sh wrong " :cursor-pos 20)
+                                 (let ((final (apply-key-events-to-input-state killed (read-key-events-from-string " proof"))))
+                                   (is-input-state final :buffer "sh checker.sh wrong  proof" :cursor-pos 26)))))

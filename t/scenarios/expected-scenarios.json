@@ -380,13 +380,6 @@
       "path": "G01/approx-emacs-case-transform.json"
     },
     {
-      "id": "G01-approx-emacs-transpose",
-      "uc": [
-        "G01"
-      ],
-      "path": "G01/approx-emacs-transpose.json"
-    },
-    {
       "id": "G01-approx-emacs-word-delete",
       "uc": [
         "G01"
@@ -910,13 +903,6 @@
         "G01"
       ],
       "path": "G01/word-motion-deletion.json"
-    },
-    {
-      "id": "G01-word-forward-motion",
-      "uc": [
-        "G01"
-      ],
-      "path": "G01/word-forward-motion.json"
     },
     {
       "id": "G01-word-transpose",

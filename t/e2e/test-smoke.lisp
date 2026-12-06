@@ -2059,3 +2059,49 @@ The regular read timeout remains short for command-response assertions.")
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty)))))))
+(describe "e2e-xdg-init-scenario-tests"
+  (it "P01 loads XDG init before interactive evaluation"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (home)
+        (let* ((program (%absolute-sbcl-executable))
+               (root (namestring (asdf:system-source-directory :nshell)))
+               (arguments (append (list "--noinform" "--disable-debugger")
+                                  (%asdf-bootstrap-forms root)
+                                  (list "--eval" (%nshell-main-form '("--no-history")))))
+               (config-dir (merge-pathnames ".config/" home))
+               (init-file (merge-pathnames "nshell/init.lisp" config-dir))
+               (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (ensure-directories-exist init-file)
+          (with-open-file (stream init-file :direction :output :if-exists :supersede)
+            (write-line "(format t \"P01_XDG_INIT_OK~%\")" stream))
+          (unwind-protect
+               (progn
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program arguments
+                        :environment
+                        (append (list (format nil "HOME=~a" (namestring home))
+                                      (format nil "XDG_CONFIG_HOME=~a" (namestring config-dir))
+                                      "PATH=/usr/bin:/bin" "NSHELL_PROMPT=P01> "
+                                      "SCENARIO_MARKER=P01_SYNC_17")
+                                (remove-if (lambda (entry)
+                                             (or (uiop:string-prefix-p "HOME=" entry)
+                                                 (uiop:string-prefix-p "PATH=" entry)))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (let ((startup (%e2e-pty-read-until fd "P01> " :timeout +e2e-pty-cold-start-timeout+ :process-id pid)))
+                     (expect (search "P01_XDG_INIT_OK" startup) :to-be-truthy))
+                   (%e2e-pty-write-line fd "(format t \"~d~%\" (* 6 7))")
+                   (%e2e-pty-write-line fd "echo $SCENARIO_MARKER")
+                   (let ((output (%e2e-pty-read-until fd "P01_SYNC_17" :process-id pid)))
+                     (expect (search (format nil "42~c~c" #\Return #\Newline) output)
+                             :to-be-truthy))
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)))))))

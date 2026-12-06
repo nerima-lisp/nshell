@@ -449,13 +449,6 @@
       "path": "O17/O17-force-external-command.json"
     },
     {
-      "id": "P01-xdg-init-file",
-      "uc": [
-        "P01"
-      ],
-      "path": "P01/approx-P01-xdg-init-file.json"
-    },
-    {
       "id": "P02-conf-d-order",
       "uc": [
         "P02"

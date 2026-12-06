@@ -72,19 +72,46 @@
              (uiop:string-prefix-p (concatenate 'string name "=") entry))
            environment))
 
-(defun %e2e-safe-environment-value (name entry)
+(defun %e2e-sensitive-text-p (text environment)
+  (or (some (lambda (marker) (search marker text :test #'char-equal))
+            '("token" "secret" "password" "credential" "api_key" "authorization"
+              "api-key" "bearer " "basic " "cookie" "session=" "private key" "-----begin" "github_pat_"
+              "ghp_" "gho_" "xoxb-" "xoxp-" "sk-" "aws_access_key_id"))
+      (and (search "://" text) (find #\@ text))
+      (some (lambda (character)
+              (and (< (char-code character) 32)
+                   (not (char= character #\Tab))))
+            text)
+      (loop for entry in (append environment (nshell.infrastructure.acl:current-environment-entries))
+            for separator = (position #\= entry)
+            thereis (and separator
+                         (let ((name (subseq entry 0 separator))
+                               (value (subseq entry (1+ separator))))
+                           (and (plusp (length value))
+                                (some (lambda (marker) (search marker name :test #'char-equal))
+                                      '("token" "secret" "password" "credential" "api_key" "authorization"
+                                        "api-key" "private" "cookie" "access_key"))
+                                (search value text)))))))
+
+(defun %e2e-safe-environment-value (name entry environment)
   (if (null entry)
       :unset
       (let ((value (subseq entry (1+ (length name)))))
-        (cond ((and (string= name "PATH") (string= value "/usr/bin:/bin")) value)
-              ((and (member name '("LANG" "LC_ALL") :test #'string=) (string= value "C")) value)
-              (t :suppressed-untrusted-value)))))
+        (if (%e2e-sensitive-text-p value environment) :redacted value))))
 
-(defun %e2e-safe-stdout-prefix (stdout)
-  (cond ((not (stringp stdout)) :unavailable)
-        ((member stdout '("restarts" "debugger invoked") :test #'string=)
-         (subseq stdout 0 (min 4000 (length stdout))))
-        (t :suppressed-untrusted-output)))
+(defun %e2e-safe-stdout-prefix (stdout environment)
+  (if (not (stringp stdout))
+      :unavailable
+      (let ((limit (min 4000 (length stdout))))
+        (with-output-to-string (output)
+          (loop for start = 0 then (1+ end)
+                for end = (or (position #\Newline stdout :start start) (length stdout))
+                while (< start limit)
+                do (if (%e2e-sensitive-text-p (subseq stdout start end) environment)
+                       (write-string "[redacted line]" output)
+                       (write-string stdout output :start start :end (min end limit)))
+                   (when (< end limit) (write-char #\Newline output))
+                while (< end (length stdout)))))))
 
 (defun %e2e-writability (name environment)
   (let ((entry (%e2e-environment-entry name environment)))
@@ -110,8 +137,8 @@
                                 (quote ("restarts" "debugger invoked" "asdf" "simple-error" "file-error"
                                         "permission denied" "no space left on device" "source registry"
                                         "source-registry" "missing-component" "read-only file system")))))
-    (format *error-output* "stdout first-4000=~s (untrusted output suppressed)~%"
-            (%e2e-safe-stdout-prefix stdout))
+    (format *error-output* "stdout first-4000 (sensitive lines redacted):~%~a~%"
+            (%e2e-safe-stdout-prefix stdout environment))
     (format *error-output* "stderr length=~s truncated=~s known-errors=~s (raw output suppressed)~%"
             (and (stringp stderr) (length stderr)) (getf diagnostic :stderr-truncated)
             (and (stringp stderr)
@@ -121,7 +148,7 @@
                     "ASDF_OUTPUT_TRANSLATIONS" "CL_SOURCE_REGISTRY"))
       (let ((entry (%e2e-environment-entry name environment)))
         (format *error-output* "~a present=~s value=~s~%" name (not (null entry))
-                (%e2e-safe-environment-value name entry))))
+                (%e2e-safe-environment-value name entry environment))))
     (format *error-output* "existing-path writability before launch=~s~%"
             (getf diagnostic :writability))
     (format *error-output* "HOME writable before launch=~s~%ASDF source classes=~s~%child network proxy variables present=~s~%parent NIX_BUILD_TOP present=~s~%"

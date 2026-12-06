@@ -57,21 +57,6 @@
               #'%executable-on-path-p))
       (error "e2e test setup: ~a not found on PATH" name)))
 
-(defvar *e2e-failure-diagnostic* nil)
-(defun %capture-e2e-result (result diagnostic)
-  (when result
-    (setf (getf diagnostic :stdout) (host-kit:process-result-stdout result)
-          (getf diagnostic :stderr) (host-kit:process-result-stderr result)
-          (getf diagnostic :code) (host-kit:process-result-exit-code result)
-          (getf diagnostic :timed-out) (host-kit:process-result-timed-out-p result)
-          (getf diagnostic :stdout-truncated) (host-kit:process-result-stdout-truncated-p result)
-          (getf diagnostic :stderr-truncated) (host-kit:process-result-stderr-truncated-p result))))
-
-(defun %e2e-environment-entry (name environment)
-  (find-if (lambda (entry)
-             (uiop:string-prefix-p (concatenate 'string name "=") entry))
-           environment))
-
 (defun %e2e-test-path (&optional (spec-bin (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR"))
                                  (parent-path (sb-ext:posix-getenv "PATH")))
   (format nil "~{~a~^:~}"
@@ -79,133 +64,6 @@
                      (list spec-bin parent-path))))
 
 
-(defun %e2e-sensitive-text-p (text environment)
-  (or (some (lambda (marker) (search marker text :test #'char-equal))
-            '("token" "secret" "password" "credential" "api_key" "authorization"
-              "api-key" "bearer " "basic " "cookie" "session=" "private key" "-----begin" "github_pat_"
-              "ghp_" "gho_" "xoxb-" "xoxp-" "sk-" "aws_access_key_id"))
-      (and (search "://" text) (find #\@ text))
-      (some (lambda (character)
-              (and (< (char-code character) 32)
-                   (not (char= character #\Tab))))
-            text)
-      (loop for entry in (append environment (nshell.infrastructure.acl:current-environment-entries))
-            for separator = (position #\= entry)
-            thereis (and separator
-                         (let ((name (subseq entry 0 separator))
-                               (value (subseq entry (1+ separator))))
-                           (and (plusp (length value))
-                                (some (lambda (marker) (search marker name :test #'char-equal))
-                                      '("token" "secret" "password" "credential" "api_key" "authorization"
-                                        "api-key" "private" "cookie" "access_key"))
-                                (search value text)))))))
-
-(defun %e2e-safe-environment-value (name entry environment)
-  (if (null entry)
-      :unset
-      (let ((value (subseq entry (1+ (length name)))))
-        (if (%e2e-sensitive-text-p value environment) :redacted value))))
-
-(defun %e2e-safe-stdout-prefix (stdout environment)
-  (if (not (stringp stdout))
-      :unavailable
-      (let ((limit (min 4000 (length stdout))))
-        (with-output-to-string (output)
-          (loop for start = 0 then (1+ end)
-                for end = (or (position #\Newline stdout :start start) (length stdout))
-                while (< start limit)
-                do (if (%e2e-sensitive-text-p (subseq stdout start end) environment)
-                       (write-string "[redacted line]" output)
-                       (write-string stdout output :start start :end (min end limit)))
-                   (when (< end limit) (write-char #\Newline output))
-                while (< end (length stdout)))))))
-
-(defun %e2e-writability (name environment)
-  (let ((entry (%e2e-environment-entry name environment)))
-    (if (null entry)
-        :unset
-        (handler-case
-            (if (zerop (sb-posix:access (subseq entry (1+ (length name))) 2)) :yes :no)
-          (error () :unavailable)))))
-
-(defun %e2e-compiler-executable-p (path)
-  (handler-case
-      (let ((mode (sb-posix:stat-mode (sb-posix:stat (namestring path)))))
-        (and (= (logand mode #o170000) #o100000)
-             (zerop (sb-posix:access (namestring path) 1))))
-    (error () nil)))
-
-(defun %e2e-report-compilers (environment)
-  (let ((entry (%e2e-environment-entry "PATH" environment)))
-    (when entry
-      (let* ((path (subseq entry 5))
-             (sensitive (%e2e-sensitive-text-p path environment))
-             (directories (if (string= path "") (list "")
-                              (uiop:split-string path :separator '(#\:)))))
-        (dolist (directory directories)
-          (let ((display (if sensitive "[redacted]" directory)))
-            (handler-case
-                (let* ((base (uiop:ensure-directory-pathname (if (string= directory "") "." directory)))
-                       (cc (merge-pathnames "cc" base))
-                       (gcc (merge-pathnames "gcc" base)))
-                  (format *error-output* "PATH directory=~s cc=~a gcc=~a~%" display
-                          (if (%e2e-compiler-executable-p cc) "yes" "no")
-                          (if (%e2e-compiler-executable-p gcc) "yes" "no")))
-              (error () (format *error-output* "PATH directory=~s cc=unknown gcc=unknown~%" display)))))))))
-
-
-(defun %report-e2e-failure (condition diagnostic)
-  (let ((stdout (getf diagnostic :stdout))
-        (stderr (getf diagnostic :stderr))
-        (environment (getf diagnostic :environment)))
-    (format *error-output* "~&E2E expected=~s condition-type=~s exit=~s timed-out=~s~%"
-            (getf diagnostic :expected) (type-of condition) (getf diagnostic :code)
-            (getf diagnostic :timed-out))
-    (format *error-output* "stdout length=~s truncated=~s expected-present=~s known-markers=~s (raw output suppressed)~%"
-            (and (stringp stdout) (length stdout)) (getf diagnostic :stdout-truncated)
-            (and (stringp stdout)
-                 (remove-if-not (lambda (value) (search value stdout)) (getf diagnostic :expected)))
-            (and (stringp stdout)
-                 (remove-if-not (lambda (value) (search value stdout :test (function char-equal)))
-                                (quote ("restarts" "debugger invoked" "asdf" "simple-error" "file-error"
-                                        "permission denied" "no space left on device" "source registry"
-                                        "source-registry" "missing-component" "read-only file system")))))
-    (format *error-output* "stdout first-4000 (sensitive lines redacted):~%~a~%"
-            (%e2e-safe-stdout-prefix stdout environment))
-    (format *error-output* "stderr length=~s truncated=~s known-errors=~s (raw output suppressed)~%"
-            (and (stringp stderr) (length stderr)) (getf diagnostic :stderr-truncated)
-            (and (stringp stderr)
-                 (remove-if-not (lambda (value) (search value stderr :test #'char-equal))
-                                '("command not found" "permission denied" "no such file" "timed out"))))
-    (dolist (name '("PATH" "HOME" "LANG" "LC_ALL" "XDG_CACHE_HOME" "NSHELL_ASDF_OUTPUT_DIR"
-                    "ASDF_OUTPUT_TRANSLATIONS" "CL_SOURCE_REGISTRY"))
-      (let ((entry (%e2e-environment-entry name environment)))
-        (format *error-output* "~a present=~s value=~s~%" name (not (null entry))
-                (%e2e-safe-environment-value name entry environment))))
-    (%e2e-report-compilers environment)
-    (format *error-output* "existing-path writability before launch=~s~%"
-            (getf diagnostic :writability))
-    (format *error-output* "HOME writable before launch=~s~%ASDF source classes=~s~%child network proxy variables present=~s~%parent NIX_BUILD_TOP present=~s~%"
-            (getf diagnostic :home-writable)
-            (mapcar (lambda (name)
-                      (let ((path (ignore-errors (namestring (asdf:system-source-directory name)))))
-                        (cond ((null path) :unavailable)
-                              ((uiop:string-prefix-p "/nix/store/" path) :nix-store)
-                              ((uiop:string-prefix-p "/build/" path) :build)
-                              (t :other))))
-                    (cons :nshell +nshell-runtime-dependencies+))
-            (loop for name in '("HTTP_PROXY" "HTTPS_PROXY" "ALL_PROXY" "NO_PROXY")
-                  when (find-if (lambda (entry) (uiop:string-prefix-p (concatenate 'string name "=") entry)) environment)
-                    collect name)
-            (not (null (sb-ext:posix-getenv "NIX_BUILD_TOP"))))))
-(defmacro %with-e2e-failure-diagnostics (expected &body body)
-  `(let ((*e2e-failure-diagnostic* (list :expected ,expected :stdout nil :stderr nil :code :unavailable :environment nil :writability nil :home-writable nil :timed-out nil :stdout-truncated nil :stderr-truncated nil)))
-     (handler-case (progn ,@body)
-       (error (condition)
-         (when (typep condition 'host-kit:process-timeout)
-           (%capture-e2e-result (host-kit:process-timeout-result condition) *e2e-failure-diagnostic*))
-         (%report-e2e-failure condition *e2e-failure-diagnostic*)
-         (error condition)))))
 (defun %run-nshell-main (arguments &key input environment directory)
   (let* ((root (asdf:system-source-directory :nshell))
          (program (append (list (current-sbcl-executable)
@@ -216,18 +74,8 @@
            (append (list :directory (or directory root) :input input)
                    (when environment (list :environment environment))
                    (list :timeout 120)))
-         (result (progn
-                   (when *e2e-failure-diagnostic*
-                     (setf (getf *e2e-failure-diagnostic* :environment) environment
-                           (getf *e2e-failure-diagnostic* :writability)
-                           (loop for name in '("HOME" "XDG_CACHE_HOME" "NSHELL_ASDF_OUTPUT_DIR")
-                                 collect (cons name (%e2e-writability name environment)))
-                           (getf *e2e-failure-diagnostic* :home-writable)
-                           (let ((home (find-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry)) environment)))
-                             (and home (not (null (ignore-errors (zerop (sb-posix:access (subseq home 5) 2)))))))))
-                   (handler-bind ((host-kit:process-timeout (lambda (condition) (when *e2e-failure-diagnostic* (%capture-e2e-result (host-kit:process-timeout-result condition) *e2e-failure-diagnostic*))))) (apply (function host-kit:run-program) (first program) (rest program) run-options)))))
-    (when *e2e-failure-diagnostic*
-      (%capture-e2e-result result *e2e-failure-diagnostic*))
+         (result (apply #'host-kit:run-program
+                        (first program) (rest program) run-options)))
     (values (host-kit:process-result-stdout result)
             (host-kit:process-result-stderr result)
             (host-kit:process-result-exit-code result))))
@@ -2060,7 +1908,6 @@ The regular read timeout remains short for command-response assertions.")
               (%terminate-pty-process pty))))))))
 (describe "completion scenario replacements"
   (it "completes command names through main"
-    (%with-e2e-failure-diagnostics '("echo")
     (host-kit:with-temporary-directory (dir)
       (multiple-value-bind (stdout stderr code)
           (%run-nshell-main (list "--no-config" "--command" "complete -C \"ec\"")
@@ -2068,9 +1915,8 @@ The regular read timeout remains short for command-response assertions.")
                                                (format nil "HOME=~a" (namestring dir))))
         (expect (search "echo" stdout) :to-be-truthy)
         (expect stderr :to-equal "")
-        (expect code :to-equal 0)))))
+        (expect code :to-equal 0))))
   (it "updates symlink completion after its target changes kind"
-    (%with-e2e-failure-diagnostics '("link_swap/")
     (host-kit:with-temporary-directory (dir)
       (multiple-value-bind (stdout stderr code)
           (%run-nshell-main
@@ -2080,9 +1926,8 @@ The regular read timeout remains short for command-response assertions.")
                               (format nil "HOME=~a" (namestring dir))))
         (expect 1 :to-equal (count "link_swap/" (uiop:split-string stdout :separator (list #\Newline)) :test #'string=))
         (expect stderr :to-equal "")
-        (expect code :to-equal 0)))))
+        (expect code :to-equal 0))))
   (it "completes bare file names through main"
-    (%with-e2e-failure-diagnostics '("space name.txt" "日本語.txt" "ordinary.txt" "folder/" "file-link.txt" "directory-link/" "broken-link" ".hidden.txt" ".hidden-dir/")
     (host-kit:with-temporary-directory (dir)
       (dolist (name '("space name.txt" "日本語.txt" "ordinary.txt" ".hidden.txt" ".hidden-dir/item" "folder/item"))
         (let ((path (merge-pathnames name dir)))
@@ -2098,9 +1943,8 @@ The regular read timeout remains short for command-response assertions.")
         (dolist (name '("space name.txt" "日本語.txt" "ordinary.txt" "folder/" "file-link.txt" "directory-link/" "broken-link" ".hidden.txt" ".hidden-dir/"))
           (expect (member name (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy))
         (expect stderr :to-equal "")
-        (expect code :to-equal 0)))))
+        (expect code :to-equal 0))))
   (it "completes file name variants through main"
-    (%with-e2e-failure-diagnostics '("plain.txt" ".hidden.txt" "space name.txt" "café.txt" "link.txt")
     (host-kit:with-temporary-directory (dir)
       (dolist (name '("plain.txt" ".hidden.txt" "space name.txt" "café.txt"))
         (with-open-file (out (merge-pathnames name dir) :direction :output :if-does-not-exist :create)
@@ -2114,10 +1958,9 @@ The regular read timeout remains short for command-response assertions.")
         (dolist (name '("plain.txt" ".hidden.txt" "space name.txt" "café.txt" "link.txt"))
           (expect (member name (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy))
         (expect stderr :to-equal "")
-        (expect code :to-equal 0)))))
+        (expect code :to-equal 0))))
   (it "completes a directory of twenty thousand files through main"
     (:tags '(:slow))
-    (%with-e2e-failure-diagnostics '("./entry_19999.txt" "entry_19999.txt" "J12_COMPLETION_READY")
     (host-kit:with-temporary-directory (dir)
       (dotimes (i 20000)
         (with-open-file (out (merge-pathnames (format nil "entry_~5,'0d.txt" i) dir)
@@ -2141,7 +1984,7 @@ The regular read timeout remains short for command-response assertions.")
         (expect (member "entry_19999.txt" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect (member "J12_COMPLETION_READY" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect stderr :to-equal "")
-        (expect code :to-equal 0))))))
+        (expect code :to-equal 0)))))
 
 (describe "unknown completion cancellation on a real terminal"
   (it "executes the next command after immediate completion cancellation"

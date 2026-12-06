@@ -167,7 +167,7 @@ merged when the next prompt is drawn."
               (dolist (fragment '("# nshell-history-v3" ":TIMESTAMP" ":CWD"
                                   ":EXIT-CODE" ":DURATION-MS " ":ORIGIN" ":TYPED"
                                   "echo \\\"$SCENARIO_VALUE\\\""))
-                (progn (unless (search fragment file) (format *error-output* "~&H14 fragment=~s present=NIL~%" fragment)) (expect (search fragment file) :to-be-truthy)))
+                (expect (search fragment file) :to-be-truthy))
               (dolist (fragment '(":TIMESTAMP NIL" ":CWD NIL" ":EXIT-CODE NIL"
                                   ":DURATION-MS NIL"))
                 (expect (search fragment file) :to-be-falsy))

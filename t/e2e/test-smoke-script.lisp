@@ -657,7 +657,6 @@
               (expect (search "O14_AUTOLOAD_OK" stdout) :to-be-truthy))))))))
 (describe "script ASDF scenario replacement"
   (it "loads the O15 ASDF library from a script"
-    (%with-e2e-failure-diagnostics '("O15_ASDF_OK")
     (host-kit:with-temporary-directory (directory)
       (let ((asd (merge-pathnames "scenario-helper.asd" directory))
             (source (merge-pathnames "scenario-helper.lisp" directory)))
@@ -673,7 +672,7 @@
             (multiple-value-bind (stdout stderr code) (%run-nshell-main (list script) :environment environment)
               (declare (ignore stderr))
               (expect code :to-equal 0)
-              (expect (search "O15_ASDF_OK" stdout) :to-be-truthy)))))))))
+              (expect (search "O15_ASDF_OK" stdout) :to-be-truthy))))))))
 (describe "quoted heredoc script scenario replacement"
   (it "rejects the C08 quoted heredoc before executing the script"
     (with-temporary-output-file (path :prefix "nshell-c08")

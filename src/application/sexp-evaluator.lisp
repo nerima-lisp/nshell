@@ -1764,7 +1764,7 @@ name: an unknown name resolves to an uninterned symbol instead."
           do (push (pop body) declarations))
     (values documentation (nreverse declarations) body)))
 
-(defun %make-evaluator-function (lambda-list body reader-result)
+(defun %make-evaluator-function (context lambda-list body reader-result)
   (let* ((lambda-list (%materialize-reader-form lambda-list reader-result))
          (variables (%function-lambda-list-variables lambda-list))
          (rest-variable
@@ -1774,18 +1774,21 @@ name: an unknown name resolves to an uninterned symbol instead."
     (multiple-value-bind (documentation declarations executable-body)
         (%ordinary-function-body-parts body reader-result)
       (eval
-       `(lambda ,lambda-list
-          ,@(when documentation (list documentation))
-          ,@(mapcar (lambda (declaration)
-                      (%materialize-reader-form declaration reader-result))
-                    declarations)
-          (%eval-user-function-body
-           (quote ,executable-body)
-           (quote ,reader-result)
-           (list ,@(mapcar (lambda (variable)
-                             `(cons (quote ,variable) ,variable))
-                           variables))
-           (quote ,rest-variable)))))))
+       `(let ((captured-context (quote ,context)))
+          (lambda ,lambda-list
+            ,@(when documentation (list documentation))
+            ,@(mapcar (lambda (declaration)
+                        (%materialize-reader-form declaration reader-result))
+                      declarations)
+            (let ((*current-user-evaluator-context*
+                    (or *current-user-evaluator-context* captured-context)))
+              (%eval-user-function-body
+               (quote ,executable-body)
+               (quote ,reader-result)
+               (list ,@(mapcar (lambda (variable)
+                                 `(cons (quote ,variable) ,variable))
+                               variables))
+               (quote ,rest-variable)))))))))
 
 (defun %eval-user-function-body (body reader-result bindings rest-variable)
   (let* ((context *current-user-evaluator-context*)
@@ -1831,7 +1834,7 @@ name: an unknown name resolves to an uninterned symbol instead."
              (materialized-lambda-list
                (%materialize-reader-form lambda-list reader-result))
              (evaluator-function
-               (%make-evaluator-function lambda-list body reader-result)))
+               (%make-evaluator-function context lambda-list body reader-result)))
         (setf (symbol-function function-name) evaluator-function)
         (multiple-value-bind (documentation declarations executable-body)
             (%ordinary-function-body-parts body reader-result)
@@ -2352,7 +2355,7 @@ reports what evaluation would do."
          (cond
            ((symbolp name) (fdefinition name))
            ((and (consp name) (eq (first name) 'cl:lambda))
-            (%make-evaluator-function (second name) (cddr name) reader-result))
+            (%make-evaluator-function context (second name) (cddr name) reader-result))
            (t name))))
       (:special-form
        (%eval-special-form context form reader-result lexical-environment
@@ -2434,7 +2437,7 @@ reports what evaluation would do."
              (materialized-lambda-list
               (%materialize-reader-form lambda-list reader-result))
              (evaluator-function
-              (%make-evaluator-function lambda-list body reader-result))
+              (%make-evaluator-function context lambda-list body reader-result))
              (callable
               (lambda (call-context evaluated-command-args call-position)
                 (let* ((arguments (mapcar #'nshell.domain.parsing:evaluated-command-arg-value

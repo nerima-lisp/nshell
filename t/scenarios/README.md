@@ -335,7 +335,7 @@ Repeat `--scenario-id` to select more than one scenario. For example:
 binary=$(nix build .#packages.aarch64-darwin.default --no-link --print-out-paths)
 nix develop .#scenarios -c python3 scripts/run-scenarios.py \
   --binary "$binary/bin/nshell" \
-  --scenario-id C10-short-circuit-followed-by-sequence
+  --scenario-id C06-pipeline-streams-mixed-stages
 ```
 
 Batch scenarios also run in a

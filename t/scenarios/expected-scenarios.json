@@ -233,27 +233,6 @@
       "path": "C08/here-doc-and-here-string.json"
     },
     {
-      "id": "C09-background-command-returns",
-      "uc": [
-        "C09"
-      ],
-      "path": "C09/background-command-returns.json"
-    },
-    {
-      "id": "C10-short-circuit-followed-by-sequence",
-      "uc": [
-        "C10"
-      ],
-      "path": "C10/short-circuit-followed-by-sequence.json"
-    },
-    {
-      "id": "C11-temporary-command-environment",
-      "uc": [
-        "C11"
-      ],
-      "path": "C11/temporary-command-environment.json"
-    },
-    {
       "id": "C12-approx-privileged-command-dispatch",
       "uc": [
         "C12"

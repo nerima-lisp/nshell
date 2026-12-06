@@ -960,3 +960,51 @@ The regular read timeout remains short for command-response assertions.")
         (expect stdout :to-equal (format nil "C06_PIPELINE~%"))
         (expect stderr :to-equal "")
         (expect exit-code :to-equal 0)))))
+
+(describe "e2e-command-sequence-scenarios"
+  (it "waits for a background command before the next script command"
+    (with-temporary-output-file (path :prefix "nshell-c09")
+      (with-open-file (stream path :direction :output :if-exists :supersede)
+        (write-line "sleep 0.1 &; wait; printf \"C09_BACKGROUND_DONE\\n\"" stream))
+      (let ((environment
+              (cons "PATH=/usr/bin:/bin"
+                    (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                               (%e2e-child-environment)))))
+        (multiple-value-bind (stdout stderr exit-code)
+            (%run-nshell-main (list path) :environment environment)
+          (declare (ignore stderr))
+          (expect (search "C09_BACKGROUND_DONE" stdout) :to-be-truthy)
+          (expect exit-code :to-equal 0)))))
+
+  (it "executes the sequence after a short circuit"
+    (with-temporary-output-file (path :prefix "nshell-c10")
+      (with-open-file (stream path :direction :output :if-exists :supersede)
+        (write-line "false && echo a; echo next" stream))
+      (let ((environment
+              (cons "PATH=/usr/bin:/bin"
+                    (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                               (%e2e-child-environment)))))
+        (multiple-value-bind (stdout stderr exit-code)
+            (%run-nshell-main (list path) :environment environment)
+          (declare (ignore stderr))
+          (expect (search "next" stdout) :to-be-truthy)
+          (expect (member "a" (uiop:split-string stdout :separator '(#\Newline))
+                          :test #'string=) :to-be-falsy)
+          (expect exit-code :to-equal 0)))))
+
+  (it "limits an environment assignment to its command"
+    (let ((environment
+            (cons "PATH=/usr/bin:/bin"
+                  (remove-if (lambda (entry)
+                               (or (uiop:string-prefix-p "PATH=" entry)
+                                   (uiop:string-prefix-p "C11_VALUE=" entry)))
+                             (%e2e-child-environment)))))
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-nshell-main
+           '("--command" "C11_VALUE=inside env; printf \"C11_AFTER:%s\\n\" \"$C11_VALUE\"")
+           :environment environment)
+        (declare (ignore stderr))
+        (expect (search "C11_VALUE=inside" stdout) :to-be-truthy)
+        (expect (search "C11_AFTER:" stdout) :to-be-truthy)
+        (expect (search "C11_AFTER:inside" stdout) :to-be-falsy)
+        (expect exit-code :to-equal 0)))))

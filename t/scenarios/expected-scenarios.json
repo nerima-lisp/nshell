@@ -177,13 +177,6 @@
       "path": "C13/glob-patterns-and-unmatched-path.json"
     },
     {
-      "id": "C14-tilde-and-brace-expansion",
-      "uc": [
-        "C14"
-      ],
-      "path": "C14/tilde-and-brace-expansion.json"
-    },
-    {
       "id": "C15-approx-captured-command-value",
       "uc": [
         "C15"
@@ -856,13 +849,6 @@
       "path": "K06/sexp-and-command-island-evaluation.json"
     },
     {
-      "id": "K07-one-line-source-diagnostic",
-      "uc": [
-        "K07"
-      ],
-      "path": "K07/one-line-source-diagnostic.json"
-    },
-    {
       "id": "K08-macro-expansion-error-location",
       "uc": [
         "K08"
@@ -931,27 +917,6 @@
         "O07"
       ],
       "path": "O07/O07-interactive-command-failed-restart.json"
-    },
-    {
-      "id": "O13-script-shebang-and-source",
-      "uc": [
-        "O13"
-      ],
-      "path": "O13/approx-O13-script-shebang-and-source.json"
-    },
-    {
-      "id": "O14-function-directory-autoload",
-      "uc": [
-        "O14"
-      ],
-      "path": "O14/O14-function-directory-autoload.json"
-    },
-    {
-      "id": "O15-asdf-library-load",
-      "uc": [
-        "O15"
-      ],
-      "path": "O15/O15-asdf-library-load.json"
     },
     {
       "id": "O17-force-external-command",

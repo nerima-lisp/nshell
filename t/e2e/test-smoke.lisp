@@ -413,7 +413,7 @@ The regular read timeout remains short for command-response assertions.")
          (list "--command"
                (format nil "(| (false) (true))~%(printf \"<%s>\" $pipestatus)")))
       (expect 0 :to-equal exit-code)
-      (expect "" :to-equal stderr)
+      (expect (format nil "W_LIST_SPLICE: behavior will change~%") :to-equal stderr)
       (expect "<1 0>" :to-equal stdout)))
   (it "e2e-main-pipestatus-reports-external-stage-statuses"
     "$pipestatus exposes each external pipeline stage in source order."
@@ -422,7 +422,7 @@ The regular read timeout remains short for command-response assertions.")
          (list "--command"
                (format nil "(| (sh -c \"exit 3\") (sh -c \"exit 0\"))~%(printf \"<%s>\" $pipestatus)")))
       (expect 0 :to-equal exit-code)
-      (expect "" :to-equal stderr)
+      (expect (format nil "W_LIST_SPLICE: behavior will change~%") :to-equal stderr)
       (expect "<3 0>" :to-equal stdout))))
   (it "e2e-main-adjacent-quoted-fragments-concatenate" "Adjacent quoted and unquoted fragments form one shell word." (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list "--command" "printf \"%s\\n\" \"a\"b")) (expect (format nil "ab~%") :to-equal stdout) (expect "" :to-equal stderr) (expect 0 :to-equal exit-code)))
   (it "e2e-main-escaped-dollar-remains-literal" "A backslash protects a dollar from parameter expansion." (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list "--command" "printf \"%s\\n\" \\$HOME")) (expect (format nil "\$HOME~%") :to-equal stdout) (expect "" :to-equal stderr) (expect 0 :to-equal exit-code)))

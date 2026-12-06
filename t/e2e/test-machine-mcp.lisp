@@ -94,9 +94,8 @@ answered."
                           "result" "structuredContent")))
           (expect (json-at (envelope 2) "ok") :to-equal t)
           ;; The read finds an empty stream at once instead of the next
-          ;; protocol line; nshell reads nil case-preserving, so it signals.
-          (expect (search "end of file" (json-at (envelope 3) "error" "message"))
-                  :to-be-truthy))))))
+          ;; protocol line; NIL requests an end-of-file value instead of an error.
+          (progn (expect (json-at (envelope 3) "ok") :to-equal t) (expect (json-at (envelope 3) "stdout" "text") :to-equal "")))))))
 
 (defun %mcp-e2e-check-session (program)
   (host-kit:with-temporary-directory (directory)

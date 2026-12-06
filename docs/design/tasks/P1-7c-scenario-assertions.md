@@ -561,9 +561,9 @@
 
 | assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
 |---|---|---|---|---|---|
-| `expected.stdout.equals` | "" | `t/unit/test-unsupported-syntax.lisp:279` it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs" | スクリプトファイルを in-process で実行 (`%crash-cause-run-script`、`t/unit/test-crash-cause-regressions.lisp:6`) | はい | `<<`・`<<-` の入力の表の各行を 2 行目に置き、stdout が空であることを確かめる。`--command` の入口では `t/e2e/test-smoke-script.lisp` の it "e2e-main-rejects-here-document"・"e2e-main-rejects-quoted-here-document" が同じ確認をする |
-| `expected.stderr.contains[0]` | "E_UNSUPPORTED_SYNTAX" | `t/unit/test-unsupported-syntax.lisp:279` it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs" | 同上 | はい | stderr に E_UNSUPPORTED_SYNTAX が 1 回、`case.nsh:2:<列>:` の位置が 1 回出ることを確かめる。拒否の前に先行行が実行されないことも見る |
-| `expected.exit_code` | 2 | `t/unit/test-unsupported-syntax.lisp:279` it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs" | 同上 | はい | 同じ実行で終了コード 2 を確かめる |
+| `expected.stdout.equals` | "" | `t/unit/test-unsupported-syntax.lisp` it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs" | スクリプトファイルを in-process で実行 (`%crash-cause-run-script`、`t/unit/test-crash-cause-regressions.lisp`) | はい | `<<`・`<<-` の入力の表の各行を 2 行目に置き、stdout が空であることを確かめる。`--command` の入口では `t/e2e/test-smoke-script.lisp` の it "e2e-main-rejects-here-document"・"e2e-main-rejects-quoted-here-document" が同じ確認をする |
+| `expected.stderr.contains[0]` | "E_UNSUPPORTED_SYNTAX" | `t/unit/test-unsupported-syntax.lisp` it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs" | 同上 | はい | stderr に E_UNSUPPORTED_SYNTAX が 1 回、`case.nsh:2:<列>:` の位置が 1 回出ることを確かめる。拒否の前に先行行が実行されないことも見る |
+| `expected.exit_code` | 2 | `t/unit/test-unsupported-syntax.lisp` it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs" | 同上 | はい | 同じ実行で終了コード 2 を確かめる |
 
 ### C09-background-command-returns
 

@@ -485,6 +485,51 @@
           (let ((rendered (get-output-stream-string output)))
             (expect (search "before H10_TOKEN_MATCH after" rendered) :to-be-truthy)
             (expect (search "H10_AFTER_2" rendered) :to-be-truthy))))))
+  (it "run-repl-recovers-and-replays-malformed-history"
+    (with-repl-test-state
+      (with-temporary-output-file (path :prefix "nshell-h13-history")
+        (let* ((nshell.infrastructure.persistence:*history-file-path-override* (pathname path))
+               (variables '(("SCENARIO_VALUE" "H13_RECOVERY_OK")
+                            ("SCENARIO_BEFORE_RESULT" "H13_BEFORE_REPLAY_RESULT")
+                            ("SCENARIO_AFTER_RESULT" "H13_AFTER_REPLAY_RESULT")))
+               (previous (mapcar (lambda (pair) (cons (first pair) (sb-ext:posix-getenv (first pair)))) variables))
+               (events (append (list (input-key-event :ctrl-r))
+                               (map 'list (lambda (ch) (input-key-event :char ch)) "H13_BEFORE_CORRUPTION")
+                               (list (input-key-event :right) (input-key-event :enter) (input-key-event :ctrl-r))
+                               (map 'list (lambda (ch) (input-key-event :char ch)) "H13_AFTER_CORRUPTION")
+                               (list (input-key-event :right) (input-key-event :enter))
+                               (read-key-events-from-string (format nil "echo \"$SCENARIO_VALUE\"~%exit~%"))))
+               (output (make-string-output-stream))
+               (errors (make-string-output-stream)))
+          (unwind-protect
+               (progn
+                 (dolist (pair variables) (sb-posix:setenv (first pair) (second pair) 1))
+                 (with-open-file (out path :direction :output :if-exists :supersede)
+                   (format out "# nshell-history-v3 144~%(:text \"echo \\\"$SCENARIO_BEFORE_RESULT\\\" # H13_BEFORE_CORRUPTION\" :timestamp 1 :cwd \"/scenario/work\" :exit-code 0 :duration-ms 1 :origin :typed)~%# nshell-history-v3 15~%(:text \"broken\"~%# nshell-history-v3 142~%(:text \"echo \\\"$SCENARIO_AFTER_RESULT\\\" # H13_AFTER_CORRUPTION\" :timestamp 1 :cwd \"/scenario/work\" :exit-code 0 :duration-ms 1 :origin :typed)~%"))
+                 (with-stable-repl-prompt ()
+                   (with-fixed-terminal-size (24 80)
+                     (with-temporary-functions
+                         (('nshell.presentation::install-interactive-terminal (lambda () t))
+                          ('nshell.presentation::restore-interactive-terminal (lambda () nil))
+                          ('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
+                          ('nshell.feature.assistant:assistant-model-stop (lambda () nil))
+                          ('nshell.infrastructure.terminal:read-key-event
+                           (lambda (&rest args) (declare (ignore args)) (pop events))))
+                       (let ((*standard-output* output) (*error-output* errors))
+                         (expect 0 :to-equal (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
+                 (let ((rendered (get-output-stream-string output))
+                       (warnings (get-output-stream-string errors))
+                       (file (uiop:read-file-string path)))
+                   (expect (search "nshell: history: unable to read" warnings) :to-be-truthy)
+                   (dolist (text '("H13_BEFORE_REPLAY_RESULT" "H13_AFTER_REPLAY_RESULT" "H13_RECOVERY_OK"))
+                     (expect (search text rendered) :to-be-truthy))
+                   (dolist (text '("echo \\\"$SCENARIO_BEFORE_RESULT\\\" # H13_BEFORE_CORRUPTION"
+                                   "echo \\\"$SCENARIO_AFTER_RESULT\\\" # H13_AFTER_CORRUPTION"
+                                   "echo \\\"$SCENARIO_VALUE\\\""))
+                     (expect (search text file) :to-be-truthy))))
+            (dolist (pair previous)
+              (if (cdr pair) (sb-posix:setenv (car pair) (cdr pair) 1)
+                  (sb-posix:unsetenv (car pair)))))))))
 
   (it "repl-terminal-setup-failure-returns-explicit-exit-and-status"
     "Raw mode setup failure stops through the sentinel and keeps status one."

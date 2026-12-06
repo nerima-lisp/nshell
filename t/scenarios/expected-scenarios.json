@@ -506,13 +506,6 @@
       "path": "H12/history-expansion.json"
     },
     {
-      "id": "H13-malformed-history-recovers",
-      "uc": [
-        "H13"
-      ],
-      "path": "H13/malformed-history-recovers.json"
-    },
-    {
       "id": "I01-history-autosuggestion",
       "uc": [
         "I01"

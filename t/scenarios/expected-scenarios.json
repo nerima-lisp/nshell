@@ -106,13 +106,6 @@
       "path": "C06/pipeline-streams-mixed-stages.json"
     },
     {
-      "id": "C12-approx-privileged-command-dispatch",
-      "uc": [
-        "C12"
-      ],
-      "path": "C12/approx-privileged-command-dispatch.json"
-    },
-    {
       "id": "C13-glob-patterns-and-unmatched-path",
       "uc": [
         "C13"

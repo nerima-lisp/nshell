@@ -863,13 +863,6 @@
       "path": "U03/approx-U03-tmux-screen-terminal.json"
     },
     {
-      "id": "G02-goto-end",
-      "uc": [
-        "G02"
-      ],
-      "path": "G02/goto-end.json"
-    },
-    {
       "id": "G02-insert-command-cursor-shape",
       "uc": [
         "G02"

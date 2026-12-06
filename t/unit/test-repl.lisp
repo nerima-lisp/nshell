@@ -407,6 +407,52 @@
                    :history-p nil))
           (expect 1 :to-equal stop-calls)
           (expect 1 :to-equal restore-calls)))))
+  (it "run-repl-deletes-history-from-file-and-memory"
+    (with-repl-test-state
+      (with-temporary-output-file (path :prefix "nshell-h08-history")
+        (let* ((nshell.infrastructure.persistence:*history-file-path-override* (pathname path))
+               (old-command (sb-ext:posix-getenv "SCENARIO_COMMAND"))
+               (old-text (sb-ext:posix-getenv "SCENARIO_HISTORY_TEXT"))
+               (line1 "eval \"$SCENARIO_COMMAND\"")
+               (line2 "history delete \"$SCENARIO_HISTORY_TEXT\"; echo H08_DELETE_FINISHED_$((1+1))")
+               (events (read-key-events-from-string (format nil "~a~%~a~%exit~%" line1 line2)))
+               (reads 0)
+               (was-present nil)
+               (output (make-string-output-stream)))
+          (unwind-protect
+               (progn
+                 (sb-posix:setenv "SCENARIO_COMMAND" "echo H08_CREATED_$((1+1))" 1)
+                 (sb-posix:setenv "SCENARIO_HISTORY_TEXT" line1 1)
+                 (with-stable-repl-prompt ()
+                   (with-fixed-terminal-size (24 80)
+                     (with-temporary-functions
+                         (('nshell.presentation::install-interactive-terminal (lambda () t))
+                          ('nshell.presentation::restore-interactive-terminal (lambda () nil))
+                          ('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
+                          ('nshell.feature.assistant:assistant-model-stop (lambda () nil))
+                          ('nshell.infrastructure.terminal:read-key-event
+                           (lambda (&rest args)
+                             (declare (ignore args))
+                             (incf reads)
+                             (when (= reads (+ (length line1) 2))
+                               (setf was-present
+                                     (search "eval \\\"$SCENARIO_COMMAND\\\""
+                                             (uiop:read-file-string path))))
+                             (pop events))))
+                       (let ((*standard-output* output) (*error-output* output))
+                         (expect 0 :to-equal
+                                 (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
+                 (let ((rendered (get-output-stream-string output))
+                       (file (uiop:read-file-string path)))
+                   (expect was-present :to-be-truthy)
+                   (expect (search "H08_CREATED_2" rendered) :to-be-truthy)
+                   (expect (search "H08_DELETE_FINISHED_2" rendered) :to-be-truthy)
+                   (expect (search "eval \\\"$SCENARIO_COMMAND\\\"" file) :to-be-falsy)
+                   (expect (member line1 (%history-refresh-texts) :test #'string=) :to-be-falsy)))
+            (if old-command (sb-posix:setenv "SCENARIO_COMMAND" old-command 1)
+                (sb-posix:unsetenv "SCENARIO_COMMAND"))
+            (if old-text (sb-posix:setenv "SCENARIO_HISTORY_TEXT" old-text 1)
+                (sb-posix:unsetenv "SCENARIO_HISTORY_TEXT")))))))
 
   (it "repl-terminal-setup-failure-returns-explicit-exit-and-status"
     "Raw mode setup failure stops through the sentinel and keeps status one."

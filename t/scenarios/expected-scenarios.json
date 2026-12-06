@@ -485,13 +485,6 @@
       "path": "H07/approx-history-cwd-and-exit-filters.json"
     },
     {
-      "id": "H08-delete-history-entry",
-      "uc": [
-        "H08"
-      ],
-      "path": "H08/delete-history-entry.json"
-    },
-    {
       "id": "H09-up-arrow-prefix-search",
       "uc": [
         "H09"

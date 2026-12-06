@@ -471,13 +471,6 @@
       "path": "G13/ctrl-y-yanks-killed-text.json"
     },
     {
-      "id": "H06-multiline-reverse-search",
-      "uc": [
-        "H06"
-      ],
-      "path": "H06/multiline-reverse-search.json"
-    },
-    {
       "id": "I04-multiline-history-suggestion",
       "uc": [
         "I04"

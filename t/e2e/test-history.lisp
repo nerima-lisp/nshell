@@ -744,6 +744,90 @@
     #+(or darwin linux)
     (skip-when-pty-unavailable "keeps keys responsive while showing a suggestion"
       (%assert-history-suggestion-after-controls "I07" '(1 5 3 3) t)))
+  (it "e2e-vi-multiline-history-search-and-paste"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "searches multiline history and pastes in vi mode"
+      (host-kit:with-temporary-directory (home)
+        (let ((program (%absolute-sbcl-executable))
+              (history (merge-pathnames ".local/share/nshell/history" home))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (ensure-directories-exist history)
+          (with-open-file (out history :direction :output :if-exists :supersede)
+            (format out "# nshell-history-v3 139~%(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)~%# nshell-history-v3 139~%(:text ~S :timestamp 2 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)~%"
+                    (format nil "echo H06_OLD_START~%echo H06_NEEDLE_OLD_CONTINUATION") "/scenario/work"
+                    (format nil "echo H06_NEW_START~%echo H06_NEEDLE_NEW_CONTINUATION") "/scenario/work"))
+          (unwind-protect
+               (progn
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program
+                        (append (list "--noinform" "--disable-debugger")
+                                (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell)))
+                                (list "--eval" "(asdf:load-system :nshell)"
+                                      "--eval" (%nshell-main-form '("--no-config"))))
+                        :environment
+                        (append (list (format nil "HOME=~A" (namestring home)) "NSHELL_VI_MODE=1")
+                                (remove-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let* ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                        (cursor (format nil "~c[6 q" #\Escape)))
+                   (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
+                   (nshell.infrastructure.acl:pty-write fd "H06_NEEDLE")
+                   (let ((output (%e2e-pty-read-until fd "H06_NEEDLE  (" :process-id (nshell.infrastructure.acl:pty-process-pid pty))))
+                     (expect (search "echo H06_NEW_START" output) :to-be-truthy)
+                     (expect (search "NEW_CONTINUATION" output) :to-be-truthy)
+                     (expect (search "OLD_CONTINUATION" output) :to-be-truthy))
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
+                   (let ((output (%e2e-pty-read-until fd (format nil "H06_NEEDLE_OLD_CONTINUATION~c[0m" #\Escape)
+                                                      :process-id (nshell.infrastructure.acl:pty-process-pid pty))))
+                     (expect (search "echo H06_OLD_START" output) :to-be-truthy)
+                     (expect (search "OLD_CONTINUATION" output) :to-be-truthy))
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+                   (expect (search cursor (%e2e-pty-read-until fd cursor)) :to-be-truthy)
+                   (dolist (item '(("echo H06_FIRST_$((1+1))" "H06_FIRST_2")
+                                   ("echo H06_SECOND_$((2+2))" "H06_SECOND_4")))
+                     (nshell.infrastructure.acl:pty-write fd
+                       (format nil "~c[200~~~a~c[201~~" #\Escape (first item) #\Escape))
+                     (let* ((marker (subseq (second item) 0 (1- (length (second item)))))
+                            (screen (%e2e-pty-read-until fd marker :process-id
+                                                         (nshell.infrastructure.acl:pty-process-pid pty))))
+                       (expect (search marker screen) :to-be-truthy)
+                       (unless (search cursor screen)
+                         (expect (search cursor (%e2e-pty-read-until fd cursor)) :to-be-truthy)))
+                     (nshell.infrastructure.acl:pty-write fd (string #\Return))
+                     (expect (search (second item) (%e2e-pty-read-until fd (second item))) :to-be-truthy))
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
+  (it "repl-search-renders-older-multiline-match"
+    (let ((older (format nil "echo H06_OLD_START~%echo H06_NEEDLE_OLD_CONTINUATION"))
+          (newer (format nil "echo H06_NEW_START~%echo H06_NEEDLE_NEW_CONTINUATION")))
+      (with-repl-history-lines (older newer)
+        (with-stable-repl-prompt ()
+          (with-fixed-terminal-size (24 80)
+            (with-repl-input-state ()
+              (multiple-value-bind (state output)
+                  (nshell.presentation:reduce-input-state nshell.presentation::*input-state*
+                                                          (input-key-event :ctrl-r))
+                (expect :search-start :to-be output)
+                (setf nshell.presentation::*input-state* state)
+                (capture-process-output-event output))
+              (let ((rendered ""))
+                (dolist (ch (coerce "H06_NEEDLE" 'list))
+                  (multiple-value-bind (state output)
+                      (nshell.presentation:reduce-input-state nshell.presentation::*input-state*
+                                                              (input-key-event :char ch))
+                    (expect :search-update :to-be output)
+                    (setf nshell.presentation::*input-state* state
+                          rendered (capture-process-output-event output))))
+                (expect newer :to-equal
+                        (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+                (expect (search "OLD_CONTINUATION" rendered) :to-be-truthy))))))))
   (it "e2e-enter-executes-typed-text-with-v2-history-suggestion"
     #-(or darwin linux)
     (skip "PTY tests are only supported on Darwin and Linux")

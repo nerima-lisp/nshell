@@ -608,11 +608,14 @@
         (expect code :to-equal 0))))
   (it "selects and displays the L07 theme"
     (multiple-value-bind (stdout stderr code)
-        (%run-nshell-main '("--command" "theme use nshell; theme show") :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
-      (expect code :to-equal 0)
-      (expect stderr :to-equal "")
-      (expect (search "nshell" stdout) :to-be-truthy)
-      (expect (search "prompt-path" stdout) :to-be-truthy))))
+        (%run-nshell-main '("--command" "theme use dracula; theme show") :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+      (let* ((lines (uiop:split-string stdout :separator (list #\Newline)))
+             (path-line (find-if (lambda (line) (search "prompt-path" line)) lines)))
+        (expect code :to-equal 0)
+        (expect stderr :to-equal "")
+        (expect (first lines) :to-equal "dracula")
+        (expect path-line :to-be-truthy)
+        (expect (and path-line (search "bd93f9" path-line)) :to-be-truthy)))))
 (describe "script source and autoload replacements"
   (it "sources a relative child after the O13 shebang"
     (host-kit:with-temporary-directory (directory)

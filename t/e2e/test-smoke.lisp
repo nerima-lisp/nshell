@@ -902,24 +902,22 @@ The regular read timeout remains short for command-response assertions.")
 (describe "e2e-external-command-scenarios"
   (it "resolves relative PATH entries and absolute executable paths"
     (host-kit:with-temporary-directory (directory)
-      (let* ((bin (merge-pathnames "bin/" directory))
-             (relative (merge-pathnames "scenario-tool" bin))
-             (absolute (merge-pathnames "absolute-tool" bin))
-             (environment
-               (cons "PATH=bin:/usr/bin:/bin"
-                     (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
-                                (%e2e-child-environment)))))
+      (let* ((work (merge-pathnames "work/" directory))
+             (home (merge-pathnames "home/" directory))
+             (relative (merge-pathnames "bin/scenario-tool" work))
+             (absolute (merge-pathnames "absolute/absolute-tool" work))
+             (environment (append (list "PATH=bin:/usr/bin:/bin" (format nil "HOME=~A" home))
+                                  (remove-if (lambda (entry) (or (uiop:string-prefix-p "PATH=" entry) (uiop:string-prefix-p "HOME=" entry))) (%e2e-child-environment)))))
         (ensure-directories-exist relative)
+        (ensure-directories-exist absolute)
+        (ensure-directories-exist (merge-pathnames "marker" home))
         (loop for path in (list relative absolute)
               for marker in '("C03_PATH_FOUND" "C03_ABSOLUTE")
               do (with-open-file (stream path :direction :output :if-exists :supersede)
-                   (format stream "#!/bin/sh~%printf '%s\\n' ~a~%" marker))
-                 (sb-posix:chmod (namestring path) #o755))
+                   (format stream "#!/bin/sh~%printf '%s\\n' ~a~%" marker)))
         (multiple-value-bind (stdout stderr exit-code)
-            (%run-nshell-main
-             (list "--command" (format nil "cd ~S; scenario-tool; ~S"
-                                        (namestring directory) (namestring absolute)))
-             :environment environment)
+            (%run-nshell-main '("--command" "chmod +x bin/scenario-tool absolute/absolute-tool; scenario-tool; \"$HOME/../work/absolute/absolute-tool\"")
+                              :directory work :environment environment)
           (declare (ignore stderr))
           (expect exit-code :to-equal 0)
           (expect (search "C03_PATH_FOUND" stdout) :to-be-truthy)
@@ -963,18 +961,17 @@ The regular read timeout remains short for command-response assertions.")
 
 (describe "e2e-command-sequence-scenarios"
   (it "waits for a background command before the next script command"
-    (with-temporary-output-file (path :prefix "nshell-c09")
-      (with-open-file (stream path :direction :output :if-exists :supersede)
-        (write-line "sleep 0.1 &; wait; printf \"C09_BACKGROUND_DONE\\n\"" stream))
-      (let ((environment
-              (cons "PATH=/usr/bin:/bin"
-                    (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
-                               (%e2e-child-environment)))))
-        (multiple-value-bind (stdout stderr exit-code)
-            (%run-nshell-main (list path) :environment environment)
-          (declare (ignore stderr))
-          (expect (search "C09_BACKGROUND_DONE" stdout) :to-be-truthy)
-          (expect exit-code :to-equal 0)))))
+    (host-kit:with-temporary-directory (directory)
+      (with-temporary-output-file (path :prefix "nshell-c09")
+        (with-open-file (stream path :direction :output :if-exists :supersede)
+          (write-line "sh -c 'i=0; while [ ! -f gate ]; do i=$((i+1)); [ $i -lt 100 ] || exit 1; sleep 0.05; done; sleep 0.2; printf C09_BACKGROUND_DONE > done' &; /bin/test ! -e done || printf C09_EARLY; touch gate; wait; cat done" stream))
+        (let ((environment (cons "PATH=/usr/bin:/bin"
+                                 (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment)))))
+          (multiple-value-bind (stdout stderr exit-code)
+              (%run-nshell-main (list path) :environment environment :directory directory)
+            (expect stdout :to-equal "C09_BACKGROUND_DONE")
+            (expect stderr :to-equal "")
+            (expect exit-code :to-equal 0))))))
 
   (it "executes the sequence after a short circuit"
     (with-temporary-output-file (path :prefix "nshell-c10")
@@ -1065,11 +1062,11 @@ The regular read timeout remains short for command-response assertions.")
 (describe "e2e-remaining-command-scenarios"
   (it "replaces the process with exec in a batch command"
     (let ((environment (cons "PATH=/usr/bin:/bin"
-                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
-                                        (%e2e-child-environment)))))
+                             (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment)))))
       (multiple-value-bind (stdout stderr status)
-          (%run-nshell-main '("--command" "exec echo A10_EXEC_REPLACED") :environment environment)
+          (%run-nshell-main '("--command" "exec echo A10_EXEC_REPLACED; echo A10_AFTER_EXEC") :environment environment)
         (expect stdout :to-equal (format nil "A10_EXEC_REPLACED~%"))
+        (expect (search "A10_AFTER_EXEC" stdout) :to-be-falsy)
         (expect stderr :to-equal "")
         (expect status :to-equal 0))))
   (it "uses nshell builtins in a batch command"
@@ -1096,11 +1093,10 @@ The regular read timeout remains short for command-response assertions.")
     (host-kit:with-temporary-directory (directory)
       (let* ((target (merge-pathnames "result.txt" directory))
              (environment (cons "PATH=/usr/bin:/bin"
-                                (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
-                                           (%e2e-child-environment)))))
+                                (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment)))))
         (multiple-value-bind (stdout stderr status)
-            (%run-nshell-main (list "--command" (format nil "echo SCENARIO_BATCH_OK > ~S; echo SCENARIO_BATCH_COMMAND_OK" (namestring target)))
-                              :environment environment)
+            (%run-nshell-main '("--command" "echo SCENARIO_BATCH_OK > result.txt; echo SCENARIO_BATCH_COMMAND_OK")
+                              :environment environment :directory directory)
           (expect (search "SCENARIO_BATCH_COMMAND_OK" stdout) :to-be-truthy)
           (expect (search "SCENARIO_BATCH_OK" stdout) :to-be-falsy)
           (expect stderr :to-equal "")

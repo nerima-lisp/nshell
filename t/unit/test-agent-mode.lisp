@@ -113,6 +113,28 @@
                   (nshell.presentation:input-state-buffer
                    nshell.presentation::*input-state*))
           (expect (search "invalid" (third panel)) :to-be-truthy)))))
+  (it "s07-startup-error-leaves-shell-usable"
+    (with-repl-test-state
+      (let ((panel nil) (output nil))
+        (setf nshell.presentation::*agent-session* (nshell.application:make-agent-session "try a command")
+              nshell.presentation::*history-persistence-enabled-p* nil)
+        (with-repl-input-state (:mode :ask-waiting :buffer "")
+          (with-temporary-functions
+              (('nshell.presentation::render-transient-panel
+                (lambda (content &rest args) (declare (ignore args)) (setf panel content)))
+               ('nshell.presentation::render-prompt-cont (lambda () nil))
+               ('nshell.presentation::read-key-cont (lambda () nil)))
+            (setf output (capture-standard-output
+                           (nshell.presentation::%handle-agent-model-event
+                            (nshell.feature.assistant::make-assistant-model-event
+                             1 :stream-error '(("message" . "assistant sidecar version probe failed: COMMAND-NOT-FOUND"))))))
+            (expect (or (search "COMMAND-NOT-FOUND" output)
+                        (some (lambda (line) (search "COMMAND-NOT-FOUND" line)) panel)) :to-be-truthy)
+            (expect nil :to-be nshell.presentation::*agent-session*)
+            (setf output (capture-standard-output
+                           (let ((cont (nshell.presentation::%execute-command-line "echo S07_NORMAL_$((1+1))")))
+                             (when cont (funcall cont)))))
+            (expect (search "S07_NORMAL_2" output) :to-be-truthy))))))
 
   (it "executes-a-safe-step-only-after-enter-approval"
     (with-repl-test-state
@@ -389,7 +411,6 @@
             (nshell.presentation::%process-agent-panel-event (input-key-event :enter))
             (expect 2 :to-equal dispatches)
             (expect nil :to-be nshell.presentation::*assistant-command-approval*))))))
-
   (it "skips-a-step-with-s-and-does-not-execute-the-rest"
     (with-repl-test-state
       (let ((session (nshell.application:make-agent-session "list files"

@@ -221,7 +221,6 @@ executable scenarios and manual checks.
 | S03 | manual | 0 | 1 | `t/scenarios/S03/manual.md` |
 | S04 | direct, manual | 1 | 1 | `t/scenarios/S04/S04-approves-agent-steps-individually.json`, `t/scenarios/S04/manual.md` |
 | S06 | direct, manual | 1 | 1 | `t/scenarios/S06/S06-classifies-and-gates-sexp-proposals.json`, `t/scenarios/S06/manual.md` |
-| S07 | approximation | 2 | 0 | `t/scenarios/S07/approx-S07-shell-without-claude.json`, `t/scenarios/S07/cancel-resumes-after-new-request.json` |
 | T01 | direct, manual | 1 | 1 | `t/scenarios/T01/platform-support-matches-flake.json`, `t/scenarios/T01/manual.md` |
 | T02 | direct, manual | 1 | 1 | `t/scenarios/T02/etc-shells-guidance.json`, `t/scenarios/T02/manual.md` |
 | T03 | approximation | 1 | 0 | `t/scenarios/T03/approx-T03-help-output.json` |
@@ -231,4 +230,4 @@ executable scenarios and manual checks.
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | approximation | 1 | 0 | `t/scenarios/U03/approx-U03-tmux-screen-terminal.json` |
-| Total | expected corpus | 257 | 48 | — |
+| Total | expected corpus | 255 | 48 | — |

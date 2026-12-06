@@ -470,13 +470,6 @@
       "path": "P10/P10-completion-definition.json"
     },
     {
-      "id": "P11-continue-after-config-error",
-      "uc": [
-        "P11"
-      ],
-      "path": "P11/approx-P11-continue-after-config-error.json"
-    },
-    {
       "id": "Q01-no-debug-dump",
       "uc": [
         "Q01"

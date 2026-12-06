@@ -373,13 +373,6 @@
       "path": "F12/approx-term-dumb-command-line.json"
     },
     {
-      "id": "G01-approx-emacs-word-delete",
-      "uc": [
-        "G01"
-      ],
-      "path": "G01/approx-emacs-word-delete.json"
-    },
-    {
       "id": "G02-approx-vi-mode-editing",
       "uc": [
         "G02"

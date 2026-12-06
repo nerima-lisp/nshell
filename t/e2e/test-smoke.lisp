@@ -2529,3 +2529,42 @@ The regular read timeout remains short for command-response assertions.")
                    (dolist (text '("input processing failed; input was preserved" "Q08_TEST_CONDITION" "Backtrace" "#S("))
                      (expect (search text output) :to-be-null)))))
           (%terminate-pty-process pty))))))
+(describe "e2e-t05-legacy-history-load-scenario-tests"
+  (it "T05 searches imported legacy history in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (home)
+        (let* ((program (%absolute-sbcl-executable))
+               (root (namestring (asdf:system-source-directory :nshell)))
+               (arguments (append (list "--noinform" "--disable-debugger") (%asdf-bootstrap-forms root)
+                                  (list "--eval" (%nshell-main-form '("--no-config")))))
+               (legacy (merge-pathnames ".nshell_history" home))
+               (destination (merge-pathnames ".local/share/nshell/history" home))
+               (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (with-open-file (stream legacy :direction :output :if-exists :supersede)
+            (write-string (format nil "# nshell-history-v2 28~%echo T05_HISTORY_IMPORTED_OK~%") stream))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program arguments
+                            :environment (append (list (format nil "HOME=~a" (namestring home))
+                                                       "PATH=/usr/bin:/bin" "TERM=xterm-256color"
+                                                       "NSHELL_PROMPT=T05> " "SCENARIO_MARKER=T05_HISTORY_IMPORTED_OK")
+                                                 (remove-if (lambda (entry)
+                                                              (or (uiop:string-prefix-p "HOME=" entry)
+                                                                  (uiop:string-prefix-p "PATH=" entry)
+                                                                  (uiop:string-prefix-p "TERM=" entry)))
+                                                            (%e2e-child-environment)))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-ready fd pid)
+                   (%e2e-pty-write-line fd "history search --contains imported")
+                   (expect (search "echo T05_HISTORY_IMPORTED_OK" (%e2e-pty-read-until fd "echo T05_HISTORY_IMPORTED_OK" :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)
+                   (expect (search "T05_HISTORY_IMPORTED_OK" (host-kit:read-file-string destination)) :to-be-truthy)))
+            (%terminate-pty-process pty)))))))

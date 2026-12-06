@@ -463,13 +463,6 @@
       "path": "Q06/approx-Q06-read-only-home-session.json"
     },
     {
-      "id": "T05-legacy-history-load",
-      "uc": [
-        "T05"
-      ],
-      "path": "T05/approx-T05-legacy-history-load.json"
-    },
-    {
       "id": "T05-legacy-history-import-is-idempotent",
       "uc": [
         "T05"

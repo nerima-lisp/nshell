@@ -225,9 +225,9 @@ executable scenarios and manual checks.
 | T02 | direct, manual | 1 | 1 | `t/scenarios/T02/etc-shells-guidance.json`, `t/scenarios/T02/manual.md` |
 | T03 | approximation | 1 | 0 | `t/scenarios/T03/approx-T03-help-output.json` |
 | T04 | manual | 0 | 1 | `t/scenarios/T04/manual.md` |
-| T05 | direct, approximation | 2 | 0 | `t/scenarios/T05/legacy-history-import-is-idempotent.json`, `t/scenarios/T05/approx-T05-legacy-history-load.json` |
+| T05 | direct | 1 | 0 | `t/scenarios/T05/legacy-history-import-is-idempotent.json` |
 | T06 | direct, manual | 1 | 1 | `t/scenarios/T06/copied-release-bundle-pty-smoke.json`, `t/scenarios/T06/manual.md` |
 | U01 | manual | 0 | 1 | `t/scenarios/U01/manual.md` |
 | U02 | approximation | 1 | 0 | `t/scenarios/U02/approx-U02-osc-133-markers.json` |
 | U03 | none | 0 | 0 | — |
-| Total | expected corpus | 229 | 48 | — |
+| Total | expected corpus | 228 | 48 | — |

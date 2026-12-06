@@ -765,3 +765,26 @@ head insertion HISTORY-PREVIOUS relies on."
 
 
 )
+(describe "t05-legacy-history-load-scenario-tests"
+  (it "T05 imports legacy history before history search"
+    (host-kit:with-temporary-directory (home)
+      (let ((old-home (nshell.infrastructure.acl:current-environment-value "HOME"))
+            (old-xdg (nshell.infrastructure.acl:current-environment-value "XDG_DATA_HOME"))
+            (legacy (merge-pathnames ".nshell_history" home))
+            (destination (merge-pathnames ".local/share/nshell/history" home))
+            (nshell.infrastructure.persistence:*history-file-path-override* nil))
+        (unwind-protect
+             (progn
+               (with-open-file (stream legacy :direction :output :if-exists :supersede)
+                 (write-string (format nil "# nshell-history-v2 28~%echo T05_HISTORY_IMPORTED_OK~%") stream))
+               (sb-posix:setenv "HOME" (namestring home) 1)
+               (sb-posix:unsetenv "XDG_DATA_HOME")
+               (with-repl-test-state
+                 (nshell.presentation::initialize-repl-state :load-config-p nil :history-p t)
+                 (multiple-value-bind (output builtin code) (call-repl-builtin "history" '("search" "--contains" "imported"))
+                   (expect t :to-be builtin)
+                   (expect 0 :to-equal code)
+                   (expect (format nil "echo T05_HISTORY_IMPORTED_OK~%") :to-equal output))
+                 (expect (search "T05_HISTORY_IMPORTED_OK" (host-kit:read-file-string destination)) :to-be-truthy)))
+          (if old-home (sb-posix:setenv "HOME" old-home 1) (sb-posix:unsetenv "HOME"))
+          (if old-xdg (sb-posix:setenv "XDG_DATA_HOME" old-xdg 1) (sb-posix:unsetenv "XDG_DATA_HOME")))))))

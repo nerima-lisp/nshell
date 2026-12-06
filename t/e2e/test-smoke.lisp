@@ -2105,3 +2105,54 @@ The regular read timeout remains short for command-response assertions.")
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty)))))))
+(describe "e2e-config-order-scenario-tests"
+  (it "P02 sources init and conf.d in order before input"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (home)
+        (let* ((program (%absolute-sbcl-executable))
+               (root (namestring (asdf:system-source-directory :nshell)))
+               (arguments (append (list "--noinform" "--disable-debugger")
+                                  (%asdf-bootstrap-forms root)
+                                  (list "--eval" (%nshell-main-form '("--no-history")))))
+               (config-dir (merge-pathnames ".config/" home))
+               (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (dolist (entry '(("nshell/init.lisp" . "echo P02_INIT_OK")
+                           ("nshell/conf.d/20-second.lisp" . "echo P02_SECOND_OK")
+                           ("nshell/conf.d/10-first.lisp" . "echo P02_FIRST_OK")))
+            (let ((file (merge-pathnames (car entry) config-dir)))
+              (ensure-directories-exist file)
+              (with-open-file (stream file :direction :output :if-exists :supersede)
+                (write-line (cdr entry) stream))))
+          (unwind-protect
+               (progn
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program arguments
+                        :environment
+                        (append (list (format nil "HOME=~a" (namestring home))
+                                      (format nil "XDG_CONFIG_HOME=~a" (namestring config-dir))
+                                      "PATH=/usr/bin:/bin" "NSHELL_PROMPT=P02> "
+                                      "SCENARIO_MARKER=P02_PROMPT_READY")
+                                (remove-if (lambda (entry)
+                                             (or (uiop:string-prefix-p "HOME=" entry)
+                                                 (uiop:string-prefix-p "PATH=" entry)))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (let* ((startup (%e2e-pty-read-until fd "P02> " :timeout +e2e-pty-cold-start-timeout+ :process-id pid))
+                          (init (search "P02_INIT_OK" startup))
+                          (first (search "P02_FIRST_OK" startup))
+                          (second (search "P02_SECOND_OK" startup)))
+                     (expect (and init first second (< init first second)) :to-be-truthy))
+                   (%e2e-pty-write-line fd "echo $SCENARIO_MARKER")
+                   (expect (search "P02_PROMPT_READY"
+                                   (%e2e-pty-read-until fd "P02_PROMPT_READY" :process-id pid))
+                           :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)))))))

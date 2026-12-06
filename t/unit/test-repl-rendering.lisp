@@ -386,7 +386,7 @@
             (expect home :to-be-truthy)
             (expect (< clear home) :to-be-truthy)))))))
 
-(describe "scenario completion insertion"
+(describe "completion insertion"
   (it "inserts fuzzy completion before executing the function"
     (with-repl-test-state
       (nshell.domain.completion:kb-add-command nshell.presentation::*kb* "scenario-search" :subcommands '("status"))
@@ -398,16 +398,24 @@
                 (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
         (let ((output (capture-process-output-event :execute)))
           (expect (search "J14_SEARCH_LINE status" output) :to-be-truthy)))))
+  (it "completes a command inside an unfinished host form"
+    (with-repl-test-state
+      (nshell.domain.completion:kb-add-command nshell.presentation::*kb* "git" :subcommands '("status"))
+      (with-test-filesystem ()
+        (let ((nshell.presentation::*repl-filesystem* *completion-test-filesystem*))
+          (with-repl-input-state (:buffer "(progn (git st" :cursor-pos 14)
+            (capture-process-output-event :complete)
+            (expect "(progn (git status" :to-equal
+                    (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))))))
   (it "renders registered completion and clears it on ctrl-c"
     (with-repl-test-state
       (nshell.domain.completion:kb-add-command nshell.presentation::*kb* "local-tool" :subcommands (list "north" "south"))
       (with-test-filesystem ()
         (let ((nshell.presentation::*repl-filesystem* *completion-test-filesystem*))
           (with-repl-input-state (:buffer "local-tool n" :cursor-pos 12)
-            (let ((output (capture-process-output-event :complete)))
-              (expect (or (search "north" output)
-                          (search "north" (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))
-                      :to-be-truthy))
+            (capture-process-output-event :complete)
+            (expect "local-tool north" :to-equal
+                    (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
             (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :ctrl-c))
             (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :ctrl-c))
             (is-input-state nshell.presentation::*input-state* :buffer "" :last-candidates nil)))))))

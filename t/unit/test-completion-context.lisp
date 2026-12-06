@@ -884,7 +884,7 @@
       (expect nil :to-be
               (nshell.domain.completion:completion-context-redirection-target-p context)))))
 
-(describe "scenario J15 completion"
+(describe "unfinished sexp completion"
   (it "completes a command in an unfinished sexp"
     (let* ((source "(progn (git st")
            (cursor (length source))

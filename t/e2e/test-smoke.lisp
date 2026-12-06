@@ -1901,15 +1901,23 @@ The regular read timeout remains short for command-response assertions.")
               (%terminate-pty-process pty))))))))
 (describe "completion scenario replacements"
   (it "completes command names through main"
-    (%assert-nshell-main-result '("--no-config" "--command" "complete -C \"ec\"")
-                                "echo" 0))
+    (host-kit:with-temporary-directory (dir)
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main (list "--no-config" "--command" "complete -C \"ec\"")
+                            :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+                                               (format nil "HOME=~a" (namestring dir))))
+        (expect (search "echo" stdout) :to-be-truthy)
+        (expect stderr :to-equal "")
+        (expect code :to-equal 0))))
   (it "updates symlink completion after its target changes kind"
     (host-kit:with-temporary-directory (dir)
       (multiple-value-bind (stdout stderr code)
           (%run-nshell-main
            (list "--no-config" "--command"
-                 (format nil "cd ~a; mkdir target; touch target/swap; ln -s target/swap link_swap; complete -C 'cd link_swap'; rm target/swap; mkdir target/swap; complete -C 'cd link_swap'" (namestring dir))))
-        (expect (member "link_swap/" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
+                 (format nil "cd ~a; mkdir target; touch target/swap; ln -s target/swap link_swap; complete -C 'cd link_swap'; rm target/swap; mkdir target/swap; complete -C 'cd link_swap'" (namestring dir)))
+           :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+                              (format nil "HOME=~a" (namestring dir))))
+        (expect 1 :to-equal (count "link_swap/" (uiop:split-string stdout :separator (list #\Newline)) :test #'string=))
         (expect stderr :to-equal "")
         (expect code :to-equal 0))))
   (it "completes bare file names through main"
@@ -1922,7 +1930,9 @@ The regular read timeout remains short for command-response assertions.")
       (multiple-value-bind (stdout stderr code)
           (%run-nshell-main
            (list "--no-config" "--command"
-                 (format nil "cd ~a; ln -s ordinary.txt file-link.txt; ln -s folder directory-link; ln -s missing.txt broken-link; complete -C 'cat space'; complete -C 'cat 日'; complete -C 'cat o'; complete -C 'ls f'; complete -C 'cat file'; complete -C 'ls dir'; complete -C 'cat bro'; complete -C 'ls .'" (namestring dir))))
+                 (format nil "cd ~a; ln -s ordinary.txt file-link.txt; ln -s folder directory-link; ln -s missing.txt broken-link; complete -C 'cat space'; complete -C 'cat 日'; complete -C 'cat o'; complete -C 'ls f'; complete -C 'cat file'; complete -C 'ls dir'; complete -C 'cat bro'; complete -C 'ls .'" (namestring dir)))
+           :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+                              (format nil "HOME=~a" (namestring dir))))
         (dolist (name '("space name.txt" "日本語.txt" "ordinary.txt" "folder/" "file-link.txt" "directory-link/" "broken-link" ".hidden.txt" ".hidden-dir/"))
           (expect (member name (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy))
         (expect stderr :to-equal "")
@@ -1935,7 +1945,9 @@ The regular read timeout remains short for command-response assertions.")
       (multiple-value-bind (stdout stderr code)
           (%run-nshell-main
            (list "--no-config" "--command"
-                 (format nil "cd ~a; ln -s plain.txt link.txt; complete -C \"cat plain\"; complete -C \"cat .\"; complete -C \"cat space\"; complete -C \"cat café\"; complete -C \"cat link\"" (namestring dir))))
+                 (format nil "cd ~a; ln -s plain.txt link.txt; complete -C \"cat plain\"; complete -C \"cat .\"; complete -C \"cat space\"; complete -C \"cat café\"; complete -C \"cat link\"" (namestring dir)))
+           :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+                              (format nil "HOME=~a" (namestring dir))))
         (dolist (name '("plain.txt" ".hidden.txt" "space name.txt" "café.txt" "link.txt"))
           (expect (member name (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy))
         (expect stderr :to-equal "")
@@ -1944,24 +1956,30 @@ The regular read timeout remains short for command-response assertions.")
     (:tags '(:slow))
     (host-kit:with-temporary-directory (dir)
       (dotimes (i 20000)
-        (with-open-file (out (merge-pathnames (format nil "entry_~d.txt" i) dir)
+        (with-open-file (out (merge-pathnames (format nil "entry_~5,'0d.txt" i) dir)
                              :direction :output :if-does-not-exist :create)
           (write-string "fixture" out)))
       (multiple-value-bind (stdout stderr code)
-          (%run-nshell-main (list "--no-config" "--command"
-                                  (format nil "cd ~a; complete -C 'cat ./entry_'" (namestring dir))))
+          (%run-nshell-main
+           (list "--no-config" "--command"
+                 (format nil "cd ~a; complete -C 'cat ./entry_'" (namestring dir)))
+           :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+                              (format nil "HOME=~a" (namestring dir))))
         (expect (member "./entry_19999.txt" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect stderr :to-equal "")
         (expect code :to-equal 0))
       (multiple-value-bind (stdout stderr code)
-          (%run-nshell-main (list "--no-config" "--command"
-                                  (format nil "cd ~a; complete -C 'cat entry_19999'; echo J12_COMPLETION_READY" (namestring dir))))
+          (%run-nshell-main
+           (list "--no-config" "--command"
+                 (format nil "cd ~a; complete -C 'cat entry_19999'; echo J12_COMPLETION_READY" (namestring dir)))
+           :environment (list "LANG=C" "LC_ALL=C" "PATH=/usr/bin:/bin"
+                              (format nil "HOME=~a" (namestring dir))))
         (expect (member "entry_19999.txt" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect (member "J12_COMPLETION_READY" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect stderr :to-equal "")
         (expect code :to-equal 0)))))
 
-(describe "scenario J17 real terminal"
+(describe "unknown completion cancellation on a real terminal"
   (it "executes the next command after immediate completion cancellation"
     #-(or darwin linux)
     (skip "PTY tests are only supported on Darwin and Linux")
@@ -1978,15 +1996,20 @@ The regular read timeout remains short for command-response assertions.")
                                              (%e2e-child-environment))
                           :rows 24 :cols 80))
                (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
-                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty))
+                     (drawn (format nil "scenario-unknown-tool~c[0m " #\Escape)))
                  (%e2e-pty-await-ready fd pid)
+                 (nshell.infrastructure.acl:pty-write fd "scenario-unknown-tool ")
+                 (%e2e-pty-read-until fd drawn :process-id pid)
+                 (nshell.infrastructure.acl:pty-write fd (string #\Tab))
+                 (%e2e-pty-read-until fd drawn :process-id pid)
                  (nshell.infrastructure.acl:pty-write
-                  fd (concatenate 'string "scenario-unknown-tool "
-                                  (string #\Tab) (string (code-char 3))
+                  fd (concatenate (quote string) (string (code-char 3))
                                   (format nil "echo \"$SCENARIO_VALUE\"~%")))
                  (expect (search "J17_IMMEDIATE_ECHO_RESPONDED"
-                                 (%e2e-pty-read-until fd "J17_IMMEDIATE_ECHO_RESPONDED" :process-id pid))
+                                 (%e2e-pty-read-until fd "J17_IMMEDIATE_ECHO_RESPONDED" :timeout 10.0 :process-id pid))
                          :to-be-truthy)
                  (%e2e-pty-write-line fd "exit")
-                 (%assert-pty-child-exit pty 0)))
+                 (expect (list pid :exited 0)
+                         :to-equal (%wait-pty-child-exit pty :attempts 200 :delay 0.05))))
           (%terminate-pty-process pty))))))

@@ -66,6 +66,34 @@
           (getf diagnostic :timed-out) (host-kit:process-result-timed-out-p result)
           (getf diagnostic :stdout-truncated) (host-kit:process-result-stdout-truncated-p result)
           (getf diagnostic :stderr-truncated) (host-kit:process-result-stderr-truncated-p result))))
+
+(defun %e2e-environment-entry (name environment)
+  (find-if (lambda (entry)
+             (uiop:string-prefix-p (concatenate 'string name "=") entry))
+           environment))
+
+(defun %e2e-safe-environment-value (name entry)
+  (if (null entry)
+      :unset
+      (let ((value (subseq entry (1+ (length name)))))
+        (cond ((and (string= name "PATH") (string= value "/usr/bin:/bin")) value)
+              ((and (member name '("LANG" "LC_ALL") :test #'string=) (string= value "C")) value)
+              (t :suppressed-untrusted-value)))))
+
+(defun %e2e-safe-stdout-prefix (stdout)
+  (cond ((not (stringp stdout)) :unavailable)
+        ((member stdout '("restarts" "debugger invoked") :test #'string=)
+         (subseq stdout 0 (min 4000 (length stdout))))
+        (t :suppressed-untrusted-output)))
+
+(defun %e2e-writability (name environment)
+  (let ((entry (%e2e-environment-entry name environment)))
+    (if (null entry)
+        :unset
+        (handler-case
+            (if (zerop (sb-posix:access (subseq entry (1+ (length name))) 2)) :yes :no)
+          (error () :unavailable)))))
+
 (defun %report-e2e-failure (condition diagnostic)
   (let ((stdout (getf diagnostic :stdout))
         (stderr (getf diagnostic :stderr))
@@ -79,15 +107,23 @@
                  (remove-if-not (lambda (value) (search value stdout)) (getf diagnostic :expected)))
             (and (stringp stdout)
                  (remove-if-not (lambda (value) (search value stdout :test (function char-equal)))
-                                (quote ("restarts" "debugger invoked")))))
+                                (quote ("restarts" "debugger invoked" "asdf" "simple-error" "file-error"
+                                        "permission denied" "no space left on device" "source registry"
+                                        "source-registry" "missing-component" "read-only file system")))))
+    (format *error-output* "stdout first-4000=~s (untrusted output suppressed)~%"
+            (%e2e-safe-stdout-prefix stdout))
     (format *error-output* "stderr length=~s truncated=~s known-errors=~s (raw output suppressed)~%"
             (and (stringp stderr) (length stderr)) (getf diagnostic :stderr-truncated)
             (and (stringp stderr)
                  (remove-if-not (lambda (value) (search value stderr :test #'char-equal))
                                 '("command not found" "permission denied" "no such file" "timed out"))))
-    (dolist (name '("PATH" "HOME" "LANG" "LC_ALL" "XDG_CACHE_HOME" "NSHELL_ASDF_OUTPUT_DIR"))
-      (format *error-output* "~a present=~s~%" name
-              (not (null (find-if (lambda (entry) (uiop:string-prefix-p (concatenate 'string name "=") entry)) environment)))))
+    (dolist (name '("PATH" "HOME" "LANG" "LC_ALL" "XDG_CACHE_HOME" "NSHELL_ASDF_OUTPUT_DIR"
+                    "ASDF_OUTPUT_TRANSLATIONS" "CL_SOURCE_REGISTRY"))
+      (let ((entry (%e2e-environment-entry name environment)))
+        (format *error-output* "~a present=~s value=~s~%" name (not (null entry))
+                (%e2e-safe-environment-value name entry))))
+    (format *error-output* "existing-path writability before launch=~s~%"
+            (getf diagnostic :writability))
     (format *error-output* "HOME writable before launch=~s~%ASDF source classes=~s~%child network proxy variables present=~s~%parent NIX_BUILD_TOP present=~s~%"
             (getf diagnostic :home-writable)
             (mapcar (lambda (name)
@@ -102,7 +138,7 @@
                     collect name)
             (not (null (sb-ext:posix-getenv "NIX_BUILD_TOP"))))))
 (defmacro %with-e2e-failure-diagnostics (expected &body body)
-  `(let ((*e2e-failure-diagnostic* (list :expected ,expected :stdout nil :stderr nil :code :unavailable :environment nil :home-writable nil :timed-out nil :stdout-truncated nil :stderr-truncated nil)))
+  `(let ((*e2e-failure-diagnostic* (list :expected ,expected :stdout nil :stderr nil :code :unavailable :environment nil :writability nil :home-writable nil :timed-out nil :stdout-truncated nil :stderr-truncated nil)))
      (handler-case (progn ,@body)
        (error (condition)
          (when (typep condition 'host-kit:process-timeout)
@@ -122,6 +158,9 @@
          (result (progn
                    (when *e2e-failure-diagnostic*
                      (setf (getf *e2e-failure-diagnostic* :environment) environment
+                           (getf *e2e-failure-diagnostic* :writability)
+                           (loop for name in '("HOME" "XDG_CACHE_HOME" "NSHELL_ASDF_OUTPUT_DIR")
+                                 collect (cons name (%e2e-writability name environment)))
                            (getf *e2e-failure-diagnostic* :home-writable)
                            (let ((home (find-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry)) environment)))
                              (and home (not (null (ignore-errors (zerop (sb-posix:access (subseq home 5) 2)))))))))

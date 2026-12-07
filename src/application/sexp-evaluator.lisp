@@ -1191,11 +1191,28 @@ name: an unknown name resolves to an uninterned symbol instead."
            (forced-p (fourth head-info))
            (name
              (if escaped-p
-    (nshell.domain.parsing:command-node-command command-node)
-    (%expand-command-name-from-fragments
-     command-node
-     (shell-context-environment context)
-     (shell-context-filesystem context))))
+                 (nshell.domain.parsing:command-node-command command-node)
+                 (multiple-value-bind (expanded-name expansion-error)
+                     (%expand-command-name-from-fragments
+                      command-node
+                      (shell-context-environment context)
+                      (shell-context-filesystem context))
+                   ;; A name that expands to zero or several fields has no
+                   ;; single command to dispatch; NIL would reach
+                   ;; MAKE-COMMAND-NODE below as an invalid name.
+                   (when expansion-error
+                     (error 'command-execution-plan-error
+                            :source-span
+                            (nshell.domain.parsing:ast-node-span command-node)
+                            :operation :command-name-expansion
+                            :cause
+                            (make-condition
+                             'simple-error
+                             :format-control "~A"
+                             :format-arguments
+                             (list (string-right-trim
+                                    '(#\Newline) expansion-error)))))
+                   expanded-name)))
            (command-node
              (nshell.domain.parsing:make-command-node
               name

@@ -1,0 +1,60 @@
+{
+  "env": {},
+  "expected": {
+    "duration_ms": 0,
+    "effects": [],
+    "nshell_api": 1,
+    "ok": true,
+    "safety": {
+      "level": "confirm",
+      "reasons": [
+        {
+          "rule": "classify/argument-not-allowed",
+          "text": "arguments outside the command's allowed form: %s\\n"
+        }
+      ]
+    },
+    "state": {
+      "cwd": "$WORK",
+      "env_changed": [],
+      "jobs": []
+    },
+    "status": 0,
+    "stderr": {
+      "bytes": 55,
+      "lines": 1,
+      "text": "W_NO_MATCH: behavior will change; use \"no-match-*.zzz\"\n",
+      "truncated": false
+    },
+    "stdout": {
+      "bytes": 108,
+      "lines": 10,
+      "text": "file1.txt\nfile2.txt\nplain.txt\nfile1.txt\nfile2.txt\nfile1.txt\nfile2.txt\nplain.txt\nsub/deep.txt\nno-match-*.zzz\n",
+      "truncated": false
+    },
+    "warnings": [
+      {
+        "code": "W_NO_MATCH",
+        "fixes": [
+          {
+            "input": "printf '%s\\n' *.txt file?.txt **/*.txt \"no-match-*.zzz\""
+          }
+        ],
+        "message": "behavior will change; use \"no-match-*.zzz\"",
+        "span": {
+          "column": 40,
+          "end": 54,
+          "line": 1
+        }
+      }
+    ]
+  },
+  "files": {
+    ".hidden.txt": "hidden\n",
+    "file1.txt": "one\n",
+    "file2.txt": "two\n",
+    "plain.txt": "plain\n",
+    "sub/deep.txt": "deep\n"
+  },
+  "input": "printf '%s\\n' *.txt file?.txt **/*.txt no-match-*.zzz"
+}

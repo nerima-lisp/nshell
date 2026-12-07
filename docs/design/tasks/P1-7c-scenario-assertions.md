@@ -287,9 +287,9 @@
     },
     "status": 0,
     "stderr": {
-      "bytes": 0,
-      "lines": 0,
-      "text": "",
+      "bytes": 55,
+      "lines": 1,
+      "text": "W_NO_MATCH: behavior will change; use \"no-match-*.zzz\"\n",
       "truncated": false
     },
     "stdout": {
@@ -297,7 +297,23 @@
       "lines": 10,
       "text": "file1.txt\nfile2.txt\nplain.txt\nfile1.txt\nfile2.txt\nfile1.txt\nfile2.txt\nplain.txt\nsub/deep.txt\nno-match-*.zzz\n",
       "truncated": false
-    }
+    },
+    "warnings": [
+      {
+        "code": "W_NO_MATCH",
+        "fixes": [
+          {
+            "input": "printf '%s\\n' *.txt file?.txt **/*.txt \"no-match-*.zzz\""
+          }
+        ],
+        "message": "behavior will change; use \"no-match-*.zzz\"",
+        "span": {
+          "column": 40,
+          "end": 54,
+          "line": 1
+        }
+      }
+    ]
   },
   "files": {
     ".hidden.txt": "hidden\n",
@@ -1039,9 +1055,9 @@
     },
     "status": 2,
     "stderr": {
-      "bytes": 72,
+      "bytes": 79,
       "lines": 1,
-      "text": "nshell error: <input>: syntax error [0,1): Unsupported bare-line token.\n",
+      "text": "nshell: <input>:1:1: syntax error [0,1): E_PARSE: Unsupported bare-line token.\n",
       "truncated": false
     },
     "stdout": {

@@ -903,3 +903,60 @@
            (nshell.domain.completion:complete-in-context
             kb source context :filesystem *completion-test-filesystem*)
            "status"))))))
+
+;; Replaces the PTY scenarios J03 (CDPATH) and J04 (relative $TARGET): candidate
+;; generation runs against the injected filesystem, never a real directory.
+(describe "completion in context with variable-backed paths"
+  (labels ((context-for (source cursor)
+             (nshell.domain.completion:completion-context-for-scan
+              (nshell.domain.parsing:scan-input
+               source
+               :cursor cursor
+               :reader-context :auto
+               :head-classifier (constantly :command-island))
+              cursor))
+           (candidate-texts (source variable-names)
+             (let ((context (context-for source (1- (length source)))))
+               (mapcar #'nshell.domain.completion:candidate-text
+                       (nshell.domain.completion:complete-in-context
+                        (nshell.domain.completion:make-empty-knowledge-base)
+                        source
+                        context
+                        :filesystem *completion-test-filesystem*
+                        :variable-names variable-names)))))
+    (it "cd-completes-directories-under-cdpath-entries"
+      (with-test-file-filesystem
+          ((constantly nil)
+           (lambda (directory)
+             (when (let ((name (namestring directory)))
+                     (and (>= (length name) 7)
+                          (string= "parent/" name :start2 (- (length name) 7))))
+               (list #p"nested/"))))
+        (let ((source "cd ne"))
+          (expect (list "parent/nested/") :to-equal
+                  (let ((context (context-for source (length source))))
+                    (mapcar #'nshell.domain.completion:candidate-text
+                            (nshell.domain.completion:complete-in-context
+                             (nshell.domain.completion:make-empty-knowledge-base)
+                             source
+                             context
+                             :filesystem *completion-test-filesystem*
+                             :variable-names (list (cons "CDPATH" "parent"))))))
+          (expect '() :to-equal
+                  (let ((context (context-for source (length source))))
+                    (mapcar #'nshell.domain.completion:candidate-text
+                            (nshell.domain.completion:complete-in-context
+                             (nshell.domain.completion:make-empty-knowledge-base)
+                             source
+                             context
+                             :filesystem *completion-test-filesystem*
+                             :variable-names nil)))))))
+    (it "completes-a-relative-variable-path-before-the-closing-paren"
+      (with-test-file-filesystem
+          ((lambda (directory)
+             (when (search "home/target" (namestring directory))
+               (list #p"variable-note.txt")))
+           (constantly nil))
+        (expect (list "$TARGET/variable-note.txt") :to-equal
+                (candidate-texts "(cat $TARGET/variable-)"
+                                 (list (cons "TARGET" "../home/target"))))))))

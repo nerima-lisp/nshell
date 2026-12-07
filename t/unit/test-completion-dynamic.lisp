@@ -177,7 +177,21 @@ expanded rather than listed literally."
   (it "generated-tilde-prefixes-preserve-display-form"
     (check-property (:trials 50)
         ((prefix (gen-shell-variable-name :min-length 1 :max-length 8)))
-      (%tilde-display-property prefix (concatenate 'string prefix "uments/"))))))
+      (%tilde-display-property prefix (concatenate 'string prefix "uments/"))))
+  ;; Replaces the PTY scenario J04 (~/ file completion).
+  (it "tilde-prefix-completion-lists-files-beneath-the-injected-home"
+    (with-test-file-filesystem
+        ((lambda (dir)
+           (when (search "/home/user/target" (namestring dir))
+             (list #p"home-note.txt")))
+         (constantly nil))
+      (expect (list "~/target/home-note.txt") :to-equal
+              (completion-texts
+               (nshell.domain.completion:complete
+                (nshell.domain.completion:make-empty-knowledge-base)
+                "cat ~/target/home-"
+                :filesystem *completion-test-filesystem*
+                :home-directory "/home/user")))))))
 
 ;; Property: runtime aliases support a subsequence of the generated suffix.
 (progn

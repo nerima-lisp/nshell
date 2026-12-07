@@ -154,7 +154,9 @@ terminal without waiting out the real (30s) default."
                (values nil :read-error condition)))))))))
 
 (defun %e2e-pty-read-until (fd needle &key (timeout 15.0) attempts (delay 0.05) process-id)
-  (let ((output ""))
+  (let ((output "")
+        (deadline (+ (get-internal-real-time)
+                     (round (* timeout internal-time-units-per-second)))))
     (labels ((visible-controls (string)
                (with-output-to-string (stream)
                  (loop for character across string
@@ -206,12 +208,6 @@ terminal without waiting out the real (30s) default."
                         child-detail
                         (visible-controls
                          (subseq output (max 0 (- (length output) 400)))))))
-             (check-child ()
-               (when process-id
-                 (multiple-value-bind (child-state child-detail) (child-status)
-                   (unless (member child-state '(:running :interrupted))
-                     (fail "child ended while waiting" nil
-                           :child-state child-state :child-detail child-detail)))))
              (read-once ()
                (multiple-value-bind (chunk state detail)
                    (%e2e-pty-read-available fd)
@@ -220,14 +216,12 @@ terminal without waiting out the real (30s) default."
                    (check-output))
                  (unless (member state '(:data :timeout))
                    (fail (string-downcase (symbol-name state)) detail
-                         :settle-child-p (member state '(:eof :read-error))))
-                 (check-child))))
+                         :settle-child-p (member state '(:eof :read-error)))))))
       (if attempts
           (loop repeat attempts
                 do (read-once)
                    (sleep delay))
-          (let ((deadline (+ (get-internal-real-time)
-                             (round (* timeout internal-time-units-per-second)))))
+          (progn
             (loop while (< (get-internal-real-time) deadline)
                   do (read-once))
             (when process-id
@@ -361,6 +355,38 @@ child as running, so those reads must pause instead of counting as progress."
              (expect (search "batch-termios:<unchanged>" output) :to-be-truthy))
            (%assert-pty-child-exit pty))
       (%terminate-pty-process pty))))
+(describe "pty-read-until-tests"
+  (it "keeps the child exit status while draining buffered output"
+    #-(or darwin linux) (skip "requires waitid")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches a child process"
+      (host-kit:with-temporary-directory (dir)
+        (let ((path (merge-pathnames "buffered-output" dir)))
+          (with-open-file (out path :direction :output :if-exists :supersede
+                                    :element-type '(unsigned-byte 8))
+            (write-sequence (make-array 8192 :element-type '(unsigned-byte 8)
+                                             :initial-element (char-code #\x)) out)
+            (write-sequence (map '(vector (unsigned-byte 8)) #'char-code "END_MARKER") out))
+          (dolist (exit-code '(0 7))
+            (let ((pty nil))
+              (unwind-protect
+                   (progn
+                     (setf pty (%e2e-pty-spawn "/bin/sh" (list "-c" (format nil "exit ~D" exit-code))))
+                     (let ((pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                       (sb-ext:with-timeout 5
+                         (sb-alien:with-alien ((info (array sb-alien:long 32)))
+                           (let ((result
+                                   (sb-alien:alien-funcall
+                                    (sb-alien:extern-alien "waitid" (function sb-alien:int sb-alien:int sb-alien:unsigned-int (* sb-alien:long) sb-alien:int))
+                                    1 pid (sb-alien:addr (sb-alien:deref info 0))
+                                    (logior 4 #+darwin #x20 #+linux #x1000000))))
+                             (unless (zerop result) (error "waitid failed: ~D" result)))))
+                       (with-open-file (in path :direction :input :element-type '(unsigned-byte 8))
+                         (let ((output (%e2e-pty-read-until (sb-sys:fd-stream-fd in) "END_MARKER" :process-id pid)))
+                           (expect (length output) :to-equal 8202)
+                           (expect (search "END_MARKER" output) :to-be-truthy)))
+                       (%assert-pty-child-exit pty exit-code)))
+                (%terminate-pty-process pty)))))))))
 
 (describe "e2e-tests"
   (it "e2e-main-tty-batch-builtin-preserves-terminal"

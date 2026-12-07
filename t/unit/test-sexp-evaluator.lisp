@@ -1344,6 +1344,34 @@ CL EVAL in NSHELL.USER.")
                context
                (nshell.domain.parsing:make-command-node "value" nil '(0 7)))))
           :to-throw 'nshell.application:command-execution-plan-error))))))
+(describe "sexp-evaluator-command-name-expansion"
+  (it "reports a command name that expands to the wrong number of fields"
+    (dolist (case '(("echo split" 2) ("" 0)))
+      (destructuring-bind (value field-count) case
+        (let ((context (make-test-shell-context))
+              (node (nshell.domain.parsing:parse-result-ast
+                     (nshell.domain.parsing:parse-command-line "$CMD x"))))
+          (setf (nshell.application:shell-context-environment context)
+                (nshell.domain.environment:env-set
+                 (nshell.application:shell-context-environment context)
+                 "CMD" value nil))
+          (%call-with-sexp-evaluator-test-boundaries
+           context
+           (lambda ()
+             (let ((condition
+                     (handler-case
+                         (progn
+                           (nshell.application:evaluate-command-stage-in-context
+                            context node)
+                           nil)
+                       (error (caught) caught))))
+               (expect condition
+                       :to-be-type-of
+                       'nshell.application:command-execution-plan-error)
+               (expect (princ-to-string condition)
+                       :to-contain
+                       (format nil "command name expansion produced ~d fields"
+                               field-count))))))))))
 (describe "sexp-evaluator-defun"
   (it "calls-defined-functions-with-generated-lexical-arguments"
     (expect (%sexp-evaluator-test-define-function-holds-p

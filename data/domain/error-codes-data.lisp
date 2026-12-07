@@ -43,8 +43,8 @@
      "Make the target a single value."
      "対象を 1 つにする")
     ("E_LISP_ERROR" :error 1
-     "A Lisp error at run time."
-     "Lisp の実行時エラー"
+     "A Lisp error at run time, including an error while a macro expands (reported at the macro call)."
+     "Lisp の実行時エラー。マクロ展開中のエラーを含む (位置はマクロの呼び出し側)"
      "Check the expression at the reported position and the Common Lisp message."
      "示した式の位置と CL のメッセージを確かめる")
     ("E_NOT_IMPLEMENTED" :error 1

@@ -9,7 +9,7 @@
           (error condition))
         (nshell.application:sexp-evaluation-syntax-error (condition)
           (error condition))
-        (nshell.application:command-macro-syntax-error (condition)
+        (nshell.application:command-macro-expansion-error (condition)
           (error condition))
         (error (condition)
           (values (format nil "source: ~a: ~a~%" (first args) condition) 1)))

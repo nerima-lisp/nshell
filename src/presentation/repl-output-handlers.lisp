@@ -780,7 +780,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                           (format-sexpr-source-diagnostic-for-input
                            condition text))
                   1)
-                (nshell.application:command-macro-syntax-error (condition)
+                (nshell.application:command-macro-expansion-error (condition)
                   (format *error-output* "~a~%"
                           (format-sexpr-source-diagnostic-for-input
                            condition text))

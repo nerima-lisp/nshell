@@ -69,7 +69,7 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
   - [ ] [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) で [削除 (先にテストを足す)] にしたシナリオは、一覧の「削除の前に」に書いたテストを足し、そのテストと同じコミットで消す。系統ごとに次の小項目で進める
     進捗: reducer・描画、履歴、AI の対象は置き換え済み。e2e と補完には未置き換えのシナリオが残る。対応先は `t/scenarios/coverage.md` を参照する。
   - [x] `--command` とスクリプトの e2e (4 本): A06-login-environment、C17-approx-large-binary-and-invalid-utf8-output、K08-macro-expansion-error-location、O07-conditional-and-handler-case。この系統のほかのシナリオは置き換え済みである (対応は `t/scenarios/coverage.md` を参照)。golden へ移す K06・P07・P10・Q01 のスクリプトの入口を確かめる e2e も、この小項目で足す
-    4 本と、C06・O01・O17・P05、K06・P07・P10・Q01 のスクリプトの入口は `t/e2e/test-smoke-script.lisp` の e2e で確かめる。
+    4 本と、C06・O01・O17・P05、K06・P07・P10・Q01 のスクリプトの入口は `t/e2e/test-smoke-script.lisp` の e2e で確かめる。O07 のトップレベルの handler-case (節が走らず終了コード 127) は設計どおりの期待値を `it-fails` で書いてあり、S3 (probe errexit-like・handler-upper) の実装で通常の `it` に戻す。K08 は L6 6.3 のとおりマクロ展開中のエラーを E_LISP_ERROR・終了コード 1・位置は呼び出し側とし (条件は `command-macro-expansion-error`)、スクリプトの終了コードは条件のエラーコードから L6 6.5 の表で決める。予約名の defcmd (E_PARSE) の終了コードは 1 から 2 になった。
   - [x] reducer と描画 (67 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)。paste のシナリオは、残す F08-large-bracketed-paste のシナリオに `screen.contains` を足してから消した
   - [x] 履歴 (27 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)
   - [ ] 補完 (6 本): J02-filename-insertion-pty、J03-cd-and-cdpath、J04-home-and-variable-path、J07-ssh-hostname、J17-approx-unknown-command-learning-responsiveness、J18-approx-completion-candidate-preview。この系統のほかのシナリオは置き換え済みである (対応は `t/scenarios/coverage.md` を参照)

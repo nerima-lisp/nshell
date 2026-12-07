@@ -1888,19 +1888,19 @@ name: an unknown name resolves to an uninterned symbol instead."
 (defun %call-with-command-macro-origin (reader-result call-span thunk)
   (handler-case
       (funcall thunk)
-    (command-macro-syntax-error (condition)
-      (error 'command-macro-syntax-error
+    (command-macro-expansion-error (condition)
+      (error 'command-macro-expansion-error
              :source-span
-             (or (command-macro-syntax-error-source-span condition) call-span)
+             (or (command-macro-expansion-error-source-span condition) call-span)
              :source-path
-             (or (command-macro-syntax-error-source-path condition)
+             (or (command-macro-expansion-error-source-path condition)
                  (nshell.domain.parsing:reader-result-source-path
                   reader-result))
-             :cause (command-macro-syntax-error-cause condition)))))
+             :cause (command-macro-expansion-error-cause condition)))))
 
 (defun %call-with-macro-expansion-depth (form reader-result thunk)
   (when (>= *macro-expansion-depth* *macro-expansion-depth-limit*)
-    (error 'command-macro-syntax-error
+    (error 'command-macro-expansion-error
            :source-span (%source-form-span form reader-result)
            :source-path
            (nshell.domain.parsing:reader-result-source-path reader-result)
@@ -1927,10 +1927,10 @@ name: an unknown name resolves to an uninterned symbol instead."
             (multiple-value-bind (expansion expanded-p)
                 (handler-case
                     (macroexpand-1 host-form nil)
-                  (command-macro-syntax-error (condition)
+                  (command-macro-expansion-error (condition)
                     (error condition))
                   (error (cause)
-                    (error 'command-macro-syntax-error
+                    (error 'command-macro-expansion-error
                            :source-span call-span
                            :source-path
                            (nshell.domain.parsing:reader-result-source-path
@@ -2427,7 +2427,7 @@ reports what evaluation would do."
     (multiple-value-bind (source-name escaped-p package-qualifier)
         (%reader-symbol-origin-info reader-result name)
       (when package-qualifier
-        (error 'command-macro-syntax-error
+        (error 'sexp-evaluation-syntax-error
                :source-span
                (%source-form-span form reader-result)
                :source-path

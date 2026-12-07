@@ -1616,7 +1616,7 @@ CL EVAL in NSHELL.USER.")
                  (lambda ()
                    (%evaluate-sexp-evaluator-test-source
                     context "(L02-EVALUATOR-RECURSIVE)"))
-                 :to-throw 'nshell.application:command-macro-syntax-error)
+                 :to-throw 'nshell.application:command-macro-expansion-error)
                 (expect 128 :to-equal recursive-expansion-count)
                 (multiple-value-bind (value status)
                     (%evaluate-sexp-evaluator-test-source
@@ -1678,36 +1678,36 @@ CL EVAL in NSHELL.USER.")
                     (error (condition) condition)))
             (expect t :to-equal
                     (typep expansion-condition
-                           'nshell.application:command-macro-syntax-error))
+                           'nshell.application:command-macro-expansion-error))
             (expect call-span :to-equal
                     (and (typep expansion-condition
-                                'nshell.application:command-macro-syntax-error)
-                         (nshell.application:command-macro-syntax-error-source-span
+                                'nshell.application:command-macro-expansion-error)
+                         (nshell.application:command-macro-expansion-error-source-span
                           expansion-condition)))
             (expect source-path :to-equal
                     (and (typep expansion-condition
-                                'nshell.application:command-macro-syntax-error)
-                         (nshell.application:command-macro-syntax-error-source-path
+                                'nshell.application:command-macro-expansion-error)
+                         (nshell.application:command-macro-expansion-error-source-path
                           expansion-condition)))
             (expect t :to-equal
                     (and (typep expansion-condition
-                                'nshell.application:command-macro-syntax-error)
+                                'nshell.application:command-macro-expansion-error)
                          (typep
-                          (nshell.application:command-macro-syntax-error-cause
+                          (nshell.application:command-macro-expansion-error-cause
                            expansion-condition)
                           'simple-error)))
             (expect "K08_EXPANSION_ERROR" :to-equal
                     (and (typep expansion-condition
-                                'nshell.application:command-macro-syntax-error)
+                                'nshell.application:command-macro-expansion-error)
                          (let ((cause
-                                 (nshell.application:command-macro-syntax-error-cause
+                                 (nshell.application:command-macro-expansion-error-cause
                                   expansion-condition)))
                            (and (typep cause 'simple-error)
                                 (simple-condition-format-control cause)))))
             (expect t :to-equal (typep runtime-condition 'simple-error))
             (expect nil :to-equal
                     (typep runtime-condition
-                           'nshell.application:command-macro-syntax-error))
+                           'nshell.application:command-macro-expansion-error))
             (expect "K08_RUNTIME_EVAL_ERROR" :to-equal
                     (and (typep runtime-condition 'simple-error)
                          (simple-condition-format-control runtime-condition)))))

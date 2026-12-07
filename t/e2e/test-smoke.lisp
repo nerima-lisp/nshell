@@ -200,14 +200,20 @@ terminal without waiting out the real (30s) default."
                           (settled-child-status))
                          (t
                           (child-status)))
-                 (error "PTY wait for ~S failed: ~A~@[ (~A)~]; child ~A~@[ (~A)~]; output tail: ~S"
-                        (visible-controls needle) reason detail
-                        (if (eq child-state :running)
-                            "alive"
-                            (string-downcase (symbol-name child-state)))
-                        child-detail
-                        (visible-controls
-                         (subseq output (max 0 (- (length output) 400)))))))
+                 (let ((condition-start (search "Unhandled " output :test (function char-equal))))
+                   (error "PTY wait for ~S failed: ~A~@[ (~A)~]; child ~A~@[ (~A)~]; output head: ~S; output tail: ~S~@[; SBCL condition: ~S~]"
+                          (visible-controls needle) reason detail
+                          (if (eq child-state :running)
+                              "alive"
+                              (string-downcase (symbol-name child-state)))
+                          child-detail
+                          (visible-controls (subseq output 0 (min 400 (length output))))
+                          (visible-controls
+                           (subseq output (max 0 (- (length output) 400))))
+                          (when condition-start
+                            (visible-controls
+                             (subseq output condition-start
+                                     (min (length output) (+ condition-start 400)))))))))
              (read-once ()
                (multiple-value-bind (chunk state detail)
                    (%e2e-pty-read-available fd)
@@ -386,7 +392,35 @@ child as running, so those reads must pause instead of counting as progress."
                            (expect (length output) :to-equal 8202)
                            (expect (search "END_MARKER" output) :to-be-truthy)))
                        (%assert-pty-child-exit pty exit-code)))
-                (%terminate-pty-process pty)))))))))
+                (%terminate-pty-process pty))))))))
+  (it "reports a middle SBCL condition with bounded output and errno"
+    (cl-weave:expect-assertions 12)
+    (dolist (failure (list (list :select-error 5 "select-error (5)")
+                           (list :read-error
+                                 (make-condition (quote simple-error)
+                                                 :format-control "read failed with errno ~d"
+                                                 :format-arguments (list 5))
+                                 "read-error (read failed with errno 5)")))
+      (let ((chunks (list (concatenate (quote string) "START_MARKER"
+                                       (make-string 1000 :initial-element #\x)
+                                       "Unhandled SB-INT:SIMPLE-ERROR: CONDITION_MARKER"
+                                       (string #\Escape)
+                                       (make-string 1000 :initial-element #\y)
+                                       "END_MARKER"))))
+        (with-temporary-function
+            ((quote %e2e-pty-read-available)
+             (lambda (fd &rest arguments)
+               (declare (ignore fd arguments))
+               (if chunks (values (pop chunks) :data)
+                   (values nil (first failure) (second failure)))))
+          (let ((message (handler-case (%e2e-pty-read-until -1 "MISSING")
+                           (error (condition) (princ-to-string condition)))))
+            (expect (search "START_MARKER" message) :to-be-truthy)
+            (expect (search "END_MARKER" message) :to-be-truthy)
+            (expect (search "Unhandled SB-INT:SIMPLE-ERROR: CONDITION_MARKER^[" message) :to-be-truthy)
+            (expect (search (third failure) message) :to-be-truthy)
+            (expect (search (string #\Escape) message) :to-be-null)
+            (expect (< (length message) 1800) :to-be-truthy)))))))
 
 (describe "e2e-tests"
   (it "e2e-main-tty-batch-builtin-preserves-terminal"

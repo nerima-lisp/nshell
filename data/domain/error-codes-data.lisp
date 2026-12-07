@@ -9,10 +9,10 @@
 ;;; language/L2 2.1.
 (defparameter +error-codes+
   '(("E_PARSE" :error 2
-     "Syntax error, such as an unclosed parenthesis or a bare line after an S-expression."
-     "構文エラー。閉じていない括弧、S式の後ろに続く bare-line など"
-     "Look at the reported start position and write the input as a single form."
-     "示した開始位置を見て、1 つにまとめた書き方にする")
+     "Syntax error, such as an unclosed parenthesis, a bare line after an S-expression, or a command name written as an S-expression inside a bare line (`echo a; (echo b)`)."
+     "構文エラー。閉じていない括弧、S式の後ろに続く bare-line、bare-line のコマンド名の位置の ( など"
+     "Look at the reported start position and write the input as S-expressions, as the message shows."
+     "示した開始位置を見て、メッセージが示す S式の書き方にする")
     ("E_UNSUPPORTED_SYNTAX" :error 2
      "Removed syntax, such as bare-line control flow, here-docs, or !."
      "削除した構文。bare-line の制御構文・here-doc・! など"

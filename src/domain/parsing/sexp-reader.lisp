@@ -47,7 +47,10 @@
   (form-spans (make-hash-table :test #'eq))
   (symbol-origins (make-hash-table :test #'eq))
   (list-elements (make-hash-table :test #'eq)))
-(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-bare-value-p* nil) (defvar *sexp-reader-escaped-top-level-p* nil))
+(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-bare-value-p* nil) (defvar *sexp-reader-escaped-top-level-p* nil)
+  ;; True while reading text that runs as an S-expression submission (an alias
+  ;; body or $( ) body starting with an open parenthesis) through the bare-line reader.
+  (defvar *sexp-reader-bare-sexp-head-allowed-p* nil))
 (progn (defvar *sexp-reader-backquote-depth* 0) (defvar *sexp-reader-nesting-depth* 0) (defparameter +sexp-reader-max-nesting-depth+ 256))
 (defparameter *sexp-reader-eof* (gensym "READER-EOF-"))
 (defparameter *sexp-reader-skipped* (gensym "READER-SKIPPED-"))
@@ -1916,6 +1919,119 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
             force-external-p
             (token-quote-style token)
             fragments)))
+(defun %sexp-reader-bare-sexp-head-token (tokens)
+  "Return the command-head token of TOKENS when it is an unquoted word that
+starts with an open parenthesis, else NIL.  Leading NAME=value words are
+skipped, a quoted or backslash-escaped first character does not count."
+  (let ((token (nth (%sexp-reader-bare-assignment-count tokens) tokens)))
+    (when (and token (eq (token-type token) :word))
+      (let* ((fragment (first (token-fragments token)))
+             (value (and fragment (command-fragment-value fragment))))
+        (when (and value
+                   (plusp (length value))
+                   (null (command-fragment-quote-style fragment))
+                   (char= (char value 0) #\()
+                   (not (member 0 (command-fragment-escaped-positions
+                                   fragment))))
+          token)))))
+(defun %sexp-reader-bare-pipeline-stages (tokens)
+  "Split the token list of one pipeline into the token lists of its stages."
+  (let ((stages nil) (current nil))
+    (dolist (token tokens)
+      (if (eq (token-type token) :pipe)
+          (progn (push (nreverse current) stages)
+                 (setf current nil))
+          (push token current)))
+    (push (nreverse current) stages)
+    (nreverse stages)))
+(defun %sexp-reader-bare-rewrite-safe-word-p (token)
+  "True when the bare-line word TOKEN means the same as the S-expression word
+with the same text: an unquoted run of A-Za-z0-9 _ . / ~ - + = : @ % and plain
+$NAME references.  Quotes, escapes, braces, commas, globs, # and a leading :
+read differently in the two forms (L1.2, L7.1), and a lone dot is not a word."
+  (let ((value (token-value token)))
+    (and (%sexp-reader-bare-unquoted-word-p token)
+         (plusp (length value))
+         (not (char= (char value 0) #\:))
+         (notevery (lambda (character) (char= character #\.)) value)
+         (loop for index from 0 below (length value)
+               for character = (char value index)
+               always (cond
+                        ((char= character #\$)
+                         (and (< (1+ index) (length value))
+                              (let ((next (char value (1+ index))))
+                                (or (char<= #\A next #\Z)
+                                    (char<= #\a next #\z)
+                                    (char= next #\_)))))
+                        (t (or (char<= #\A character #\Z)
+                               (char<= #\a character #\z)
+                               (char<= #\0 character #\9)
+                               (find character "_./~-+=:@%"))))))))
+(defun %sexp-reader-bare-sexp-head-rewrite (segments separators)
+  "Return the S-expression form of the bare-line SEGMENTS (token lists joined
+by SEPARATORS), or NIL when no faithful rewrite exists.  Only plain commands
+and plain | pipelines joined by ; or newlines are rewritten; the result must
+read back as one S-expression per segment."
+  (let ((source (%sexp-reader-state-source *sexp-reader-state*)))
+    (labels ((slice (tokens)
+               (subseq source (token-start (first tokens))
+                       (token-end (car (last tokens)))))
+             (stage-text (stage)
+               (cond
+                 ((or (null stage)
+                      (notevery (lambda (token)
+                                  (and (eq (token-type token) :word)
+                                       (not (%sexp-reader-bare-process-substitution-p
+                                             token))))
+                                stage)
+                      (plusp (%sexp-reader-bare-assignment-count stage)))
+                  nil)
+                 ((%sexp-reader-bare-sexp-head-token stage)
+                  (and (null (rest stage)) (slice stage)))
+                 ((every #'%sexp-reader-bare-rewrite-safe-word-p stage)
+                  (concatenate 'string "(" (slice stage) ")"))))
+             (segment-text (tokens)
+               (unless (some (lambda (token)
+                               (and (eq (token-type token) :pipe)
+                                    (string/= (token-value token) "|")))
+                             tokens)
+                 (let ((texts (mapcar #'stage-text
+                                      (%sexp-reader-bare-pipeline-stages tokens))))
+                   (cond
+                     ((some #'null texts) nil)
+                     ((null (rest texts)) (first texts))
+                     (t (format nil "(| ~{~a~^ ~})" texts)))))))
+      (when (every (lambda (separator) (eq separator :semi)) separators)
+        (let ((texts (mapcar #'segment-text segments)))
+          (when (notany #'null texts)
+            (let ((rewrite (format nil "~{~a~^ ~}" texts)))
+              (when (and (<= (length rewrite) 200)
+                         (notany (lambda (character)
+                                   (or (< (char-code character) 32)
+                                       (= (char-code character) 127)))
+                                 rewrite)
+                         (handler-case
+                             (= (length texts)
+                                (length (read-submission
+                                         rewrite :reader-context :sexp)))
+                           (error () nil)))
+                rewrite))))))))
+(defun %sexp-reader-bare-sexp-head-error (head rewrite)
+  (%sexp-reader-command-error
+   (if rewrite
+       (format nil "A bare-line command name cannot be an S-expression; use ~a."
+               rewrite)
+       "A bare-line command name cannot be an S-expression; write the whole input as S-expressions.")
+   (list (token-start head) (token-end head))))
+(defun %sexp-reader-reject-bare-sexp-heads (segments separators)
+  "Signal E_PARSE for the first command head in SEGMENTS that is an unquoted
+parenthesised word, before any segment is evaluated."
+  (dolist (segment (and (not *sexp-reader-bare-sexp-head-allowed-p*) segments))
+    (dolist (stage (%sexp-reader-bare-pipeline-stages segment))
+      (let ((head (%sexp-reader-bare-sexp-head-token stage)))
+        (when head
+          (%sexp-reader-bare-sexp-head-error
+           head (%sexp-reader-bare-sexp-head-rewrite segments separators)))))))
 (defun %sexp-reader-bare-process-substitution-p (token)
   (let* ((start (token-start token))
          (end (token-end token))
@@ -2163,6 +2279,10 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
        (if command-token
            (list (token-start command-token) (token-end command-token))
            (list 0 0))))
+    (let ((head (and (not *sexp-reader-bare-sexp-head-allowed-p*)
+                     (%sexp-reader-bare-sexp-head-token tokens))))
+      (when head
+        (%sexp-reader-bare-sexp-head-error head nil)))
     (when (%sexp-reader-bare-process-substitution-p command-token)
       (%sexp-reader-command-error
        "A process substitution cannot be a command head."
@@ -2301,7 +2421,11 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
                              (lambda ()
                                (let ((*sexp-reader-state*
                                        (%make-sexp-reader-state
-                                        :source alias-source)))
+                                        :source alias-source))
+                                      (*sexp-reader-bare-sexp-head-allowed-p*
+                                        (eq (submission-reader-context
+                                             alias-source)
+                                            :sexp)))
                                  (values (%sexp-reader-read-bare-line
                                           alias-source))))
                              start fallback-span)))
@@ -2328,7 +2452,7 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
 ) (defun %sexp-reader-read-bare-line (source)
   (let ((tokens (%sexp-reader-bare-tokenize source))
         (segment-reversed nil)
-        (commands-reversed nil)
+        (segments-reversed nil)
         (separators-reversed nil)
         (last-separator-end nil)
         (background-semicolon-allowed-p nil))
@@ -2337,9 +2461,7 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
                  (%sexp-reader-command-error
                   "A bare-line separator requires a command on its left."
                   (list 0 0)))
-               (push (%sexp-reader-bare-pipeline-from-tokens
-                      (nreverse segment-reversed))
-                     commands-reversed)
+               (push (nreverse segment-reversed) segments-reversed)
                (setf segment-reversed nil)
                (when separator
                  (push separator separators-reversed)))
@@ -2390,8 +2512,12 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
            (separator-error token "Unsupported bare-line token."))))
       (when segment-reversed
         (finish-segment nil)))
-    (let ((commands (nreverse commands-reversed))
-          (separators (nreverse separators-reversed)))
+    (let* ((segments (nreverse segments-reversed))
+           (separators (nreverse separators-reversed))
+           (commands
+             (progn
+               (%sexp-reader-reject-bare-sexp-heads segments separators)
+               (mapcar #'%sexp-reader-bare-pipeline-from-tokens segments))))
       (when (and commands
                  (= (length separators) (length commands))
                  (eq (car (last separators)) :semi))

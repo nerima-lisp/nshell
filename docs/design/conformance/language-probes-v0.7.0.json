@@ -1,6 +1,6 @@
 {
  "description": "nshell v0.7.0 (main 083f1603) を SBCL 2.6.9 でビルドし、各 input をスクリプトファイルとして `nshell FILE` で実行した結果。HOME/XDG は一時ディレクトリ、NO_COLOR=1、LANG=C.UTF-8、stdin は /dev/null。$WORK は作業ディレクトリ。",
- "count": 153,
+ "count": 154,
  "cases": [
   {
    "id": "sort-in-value",
@@ -1537,6 +1537,16 @@
     "exit": 0,
     "stdout": "1\n",
     "stderr": ""
+   }
+  },
+  {
+   "id": "bare-sexp-head",
+   "src": "echo a; (echo b)\n",
+   "files": {},
+   "observed_v0_7_0": {
+    "exit": 127,
+    "stdout": "a\n",
+    "stderr": "nshell: (echo b): command not found\n"
    }
   }
  ]

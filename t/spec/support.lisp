@@ -32,8 +32,8 @@
 
 (defun %probe-ids-at-expansion ()
   (let ((cases (%fixture-cases)))
-    (unless (= 153 (length cases))
-      (error "Expected 153 language probes, found ~d" (length cases)))
+    (unless (= 154 (length cases))
+      (error "Expected 154 language probes, found ~d" (length cases)))
     (mapcar (lambda (case) (%field case "id")) cases)))
 
 ;;; Environment

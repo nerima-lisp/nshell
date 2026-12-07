@@ -46,7 +46,7 @@
 
 | コード | いつ | 表示する直し方の例 |
 |---|---|---|
-| E_PARSE | 閉じていない括弧、S式の後ろに続く bare-line など | 開始位置と、1 つにまとめた書き方 |
+| E_PARSE | 閉じていない括弧、S式の後ろに続く bare-line、bare-line のコマンド名の位置の ( など | 開始位置と、S式で書いた形 |
 | E_UNSUPPORTED_SYNTAX | bare-line の制御構文・here-doc・! など (L5.3) | 同じ意味の S式 (L5.3) |
 | E_ARG_TYPE | リストなどを引数にした | ,@ を使う、または (str …) |
 | E_VALUE_POSITION | 値の位置にコマンドを直接書いた | (capture …)・(status …) |

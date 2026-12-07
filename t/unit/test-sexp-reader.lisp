@@ -1081,3 +1081,90 @@
           (expect kind :to-be (nshell.domain.parsing:ast-redirect-entry-kind redirect))
           (expect descriptor :to-equal
                   (nshell.domain.parsing:ast-redirect-entry-file-descriptor redirect)))))))
+
+(defun %sexp-head-test-error (source)
+  (%sexp-reader-test-capture-error
+   (lambda ()
+     (nshell.domain.parsing:read-submission source :reader-context :bare-line))))
+
+(describe "sexp-reader-bare-line-sexp-command-head"
+  (it "rejects-a-parenthesised-word-at-every-command-head-position"
+    (dolist (case '(("echo a; (echo b)" 8 16)
+                    ("echo a;(echo b)" 7 15)
+                    ("echo a && (echo b)" 10 18)
+                    ("echo a || (echo b)" 10 18)
+                    ("echo a & (echo b)" 9 17)
+                    ("echo a | (cat)" 9 14)
+                    ("echo a |& (cat)" 10 15)
+                    ("FOO=1 (echo b)" 6 14)
+                    ("FOO=1 BAR=2 (echo b)" 12 20)))
+      (destructuring-bind (source start end) case
+        (let ((condition (%sexp-head-test-error source)))
+          (expect (typep condition 'nshell.domain.parsing:sexp-reader-error)
+                  :to-be-truthy)
+          (expect "E_PARSE" :to-equal
+                  (nshell.domain.error-codes:condition-error-code condition))
+          (expect (list start end) :to-equal
+                  (nshell.domain.parsing:sexp-reader-error-source-span
+                   condition))))))
+  (it "rejects-a-parenthesised-head-on-a-later-line-and-in-an-explicit-bare-line"
+    (let ((later (%sexp-head-test-error (format nil "echo a~%(echo b)")))
+          (explicit (%sexp-head-test-error "(echo b)")))
+      (expect (list 7 15) :to-equal
+              (nshell.domain.parsing:sexp-reader-error-source-span later))
+      (expect (list 0 8) :to-equal
+              (nshell.domain.parsing:sexp-reader-error-source-span explicit))))
+  (it "reports-the-first-parenthesised-head-and-runs-nothing-before-it"
+    (let ((condition (%sexp-head-test-error "echo a; (echo b); (echo c)")))
+      (expect (list 8 16) :to-equal
+              (nshell.domain.parsing:sexp-reader-error-source-span condition))))
+  (it "keeps-quoted-and-escaped-heads-as-command-names"
+    (dolist (source '("echo a; '(x)'" "echo a; \"(x)\"" "echo a; \\(x\\)"
+                      "'(x)'" "\"(x)\"" "echo a | '(cat)'" "FOO=1 '(x)'"))
+      (let ((results (nshell.domain.parsing:read-submission
+                      source :reader-context :bare-line)))
+        (expect 1 :to-equal (length results)))))
+  (it "keeps-parenthesised-words-in-argument-position"
+    (dolist (source '("echo (date)" "echo (+ 1 2)" "echo a; echo (date)"
+                      "echo a | cat (date)" "FOO=1 echo (date)"
+                      "echo a (b) && echo c"))
+      (expect 1 :to-equal
+              (length (nshell.domain.parsing:read-submission source)))))
+  (it "keeps-assignment-only-lines-and-sexp-then-sexp-inputs"
+    (expect 1 :to-equal (length (nshell.domain.parsing:read-submission "FOO=1")))
+    (expect 2 :to-equal
+            (length (nshell.domain.parsing:read-submission "(echo a) (echo b)"))))
+  (it "proposes-the-commands-as-s-expressions-when-the-rewrite-is-faithful"
+    (dolist (case '(("cat X; (cat $NOTE)"
+                     "use (cat X) (cat $NOTE).")
+                    ("cat ~/target/home-note.txt; (cat $NOTE)"
+                     "use (cat ~/target/home-note.txt) (cat $NOTE).")
+                    ("echo a; (echo b)"
+                     "use (echo a) (echo b).")
+                    ("echo a;(echo b)"
+                     "use (echo a) (echo b).")
+                    (("echo a" "(echo b)" "echo c")
+                     "use (echo a) (echo b) (echo c).")
+                    ("echo a | (cat)"
+                     "use (| (echo a) (cat)).")
+                    ("echo a | tr a-z A-Z; (echo b)"
+                     "use (| (echo a) (tr a-z A-Z)) (echo b).")))
+      (destructuring-bind (source hint) case
+        (let* ((source (if (listp source) (format nil "~{~a~^~%~}" source) source))
+               (message (princ-to-string (%sexp-head-test-error source))))
+          (expect (search "A bare-line command name cannot be an S-expression"
+                          message)
+                  :to-be-truthy)
+          (expect (search hint message) :to-be-truthy)))))
+  (it "gives-a-generic-hint-when-no-faithful-rewrite-exists"
+    (dolist (source '("echo a,b; (echo c)" "echo 'x y'; (echo c)" "ls *.txt; (echo c)"
+                      "echo \"$x\"; (echo c)" "echo {a,b}; (echo c)" "echo a\\ b; (echo c)"
+                      "echo a#b; (echo c)" "echo :k; (echo c)" "echo $x[1]; (echo c)"
+                      "echo a && (echo b)" "echo a || (echo b)" "echo a & (echo b)"
+                      "echo a |& (cat)" "FOO=1 (echo b)" "echo a > f; (echo b)"
+                      "(echo a) b; (echo b)" "echo a; (echo b)x"))
+      (let ((message (princ-to-string (%sexp-head-test-error source))))
+        (expect (search "A bare-line command name cannot be an S-expression; write the whole input as S-expressions."
+                        message)
+                :to-be-truthy)
+        (expect (search "use (" message) :to-be nil)))))

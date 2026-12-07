@@ -44,6 +44,7 @@
       inputs.cl-weave.follows = "cl-weave";
       inputs.paredit-cli.follows = "paredit-cli";
       inputs.treefmt-nix.follows = "treefmt-nix";
+      inputs.cl-boundary-kit.follows = "cl-boundary-kit";
       inputs.cl-codec-kit.follows = "cl-codec-kit";
       inputs.cl-concurrent-kit.follows = "cl-concurrent-kit";
       inputs.cl-date-kit.follows = "cl-date-kit";
@@ -84,6 +85,17 @@
     # checkout that ships no flake.nix.
     cl-parser-kit = {
       url = "github:nerima-lisp/cl-parser-kit/v1.1.1";
+      flake = false;
+    };
+    # Not linked into nshell. Dependency test systems need their sources:
+    # cl-process-kit requires cl-boundary-kit and cl-regex-kit/benchmark
+    # requires cl-dataflow-kit.
+    cl-dataflow-kit = {
+      url = "github:nerima-lisp/cl-dataflow-kit/v1.2.0";
+      flake = false;
+    };
+    cl-boundary-kit = {
+      url = "github:nerima-lisp/cl-boundary-kit/v2.3.0";
       flake = false;
     };
     cl-cli = {
@@ -179,7 +191,9 @@
       cl-weave,
       paredit-cli,
       cl-parser-kit,
+      cl-dataflow-kit,
       cl-host-kit,
+      cl-boundary-kit,
       cl-cli,
       cl-tty-kit,
       cl-process-kit,
@@ -993,8 +1007,9 @@
             previous:
             {
               TZDIR = "${ctx.pkgs.tzdata}/share/zoneinfo";
-              # cl-cli/test/shell-verification needs process-kit and its log-kit dependency.
-              NSHELL_DEPENDENCY_SOURCE_REGISTRY = "${cl-process-kit}//:${cl-log-kit}//";
+              # cl-cli/test/shell-verification needs process-kit, which needs log-kit and
+              # boundary-kit; cl-regex-kit/test needs dataflow-kit through its benchmark system.
+              NSHELL_DEPENDENCY_SOURCE_REGISTRY = "${cl-process-kit}//:${cl-log-kit}//:${cl-boundary-kit}//:${cl-dataflow-kit}//";
               shellHook = previous.shellHook + ''
                 export NSHELL_ROOT=$PWD
                 alias test='cd "$NSHELL_ROOT" && sbcl --script "$NSHELL_ROOT/run-tests.lisp"'

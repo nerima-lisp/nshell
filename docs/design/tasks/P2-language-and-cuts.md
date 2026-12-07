@@ -81,7 +81,7 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
   - [ ] 後始末: batch の実行を外したあとに残る名前を直す。`.github/workflows/scenarios.yml` の 163 行と 171 行の step の名前、`flake.nix` 1186 行の `checks.scenarios-batch`、`t/scenarios/README.md` 343〜347 行の `scenarios-batch` と `--mode batch` の説明
     未完了: batch の実行が残っているため、その後の名前変更は行っていない。
 - [x] cl-dataflow-kit・cl-boundary-kit への依存を外す。cl-dataflow-kit を参照するコードは残っていなかった。cl-boundary-kit の REPL 境界 (ホスト名・作業ディレクトリ・単調時計) と assistant のモデル境界の入れ物は、nshell 自身の構造体 (`src/presentation/repl-boundaries.lisp`、`packages/feature/assistant/src/infrastructure/model-boundary.lisp`) に置き換えた。cl-concurrent-kit と cl-resilience-kit は、固定している版の ASDF 定義が cl-boundary-kit に依存しないため変更していない
-    未完了: cl-ollama-kit の flake が自身の入力として cl-boundary-kit を持つため、`flake.lock` には cl-ollama-kit 経由の cl-boundary-kit が残る。nshell のイメージには入らない
+    両方とも flake の入力としては残す。cl-process-kit が cl-boundary-kit を、cl-regex-kit/benchmark が cl-dataflow-kit を要求し、`scripts/test-dependencies.lisp` の `cl-cli/test/shell-verification` と `cl-regex-kit/test` がそれらを読むため、開発シェルの `NSHELL_DEPENDENCY_SOURCE_REGISTRY` にだけ入れた。nshell のイメージにも `LICENSES/` にも入らない
 
 ### P2-6b の設計書とのずれ
 

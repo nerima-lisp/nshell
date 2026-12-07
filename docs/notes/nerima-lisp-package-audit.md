@@ -16,9 +16,7 @@ that list.
 |---|---|---|
 | `cl-prolog-kit` | Completion facts and rules | [`src/domain/completion/rule-data.lisp`](../../src/domain/completion/rule-data.lisp): `make-rulebase`, `map-prolog-solutions` |
 | `cl-parser-kit` | Arithmetic tokenizer and Pratt parser | [`src/package-domain.lisp`](../../src/package-domain.lisp) imports the API used by [`src/domain/expansion/arithmetic.lisp`](../../src/domain/expansion/arithmetic.lisp) |
-| `cl-dataflow-kit` | DOT/Mermaid pipeline diagrams; graph validation before DOT rendering | [`src/application/pipeline-diagram.lisp`](../../src/application/pipeline-diagram.lisp): `make-graph`, `validate-graph`, `graph->dot`, `graph->mermaid` |
 | `cl-host-kit` | Host environment, pathnames, and working directory | [`src/application/builtin-commands.lisp`](../../src/application/builtin-commands.lisp): `getcwd`, `chdir`; [`src/infrastructure/acl/syscall-environment.lisp`](../../src/infrastructure/acl/syscall-environment.lisp): `getenv` |
-| `cl-boundary-kit` | Synchronization boundary | [`src/infrastructure/acl/syscall.lisp`](../../src/infrastructure/acl/syscall.lisp): `make-lock` |
 | `cl-cli` | Executable argument parsing | [`src/main.lisp`](../../src/main.lisp): `make-option`, `option-value` |
 | `cl-tty-kit` | ANSI rendering, terminal size, and grapheme widths | [`src/infrastructure/terminal/ansi.lisp`](../../src/infrastructure/terminal/ansi.lisp), [`src/infrastructure/acl/syscall-terminal.lisp`](../../src/infrastructure/acl/syscall-terminal.lisp), [`src/presentation/prompt-display.lisp`](../../src/presentation/prompt-display.lisp) |
 | `cl-process-kit` | External-process lifecycle and bounded Git probes | [`src/infrastructure/acl/syscall-process-execution.lisp`](../../src/infrastructure/acl/syscall-process-execution.lisp): `spawn`, `communicate`; [`src/infrastructure/acl/git.lisp`](../../src/infrastructure/acl/git.lisp): `run` |
@@ -84,6 +82,6 @@ Inspect imports and executable forms: a match in a comment or registry list is
 not evidence of a runtime call, and textual absence is not a runtime test.
 
 ```sh
-rg -n 'cl-(prolog|parser|dataflow|host|boundary|tty|concurrent|json)-kit|cl-cli|process-kit:|history-kit:|host-kit:|json-kit:' nshell.asd src packages
+rg -n 'cl-(prolog|parser|host|tty|concurrent|json)-kit|cl-cli|process-kit:|history-kit:|host-kit:|json-kit:' nshell.asd src packages
 rg -n -i '\b(cl-(regex|vcs|tui|log|date|codec)-kit|regex-kit:|vcs-kit:|tui-kit:|log-kit:|date-kit:|codec-kit:)' nshell.asd src packages t/support/runtime.lisp
 ```

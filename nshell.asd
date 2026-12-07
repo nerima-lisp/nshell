@@ -26,9 +26,7 @@
   :defsystem-depends-on (#+linux "sb-grovel")
   :depends-on ("cl-prolog-kit"
                "cl-parser-kit"
-               "cl-dataflow-kit"
                "cl-host-kit"
-               "cl-boundary-kit"
                "cl-cli"
                "cl-tty-kit"
                "cl-history-kit"

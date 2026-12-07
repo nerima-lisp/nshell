@@ -2,6 +2,10 @@
 
 (defvar *assistant-boundaries* nil)
 
+(defstruct (assistant-boundary-context
+            (:constructor make-assistant-boundary-context (&optional model)))
+  model)
+
 (defstruct (assistant-model-event
             (:constructor make-assistant-model-event (generation kind payload)))
   generation
@@ -43,8 +47,6 @@
                        (equal "StructuredOutput" tool))
                      (cdr tools))))))
 
-(defun make-assistant-boundary-context (&optional model-boundary)
-  (cl-boundary-kit:make-boundary-context :model model-boundary))
 
 (defun make-assistant-model-boundary (&rest options)
   (when (evenp (length options))
@@ -57,9 +59,7 @@
 
 (defun assistant-model-boundary ()
   (and *assistant-boundaries*
-       (cl-boundary-kit:boundary-context-get *assistant-boundaries*
-                                             :model
-                                             nil)))
+       (assistant-boundary-context-model *assistant-boundaries*)))
 
 (defun %assistant-boundary-result (status &key value message)
   (list :status status :value value :message message))

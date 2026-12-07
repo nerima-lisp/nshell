@@ -194,7 +194,7 @@ P2-6b のジョブ系統の直前 `8849ac66` から L04 の置き換え `a9f2291
 
 ## batch のシナリオの置き換え
 
-最後の batch のシナリオを削除し、batch の実行を外した。`t/e2e/test-smoke-script.lisp` の 4 本は新しく足したテストで、残りは既存のテストが同じ入口と出力を確かめている。
+最後の batch のシナリオを削除し、batch の実行を外した。A06・C17・K08・O07・C06・O01・O17・P05 は新しく足した e2e で、B01-B06・B03・C01 は既存のテストが同じ入口と出力を確かめている。K06・P07・P10・Q01 は実行を golden へ移したうえで、スクリプトの入口を確かめる e2e を足した。
 
 | 削除したシナリオ ID | 置き換えテスト |
 |---|---|
@@ -205,4 +205,11 @@ P2-6b のジョブ系統の直前 `8849ac66` から L04 の置き換え `a9f2291
 | `B01-B06-shell-caller-handoff` | `t/e2e/test-smoke-script.lisp`<br>「e2e-main-shell-command-delegates-with-argv-and-login-config」 |
 | `B03-approx-remote-copy-output-is-clean` | `t/e2e/test-smoke.lisp`<br>「e2e-main-adjacent-quoted-fragments-concatenate」 |
 | `C01-batch-script` | `t/e2e/test-smoke-script.lisp`<br>「e2e-main-script-preserves-flag-like-argv」 |
-| `C06-pipeline-streams-mixed-stages`<br>`O01-bare-line-sugar`<br>`O17-force-external-command`<br>`P05-alias-expansion` | `t/spec` の language probe (`docs/design/conformance/language-probes-v0.7.0.json`)<br>「language-probe pipe-sexp v0.7.0 baseline」<br>「language-probe case-cmd v0.7.0 baseline」<br>「language-probe splice v0.7.0 baseline」<br>「language-probe alias-sexp v0.7.0 baseline」 |
+| `C06-pipeline-streams-mixed-stages` | `t/e2e/test-smoke-script.lisp`<br>「pipes a builtin echo into an external cat in an S-expression pipeline」 |
+| `O01-bare-line-sugar` | `t/e2e/test-smoke-script.lisp`<br>「runs an S-expression line and a bare line from one script」 |
+| `O17-force-external-command` | `t/e2e/test-smoke-script.lisp`<br>「forces an external printf with a caret head」 |
+| `P05-alias-expansion` | `t/e2e/test-smoke-script.lisp`<br>「expands an alias defined earlier in the script」 |
+| `K06-sexp-and-command-island-evaluation` | `t/e2e/test-smoke-script.lisp`<br>「runs a command island and an unquoted value inside a progn」 |
+| `P07-theme-selection` | `t/e2e/test-smoke-script.lisp`<br>「shows the selected theme after theme use」 |
+| `P10-completion-definition` | `t/e2e/test-smoke-script.lisp`<br>「offers an option registered with complete -c to complete -C」 |
+| `Q01-no-debug-dump` | `t/e2e/test-smoke-script.lisp`<br>「reports a stray close paren as a parse error without a debug dump」 |

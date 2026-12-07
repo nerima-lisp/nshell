@@ -986,3 +986,86 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
         (expect (search "O07_HANDLER_OK" stdout) :to-be-truthy)
         (expect (search "O07_FALSE_BRANCH_WRONG" stdout) :to-be-falsy)
         (expect exit-code :to-equal 0)))))
+
+(defun %run-script-text (text &key (term "dumb"))
+  "Write TEXT to a script file and run it through the shell entry point with a
+fresh empty HOME, PATH=/usr/bin:/bin and TERM, as the batch scenarios ran it.
+Return stdout, stderr and the exit code."
+  (host-kit:with-temporary-directory (home)
+    (with-temporary-output-file (path :prefix "nshell-script-entry")
+      (%write-script-file path text)
+      (%run-nshell-main
+       (list path)
+       :environment
+       (append (list (format nil "HOME=~A"
+                             (string-right-trim "/" (namestring home)))
+                     "PATH=/usr/bin:/bin"
+                     (format nil "TERM=~A" term))
+               (remove-if (lambda (entry)
+                            (some (lambda (name) (eql 0 (search name entry)))
+                                  '("HOME=" "PATH=" "TERM=")))
+                          (%e2e-child-environment)))))))
+
+(describe "e2e-script-entry-points"
+  (it "pipes a builtin echo into an external cat in an S-expression pipeline"
+    (skip-in-sandbox "Requires cat on /usr/bin:/bin."
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-script-text (format nil "(| (echo \"C06_MIXED_STREAM\") (cat))~%"))
+        (expect stdout :to-equal (format nil "C06_MIXED_STREAM~%"))
+        (expect stderr :to-equal "")
+        (expect exit-code :to-equal 0))))
+
+  (it "runs an S-expression line and a bare line from one script"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-script-text (format nil "(echo O01_SEXP_FORM_OK)~%echo O01_BARE_LINE_OK~%"))
+      (expect stdout :to-equal (format nil "O01_SEXP_FORM_OK~%O01_BARE_LINE_OK~%"))
+      (expect stderr :to-equal "")
+      (expect exit-code :to-equal 0)))
+
+  (it "forces an external printf with a caret head"
+    (skip-in-sandbox "Requires printf on /usr/bin:/bin."
+      (multiple-value-bind (stdout stderr exit-code)
+          (%run-script-text (format nil "(^printf O17_EXTERNAL_OK)~%"))
+        (expect stdout :to-equal "O17_EXTERNAL_OK")
+        (expect stderr :to-equal "")
+        (expect exit-code :to-equal 0))))
+
+  (it "expands an alias defined earlier in the script"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-script-text (format nil "alias p05_alias 'echo P05_ALIAS_OK'~%p05_alias~%"))
+      (expect stdout :to-equal (format nil "P05_ALIAS_OK~%"))
+      (expect stderr :to-equal "")
+      (expect exit-code :to-equal 0)))
+
+  (it "runs a command island and an unquoted value inside a progn"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-script-text "(progn (echo K06_COMMAND_ISLAND) (echo ,(+ 20 22)))"
+                          :term "xterm-256color")
+      (expect stdout :to-equal (format nil "K06_COMMAND_ISLAND~%42~%"))
+      (expect stderr :to-equal "")
+      (expect exit-code :to-equal 0)))
+
+  (it "shows the selected theme after theme use"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-script-text (format nil "theme use nord~%theme show~%"))
+      (expect (eql 0 (search (format nil "nord~%  argument") stdout)) :to-be-truthy)
+      (expect stderr :to-equal "")
+      (expect exit-code :to-equal 0)))
+
+  (it "offers an option registered with complete -c to complete -C"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-script-text
+         (format nil "complete -c p10_command -f --p10-option~%complete -C \"p10_command --p10\"~%"))
+      (expect stdout :to-equal (format nil "--p10-option~%"))
+      (expect stderr :to-equal "")
+      (expect exit-code :to-equal 0)))
+
+  (it "reports a stray close paren as a parse error without a debug dump"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-script-text (format nil ")~%"))
+      (expect exit-code :to-equal 2)
+      (expect stdout :to-equal "")
+      (expect (search "1:1: syntax error" stderr) :to-be-truthy)
+      (expect (search "E_PARSE" stderr) :to-be-truthy)
+      (dolist (needle '("#S(" "Backtrace" "SB-DEBUG"))
+        (expect (search needle stderr) :to-be-falsy)))))

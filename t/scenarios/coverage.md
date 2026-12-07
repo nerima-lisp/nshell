@@ -73,7 +73,6 @@
 | J03 | `t/scenarios/J03/cd-and-cdpath.json` | — |
 | J04 | `t/scenarios/J04/home-and-variable-path.json` | — |
 | J05 | `t/scenarios/J05/option-name-and-description.json` | — |
-| J07 | `t/scenarios/J07/ssh-hostname.json` | — |
 | J12 | `t/scenarios/J02/J02-same-second-directory-cache-invalidation.json` | — |
 | J13 | `t/scenarios/J13/completion-pager.json` | — |
 | J17 | `t/scenarios/J17/approx-unknown-command-learning-responsiveness.json` | — |
@@ -107,7 +106,7 @@
 | T06 | `t/scenarios/T06/copied-release-bundle-pty-smoke.json` | `t/scenarios/T06/manual.md` |
 | U01 | — | `t/scenarios/U01/manual.md` |
 | U02 | `t/scenarios/U02/approx-U02-osc-133-markers.json` | — |
-| Total | 84 | 47 |
+| Total | 83 | 47 |
 
 ## 置き換えたシナリオ
 
@@ -170,7 +169,7 @@ P2-6b のジョブ系統の直前 `8849ac66` から L04 の置き換え `a9f2291
 | `I06-enter-does-not-accept-suggestion` | `t/e2e/test-history.lisp`<br>「e2e-enter-does-not-run-suggestion」 |
 | `I06-enter-typed-text-only`<br>`I06-paste-enter-typed-text-only` | `t/e2e/test-history.lisp`<br>「e2e-enter-executes-typed-text-with-v2-history-suggestion」<br>「e2e-enter-executes-pasted-text-with-v2-history-suggestion」 |
 | `J01-command-name`<br>`J02-symlink-target-kind-cache-invalidation`<br>`J02-bare-file-completion`<br>`J02-filename-variants`<br>`J12-large-directory-completion`<br>`J12-twenty-thousand-entry-directory` | `t/e2e/test-smoke.lisp`<br>「completes command names through main」<br>「updates symlink completion after its target changes kind」<br>「completes bare file names through main」<br>「completes file name variants through main」<br>「completes a directory of twenty thousand files through main」 |
-| `J06-catalog-subcommands`<br>`J08-make-target`<br>`J09-approx-kill-completion`<br>`J10-environment-variable-name`<br>`J11-wrapper-command-completion`<br>`J14-case-and-fuzzy-match` | `t/unit/test-builtin-shell-extras.lisp`<br>「completes make targets from the current directory」<br>「completes variables and usernames from the shell environment」<br>`t/unit/test-builtins-core-complete.lisp`<br>「completes registered arguments case insensitively and fuzzily」<br>`t/unit/test-completion-dynamic.lisp`<br>「completes signal names from a bare dash」<br>`t/unit/test-repl-completion-data.lisp`<br>「completes scenario catalog subcommands」<br>「completes scenario wrapped subcommands」 |
+| `J06-catalog-subcommands`<br>`J07-ssh-hostname`<br>`J08-make-target`<br>`J09-approx-kill-completion`<br>`J10-environment-variable-name`<br>`J11-wrapper-command-completion`<br>`J14-case-and-fuzzy-match` | `t/unit/test-builtin-shell-extras.lisp`<br>「complete-C-ssh-reads-hosts-from-the-ssh-files-under-home」<br>「completes make targets from the current directory」<br>「completes variables and usernames from the shell environment」<br>`t/unit/test-builtins-core-complete.lisp`<br>「completes registered arguments case insensitively and fuzzily」<br>`t/unit/test-completion-dynamic.lisp`<br>「completes signal names from a bare dash」<br>`t/unit/test-repl-completion-data.lisp`<br>「completes scenario catalog subcommands」<br>「completes scenario wrapped subcommands」 |
 | `J14-fuzzy-match-insertion-pty`<br>`J15-sexp-context`<br>`J16-approx-user-defined-completion` | `t/unit/test-completion-context.lisp`<br>「completes a command in an unfinished sexp」<br>`t/unit/test-repl-rendering.lisp`<br>「inserts fuzzy completion before executing the function」<br>「renders registered completion and clears it on ctrl-c」 |
 | `J17-ctrl-c-immediate-next-command` | `t/e2e/test-smoke.lisp`<br>「executes the next command after immediate completion cancellation」 |
 | `K02-existing-path-is-underlined` | `t/e2e/test-signals.lisp`<br>「K02 highlights a relative path in a PTY」<br>`t/unit/test-highlight.lisp`<br>「K02 underlines only the existing relative path」 |

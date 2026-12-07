@@ -79,6 +79,19 @@ not exist yet."
           (expect (machine-store-exists-p (concatenate 'string root "x"))
                   :to-be-null)))))
 
+  (it "stores a raw-byte character as the octet it stands for"
+    (with-machine-store-root (root)
+      (let* ((session (nshell.feature.machine:open-output-session :root root))
+             (text (coerce (list #\a (nshell.util:raw-byte-char 255) (code-char #xe9)
+                                 (nshell.util:raw-byte-char 128))
+                           'string))
+             (path (nshell.feature.machine:output-session-write session "1.bin" text)))
+        (expect path :to-be-truthy)
+        (with-open-file (in path :element-type '(unsigned-byte 8))
+          (let ((octets (make-array (file-length in) :element-type '(unsigned-byte 8))))
+            (read-sequence octets in)
+            (expect (coerce octets 'list) :to-equal '(97 255 195 169 128)))))))
+
   ;; Retained: Checks the real directory mode and unchanged directory contents.
   (it "refuses an existing root that group or other can access, leaving its mode"
     (with-machine-store-root (root)

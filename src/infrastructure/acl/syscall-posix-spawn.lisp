@@ -450,7 +450,10 @@ record.")
              (let ((buffer (%spawn-stream-copy-buffer source)))
                (loop for count = (read-sequence buffer source)
                      while (plusp count)
-                     do (write-sequence buffer child-stream :end count))
+                     do (if (stringp buffer)
+                            (nshell.util:write-string-with-raw-bytes
+                             buffer child-stream :end count)
+                            (write-sequence buffer child-stream :end count)))
                (finish-output child-stream))
            (sb-int:broken-pipe ()
              (setf broken-pipe-p t)))
@@ -738,8 +741,11 @@ afterwards. Every copy of a child's output starts here, so the watcher
                (setf stream
                      (sb-sys:make-fd-stream
                       fd :output t
-                      :element-type (%spawn-copy-element-type
-                                     (%native-spawn-channel-copy-source channel))
+                      :element-type
+                      (let ((type (%spawn-copy-element-type
+                                   (%native-spawn-channel-copy-source channel))))
+                        ;; A bivalent stream lets raw octets pass between characters.
+                        (if (eq type 'character) :default type))
                       :external-format :default :auto-close t)
                      owned-fds (remove fd owned-fds :test #'eql)
                      thread

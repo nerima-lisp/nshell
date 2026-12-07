@@ -51,6 +51,7 @@
 MODE is a CL :IF-EXISTS value -- :SUPERSEDE for shell `>`, :APPEND for `>>`."
   (let ((stream (open filename
                       :direction :output
+                      :element-type :default
                       :if-exists mode
                       :if-does-not-exist :create)))
     (%remember-redirected-stdout)
@@ -62,6 +63,7 @@ MODE is a CL :IF-EXISTS value -- :SUPERSEDE for shell `>`, :APPEND for `>>`."
 MODE is a CL :IF-EXISTS value -- :SUPERSEDE for shell `2>`, :APPEND for `2>>`."
   (let ((stream (open filename
                       :direction :output
+                      :element-type :default
                       :if-exists mode
                       :if-does-not-exist :create)))
     (%remember-redirected-stderr)
@@ -73,6 +75,7 @@ MODE is a CL :IF-EXISTS value -- :SUPERSEDE for shell `2>`, :APPEND for `2>>`."
 on FILENAME, for shell `&>`/`&>>`. MODE is a CL :IF-EXISTS value."
   (let ((stream (open filename
                       :direction :output
+                      :element-type :default
                       :if-exists mode
                       :if-does-not-exist :create)))
     (%remember-redirected-stdout)

@@ -53,7 +53,7 @@
                   (if (char/= character #\%)
                       (if (char= character #\\)
                           (multiple-value-bind (replacement next-index escape-stop-p)
-                              (%printf-read-escape format-string (1+ format-index))
+                              (%printf-read-escape format-string (1+ format-index) :format)
                             (write-string replacement out)
                             (setf format-index next-index
                                   stop-p escape-stop-p)
@@ -161,4 +161,4 @@
                                 (null remaining)
                                 (not argument-conversion-p))
                         (return)))))))
-          (values output (if valid-p 0 1))))))
+          (values (nshell.util:normalize-raw-bytes output) (if valid-p 0 1))))))

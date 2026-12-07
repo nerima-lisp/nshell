@@ -782,3 +782,45 @@
           (expect stdout :to-equal
                   (apply #'concatenate 'string (mapcar #'cdr cases)))
           (expect code :to-equal 0))))))
+
+(defun %file-octets (path)
+  (with-open-file (in path :element-type '(unsigned-byte 8))
+    (let ((octets (make-array (file-length in) :element-type '(unsigned-byte 8))))
+      (read-sequence octets in)
+      (coerce octets 'list))))
+
+(defun %write-script-file (path text)
+  (with-open-file (out path :direction :output :if-exists :supersede
+                            :if-does-not-exist :create)
+    (write-string text out)))
+
+(describe "e2e-printf-octal-escapes"
+  (it "writes an octal escape to stdout as the single octet it names"
+    (with-temporary-output-file (script :prefix "nshell-printf-script")
+      (with-temporary-output-file (out :prefix "nshell-printf-stdout")
+        (%write-script-file script (format nil "printf 'a\\377\\200\\000\\101'~%"))
+        (with-open-file (stream out :direction :output :if-exists :supersede
+                                    :if-does-not-exist :create
+                                    :element-type :default)
+          (let ((*standard-output* stream))
+            (nshell.presentation:run-repl-script script nil)))
+        (expect (%file-octets out) :to-equal '(97 255 128 0 65)))))
+
+  (it "writes an octal escape through a file redirect as the single octet it names"
+    (with-temporary-output-file (script :prefix "nshell-printf-script")
+      (with-temporary-output-file (out :prefix "nshell-printf-redirect")
+        (%write-script-file
+         script (format nil "printf '\\377\\303\\251\\200' > ~A~%" out))
+        (capture-standard-output
+          (nshell.presentation:run-repl-script script nil))
+        (expect (%file-octets out) :to-equal '(255 195 169 128)))))
+
+  (it "passes an octal escape down a pipe to an external command as the single octet it names"
+    (with-temporary-output-file (script :prefix "nshell-printf-script")
+      (with-temporary-output-file (out :prefix "nshell-printf-pipe")
+        (%write-script-file
+         script (format nil "printf '\\377A\\200' | cat > ~A~%printf '%b' '\\0377' | cat >> ~A~%"
+                        out out))
+        (capture-standard-output
+          (nshell.presentation:run-repl-script script nil))
+        (expect (%file-octets out) :to-equal '(255 65 128 255))))))

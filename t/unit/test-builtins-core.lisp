@@ -82,6 +82,31 @@
         :code 1
         :output (format nil "help: no help for missing~%"))))
 
+  (it "printf-emits-octal-escapes-as-single-octets"
+    "An octal escape names one octet, in the format and in a %b argument, as bash does."
+    (with-builtins-context (context)
+      (flet ((octets (&rest args)
+               (let ((output (call-builtin context "printf" args)))
+                 (coerce (nshell.util:utf-8-octets output) 'list))))
+        (expect (octets "\\377") :to-equal '(255))
+        (expect (octets "\\200") :to-equal '(128))
+        (expect (octets "\\000") :to-equal '(0))
+        (expect (octets "\\101") :to-equal '(65))
+        (expect (octets "\\1") :to-equal '(1))
+        (expect (octets "\\400") :to-equal '(0))
+        (expect (octets "\\0377") :to-equal '(31 55))
+        (expect (octets "\\0101") :to-equal '(8 49))
+        (expect (octets "%b" "\\377") :to-equal '(255))
+        (expect (octets "%b" "\\0377") :to-equal '(255))
+        (expect (octets "%b" "\\0101") :to-equal '(65))
+        (expect (octets "%b" "\\101") :to-equal '(65))
+        (expect (octets "%b" "\\0") :to-equal '(0))
+        (expect (octets "a\\377b") :to-equal '(97 255 98))
+        (expect (octets "\\377\\377") :to-equal '(255 255))
+        (expect (octets "\\303\\251") :to-equal '(195 169))
+        (expect (octets "%b" "\\303\\251") :to-equal '(195 169))
+        (expect (octets "\\303") :to-equal '(195)))))
+
   (it "printf-covers-escape-and-numeric-formatting"
     "printf expands shell escapes and applies the supported numeric directives."
     (with-builtins-context (context)

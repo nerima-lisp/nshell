@@ -50,7 +50,7 @@ spawns, so a stage's assignment reaches that stage's process alone.")
                (multiple-value-bind (output code)
                    (%execute-command-by-name-in-context context command args)
                  (when (and redirect-output-p output)
-                   (write-string output))
+                   (nshell.util:write-string-with-raw-bytes output *standard-output*))
                  (values (and (not redirect-output-p) output) code))))
       (when redirects
         (%restore-context-redirects context)))))

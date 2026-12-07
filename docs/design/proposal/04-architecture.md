@@ -107,8 +107,8 @@ AGENTS.md
 | toolkit | 削除時期と理由 |
 |---|---|
 | cl-process-kit、cl-vcs-kit、cl-tui-kit、cl-log-kit | INT-1で削除済み。nshellから参照されていなかった |
-| cl-dataflow-kitとcl-boundary-kit | P2の削除 (pipeline-graphの削除とREPL境界の簡素化) に合わせて外す |
+| cl-dataflow-kitとcl-boundary-kit | P2で外した。cl-dataflow-kitは参照するコードがなく、cl-boundary-kitのREPL境界はnshell自身の `repl-boundaries` 構造体に置き換えた |
 
-cl-boundary-kit をイメージから消すため、cl-concurrent-kit と cl-resilience-kit からもこの依存を外します。どちらも時計の用途だけなので、cl-host-kit の時計に置き換えます。
+cl-concurrent-kit と cl-resilience-kit は、nshell が固定している版の ASDF 定義が cl-boundary-kit に依存しないため、イメージには cl-boundary-kit が入りません。
 
 U9の表やステータスラインはcl-tty-kitの上にnshellで作り、文字幅の表を1つに保ちます。Ollamaとの接続にはcl-ollama-kit v3 (cl-http-kit経由)を使い (09)、trustのハッシュにはcl-crypto-kitのSHA-256を使います (08)。cl-prolog-kitは知識ベースの中核として残します (06)。

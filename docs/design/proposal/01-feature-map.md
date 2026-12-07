@@ -78,4 +78,4 @@
 | contracts 層 (L02–L08 ほか) — 約2,000行 | [削除候補] | 製品コード内の契約チェックは通常のユニットテストへ吸収。 |
 | NFR 計測・ベンチスクリプト — scripts 1.4万行の大半 | [削除候補] | P0 で作る性能の計測 (08 の 6 項目) に置き換え、置き換えた旧スクリプトだけを消す。fuzz の入力は P5 のために残す。 |
 | シナリオ JSON コーパス — 200件超・約2万行 | [簡素化] | 主要 30〜40 本に精選し、--json モードの golden test に移行。 |
-| toolkit 依存 18個 | [簡素化] | 参照されていない process / vcs / tui / log の 4 つと、上記の削減で不要になる dataflow / boundary の 2 つを外す (04)。cl-prolog-kit は中核として残す。 |
+| toolkit 依存 18個 | [簡素化] | 参照されていない process / vcs / tui / log の 4 つと、dataflow / boundary の 2 つを外した (04)。cl-prolog-kit は中核として残す。 |

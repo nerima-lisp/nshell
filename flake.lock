@@ -1,7 +1,29 @@
 {
   "nodes": {
     "cl-boundary-kit": {
-      "flake": false,
+      "inputs": {
+        "cl-host-kit": [
+          "cl-ollama-kit",
+          "cl-host-kit"
+        ],
+        "cl-nix-forge": [
+          "cl-ollama-kit",
+          "cl-nix-forge"
+        ],
+        "cl-prolog": "cl-prolog",
+        "cl-weave": [
+          "cl-ollama-kit",
+          "cl-weave"
+        ],
+        "nixpkgs": [
+          "cl-ollama-kit",
+          "nixpkgs"
+        ],
+        "treefmt-nix": [
+          "cl-ollama-kit",
+          "treefmt-nix"
+        ]
+      },
       "locked": {
         "lastModified": 1785937199,
         "narHash": "sha256-FAuQIpnySCV4KoPm2ugbq/9uMsBGBO5XzF0SE3o0MTI=",
@@ -82,23 +104,6 @@
         "owner": "nerima-lisp",
         "ref": "v0.2.2",
         "repo": "cl-crypto-kit",
-        "type": "github"
-      }
-    },
-    "cl-dataflow-kit": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1786949793,
-        "narHash": "sha256-26KT1QL7KJ2soRppDDoYwgXyzLKOZjPu0Un0eJBL5M4=",
-        "owner": "nerima-lisp",
-        "repo": "cl-dataflow-kit",
-        "rev": "c4770c3b757bc40a9d5ecfc5de53871ec5da26c8",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nerima-lisp",
-        "ref": "v1.2.0",
-        "repo": "cl-dataflow-kit",
         "type": "github"
       }
     },
@@ -279,9 +284,7 @@
     },
     "cl-ollama-kit": {
       "inputs": {
-        "cl-boundary-kit": [
-          "cl-boundary-kit"
-        ],
+        "cl-boundary-kit": "cl-boundary-kit",
         "cl-codec-kit": [
           "cl-codec-kit"
         ],
@@ -379,6 +382,50 @@
         "owner": "nerima-lisp",
         "ref": "v3.4.4",
         "repo": "cl-process-kit",
+        "type": "github"
+      }
+    },
+    "cl-prolog": {
+      "inputs": {
+        "cl-nix-forge": [
+          "cl-ollama-kit",
+          "cl-boundary-kit",
+          "cl-nix-forge"
+        ],
+        "cl-weave": [
+          "cl-ollama-kit",
+          "cl-boundary-kit",
+          "cl-weave"
+        ],
+        "nixpkgs": [
+          "cl-ollama-kit",
+          "cl-boundary-kit",
+          "nixpkgs"
+        ],
+        "paredit-cli": [
+          "cl-ollama-kit",
+          "cl-boundary-kit",
+          "cl-weave",
+          "paredit-cli"
+        ],
+        "treefmt-nix": [
+          "cl-ollama-kit",
+          "cl-boundary-kit",
+          "treefmt-nix"
+        ]
+      },
+      "locked": {
+        "lastModified": 1785918678,
+        "narHash": "sha256-Xr2Ga1qzz08MApO5N4v+bs/wmCC4FdJlYyjsC8TnXxU=",
+        "owner": "nerima-lisp",
+        "repo": "cl-prolog",
+        "rev": "7581f72c7d080afd4c863e1d44010ccb5d7258ad",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nerima-lisp",
+        "ref": "v1.4.3",
+        "repo": "cl-prolog",
         "type": "github"
       }
     },
@@ -600,11 +647,9 @@
     },
     "root": {
       "inputs": {
-        "cl-boundary-kit": "cl-boundary-kit",
         "cl-cli": "cl-cli",
         "cl-codec-kit": "cl-codec-kit",
         "cl-concurrent-kit": "cl-concurrent-kit",
-        "cl-dataflow-kit": "cl-dataflow-kit",
         "cl-date-kit": "cl-date-kit",
         "cl-deflate-kit": "cl-deflate-kit",
         "cl-history-kit": "cl-history-kit",

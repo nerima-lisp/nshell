@@ -20,11 +20,9 @@ deterministic regardless of where the test process happens to run (a real
 SSH session, or a long ambient cwd or hostname, would otherwise change the
 rendered layout)."
   `(let ((nshell.presentation::*boundaries*
-           (cl-boundary-kit:make-boundary-context
-            :host-info (cl-boundary-kit:make-test-host-info
-                        :hostname +prompt-test-hostname+)
-            :working-dir (cl-boundary-kit:make-test-working-directory
-                          :initial +prompt-test-cwd+)))
+           (nshell.presentation::make-repl-boundaries
+            :hostname-fn (constantly +prompt-test-hostname+)
+            :directory-fn (constantly +prompt-test-cwd+)))
          (nshell.presentation::*prompt-remote-session-p* (lambda () ,remote-session-p))
          (nshell.presentation::*prompt-user* (lambda () ,user)))
      ,@body))

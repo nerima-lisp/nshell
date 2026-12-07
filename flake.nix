@@ -44,7 +44,6 @@
       inputs.cl-weave.follows = "cl-weave";
       inputs.paredit-cli.follows = "paredit-cli";
       inputs.treefmt-nix.follows = "treefmt-nix";
-      inputs.cl-boundary-kit.follows = "cl-boundary-kit";
       inputs.cl-codec-kit.follows = "cl-codec-kit";
       inputs.cl-concurrent-kit.follows = "cl-concurrent-kit";
       inputs.cl-date-kit.follows = "cl-date-kit";
@@ -85,14 +84,6 @@
     # checkout that ships no flake.nix.
     cl-parser-kit = {
       url = "github:nerima-lisp/cl-parser-kit/v1.1.1";
-      flake = false;
-    };
-    cl-dataflow-kit = {
-      url = "github:nerima-lisp/cl-dataflow-kit/v1.2.0";
-      flake = false;
-    };
-    cl-boundary-kit = {
-      url = "github:nerima-lisp/cl-boundary-kit/v2.3.0";
       flake = false;
     };
     cl-cli = {
@@ -188,9 +179,7 @@
       cl-weave,
       paredit-cli,
       cl-parser-kit,
-      cl-dataflow-kit,
       cl-host-kit,
-      cl-boundary-kit,
       cl-cli,
       cl-tty-kit,
       cl-process-kit,
@@ -430,15 +419,6 @@
             source = cl-parser-kit;
             patches = [ ./nix/patches/cl-parser-kit-prolog-kit-name.patch ];
           };
-          clDataflow = sibling {
-            name = "cl-dataflow-kit";
-            source = cl-dataflow-kit;
-            patches = [ ./nix/patches/cl-dataflow-kit-writable-snapshot-fixture.patch ];
-            dependencies = [
-              clProlog
-              clConcurrentKit
-            ];
-          };
           clDateKit = sibling {
             name = "cl-date-kit";
             source = cl-date-kit;
@@ -450,12 +430,6 @@
           clCodecKit = sibling {
             name = "cl-codec-kit";
             source = cl-codec-kit;
-          };
-          clBoundaryKit = sibling {
-            name = "cl-boundary-kit";
-            source = cl-boundary-kit;
-            patches = [ ./nix/patches/cl-boundary-kit-prolog-kit-name.patch ];
-            dependencies = [ clHostKit ];
           };
           clConcurrentKit = sibling {
             name = "cl-concurrent-kit";
@@ -546,9 +520,7 @@
             cp ${ctx.pkgs.zstd.src}/LICENSE "$out/LICENSES/ZSTD-LICENSE"
             cp ${cl-prolog-kit}/LICENSE "$out/LICENSES/CL-PROLOG-KIT-LICENSE"
             cp ${cl-parser-kit}/LICENSE "$out/LICENSES/CL-PARSER-KIT-LICENSE"
-            cp ${cl-dataflow-kit}/LICENSE "$out/LICENSES/CL-DATAFLOW-KIT-LICENSE"
             cp ${cl-host-kit}/LICENSE "$out/LICENSES/CL-HOST-KIT-LICENSE"
-            cp ${cl-boundary-kit}/LICENSE "$out/LICENSES/CL-BOUNDARY-KIT-LICENSE"
             cp ${cl-cli}/LICENSE "$out/LICENSES/CL-CLI-LICENSE"
             cp ${cl-tty-kit}/LICENSE "$out/LICENSES/CL-TTY-KIT-LICENSE"
             cp ${cl-history-kit}/LICENSE "$out/LICENSES/CL-HISTORY-KIT-LICENSE"
@@ -834,8 +806,6 @@
         ctx: with siblingsFor ctx; [
           clProlog
           clParserKit
-          clDataflow
-          clBoundaryKit
           clCli
           clTtyKit
           clRegexKit
@@ -1023,7 +993,7 @@
             previous:
             {
               TZDIR = "${ctx.pkgs.tzdata}/share/zoneinfo";
-              # cl-dataflow-kit/test and cl-cli/test/shell-verification need process-kit and its log-kit dependency.
+              # cl-cli/test/shell-verification needs process-kit and its log-kit dependency.
               NSHELL_DEPENDENCY_SOURCE_REGISTRY = "${cl-process-kit}//:${cl-log-kit}//";
               shellHook = previous.shellHook + ''
                 export NSHELL_ROOT=$PWD

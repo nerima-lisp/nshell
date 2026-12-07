@@ -1,7 +1,7 @@
 (in-package #:nshell/test)
 
 (defparameter +nshell-runtime-dependencies+
-  '(:cl-prolog-kit :cl-parser-kit :cl-dataflow-kit :cl-boundary-kit :cl-cli
+  '(:cl-prolog-kit :cl-parser-kit :cl-cli
     :cl-tty-kit
     :cl-history-kit :cl-host-kit
     :cl-concurrent-kit :cl-codec-kit :cl-date-kit :cl-json-kit :cl-regex-kit

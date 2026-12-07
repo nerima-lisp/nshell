@@ -26,7 +26,7 @@
 | リリースバンドル — x86_64-linux、SHA-256、検証スクリプト | [残す] | そのまま。 |
 | Cachix | [残す] | そのまま。 |
 | man ページ・MkDocs | [残す] | builtin spec から生成する部分を増やす。 |
-| toolkit依存（設計時点で18個） | [簡素化] | INT-1で未参照の4つを先に削除しました。cl-dataflow-kitとcl-boundary-kitをP2で外します (04)。cl-concurrent-kitとcl-resilience-kitからもcl-boundary-kitを外します。cl-prolog-kitは中核として残します。 |
+| toolkit依存（設計時点で18個） | [簡素化] | INT-1で未参照の4つを先に削除しました。cl-dataflow-kitとcl-boundary-kitはP2で外しました (04)。cl-prolog-kitは中核として残します。 |
 
 ### テスト
 

@@ -268,7 +268,7 @@ ask 中は履歴 autosuggestion、abbr 展開、`!!` 系の history expansion �
 | NFR-4 キャンセル | `⌃C` から 100ms 以内にパネルが「中止」を示す | e2e (PTY で nshell を駆動) |
 | NFR-5 リングバッファ | 上限バイト数を設定で持ち、長時間出力で増えないことをアサート。既定値は PTY スパイクで決める | integration |
 | NFR-6 オフライン | `claude` 不在で全非 AI 機能が同一に振る舞う | transport boundary を「不在」に差し替えた e2e |
-| NFR-7 決定性 | すべての AI テストは記録済み stream-json フィクスチャで走り、ネットワークを触らない | boundary 注入 (cl-boundary-kit の既存パターン) |
+| NFR-7 決定性 | すべての AI テストは記録済み stream-json フィクスチャで走り、ネットワークを触らない | boundary 注入 (`assistant-model-boundary` の既存パターン) |
 | NFR-8 Nix | `claude` を Nix input にしない。ビルドと `nix flake check` は `claude` 不在で緑 | CI (x86_64-linux) |
 | NFR-9 監査可能性 | 送信ペイロードは 100% 監査ログに残り、ログにも redaction が適用されている | unit (redaction) + integration (ログ) |
 | NFR-10 プライバシー | 環境変数の値、denylist 該当行、token 形状が送信ペイロードに現れない | unit で否定アサート |
@@ -293,7 +293,7 @@ ask 中は履歴 autosuggestion、abbr 展開、`!!` 系の history expansion �
 | 決定 | 採用 | 却下した代替 | 影響範囲 |
 |---|---|---|---|
 | モデル境界 | `claude -p` 常駐 stream-json sidecar | in-image Anthropic API (TLS が org 外、Nix input 追加)、Ollama (未導入、後続の第 2 境界として温存)、両方同時 | infrastructure 新規、依存追加なし |
-| 境界の差し替え | cl-boundary-kit 流の注入境界。本番は sidecar、テストは記録フィクスチャ | 直接 `run-program` | すべての AI テストがこれに依存 |
+| 境界の差し替え | 注入境界 (`assistant-model-boundary`)。本番は sidecar、テストは記録フィクスチャ | 直接 `run-program` | すべての AI テストがこれに依存 |
 | 安全分類 | shell 内の静的 AST 規則。モデルの risk は表示のみ | モデルに分類させる | domain 新規 + dispatch 1 箇所 (`src/application/execute-pipeline-control.lisp` 234–235 行) |
 | 非同期注入 | 4 つ目のポーリングフラグ (concurrent-kit のセル、世代 ID で stale 破棄) | reducer に外から値を push | `src/presentation/repl.lisp` の `read-key-cont` |
 | 描画 | 補完メニュー領域を再利用 | scrollback 常時印字、tmux ペイン | presentation |

@@ -212,7 +212,7 @@ host segment, or NIL to omit the `user@' prefix. A hook, like
 
 (defun %current-prompt-model (last-exit last-command-duration-ms
                               &optional (terminal-width (terminal-width)))
-  ;; Hostname and working directory come from the cl-boundary-kit context so the
+  ;; Hostname and working directory come from the repl-boundaries so the
   ;; prompt is deterministic under test (see repl-boundaries); the real context
   ;; reads the actual host, preserving interactive behavior. DIRECTORY carries
   ;; the raw filesystem path for the git probe; CWD is the ~-substituted,

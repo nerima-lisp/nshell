@@ -84,10 +84,6 @@ nshell uses these `nerima-lisp` Common Lisp toolkits:
   rule-based tokenizer and Pratt (operator-precedence) parser drive `$((...))`
   arithmetic, which parses to an AST and then evaluates, adding `**`, bitwise
   `& | ^ ~`, shifts `<< >>`, and the ternary `?:`.
-- **[cl-boundary-kit](https://github.com/nerima-lisp/cl-boundary-kit)**: makes
-  the REPL edge's OS effects (hostname, working directory, clock) explicit,
-  swappable boundaries, so the prompt and command timing are deterministic
-  under test.
 - **[cl-cli](https://github.com/nerima-lisp/cl-cli)**: declaratively describes
   the `nshell` command line (`--help`/`--version`/`-c`/script dispatch).
 - **[cl-tty-kit](https://github.com/nerima-lisp/cl-tty-kit)**: provides

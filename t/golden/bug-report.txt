@@ -47,9 +47,7 @@ Directory: $XDG_STATE_HOME/nshell/crash/
 
 - cl-prolog-kit: <normalized>
 - cl-parser-kit: <normalized>
-- cl-dataflow-kit: <normalized>
 - cl-host-kit: <normalized>
-- cl-boundary-kit: <normalized>
 - cl-cli: <normalized>
 - cl-tty-kit: <normalized>
 - cl-history-kit: <normalized>

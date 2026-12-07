@@ -7,8 +7,6 @@
 (defparameter *dependency-test-systems*
   '(("cl-prolog-kit/test" nil)
     ("cl-parser-kit/test" nil)
-    ("cl-dataflow-kit/test" nil)
-    ("cl-boundary-kit/test" nil)
     ("cl-cli/test" nil)
     ("cl-cli/test/shell-verification" nil)
     ("cl-tty-kit/test" nil)

@@ -19,7 +19,7 @@ sub write_file {
     chmod $mode, $path or die $! if defined $mode;
 }
 make_path("$root/tools");
-write_file("$root/tools/readelf", '#!' . $^X . "\n" . <<'STUB', 0755);
+write_file("$root/tools/readelf", "#!/usr/bin/env perl\n" . <<'STUB', 0755);
 use strict;
 use warnings;
 my ($flag, $object) = @ARGV;
@@ -37,7 +37,7 @@ if ($flag eq '-d') {
     print " [Requesting program interpreter: $interpreter]\n";
 } else { die "unexpected readelf flag $flag" }
 STUB
-my @licenses = qw(SBCL-COPYING ZSTD-LICENSE CL-PROLOG-KIT-LICENSE CL-PARSER-KIT-LICENSE CL-DATAFLOW-KIT-LICENSE CL-HOST-KIT-LICENSE CL-BOUNDARY-KIT-LICENSE CL-CLI-LICENSE CL-TTY-KIT-LICENSE CL-HISTORY-KIT-LICENSE CL-CODEC-KIT-LICENSE CL-DATE-KIT-LICENSE CL-CONCURRENT-KIT-LICENSE CL-JSON-KIT-LICENSE CL-REGEX-KIT-LICENSE GLIBC-COPYING.LIB);
+my @licenses = qw(SBCL-COPYING ZSTD-LICENSE CL-PROLOG-KIT-LICENSE CL-PARSER-KIT-LICENSE CL-DATAFLOW-KIT-LICENSE CL-HOST-KIT-LICENSE CL-BOUNDARY-KIT-LICENSE CL-CLI-LICENSE CL-TTY-KIT-LICENSE CL-HISTORY-KIT-LICENSE CL-CODEC-KIT-LICENSE CL-DATE-KIT-LICENSE CL-CONCURRENT-KIT-LICENSE CL-JSON-KIT-LICENSE CL-REGEX-KIT-LICENSE CL-OLLAMA-KIT-LICENSE CL-HTTP-KIT-LICENSE CL-HTTP-MESSAGE-KIT-LICENSE CL-SSE-KIT-LICENSE CL-RESILIENCE-KIT-LICENSE CL-DEFLATE-KIT-LICENSE CL-HPACK-CODEC-KIT-LICENSE GLIBC-COPYING.LIB);
 my @cases = (
     ['control', undef, undef],
     ['missing-launcher', 'bin/nshell', qr/missing release file: bin\/nshell/],

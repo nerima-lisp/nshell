@@ -1,5 +1,4 @@
 (in-package #:nshell.application)
-(defvar *source-lines-stream-output-p* nil)
 (defvar *current-source-reader-source-path* nil)
 (defun %source-evaluate-reader-result (context reader-result form-type)
   (let ((*interactive-top-level-p* (eq form-type :command-island))

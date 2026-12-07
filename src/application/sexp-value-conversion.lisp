@@ -264,13 +264,26 @@ becomes U+FFFD. The text keeps its length, so match positions stay valid."
   (check-type text string)
   (check-type all-p boolean)
   (let* ((regex (%compile-user-regex pattern :regex-replace))
-         (literal-replacement
+         (ranges nil)
+         (record-match
            (lambda (match input)
-             (declare (ignore match input))
+             (declare (ignore input))
+             (push (cons (cl-regex-kit:match-start match)
+                         (cl-regex-kit:match-end match))
+                   ranges)
              replacement)))
     (if all-p
-        (cl-regex-kit:replace-all regex (%regex-subject text) literal-replacement)
-        (cl-regex-kit:replace-first regex (%regex-subject text) literal-replacement))))
+        (cl-regex-kit:replace-all regex (%regex-subject text) record-match)
+        (cl-regex-kit:replace-first regex (%regex-subject text) record-match))
+    ;; The engine saw TEXT with raw-byte characters substituted, so splice the
+    ;; replacement into TEXT itself at the recorded match ranges.
+    (with-output-to-string (out)
+      (let ((position 0))
+        (loop for (start . end) in (nreverse ranges)
+              do (write-string text out :start position :end start)
+                 (write-string replacement out)
+                 (setf position end))
+        (write-string text out :start position)))))
 
 (defun split-string (text separator &key (omit-empty-p nil))
   (check-type text string)

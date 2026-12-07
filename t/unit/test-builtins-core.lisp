@@ -107,6 +107,21 @@
         (expect (octets "%b" "\\303\\251") :to-equal '(195 169))
         (expect (octets "\\303") :to-equal '(195)))))
 
+  (it "printf-precision-and-string-length-count-characters-not-octets"
+    "A raw-byte character is one character, so %.1s keeps it whole and string length counts it once."
+    (with-builtins-context (context)
+      (let ((raw (nshell.util:raw-byte-char 255)))
+        (assert-builtin-call (context "printf" (list "%.1s|" "abc"))
+          :code 0 :output "a|")
+        (assert-builtin-call (context "printf" (list "%.1s|" (coerce (list (code-char 233) #\b) 'string)))
+          :code 0 :output (coerce (list (code-char 233) #\|) 'string))
+        (assert-builtin-call (context "printf" (list "%.1s|" (coerce (list raw #\b) 'string)))
+          :code 0 :output (coerce (list raw #\|) 'string))
+        (assert-builtin-call (context "string" (list "length" (coerce (list (code-char 233)) 'string)))
+          :code 0 :output (format nil "1~%"))
+        (assert-builtin-call (context "string" (list "length" (coerce (list raw) 'string)))
+          :code 0 :output (format nil "1~%")))))
+
   (it "printf-covers-escape-and-numeric-formatting"
     "printf expands shell escapes and applies the supported numeric directives."
     (with-builtins-context (context)

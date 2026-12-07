@@ -796,21 +796,25 @@
 
 (defun %run-nshell-main-octets (arguments)
   "Run the shell entry point in a fresh image, as the installed binary runs it,
-and return its stdout as a list of octets and its exit code. The stdout is a
-pipe, so the standard streams are the ones a real run has."
+and return its stdout as a list of octets, its exit code and its stderr text.
+The stdout is a pipe, so the standard streams are the ones a real run has."
   (let* ((root (asdf:system-source-directory :nshell))
          (program (append (list (current-sbcl-executable) "--noinform")
                           (%asdf-bootstrap-forms (namestring root))
                           (list "--eval" (%nshell-main-form arguments))))
          (process (sb-ext:run-program (first program) (rest program)
-                                      :input nil :output :stream :error nil
+                                      :input nil :output :stream :error :stream
                                       :wait nil :directory root))
          (octets (loop with stream = (sb-ext:process-output process)
                        for octet = (read-byte stream nil nil)
                        while octet
-                       collect octet)))
+                       collect octet))
+         (stderr (with-output-to-string (out)
+                   (loop with stream = (sb-ext:process-error process)
+                         for char = (read-char stream nil nil)
+                         while char do (write-char char out)))))
     (sb-ext:process-wait process)
-    (values octets (sb-ext:process-exit-code process))))
+    (values octets (sb-ext:process-exit-code process) stderr)))
 
 (defun %octets-search (needle octets)
   (search (coerce needle 'list) octets))
@@ -902,8 +906,21 @@ pipe, so the standard streams are the ones a real run has."
                 :to-be-truthy))))
 
   (it "fails a batch run whose builtin reads a raw byte from a pipe, as it does for a child's"
-    (multiple-value-bind (octets code)
+    (multiple-value-bind (octets code stderr)
         (%run-nshell-main-octets
          (list "--command" "printf 'a\\377b' | read x; echo done"))
       (expect (/= 0 code) :to-be-truthy)
-      (expect (%octets-search (map 'list #'char-code "done") octets) :to-be-falsy))))
+      (expect (%octets-search (map 'list #'char-code "done") octets) :to-be-falsy)
+      (expect (search "Command execution plan failed" stderr) :to-be-truthy)
+      (expect (search "BYTE-STREAM-EXECUTION-ERROR" stderr) :to-be-truthy)))
+
+  (it "reports a raw byte in an error message inside a --json envelope instead of failing"
+    (multiple-value-bind (octets code stderr)
+        (%run-nshell-main-octets
+         (list "--json" "--command" "x=$(printf '\\377'); nosuchcommand_$x"))
+      (declare (ignore code))
+      (expect stderr :to-equal "")
+      (expect (%octets-search (map 'list #'char-code "\"ok\":false") octets)
+              :to-be-truthy)
+      (expect (%octets-search (map 'list #'char-code "\"error\":{") octets)
+              :to-be-truthy))))

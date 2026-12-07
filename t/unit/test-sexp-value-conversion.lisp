@@ -274,6 +274,14 @@ line")))
                                           :all-p (plusp all-p))
              (nshell.user:regex-replace pattern replacement text
                                            :all-p (plusp all-p)))))
+  (it "regex-replace-keeps-raw-byte-characters-outside-the-match"
+    (let* ((raw (nshell.util:raw-byte-char 255))
+           (text (coerce (list raw #\b raw #\b) 'string)))
+      (expect (coerce (list raw #\X raw #\X) 'string)
+              :to-equal (nshell.user:regex-replace "b" "X" text :all-p t))
+      (expect (coerce (list raw #\X raw #\b) 'string)
+              :to-equal (nshell.user:regex-replace "b" "X" text))
+      (expect text :to-equal (nshell.user:regex-replace "z" "X" text :all-p t))))
   ;; Retained: capture groups, start past the match, the empty pattern and a
   ;; multibyte prefix are fixed regex-engine boundaries.
   (it "returns regex captures and treats replacement strings literally"

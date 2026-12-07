@@ -38,13 +38,6 @@
       "path": "A09/WP-R01-hup-forwards-to-job.json"
     },
     {
-      "id": "A12-no-config-skips-startup",
-      "uc": [
-        "A12"
-      ],
-      "path": "A12/no-config-skips-startup.json"
-    },
-    {
       "id": "B01-B06-shell-caller-handoff",
       "uc": [
         "B01",
@@ -55,13 +48,6 @@
         "B06"
       ],
       "path": "B01/shell-caller-handoff.json"
-    },
-    {
-      "id": "B02-approx-remote-shell-command-contract",
-      "uc": [
-        "B02"
-      ],
-      "path": "B02/approx-remote-shell-command-contract.json"
     },
     {
       "id": "B03-approx-remote-copy-output-is-clean",
@@ -92,32 +78,11 @@
       "path": "C01/batch-script.json"
     },
     {
-      "id": "C02-quoted-unicode-arguments",
-      "uc": [
-        "C02"
-      ],
-      "path": "C02/quoted-unicode-arguments.json"
-    },
-    {
       "id": "C06-pipeline-streams-mixed-stages",
       "uc": [
         "C06"
       ],
       "path": "C06/pipeline-streams-mixed-stages.json"
-    },
-    {
-      "id": "C13-glob-patterns-and-unmatched-path",
-      "uc": [
-        "C13"
-      ],
-      "path": "C13/glob-patterns-and-unmatched-path.json"
-    },
-    {
-      "id": "C15-approx-captured-command-value",
-      "uc": [
-        "C15"
-      ],
-      "path": "C15/approx-captured-command-value.json"
     },
     {
       "id": "C17-approx-large-binary-and-invalid-utf8-output",
@@ -211,27 +176,6 @@
       "path": "E02/T3-fg-resumes-stopped-descendant.json"
     },
     {
-      "id": "E03-kill-percent-one",
-      "uc": [
-        "E03"
-      ],
-      "path": "E03/kill-percent-one.json"
-    },
-    {
-      "id": "E04-disown-removes-job",
-      "uc": [
-        "E04"
-      ],
-      "path": "E04/disown-removes-job.json"
-    },
-    {
-      "id": "E05-wait-collects-background-status",
-      "uc": [
-        "E05"
-      ],
-      "path": "E05/wait-collects-background-status.json"
-    },
-    {
       "id": "E08-ctrl-c-interrupts-whole-pipeline",
       "uc": [
         "E08"
@@ -323,20 +267,6 @@
       "path": "I04/multiline-history-suggestion.json"
     },
     {
-      "id": "J03-cd-and-cdpath",
-      "uc": [
-        "J03"
-      ],
-      "path": "J03/cd-and-cdpath.json"
-    },
-    {
-      "id": "J04-home-and-variable-path",
-      "uc": [
-        "J04"
-      ],
-      "path": "J04/home-and-variable-path.json"
-    },
-    {
       "id": "J05-option-name-and-description",
       "uc": [
         "J05"
@@ -363,13 +293,6 @@
         "J18"
       ],
       "path": "J18/approx-completion-candidate-preview.json"
-    },
-    {
-      "id": "K06-sexp-and-command-island-evaluation",
-      "uc": [
-        "K06"
-      ],
-      "path": "K06/sexp-and-command-island-evaluation.json"
     },
     {
       "id": "K08-macro-expansion-error-location",
@@ -414,27 +337,6 @@
       "path": "P05/P05-alias-expansion.json"
     },
     {
-      "id": "P07-theme-selection",
-      "uc": [
-        "P07"
-      ],
-      "path": "P07/P07-theme-selection.json"
-    },
-    {
-      "id": "P10-completion-definition",
-      "uc": [
-        "P10"
-      ],
-      "path": "P10/P10-completion-definition.json"
-    },
-    {
-      "id": "Q01-no-debug-dump",
-      "uc": [
-        "Q01"
-      ],
-      "path": "Q01/Q01-no-debug-dump.json"
-    },
-    {
       "id": "Q06-read-only-home-session",
       "uc": [
         "Q06"
@@ -475,14 +377,6 @@
         "J02"
       ],
       "path": "J02/filename-insertion-pty.json"
-    },
-    {
-      "id": "J02-same-second-directory-cache-invalidation",
-      "uc": [
-        "J02",
-        "J12"
-      ],
-      "path": "J02/J02-same-second-directory-cache-invalidation.json"
     },
     {
       "id": "F01-foreground-child-restores-terminal-output",

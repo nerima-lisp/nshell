@@ -1,3 +1,5 @@
+;;; Retained: no examples; shared support only (WITH-OS-ENVIRONMENT-VARIABLE macro and %EXECUTE-PIPELINE-SBCL-COMMAND-NODE helper used by test-execute-pipeline.lisp).
+
 (in-package #:nshell/test)
 
 (defmacro with-os-environment-variable ((name value) &body body)

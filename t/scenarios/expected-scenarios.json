@@ -344,13 +344,6 @@
       "path": "J05/option-name-and-description.json"
     },
     {
-      "id": "J07-ssh-hostname",
-      "uc": [
-        "J07"
-      ],
-      "path": "J07/ssh-hostname.json"
-    },
-    {
       "id": "J13-completion-pager",
       "uc": [
         "J13"

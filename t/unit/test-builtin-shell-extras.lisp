@@ -160,6 +160,29 @@ back to PATH/filesystem candidates -- rather than signalling on a NIL kb."
         :code 2
         :contains '("complete: -C requires a line"))))
 
+  (it "complete-C-ssh-reads-hosts-from-the-ssh-files-under-home"
+    "complete -C \"ssh \" passes $HOME to the SSH host lister, which reads
+.ssh/config and .ssh/known_hosts; patterns, negations and hashed entries are
+skipped."
+    (host-kit:with-temporary-directory (home)
+      (let ((ssh-directory (merge-pathnames ".ssh/" (uiop:ensure-directory-pathname home))))
+        (ensure-directories-exist ssh-directory)
+        (with-open-file (stream (merge-pathnames "config" ssh-directory)
+                                :direction :output :if-exists :supersede)
+          (format stream "Host scenario-build-host *.example !private~%  HostName build.invalid~%"))
+        (with-open-file (stream (merge-pathnames "known_hosts" ssh-directory)
+                                :direction :output :if-exists :supersede)
+          (format stream "scenario-known-host ssh-ed25519 placeholder-key~%")
+          (format stream "|1|scenario-hashed|checksum ssh-ed25519 placeholder-key~%")))
+      (with-builtins-context-environment
+          (context (make-test-builtins-context) ("HOME" (namestring home)))
+        (multiple-value-bind (output code) (call-builtin context "complete" '("-C" "ssh "))
+          (expect 0 :to-equal code)
+          (expect (search "scenario-build-host" output) :to-be-truthy)
+          (expect (search "scenario-known-host" output) :to-be-truthy)
+          (expect (search "scenario-hashed" output) :to-be-falsy)
+          (expect (search "*.example" output) :to-be-falsy)))))
+
   (it "complete-c-lazily-creates-a-knowledge-base-when-the-session-has-none"
     "complete -c ... (registering a completion) must not crash in batch mode
 either, where the session's knowledge base starts out NIL."

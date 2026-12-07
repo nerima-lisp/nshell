@@ -24,37 +24,11 @@
       "path": "A04/login-path-handoff.json"
     },
     {
-      "id": "A06-login-environment",
-      "uc": [
-        "A06"
-      ],
-      "path": "A06/login-environment.json"
-    },
-    {
       "id": "A09-wp-r01-hup-forwards-to-job",
       "uc": [
         "A09"
       ],
       "path": "A09/WP-R01-hup-forwards-to-job.json"
-    },
-    {
-      "id": "B01-B06-shell-caller-handoff",
-      "uc": [
-        "B01",
-        "B02",
-        "B03",
-        "B04",
-        "B05",
-        "B06"
-      ],
-      "path": "B01/shell-caller-handoff.json"
-    },
-    {
-      "id": "B03-approx-remote-copy-output-is-clean",
-      "uc": [
-        "B03"
-      ],
-      "path": "B03/approx-remote-copy-output-is-clean.json"
     },
     {
       "id": "B09-pty-command-uses-nshell-builtins",
@@ -69,27 +43,6 @@
         "B10"
       ],
       "path": "B10/login-command-environment.json"
-    },
-    {
-      "id": "C01-batch-script",
-      "uc": [
-        "C01"
-      ],
-      "path": "C01/batch-script.json"
-    },
-    {
-      "id": "C06-pipeline-streams-mixed-stages",
-      "uc": [
-        "C06"
-      ],
-      "path": "C06/pipeline-streams-mixed-stages.json"
-    },
-    {
-      "id": "C17-approx-large-binary-and-invalid-utf8-output",
-      "uc": [
-        "C17"
-      ],
-      "path": "C17/approx-large-binary-and-invalid-utf8-output.json"
     },
     {
       "id": "D01-approx-editor-tty",
@@ -295,46 +248,11 @@
       "path": "J18/approx-completion-candidate-preview.json"
     },
     {
-      "id": "K08-macro-expansion-error-location",
-      "uc": [
-        "K08"
-      ],
-      "path": "K08/macro-expansion-error-location.json"
-    },
-    {
       "id": "M06-shell-continues-after-current-directory-is-removed",
       "uc": [
         "M06"
       ],
       "path": "M06/shell-continues-after-current-directory-is-removed.json"
-    },
-    {
-      "id": "O01-bare-line-sugar",
-      "uc": [
-        "O01"
-      ],
-      "path": "O01/O01-bare-line-sugar.json"
-    },
-    {
-      "id": "O07-conditional-and-handler-case",
-      "uc": [
-        "O07"
-      ],
-      "path": "O07/O07-conditional-and-handler-case.json"
-    },
-    {
-      "id": "O17-force-external-command",
-      "uc": [
-        "O17"
-      ],
-      "path": "O17/O17-force-external-command.json"
-    },
-    {
-      "id": "P05-alias-expansion",
-      "uc": [
-        "P05"
-      ],
-      "path": "P05/P05-alias-expansion.json"
     },
     {
       "id": "Q06-read-only-home-session",

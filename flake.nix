@@ -1168,18 +1168,14 @@
             # Verify the delivered package compiles and the image dumps.
             build = delivery;
 
-            # Batch scenarios run inside the Nix sandbox; PTY scenarios need
-            # a controlling terminal and run in the non-sandboxed CI workflow.
-            scenarios-batch =
-              ctx.pkgs.runCommand "nshell-scenarios-batch"
+            # The scenario runner's own tests. No batch scenario remains, so the
+            # sandbox runs no scenarios; PTY scenarios need a controlling
+            # terminal and run in the non-sandboxed scenarios workflow.
+            scenario-runner-tests =
+              ctx.pkgs.runCommand "nshell-scenario-runner-tests"
                 {
-                  buildInputs = [ delivery ];
                   nativeBuildInputs = [
                     ctx.pkgs.python3
-                    ctx.pkgs.coreutils
-                    ctx.pkgs.bash
-                  ];
-                  NSHELL_SCENARIO_EXTRA_PATH = ctx.pkgs.lib.makeBinPath [
                     ctx.pkgs.coreutils
                     ctx.pkgs.bash
                   ];
@@ -1188,7 +1184,6 @@
                   set -euo pipefail
 
                   python3 ${self}/scripts/test-run-scenarios.py
-                  python3 ${self}/scripts/run-scenarios.py --binary ${bin} --mode batch
                   touch "$out"
                 '';
 

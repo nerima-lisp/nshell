@@ -40,8 +40,7 @@ file entry requires a relative `path` and can include string `content`, which
 defaults to empty text. Set `environment.terminal_size.columns` and
 `environment.terminal_size.rows` to override its dimensions. Every scenario
 must define `expected.exit_code`. See
-the [batch example](C01/batch-script.json) and
-[PTY example](F08/approx-large-bracketed-paste.json).
+the [PTY example](F08/approx-large-bracketed-paste.json).
 
 Use `preconditions.file_sets` to generate bounded file collections. Each
 entry requires a `directory` relative to the scenario's isolated root, a
@@ -329,16 +328,15 @@ Repeat `--scenario-id` to select more than one scenario. For example:
 binary=$(nix build .#packages.aarch64-darwin.default --no-link --print-out-paths)
 nix develop .#scenarios -c python3 scripts/run-scenarios.py \
   --binary "$binary/bin/nshell" \
-  --scenario-id C01-batch-script
+  --scenario-id F08-large-bracketed-paste
 ```
 
-Batch scenarios also run in a
-Nix batch-only check. Run it with
-`nix build .#checks.aarch64-darwin.scenarios-batch` on Apple Silicon or
-`nix build .#checks.x86_64-linux.scenarios-batch` on Linux. This check runs the
-runner tests, then runs `scripts/run-scenarios.py` with `--mode batch`. The
-scenario CI workflow (`.github/workflows/scenarios.yml`) runs this check on
-Apple Silicon macOS.
+No scenario in the corpus uses the `batch` mode now; the runner keeps the
+executor, and its tests cover it. The Nix check
+`nix build .#checks.aarch64-darwin.scenario-runner-tests` (Apple Silicon) or
+`nix build .#checks.x86_64-linux.scenario-runner-tests` (Linux) runs only the
+runner tests below. The scenario CI workflow (`.github/workflows/scenarios.yml`)
+runs it on Linux.
 Run the runner tests from the repository root with:
 
 ```sh

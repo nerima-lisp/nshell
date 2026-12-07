@@ -436,7 +436,7 @@
               :argv-strings argv-strings)
            (when (and output
                      (not (eq *command-evaluation-position* :status-value)))
-             (write-string output *standard-output*))
+             (nshell.infrastructure.acl:write-string-with-raw-bytes output *standard-output*))
            (values status nil)))
         (:shell-function
          (when (>= *function-call-depth* 128)
@@ -456,7 +456,7 @@
              (multiple-value-bind (output status)
                  (%execute-function-command-in-context context binding argv-strings :output-mode :stream)
                (when output
-                 (write-string output *standard-output*))
+                 (nshell.infrastructure.acl:write-string-with-raw-bytes output *standard-output*))
                (values status nil))
            (command-failed (condition)
              (values (command-failed-status condition)

@@ -752,7 +752,7 @@ probe はスクリプトモードで入るが、このシナリオの入力と a
 | assertion | 値 | 確かめているテスト | 対応 |
 |---|---|---|---|
 | `expected.stdout.contains[0]` | "C17_LARGE" | なし | nshell --command で外部パイプライン yes \| head -n 10000 の大きな出力をそのまま通すことを確かめるテストはない |
-| `expected.stdout.contains[1]` | "C17_BINARY" | なし | printf 組み込みの \000 と \377 を確かめるのは `t/unit/test-builtins-core.lisp:90` だけで、文字列で比べており、stdout に出るバイト列は確かめていない |
+| `expected.stdout.contains[1]` | "C17_BINARY" | なし | printf の \000 と \377 は、`t/unit/test-builtins-core.lisp` の「printf-emits-octal-escapes-as-single-octets」がオクテット列に直して比べ、stdout のバイト列は `t/e2e/test-smoke-script.lisp` の「e2e-printf-octal-escapes-real-run」が起動した nshell の stdout で確かめる。1 万行の出力との組み合わせは確かめていない |
 | `expected.exit_code` | 0 | なし | この --command 全体 (外部パイプラインのあとに printf) が 0 で終わることを確かめるテストはない。`t/e2e/test-smoke-script.lisp` の --command 系は別の入力 |
 
 ### C18-approx-sigpipe-is-quiet

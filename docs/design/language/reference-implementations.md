@@ -33,6 +33,20 @@
 | 決めていない範囲 | I3 が残すか簡素化すると決めた項目と、L1 の文字の扱いのうち、L3 が意味を書いていないものです。`${VAR:-x}` `${VAR:=x}` `${VAR:?}` `${VAR:+}` の既定値系、`${#VAR}` `${VAR#pat}` `${VAR%pat}` `${VAR/a/b}` の長さ・除去・置換、`~user`、brace の端の場合 (空の選択肢・入れ子・引用した `{`)、単語分割の細部 (区切り文字・空の欄)、引用したリストの連結。算術展開 `$((…))` は、引用していない bare-line の語と `$(…)` の中の bare-line ([L5](L5-bare-line.md) 5.2) を対象にし、語ごとに L3.3 の変数の段と同じ位置で評価します。L3.3 は算術展開に触れていないので、この段の割り当ては本章の指定です。履歴展開は bare-line を語に分ける前の段で行い、対象は I3 が残す `!!` と `!$` だけです。`'…'` の中は L1 1.4 が展開しないと決めているので、どちらも対象外です。S式の文字列 (`(…)` の中の `"…"`) は L1 1.2 と 1.3 が文字列を展開しないと決めているので対象外です。一覧の項目の意味は設計が書いていないので、bash に合わせます。ただし、二重引用符の中に直接書いた `$((…))` と履歴展開、`$((…))` の中の履歴展開を扱うかは設計が決めます。履歴展開は残す `!!` と `!$` の意味だけを対象にし、ほかの形を残さないことは「基準を使ってはいけない範囲」に書きます。 |
 | 基準を使ってはいけない範囲 | 設計が bash 互換を捨てた所です。bare-line の制御構文の拒否 ([L5.3](L5-bare-line.md))、here-doc の拒否 ([L3.4](L3-command-forms.md)・[L5.3](L5-bare-line.md))、`!` と `and`・`or`・`break`・`continue` の拒否 (L5.3)、`-c` を `/bin/sh` に任せること ([05](../proposal/05-roadmap-and-decisions.md) の決定表、[AGENTS.md](../../../AGENTS.md)「Things that are easy to get wrong」)、リスト値の要素ごとの引数と fish 形式の添字 (`$argv` の `[N]` と範囲を含む。[L0](L0-overview.md) D8、[L3.1](L3-command-forms.md)、[I3](../inventory/I3-expansion.md)。bash と違うので基準にしない)、`( … )` と `,expr` ([L1](L1-lexical.md) 1.2、[L3.1](L3-command-forms.md))、glob の不一致を E_NO_MATCH にすること (v0.8 は警告、v0.9.0。[L3.3](L3-command-forms.md))、`:kw` をそのまま渡すこと (L3.1)、語の途中の `,` と `\|` ([L1](L1-lexical.md) 1.2、[L7](L7-diff-and-migration.md))、alias と abbr の扱い ([I3](../inventory/I3-expansion.md))、履歴展開の簡素化 (I3)、math ビルトインの削除と `$((…))` の維持 (I3)。 |
 
+## printf のエスケープと生バイト (bash)
+
+| 項目 | 内容 |
+|---|---|
+| 基準にする実装 | bash の `printf` ビルトイン。`printf '\377'` は 1 バイト 0xff を出し、`printf '\101'` は `A` を出します。 |
+| どのバージョン | 手元の bash 5.3.20 と、macOS の `/bin/sh` (bash 3.2.57 の POSIX モード) で同じ結果でした。flake.lock の rev の bash とは未照合です。 |
+| どう確かめるか | `bash -c "printf '<形式>'" \| od -An -tx1` と、`%b` の引数で同じ入力を比べます。nshell 側は `t/unit/test-builtins-core.lisp` の「printf-emits-octal-escapes-as-single-octets」が出力をオクテット列に直して比べ、`t/e2e/test-smoke-script.lisp` の「e2e-printf-octal-escapes-real-run」が起動した nshell の stdout をバイトで比べます。 |
+| nshell の規則 | 書式文字列では `\NNN` を 8 進 1〜3 桁として読みます。`%b` の引数では `\0NNN` (0 のあとに 0〜3 桁) と `\NNN` (1〜3 桁) を読みます。値は 256 で折り返し、`\400` は NUL です。128 以上の値は 1 オクテットで、UTF-8 として正しく並ぶときだけ文字になります (`\303\251` は `é`、`\377` は 0xff の 1 バイト)。 |
+| 動作の変更 | 書式文字列の `\0101` は、以前は `A` でしたが、bash と同じく `\010` (BS) と `1` になります。`%b` の `\0101` は `A` のままです。 |
+| 生バイトの表現 | 文字列は文字の列なので、UTF-8 として正しくないオクテットを U+DC80〜U+DCFF の孤立サロゲート (生バイト文字) で運びます。隣り合う生バイト文字が正しい UTF-8 になるときは元の文字に戻します (`nshell.util:normalize-raw-bytes`)。書き出すときは、オクテットを受け付けるストリーム (`*standard-output*` のような synonym stream をたどった先の fd-stream) へ 1 オクテットで書きます (`nshell.infrastructure.acl:write-string-with-raw-bytes`)。外部コマンドの引数と環境変数、`--json` の `bytes`、保存した出力も同じ 1 オクテットで数えます。 |
+| 生バイトを通す所 | stdout、ファイルへのリダイレクト、外部コマンドへのパイプ、外部コマンドの引数と環境変数 (`export` した変数を含む)、`--json` の `bytes` と保存した出力。`--json` の文字列 (`text`、`error.message` など) と、`string match -r` や `regex-replace` の正規表現の入力は、JSON と正規表現エンジンが孤立サロゲートを扱えないので、生バイト文字を U+FFFD に置き換えます (`string match -r` と `regex-replace` が返す文字列では、一致しなかった部分の生バイトを元のまま保ちます)。クラッシュログは U+FFFD に置き換えます。 |
+| 残した制限 | 外部コマンドの出力と、パイプで builtin が読む入力は UTF-8 として読みます。正しくないバイトは `nshell error:` を出してバッチ実行を失敗させます (`t/unit/test-machine-full-screen.lisp` の「child output copy failures」が外部コマンドについて確かめている挙動です)。したがって `printf '\377' \| read x` と `y=$(printf '\377' \| cat)` は失敗します。これは本変更の前から同じで、生バイトを builtin のパイプ入力や外部コマンドの出力から受ける設計は、まだ決めていません。`$(printf …)` のように builtin だけで作った生バイトは失敗せず、変数に入れても `string length` で 1 文字と数えられ、外部コマンドの引数と環境変数に渡せます。`\xHH` (POSIX ではなく bash の拡張)、未知のエスケープがバックスラッシュを落とすこと、`%q` は、この変更の前から同じで、実装していません。`\c` は書式文字列と `%b` の引数のどちらでも、そこで出力を止めます。[I4](../inventory/I4-builtins.md) は `printf` を `%s %d %f %x` と `\n \t` 程度に簡素化すると決めていて、その簡素化は未実施です。実施するときはこの節の規則の扱いも決めます。 |
+| 決めていない範囲 | 変換指定 (`%d` `%f` など) の細部と、`\u` `\U` のエスケープです。 |
+
 ## S式のインデント (Emacs)
 
 | 項目 | 内容 |

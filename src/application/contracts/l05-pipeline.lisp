@@ -98,7 +98,8 @@
           (unwind-protect
                (let ((stream
                        (sb-sys:make-fd-stream
-                        fd :input t :output t :buffering :none)))
+                        fd :input t :output t :buffering :none
+                        :element-type :default)))
                  (push (cons descriptor stream)
                        *pipeline-stage-stream-cache*)
                  (setf complete t)

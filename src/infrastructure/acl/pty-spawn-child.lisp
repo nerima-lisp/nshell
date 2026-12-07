@@ -32,17 +32,10 @@
       (sb-posix:dup2 slave-fd fd))))
 
 (defun %make-c-string-vector (strings)
-  (let* ((count (length strings))
-         (vector (sb-alien:make-alien sb-alien:c-string (1+ count))))
-    (loop for string in strings
-          for index from 0
-          do (setf (sb-alien:deref vector index) string))
-    (setf (sb-alien:deref vector count) nil)
-    vector))
+  (%spawn-c-string-vector strings))
 
 (defun %free-c-string-vector (vector)
-  (when vector
-    (ignore-errors (sb-alien:free-alien vector))))
+  (%spawn-free-c-string-vector vector))
 
 (defmacro %with-pty-exec-vectors ((argv envp program args &optional environment)
                                   &body body)

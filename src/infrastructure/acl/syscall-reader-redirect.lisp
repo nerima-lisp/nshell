@@ -69,9 +69,7 @@ MODE is :INPUT, :OUTPUT, or :APPEND."
                 (sb-posix:unlink temporary-path)
                 (setf temporary-path nil)
                 (let ((octets
-                       (sb-ext:string-to-octets contents
-                                                :external-format
-                                                :utf-8)))
+                       (nshell.util:utf-8-octets contents)))
                   (loop with offset = 0
                         while (< offset (length octets))
                         do (let* ((remaining (subseq octets offset))

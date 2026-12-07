@@ -195,8 +195,7 @@ that cleaned text, is kept only when the text was cut."
                                        :head-lines head-lines
                                        :tail-lines tail-lines)
       (make-envelope-output :text shown
-                            :bytes (length (sb-ext:string-to-octets
-                                            cleaned :external-format :utf-8))
+                            :bytes (length (nshell.util:utf-8-octets cleaned))
                             :lines (%line-count cleaned)
                             :truncated truncated
                             :path (and truncated path)))))

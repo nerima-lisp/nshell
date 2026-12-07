@@ -52,7 +52,7 @@ which PATH holds when TRUNCATED."
   "Return an untruncated ENVELOPE-OUTPUT holding all of TEXT."
   (make-envelope-output
    :text text
-   :bytes (length (sb-ext:string-to-octets text :external-format :utf-8))
+   :bytes (length (nshell.util:utf-8-octets text))
    :lines (%line-count text)))
 
 (defstruct (envelope-effect (:constructor make-envelope-effect (&key kind path size)))
@@ -215,8 +215,10 @@ the keyword :OMIT."
   (if (null value) :omit (funcall converter value)))
 
 (defun %string (value what)
+  "VALUE as a JSON string. A JSON string cannot carry a raw-byte character, so
+each is shown as U+FFFD; the saved output keeps the octet."
   (%check (stringp value) "~A must be a string, not ~S." what value)
-  value)
+  (substitute-if (code-char #xfffd) #'nshell.util:raw-byte-char-p value))
 
 (defun %integer (value what)
   (%check (integerp value) "~A must be an integer, not ~S." what value)

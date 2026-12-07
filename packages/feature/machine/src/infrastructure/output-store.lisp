@@ -125,14 +125,14 @@ already exists, or the write fails."
                             (progn
                               (sb-posix:fchmod fd #o600)
                               (sb-sys:make-fd-stream fd :output t
-                                                        :element-type 'character
-                                                        :external-format :utf-8
+                                                        :element-type '(unsigned-byte 8)
                                                         :auto-close t))
                           (error (condition)
                             (sb-posix:close fd)
                             (error condition)))))
             (with-open-stream (stream stream)
-              (write-string text stream)
+              ;; Octets, so a raw-byte character is stored as the octet it stands for.
+              (write-sequence (nshell.util:utf-8-octets text) stream)
               (finish-output stream)))
           path)
       (error ()

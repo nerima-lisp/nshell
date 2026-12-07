@@ -842,6 +842,30 @@ pipe, so the standard streams are the ones a real run has."
       (expect 0 :to-equal code)
       (expect octets :to-equal '(97 255 98 128 0 65))))
 
+  (it "writes the octet in order with an external command in a streamed sequence"
+    (skip-in-sandbox "Requires external commands on the host PATH."
+      (with-temporary-output-file (file :prefix "nshell-printf-order")
+        (%write-script-file file (format nil "body~%"))
+        (multiple-value-bind (octets code)
+            (%run-nshell-main-octets
+             (list "--command"
+                   (format nil "cat ~A; printf 'a\\377b'; cat ~A; printf '\\377'" file file)))
+          (expect 0 :to-equal code)
+          (expect octets :to-equal
+                  (append (map 'list #'char-code (format nil "body~%"))
+                          '(97 255 98)
+                          (map 'list #'char-code (format nil "body~%"))
+                          '(255)))))))
+
+  (it "writes the octet from a sourced file and from eval"
+    (with-temporary-output-file (script :prefix "nshell-printf-source")
+      (%write-script-file script (format nil "printf 'a\\377b'~%"))
+      (multiple-value-bind (octets code)
+          (%run-nshell-main-octets
+           (list "--command" (format nil "source ~A; eval \"printf '\\\\377'\"" script)))
+        (expect 0 :to-equal code)
+        (expect octets :to-equal '(97 255 98 255)))))
+
   (it "writes it the same way from a script file and from %b"
     (with-temporary-output-file (script :prefix "nshell-printf-real")
       (%write-script-file script (format nil "printf 'a\\377b'~%printf '%b' '\\0377'~%"))

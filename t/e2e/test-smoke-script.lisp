@@ -736,3 +736,49 @@
         (expect 0 :to-equal code)
         (dolist (marker '("C12_SUDO_WRAPPER" "C12_SUDO_OK" "C12_DOAS_WRAPPER" "C12_DOAS_OK"))
           (expect (search marker stdout) :to-be-truthy)))))))
+
+(defun %output-order-cases (file)
+  "Pairs of (SOURCE . EXPECTED-STDOUT) alternating builtins and external cat."
+  (let ((body (format nil "body~%")))
+    (list (cons (format nil "cat ~A; printf X" file)
+                (format nil "~AX" body))
+          (cons (format nil "printf A; cat ~A; printf B" file)
+                (format nil "A~AB" body))
+          (cons (format nil "echo A; cat ~A; echo B; cat ~A" file file)
+                (format nil "A~%~AB~%~A" body body))
+          (cons (format nil "cat ~A; cat ~A; printf X" file file)
+                (format nil "~A~AX" body body))
+          (cons (format nil "cat ~A; printf X && cat ~A; printf Y" file file)
+                (format nil "~AX~AY" body body)))))
+
+(it "output-order of builtins and external commands follows execution order with --command"
+  (skip-in-sandbox "Requires external commands on the host PATH."
+    (host-kit:with-temporary-directory (directory)
+      (let ((file (namestring (merge-pathnames "body.txt" directory))))
+        (with-open-file (out file :direction :output :if-exists :supersede)
+          (format out "body~%"))
+        (loop for (source . expected) in (%output-order-cases file)
+              do (multiple-value-bind (stdout stderr code)
+                     (%run-nshell-main (list "--command" source))
+                   (declare (ignore stderr))
+                   (expect stdout :to-equal expected)
+                   (expect code :to-equal 0)))))))
+
+(it "output-order of builtins and external commands follows execution order in a script"
+  (skip-in-sandbox "Requires external commands on the host PATH."
+    (host-kit:with-temporary-directory (directory)
+      (let ((file (namestring (merge-pathnames "body.txt" directory)))
+            (script (namestring (merge-pathnames "order.nsh" directory)))
+            (cases nil))
+        (with-open-file (out file :direction :output :if-exists :supersede)
+          (format out "body~%"))
+        (setf cases (%output-order-cases file))
+        (with-open-file (out script :direction :output :if-exists :supersede)
+          (dolist (entry cases)
+            (write-line (car entry) out)))
+        (multiple-value-bind (stdout stderr code)
+            (%run-nshell-main (list script))
+          (declare (ignore stderr))
+          (expect stdout :to-equal
+                  (apply #'concatenate 'string (mapcar #'cdr cases)))
+          (expect code :to-equal 0))))))

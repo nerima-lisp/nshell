@@ -59,6 +59,10 @@ CODE. Returns the chunks joined in order and CODE."
        (:propagate (return))
        (:continue (return-from ,iteration-block nil)))))
 
+;; Declared here because this file loads before builtin-source-reader.lisp,
+;; which binds it.
+(defvar *source-lines-stream-output-p* nil)
+
 (defun %record-last-exit-code (context code)
   "Record CODE for both the execution context and the shell-visible status.
 
@@ -520,8 +524,13 @@ following the data/logic separation principle."
                     (t
                      (execute-reader-ast-in-context
                       context command stage-evaluator)))
+                ;; A builtin writes to *STANDARD-OUTPUT* as it runs.  When the
+                ;; caller streams, write an external command's value there too,
+                ;; or it would trail every builtin after it in the sequence.
                 (when value
-                  (write-string value output))
+                  (write-string value (if *source-lines-stream-output-p*
+                                          *standard-output*
+                                          output)))
                 (setf last-status status
                       last-result pipeline-result)
                 (%record-last-exit-code context status))))

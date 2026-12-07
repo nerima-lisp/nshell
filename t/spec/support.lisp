@@ -32,8 +32,8 @@
 
 (defun %probe-ids-at-expansion ()
   (let ((cases (%fixture-cases)))
-    (unless (= 151 (length cases))
-      (error "Expected 151 language probes, found ~d" (length cases)))
+    (unless (= 153 (length cases))
+      (error "Expected 153 language probes, found ~d" (length cases)))
     (mapcar (lambda (case) (%field case "id")) cases)))
 
 ;;; Environment
@@ -342,7 +342,7 @@
 
 (defparameter *expectation-keys*
   '(:exit :stdout :stdout-final-newline :stderr :stderr-final-newline
-    :error :position :contains :absent :stdout-json))
+    :error :position :contains :absent :stdout-json :stdout-lines-include))
 
 (defun %plist-key-p (plist key)
   (loop for (candidate) on plist by #'cddr
@@ -367,9 +367,10 @@
     (cond
       ((not (%plist-key-p expectation :stdout))
        (need (and (or (%plist-key-p expectation :error)
-                      (%plist-key-p expectation :stdout-json))
+                      (%plist-key-p expectation :stdout-json)
+                      (%plist-key-p expectation :stdout-lines-include))
                   (not (%plist-key-p expectation :stdout-final-newline)))
-             ":stdout may be omitted only under :error or :stdout-json, without :stdout-final-newline"))
+             ":stdout may be omitted only under :error, :stdout-json or :stdout-lines-include"))
       ((%plist-key-p expectation :stdout-json)
        (need nil ":stdout-json replaces :stdout; give only one of them"))
       ((eq (getf expectation :stdout) :home)
@@ -403,6 +404,11 @@
                    (handler-case (progn (%parse-json-text text) t)
                      (json-kit:json-kit-error () nil)))
               ":stdout-json must be a JSON text string")))
+    (when (%plist-key-p expectation :stdout-lines-include)
+      (need (and (%non-empty-strings-p (getf expectation :stdout-lines-include))
+                 (not (%plist-key-p expectation :stdout))
+                 (not (%plist-key-p expectation :stdout-json)))
+            ":stdout-lines-include needs non-empty lines and excludes :stdout and :stdout-json"))
     (dolist (key '(:contains :absent))
       (when (%plist-key-p expectation key)
         (need (%non-empty-strings-p (getf expectation key))
@@ -611,6 +617,9 @@ from the v0.7.0 JSON record."
           (setf mismatches (append (%stdout-json-mismatches
                                     (getf expectation :stdout-json) run)
                                    mismatches)))
+        (dolist (line (getf expectation :stdout-lines-include))
+          (unless (member line (getf (getf run :stdout) :lines) :test #'string=)
+            (fail :check :stdout-lines-include :expected line :actual (getf run :stdout))))
         (when (%plist-key-p expectation :error)
           (let ((error-code (getf expectation :error)))
             (setf mismatches (append (%count-mismatches :error error-code 1

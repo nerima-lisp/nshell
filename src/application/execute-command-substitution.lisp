@@ -1,5 +1,8 @@
 (in-package #:nshell.application)
 
+;; Declared here because this file binds it and loads before builtin-source-reader.lisp, which reads it.
+(defvar *source-print-lisp-values-p* nil)
+
 (defun %execute-command-substitution-output (context command-string)
   "Execute COMMAND-STRING as a command substitution within CONTEXT.
 Returns its trailing-newline-trimmed output, or NIL on error or timeout."
@@ -39,7 +42,10 @@ Returns its trailing-newline-trimmed output, or NIL on error or timeout."
                                  (result ast command-string)
                                (:complete
                                 (multiple-value-bind (output exit-code)
-                                    (execute-ast-in-context context ast)
+                                    (if (nshell.domain.parsing:pipeline-node-p ast)
+                                        (execute-reader-ast-in-context
+                                         context ast #'evaluate-command-stage-in-context)
+                                        (execute-ast-in-context context ast))
                                   (declare (ignore exit-code))
                                   (%trim-command-substitution-output
                                    (if (and (stringp output) (plusp (length output)))
@@ -49,10 +55,11 @@ Returns its trailing-newline-trimmed output, or NIL on error or timeout."
                                (:incomplete nil)
                                (:empty nil))
                              (multiple-value-bind (output exit-code)
-                                 (source-lines
-                                  context
-                                  (collect-source-lines
-                                   (make-string-input-stream command-string)))
+                                 (let ((*source-print-lisp-values-p* t))
+                                   (source-lines
+                                    context
+                                    (collect-source-lines
+                                     (make-string-input-stream command-string))))
                                (declare (ignore exit-code))
                                (%trim-command-substitution-output output))))))))
             ;; exec in the substitution ends only the substitution, which

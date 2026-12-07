@@ -204,8 +204,33 @@
     (:empty
      (values nil (%record-last-exit-code context 0)))))
 
+(defun %reader-error-message (condition)
+  (let ((cause (nshell.domain.parsing:sexp-reader-error-cause condition)))
+    (if (typep cause 'simple-condition)
+        (apply #'format nil
+               (simple-condition-format-control cause)
+               (simple-condition-format-arguments cause))
+        (princ-to-string cause))))
+
+(defun %eval-reader-error-result (condition)
+  (values (format nil "eval: parse error: ~a~%" (%reader-error-message condition))
+          2))
+
 (defun %builtin-eval (context args)
-  (%execute-eval-command-line-in-context context (%string-join args " ")))
+  ;; This legacy handler still serves `builtin eval' and `command eval', so it
+  ;; fails closed on any reader error before the line reaches the legacy parser.
+  (let* ((command-line (%string-join args " "))
+         (rejection (handler-case
+                        (progn (nshell.domain.parsing:read-submission
+                                command-line :reader-context :bare-line)
+                               nil)
+                      (nshell.domain.parsing:sexp-reader-error (condition)
+                        condition))))
+    (if rejection
+        (multiple-value-bind (output code) (%eval-reader-error-result rejection)
+          (values output (%record-last-exit-code context code)))
+        (%execute-eval-command-line-in-context context command-line))))
+
 (defun %builtin-eval-sexp (context args)
   (handler-case
       (let ((status 0))
@@ -222,15 +247,7 @@
                 (setf status next-status)))))
          status))
     (nshell.domain.parsing:sexp-reader-error (condition)
-      (let* ((cause
-               (nshell.domain.parsing:sexp-reader-error-cause condition))
-             (message
-               (if (typep cause 'simple-condition)
-                   (apply #'format nil
-                          (simple-condition-format-control cause)
-                          (simple-condition-format-arguments cause))
-                   (princ-to-string cause))))
-        (values (format nil "eval: parse error: ~a~%" message) 2)))))
+      (%eval-reader-error-result condition))))
 
 (defun %command-path-spec (command)
   (cdr (assoc command nshell.domain.completion:+command-path-builtin-specs+
@@ -301,16 +318,15 @@ NIL: then a function file the registry would load makes COMMAND a
        (when (>= *function-call-depth* 128)
          (error "function recursion limit exceeded"))
        (let ((*function-call-depth* (1+ *function-call-depth*)))
-         (funcall
-          (shell-function-binding-callable binding)
-          context
-          (mapcar
-           (lambda (argument)
-             (nshell.domain.parsing:make-evaluated-command-arg
-              argument))
-           args)
-          :stream)
-         (values nil 0)))
+         (values nil
+                 (call-shell-function-status
+                  binding context
+                  (mapcar
+                   (lambda (argument)
+                     (nshell.domain.parsing:make-evaluated-command-arg
+                      argument))
+                   args)
+                  :stream))))
       (:builtin (funcall binding context args))
       (:external
        (%run-external-command-in-context context command args)))))

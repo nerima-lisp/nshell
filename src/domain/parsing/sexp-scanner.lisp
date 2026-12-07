@@ -211,7 +211,13 @@
       (let ((redirect (%depth-scan-frame-pending-redirect frame)))
         (when redirect
           (let ((redirect-text (scan-token-text redirect)))
-            (when (or (null token) (eq kind :redirect))
+            (when (or (and (null token)
+                           (not (and (eq kind :nested)
+                                     (%depth-scan-frame-pending-prefixes frame)
+                                     (char= (char (%depth-scan-state-source *depth-scan-state*)
+                                                  (first (%depth-scan-frame-pending-prefixes frame)))
+                                            #\,))))
+                      (eq kind :redirect))
               (%depth-scan-invalid start end))
             (when (and token (%depth-scan-heredoc-operator-p redirect-text))
               (let ((delimiter
@@ -1045,6 +1051,14 @@
                 (incf (%depth-scan-state-position state)))
                ((char= character #\;)
                 (%depth-scan-comment position :host-form))
+               ((and (plusp (%depth-scan-frame-direct-count frame))
+                     (char= character #\|)
+                     (%depth-scan-reader-boundary-p source (1+ position))
+                     (null (position #\| source :start (1+ position)
+                                     :end (%depth-scan-line-end source position))))
+                (%depth-scan-invalid position (1+ position))
+                (%depth-scan-emit :invalid position (1+ position) :host-form :host-form)
+                (setf (%depth-scan-state-position state) length))
                (t
                 (let ((force-host-p (%depth-scan-frame-forced-host-p frame)))
                   (setf (%depth-scan-frame-forced-host-p frame) nil)
@@ -1355,7 +1369,8 @@
                        (t :complete)))
              (incomplete-span
                (and (eq status :incomplete)
-                    (or (%depth-scan-state-incomplete-span state)
+                    (or (and unmatched (delimiter-frame-opener-span (first unmatched)))
+                        (%depth-scan-state-incomplete-span state)
                         (list (length source) (length source)))))
              (pairs
                (stable-sort

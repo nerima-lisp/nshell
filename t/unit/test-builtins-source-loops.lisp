@@ -88,7 +88,7 @@
                 (nshell.application:shell-context-last-exit-code context))
         (expect (nshell.application:shell-context-running context) :to-be-falsy))))
 
-  (it "source-dotimes-runs-body-only-for-successful-conditions"
+  (it "source-dotimes-prints-conditions-and-runs-body-only-for-success"
     "The S-expression loop runs its body for successful command conditions and skips a failing condition."
     (let ((condition-codes (list 0 0 1))
           (calls nil)
@@ -98,7 +98,7 @@
             (("condition"
               (push "condition" calls)
               (push *stubbed-command-builtin-arguments* argument-calls)
-              (values "ignored-condition-output" (pop condition-codes)))
+              (values (format nil "condition~%") (pop condition-codes)))
              ("body"
               (push "body" calls)
               (push *stubbed-command-builtin-arguments* argument-calls)
@@ -107,7 +107,7 @@
               (output code context
                       (list "(dotimes (iteration 3) (when (condition) (body)))"))
             (expect 0 :to-equal code)
-            (expect (format nil "body~%body~%") :to-equal output)
+            (expect (format nil "condition~%body~%condition~%body~%condition~%") :to-equal output)
             (expect (list "condition" "body" "condition" "body" "condition")
                     :to-equal (nreverse calls))
             (expect (list nil nil nil nil nil)

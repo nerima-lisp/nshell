@@ -79,9 +79,13 @@
                  (pathname (namestring path))
                  (t (princ-to-string path))))
              (message (cause-text cause)))
-        (format nil "nshell: ~a:~d:~d: syntax error [~d,~d): ~a"
-                (single-line path-text)
-                line column start end (single-line message))))))
+        (let ((code (if (typep condition 'nshell.application:sexp-evaluation-syntax-error)
+                        (nshell.domain.error-codes:condition-error-code condition)
+                        "E_PARSE")))
+          (format nil "nshell: ~a:~d:~d: ~a [~d,~d): ~a: ~a"
+                  (single-line path-text) line column
+                  (if (string= code "E_PARSE") "syntax error" "error")
+                  start end code (single-line message)))))))
 (defun %read-repl-source-text (path)
   (with-open-file (stream path :direction :input)
     (format nil "~{~a~^~%~}"

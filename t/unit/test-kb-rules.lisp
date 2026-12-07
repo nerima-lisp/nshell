@@ -362,8 +362,20 @@
             :to-equal nil)))
 
 (defun %kb-read-line (line)
-  (nshell.domain.parsing:read-submission
-   line :reader-context (nshell.domain.parsing:submission-reader-context line)))
+  (etypecase line
+    (string (nshell.domain.parsing:read-submission
+             line :reader-context (nshell.domain.parsing:submission-reader-context line)))
+    ((satisfies nshell.domain.parsing:command-node-p) line)))
+
+(defun %kb-heredoc-ast (body expand-p)
+  (nshell.domain.parsing:make-command-node
+   "cat" nil nil nil nil
+   (list (nshell.domain.parsing:make-ast-redirect-entry
+          :here-document 0
+          (nshell.domain.parsing:make-redirect-heredoc-target
+           (nshell.domain.parsing:make-command-arg "EOF" (unless expand-p :single))
+           body expand-p nil nil)
+          nil 0))))
 
 (defun %kb-walk-subjects (thunk)
   "Call THUNK with a subject visitor bound; return THUNK's values and, after
@@ -387,24 +399,27 @@ them, the (SUBJECT . RUNS-P) pairs the walk described, in order."
     (flet ((effects-p (line expected)
              (equal expected (nshell.feature.assistant:command-effects (%kb-read-line line)))))
       (expect t :to-be (effects-p "echo $(rm victim)" '((nshell.feature.kb::deletes "victim"))))
-      (expect t :to-be (effects-p "echo $(cat fixture)" '((nshell.feature.kb::reads "fixture"))))
+      (expect t :to-be (and (effects-p "echo $(cat fixture)" (quote ((nshell.feature.kb::reads "fixture"))))
+                              (effects-p "cat <<< $(cat fixture)" (quote ((nshell.feature.kb::reads "fixture"))))))
       (expect t :to-be (effects-p "cat <(cat f) > out"
                                   '((nshell.feature.kb::reads "f")
                                     (nshell.feature.kb::writes "out"))))
       ;; The body of a quoted here-document is passed on as written; only
       ;; an unquoted one runs its substitutions.
-      (expect t :to-be (effects-p (format nil "cat <<'EOF'~%$(cat fixture)~%EOF") nil))
-      (expect t :to-be (effects-p (format nil "cat <<EOF~%$(cat fixture)~%EOF")
+      (expect t :to-be (effects-p (%kb-heredoc-ast "$(cat fixture)" nil) nil))
+      (expect t :to-be (effects-p (%kb-heredoc-ast "$(cat fixture)" t)
                                   '((nshell.feature.kb::reads "fixture"))))
       (check-property (:trials 50)
         ((word (gen-shell-word :max-length 8)))
         (let ((path (format nil "f-~a" word)))
           (and (effects-p (format nil "echo $(rm ~a)" path)
                           (list (list 'nshell.feature.kb::deletes path)))
-               (effects-p (format nil "echo $(cat ~a)" path)
-                          (list (list 'nshell.feature.kb::reads path)))
-               (effects-p (format nil "cat <<'EOF'~%$(cat ~a)~%EOF" path) nil)
-               (effects-p (format nil "cat <<EOF~%$(cat ~a)~%EOF" path)
+               (and (effects-p (format nil "echo $(cat ~a)" path)
+                               (list (list (quote nshell.feature.kb::reads) path)))
+                    (effects-p (format nil "cat <<< $(cat ~a)" path)
+                               (list (list (quote nshell.feature.kb::reads) path))))
+               (effects-p (%kb-heredoc-ast (format nil "$(cat ~a)" path) nil) nil)
+               (effects-p (%kb-heredoc-ast (format nil "$(cat ~a)" path) t)
                           (list (list 'nshell.feature.kb::reads path))))))))
 
   ;; Fixed and generated paths share the existing and unexecuted alias predicates.
@@ -458,8 +473,8 @@ them, the (SUBJECT . RUNS-P) pairs the walk described, in order."
                             "(| (git status --short) (wc -l))" "(rm -rf build)"
                             "env FOO=1 rm x" "sh -c 'cat f'" "sudo rm x" "timeout 5 cat f"
                             "del victim" "cat <(cat f)" "command -v ls" "foo rm -rf x"
-                            (format nil "cat <<'EOF'~%$(rm victim)~%EOF")
-                            (format nil "cat <<EOF~%$(rm victim)~%EOF")))
+                            (%kb-heredoc-ast "$(rm victim)" nil)
+                            (%kb-heredoc-ast "$(rm victim)" t)))
           (expect (list line t) :to-equal (list line (agrees-p line))))
         (check-property (:trials 50)
           ((word (gen-shell-variable-name)))

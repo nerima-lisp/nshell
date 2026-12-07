@@ -271,3 +271,65 @@
                  (list conf-directory nshell-directory xdg-directory
                        (uiop:ensure-directory-pathname (pathname home))))
           (ignore-errors (sb-posix:rmdir (namestring directory))))))))
+(it "G01 startup configuration installs editing bindings"
+    (host-kit:with-temporary-directory (directory)
+                                       (let* ((config-path (merge-pathnames "init.lisp" directory))
+                                              (history-path (merge-pathnames "history" directory))
+                                              (nshell.infrastructure.persistence::*config-file-path-override* config-path)
+                                              (nshell.infrastructure.persistence::*history-file-path-override* history-path))
+                                         (with-open-file (stream config-path :direction :output :if-exists :supersede)
+                                           (dolist (line '("bind alt-u upcase-word" "bind alt-l downcase-word"
+                                                                                    "bind alt-c capitalize-word" "bind alt-t transpose-words"))
+                                             (write-line line stream)))
+                                         (with-fresh-input-dispatch-bindings
+                                          (nshell.presentation::initialize-repl-state)
+                                          (dolist (case '(("echo beta" "u" "echo BETA")
+                                                          ("sh checker.sh upcase" "u" "sh checker.sh UPCASE")
+                                                          ("sh checker.sh LOWER" "l" "sh checker.sh lower")
+                                                          ("sh checker.sh tITLE" "c" "sh checker.sh Title")
+                                                          ("sh checker.sh second first" "t" "sh checker.sh first second")))
+                                            (destructuring-bind (input key expected) case
+                                              (let* ((events (read-key-events-from-string
+                                                              (concatenate 'string input (esc-sequence "b") (esc-sequence key))))
+                                                     (state (apply-key-events-to-input-state (input-state) events)))
+                                                (expect expected :to-equal (nshell.presentation:input-state-buffer state)))))))))
+
+(it "A13 malformed startup config reports its path"
+  (host-kit:with-temporary-directory (directory)
+    (let* ((config-path (merge-pathnames "init.lisp" directory))
+           (history-path (merge-pathnames "history" directory))
+           (nshell.infrastructure.persistence::*config-file-path-override* config-path)
+           (nshell.infrastructure.persistence::*history-file-path-override* history-path))
+      (with-open-file (stream config-path :direction :output :if-exists :supersede)
+        (write-line ")" stream))
+      (with-repl-test-state
+        (let ((message (with-output-to-string (*error-output*)
+                         (nshell.presentation::initialize-repl-state))))
+          (expect (search (namestring config-path) message) :to-be-truthy))
+        (with-stable-repl-prompt ()
+          (with-fixed-terminal-size (24 80)
+            (with-repl-input-state (:buffer "echo A13_$((1+1))" :cursor-pos 17)
+              (expect (search "A13_2" (capture-process-output-event :execute)) :to-be-truthy)
+              (expect 0 :to-equal nshell.presentation::*last-exit-code*))))))))
+(describe "p11-config-error-scenario-tests"
+  (it "P11 continues after a real config error"
+    (host-kit:with-temporary-directory (dir)
+      (let ((path (merge-pathnames "init.lisp" dir))
+            (nshell.infrastructure.persistence::*history-file-path-override* (merge-pathnames "history" dir)))
+        (with-open-file (stream path :direction :output :if-exists :supersede)
+          (write-line "(format t \"P11_CONFIG_LOADED~%\")" stream)
+          (write-line "(nshell-p11-missing-command)" stream))
+        (with-repl-test-state
+          (let ((nshell.infrastructure.persistence::*config-file-path-override* path)
+                (output (make-string-output-stream))
+                (errors (make-string-output-stream)))
+            (let ((*standard-output* output) (*error-output* errors))
+              (nshell.presentation::initialize-repl-state))
+            (expect (search "P11_CONFIG_LOADED" (get-output-stream-string output)) :to-be-truthy)
+            (let ((message (get-output-stream-string errors)))
+              (expect (search "nshell: " message) :to-be-truthy)
+              (expect (search (namestring path) message) :to-be-truthy))
+            (expect nshell.presentation::*running* :to-be-truthy)
+            (let ((result (with-output-to-string (*standard-output*)
+                            (nshell.presentation::%execute-command-line "(format t \"~d~%\" (* 6 7))"))))
+              (expect (search (format nil "42~%") result) :to-be-truthy))))))))

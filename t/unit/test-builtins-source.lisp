@@ -20,7 +20,7 @@
              source
              "source-test.nsh")
           (expect 0 :to-equal batch-code)
-          (expect (format nil "1~%") :to-equal batch-output)
+          (expect "" :to-equal batch-output)
           (expect batch-code :to-equal file-code)
           (expect batch-output :to-equal file-output)))
       (let* ((stream-code nil)
@@ -33,7 +33,12 @@
                          (make-test-builtins-context)
                          source))))))
         (expect 0 :to-equal stream-code)
-        (expect (format nil "1~%") :to-equal stream-output))))
+        (expect "" :to-equal stream-output)))
+    (multiple-value-bind (output code)
+        (nshell.application:source-lines
+         (make-test-builtins-context) (list "(print 42)" "(+ 1 2)") "source-test.nsh")
+      (expect 0 :to-equal code)
+      (expect (format nil "~%42 ") :to-equal output)))
   (it "source-expands-reader-command-arguments-from-shell-environment"
     (let* ((context (make-test-builtins-context))
            (environment (nshell.application:shell-context-environment context)))
@@ -355,7 +360,7 @@
           (error (condition)
             (setf reader-error-p
                   (typep condition 'nshell.domain.parsing:sexp-reader-error)))))
-      (expect (format nil "first~%") :to-equal
+      (expect "" :to-equal
               (get-output-stream-string output-stream))
       (expect t :to-equal reader-error-p)))
   (it "source-missing-path-reports-open-error"
@@ -366,14 +371,14 @@
         (expect (search (format nil "source: ~a:" path) output) :to-be-truthy)))))
 
 (describe "source-output-regression"
-  (it "source-progn-keeps-format-output-and-prints-final-value"
-    "source preserves explicit format output and prints the final value of a progn."
+  (it "source-progn-keeps-format-output-without-printing-final-value"
+    "source preserves explicit format output without printing the final value of a progn."
     (multiple-value-bind (output code)
         (nshell.application:source-lines
          (make-test-builtins-context)
          (list "(progn (format t \"source-progn-output~%\") 42)"))
       (expect 0 :to-equal code)
-      (expect (format nil "source-progn-output~%42~%") :to-equal output))))
+      (expect (format nil "source-progn-output~%") :to-equal output))))
 (defun %source-lines-rejection (lines)
   "Run LINES with source-lines after a line that sets $pre. Return the
 UNSUPPORTED-SYNTAX-ERROR it signals, or NIL, and whether $pre was set."

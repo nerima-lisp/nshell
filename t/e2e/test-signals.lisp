@@ -42,3 +42,361 @@
                  (expect (search "Goodbye!" (%e2e-pty-read-until fd "Goodbye!")) :to-be-truthy)
                  (%assert-pty-child-exit pty)))
           (%terminate-pty-process pty))))))
+(describe "e2e-screen-terminal-tests"
+  (it "executes U03 marker in a screen terminal"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable))
+            (pty nil))
+        (unless program
+          (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty
+                     (%e2e-pty-spawn
+                      program (%nshell-main-pty-arguments)
+                      :environment
+                      (append '("TERM=screen-256color" "SCENARIO_MARKER=U03_TMUX_SCREEN_OK")
+                              (remove-if (lambda (entry) (uiop:string-prefix-p "TERM=" entry))
+                                         (%e2e-child-environment)))
+                      :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                 (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+                 (%e2e-pty-write-line fd "echo $SCENARIO_MARKER")
+                 (expect (search "U03_TMUX_SCREEN_OK"
+                                 (%e2e-pty-read-until fd "U03_TMUX_SCREEN_OK"
+                                                      :process-id (nshell.infrastructure.acl:pty-process-pid pty)))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty)))))
+  (it "F11 renders per-environment SGR in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (dolist (case '(("TERM=xterm" nil :16)
+                        ("TERM=xterm-256color" nil :256)
+                        ("TERM=xterm-256color" ("NO_COLOR=1" "COLORTERM=truecolor") :none)))
+          (let ((pty nil))
+            (unwind-protect
+                 (progn
+                   (setf pty (%e2e-pty-spawn
+                              program (%nshell-main-pty-arguments)
+                              :environment
+                              (append (list (first case) "NSHELL_PROMPT=F11> ")
+                                      (second case)
+                                      (remove-if (lambda (entry)
+                                                   (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
+                                                         '("TERM=" "NO_COLOR=" "COLORTERM=")))
+                                                 (%e2e-child-environment)))
+                              :rows 24 :cols 80))
+                   (let* ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                          (pid (nshell.infrastructure.acl:pty-process-pid pty))
+                          (output (%e2e-pty-await-startup fd pid)))
+                     (nshell.infrastructure.acl:pty-write fd "echo F11_COMMAND_OK")
+                     (let ((needle (case (third case)
+                                     (:16 (esc-sequence "[1;94m"))
+                                     (:256 (concatenate 'string (esc-sequence "[1;38;5;75m")
+                                                        "echo" (esc-sequence "[0m")))
+                                     (:none "F11_COMMAND_OK"))))
+                       (setf output (concatenate 'string output
+                                                 (%e2e-pty-read-until fd needle :process-id pid))))
+                     (nshell.infrastructure.acl:pty-write fd (string (code-char 10)))
+                     (setf output (concatenate 'string output
+                                               (%e2e-pty-read-until fd
+                                                                    (format nil "F11_COMMAND_OK~C~C" #\Return #\Newline)
+                                                                    :process-id pid)))
+                     (%e2e-pty-write-line fd "exit")
+                     (setf output (concatenate 'string output
+                                               (%e2e-pty-read-until fd "Goodbye!" :process-id pid)))
+                     (let ((status
+                             (loop repeat 80
+                                   for status = (multiple-value-list
+                                                 (nshell.infrastructure.acl:wait-job pid :nohang t))
+                                   for chunk = (%e2e-pty-read-available fd :timeout-usec 0)
+                                   do (when chunk (setf output (concatenate 'string output chunk)))
+                                   when (member (second status) '(:exited :signaled :no-child))
+                                     return status
+                                   do (sleep 0.05))))
+                       (loop for chunk = (%e2e-pty-read-available fd :timeout-usec 0)
+                             while chunk do (setf output (concatenate 'string output chunk)))
+                       (expect (list pid :exited 0) :to-equal status))
+                     (when (eq (third case) :none)
+                       (dolist (sgr (list (esc-sequence "[1;94m")
+                                          (esc-sequence "[1;38;5;75m")
+                                          (esc-sequence "[1;38;2;")))
+                         (expect (search sgr output) :to-be-falsy)))))
+              (%terminate-pty-process pty))))))))
+(describe "e2e-path-highlight-tests"
+  (it "K02 highlights a relative path in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (dir)
+        (let ((saved (nshell.infrastructure.acl:current-working-directory))
+              (program (%absolute-sbcl-executable))
+              (arguments (%nshell-main-pty-arguments))
+              (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (with-open-file (stream (merge-pathnames "known-path.txt" dir) :direction :output :if-exists :supersede)
+                   (write-string "known" stream))
+                 (uiop:chdir dir)
+                 (setf pty (%e2e-pty-spawn program arguments :environment
+                                       (cons "NSHELL_PROMPT=K02_READY> " (%e2e-child-environment))
+                                       :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty))
+                       (highlight (concatenate 'string (esc-sequence "[4m") "./known-path.txt" (esc-sequence "[0m"))))
+                   (%e2e-pty-await-ready fd pid)
+                   (nshell.infrastructure.acl:pty-write fd "echo ./known-path.txt")
+                   (expect (search highlight (%e2e-pty-read-until fd highlight :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-read-available fd :timeout-usec 0)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+                   (%e2e-pty-read-until fd "K02_READY> " :process-id pid)
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)
+            (uiop:chdir saved)))))))
+(describe "e2e-narrow-redraw-scenario-tests"
+  (it "executes L06 input after Home and End in a narrow PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty
+                     (%e2e-pty-spawn
+                      program (%nshell-main-pty-arguments)
+                      :environment
+                      (append '("SCENARIO_VALUE=L06_LONG_LINE_REDRAW"
+                                "NSHELL_PROMPT=SCENARIO_L06-approx-narrow-terminal-redraw> "
+                                "LANG=C" "LC_ALL=C")
+                              (remove-if (lambda (entry)
+                                           (or (uiop:string-prefix-p "LANG=" entry)
+                                               (uiop:string-prefix-p "LC_ALL=" entry)))
+                                         (%e2e-child-environment)))
+                      :rows 24 :cols 20))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "stty size")
+                 (%e2e-pty-read-until fd (format nil "24 20~C~C" #\Return #\Newline) :process-id pid)
+                 (nshell.infrastructure.acl:pty-write fd "echo \"$SCENARIO_VALUE\"")
+                 (%e2e-pty-read-until fd "SCENARIO_VALUE" :process-id pid)
+                 (nshell.infrastructure.acl:pty-write fd (esc-sequence "[H"))
+                 (nshell.infrastructure.acl:pty-write fd (esc-sequence "[F"))
+                 (nshell.infrastructure.acl:pty-write fd (string (code-char 10)))
+                 (let* ((line (format nil "L06_LONG_LINE_REDRAW~C~C" (code-char 13) (code-char 10)))
+                        (output (%e2e-pty-read-until fd line :process-id pid)))
+                   (expect (search line output) :to-be-truthy))
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+(describe "e2e-custom-prompt-scenario-tests"
+  (it "applies L05 prompt and retains it after a command"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty
+                     (%e2e-pty-spawn
+                      program (%nshell-main-pty-arguments)
+                      :environment
+                      (append '("TEST_PROMPT_FORMAT=CUSTOM_{path}"
+                                "SCENARIO_VALUE=L05_CUSTOM_PROMPT"
+                                "NSHELL_PROMPT=SCENARIO_L05_ENV> " "LANG=C" "LC_ALL=C")
+                              (remove-if (lambda (entry)
+                                           (or (uiop:string-prefix-p "LANG=" entry)
+                                               (uiop:string-prefix-p "LC_ALL=" entry)))
+                                         (%e2e-child-environment)))
+                      :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "prompt left \"$TEST_PROMPT_FORMAT\"")
+                 (%e2e-pty-read-until fd "CUSTOM_" :process-id pid)
+                 (%e2e-pty-write-line fd "echo \"$SCENARIO_VALUE\"")
+                 (let* ((line (format nil "L05_CUSTOM_PROMPT~C~C" (code-char 13) (code-char 10)))
+                        (output (%e2e-pty-read-until fd line :process-id pid))
+                        (after (+ (search line output) (length line))))
+                   (unless (search "CUSTOM_" output :start2 after)
+                     (setf output (concatenate 'string output
+                                               (%e2e-pty-read-until fd "CUSTOM_" :process-id pid))))
+                   (expect (search "CUSTOM_" output :start2 after) :to-be-truthy))
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+(describe "e2e-both-prompt-scenario-tests"
+  (it "applies L01 left and right prompts in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty
+                     (%e2e-pty-spawn
+                      program (%nshell-main-pty-arguments)
+                      :environment
+                      (append '("TEST_LEFT=LEFT_L01" "TEST_RIGHT=RIGHT_L01"
+                                "TEST_READY=L01_PROMPT_READY"
+                                "NSHELL_PROMPT=SCENARIO_L01_ENV> " "LANG=C" "LC_ALL=C")
+                              (remove-if (lambda (entry)
+                                           (or (uiop:string-prefix-p "LANG=" entry)
+                                               (uiop:string-prefix-p "LC_ALL=" entry)))
+                                         (%e2e-child-environment)))
+                      :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "prompt left \"$TEST_LEFT\"; echo L01_$((1+1))")
+                 (let ((output (%e2e-pty-read-until fd "LEFT_L01" :process-id pid)))
+                   (expect (search (format nil "L01_2~C~C" (code-char 13) (code-char 10)) output)
+                           :to-be-truthy))
+                 (%e2e-pty-write-line fd "prompt right \"$TEST_RIGHT\"; echo L01_$((1+2))")
+                 (let ((output (%e2e-pty-read-until fd "RIGHT_L01" :process-id pid)))
+                   (expect (search (format nil "L01_3~C~C" (code-char 13) (code-char 10)) output)
+                           :to-be-truthy))
+                 (%e2e-pty-write-line fd "echo \"$TEST_READY\"")
+                 (%e2e-pty-read-until fd
+                                      (format nil "L01_PROMPT_READY~C~C" (code-char 13) (code-char 10))
+                                      :process-id pid)
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+(describe "e2e-slow-git-scenario-tests"
+  (it "accepts L02 input while git status is running"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (dir)
+        (let* ((saved (nshell.infrastructure.acl:current-working-directory))
+               (program (%absolute-sbcl-executable))
+               (arguments (%nshell-main-pty-arguments))
+               (git (merge-pathnames "git" dir))
+               (log (merge-pathnames "calls.log" dir))
+               (pid-path (merge-pathnames "git.pid" dir))
+               (pty nil)
+               (git-pid nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (with-open-file (stream git :direction :output :if-exists :supersede)
+                   (format stream "#!/bin/sh~%printf '%s\\n' \"$*\" >> \"$GIT_LOG\"~%[ \"$1\" = \"-C\" ] || exit 2~%shift 2~%case \"$1\" in~% symbolic-ref) printf 'nshell-l02-slow\\n' ;;~% status) echo $$ > \"$GIT_PID\"; exec /bin/sleep 2 ;;~% *) exit 2 ;;~%esac~%"))
+                 (sb-posix:chmod (namestring git) #o755)
+                 (uiop:chdir dir)
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program arguments
+                        :environment
+                        (append (list (format nil "PATH=~A:/usr/bin:/bin" (namestring dir))
+                                      (format nil "GIT_LOG=~A" (namestring log))
+                                      (format nil "GIT_PID=~A" (namestring pid-path))
+                                      "NSHELL_PROMPT=L02_SLOW_PROMPT {git} "
+                                      "NSHELL_L02_OUTPUT=L02_SLOW_GIT_OUTPUT")
+                                (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (loop repeat 500 until (probe-file pid-path) do (sleep 0.01))
+                   (expect (probe-file pid-path) :to-be-truthy)
+                   (setf git-pid (parse-integer (uiop:read-file-string pid-path) :junk-allowed t))
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (let ((calls (uiop:read-file-string log)))
+                     (expect (search "symbolic-ref --quiet --short HEAD" calls) :to-be-truthy)
+                     (expect (search "status --porcelain" calls) :to-be-truthy))
+                   (nshell.infrastructure.acl:pty-write fd "echo $NSHELL_L02_OUTPUT")
+                   (%e2e-pty-read-until fd "NSHELL_L02_OUTPUT" :timeout 0.5 :process-id pid)
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 10)))
+                   (%e2e-pty-read-until fd
+                                        (format nil "L02_SLOW_GIT_OUTPUT~C~C" (code-char 13) (code-char 10))
+                                        :timeout 0.5 :process-id pid)
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (nshell.infrastructure.acl:pty-write fd "exit")
+                   (%e2e-pty-read-until fd "exit" :timeout 0.5 :process-id pid)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 10)))
+                   (expect (list pid :exited 0) :to-equal
+                           (%wait-pty-child-exit pty :attempts 100 :delay 0.05))))
+            (%terminate-pty-process pty)
+
+            (uiop:chdir saved)))))))
+(describe "e2e-delayed-git-scenario-tests"
+  (it "accepts Q05 input while git symbolic-ref is running"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (dir)
+        (let* ((saved (nshell.infrastructure.acl:current-working-directory))
+               (program (%absolute-sbcl-executable))
+               (arguments (%nshell-main-pty-arguments))
+               (git (merge-pathnames "git" dir))
+               (log (merge-pathnames "calls.log" dir))
+               (pid-path (merge-pathnames "git.pid" dir))
+               (pty nil)
+               (git-pid nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (with-open-file (stream git :direction :output :if-exists :supersede)
+                   (format stream "#!/bin/sh~%printf '%s\\n' \"$*\" >> \"$GIT_LOG\"~%[ \"$1\" = \"-C\" ] || exit 2~%shift 2~%case \"$1\" in~% symbolic-ref) echo $$ > \"$GIT_PID\"; exec /bin/sleep 20 ;;~% *) exit 2 ;;~%esac~%"))
+                 (sb-posix:chmod (namestring git) #o755)
+                 (uiop:chdir dir)
+                 (setf pty
+                       (%e2e-pty-spawn
+                        program arguments
+                        :environment
+                        (append (list (format nil "PATH=~A:/usr/bin:/bin" (namestring dir))
+                                      (format nil "GIT_LOG=~A" (namestring log))
+                                      (format nil "GIT_PID=~A" (namestring pid-path))
+                                      "NSHELL_PROMPT=Q05_DELAYED_GIT {git} "
+                                      "NSHELL_Q05_OUTPUT=Q05_GIT_PROBE_RESPONSE")
+                                (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                           (%e2e-child-environment)))
+                        :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (loop repeat 500 until (probe-file pid-path) do (sleep 0.01))
+                   (expect (probe-file pid-path) :to-be-truthy)
+                   (setf git-pid (parse-integer (uiop:read-file-string pid-path) :junk-allowed t))
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (expect (search "symbolic-ref --quiet --short HEAD" (uiop:read-file-string log)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd "echo $NSHELL_Q05_OUTPUT")
+                   (%e2e-pty-read-until fd "NSHELL_Q05_OUTPUT" :timeout 2 :process-id pid)
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 10)))
+                   (%e2e-pty-read-until fd
+                                        (format nil "Q05_GIT_PROBE_RESPONSE~C~C" (code-char 13) (code-char 10))
+                                        :timeout 2 :process-id pid)
+                   (expect (sb-posix:kill git-pid 0) :to-equal 0)
+                   (nshell.infrastructure.acl:pty-write fd "exit")
+                   (%e2e-pty-read-until fd "exit" :timeout 2 :process-id pid)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 10)))
+                   (expect (list pid :exited 0) :to-equal
+                           (%wait-pty-child-exit pty :attempts 200 :delay 0.05))))
+            (%terminate-pty-process pty)
+            (when git-pid
+              (loop repeat 2100 while (ignore-errors (sb-posix:kill git-pid 0) t) do (sleep 0.01)))
+            (uiop:chdir saved)))))))

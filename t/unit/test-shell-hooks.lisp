@@ -42,4 +42,20 @@
                 (progn
                   (nshell.application:register-shell-hook :unknown #'identity)
                   nil)
-              (error () t)))))
+              (error () t))))
+  (it "runs evaluator callbacks after registration returns"
+    (let ((context (make-test-shell-context))
+          (output (make-string-output-stream))
+          (errors (make-string-output-stream)))
+      (unwind-protect
+           (progn
+             (nshell.application:clear-shell-hooks)
+             (nshell.application:evaluate-reader-result-in-context
+              context (first (nshell.domain.parsing:read-submission
+                              "(nshell.application:register-shell-hook :prompt (lambda (directory status) (format t \"HOOK ~a ~a\" directory status)))"
+                              :reader-context :sexp)))
+             (let ((*standard-output* output) (*error-output* errors))
+               (nshell.application:run-shell-hooks :prompt "work" 0))
+             (expect "HOOK work 0" :to-equal (get-output-stream-string output))
+             (expect "" :to-equal (get-output-stream-string errors)))
+        (nshell.application:clear-shell-hooks)))))

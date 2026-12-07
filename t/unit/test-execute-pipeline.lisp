@@ -1571,8 +1571,46 @@
       (multiple-value-bind (value status)
           (nshell.application:evaluate-reader-result-in-context
            context reader-result)
-        (expect (quote ((:|id| 7 :|command| "demo"))) :to-equal value)
+        (expect (quote ((:ID 7 :COMMAND "demo"))) :to-equal value)
         (expect 0 :to-equal status))))
+  (it "filters records and applies value pipeline stages"
+    (let ((records '((:ID 2 :NAME "ada") (:ID 1 :NAME "bob"))))
+      (dolist (case (list (list "(= :id 2)" (first records))
+                          (list "(/= :id 1)" (first records))
+                          (list "(< :id 2)" (second records))
+                          (list "(<= :id 1)" (second records))
+                          (list "(> :id 1)" (first records))
+                          (list "(>= :id 2)" (first records))
+                          (list "(and (has :name) (match :name \"^a\"))" (first records))
+                          (list "(or (= :id 2) (= :id 3))" (first records))
+                          (list "(not (= :id 1))" (first records))))
+        (let ((form (format nil "(where (quote ((:id 2 :name \"ada\") (:id 1 :name \"bob\"))) ~a)" (first case))))
+          (expect (list (second case)) :to-equal
+                  (nshell.application:evaluate-reader-result-in-context
+                   (make-test-shell-context)
+                   (first (nshell.domain.parsing:read-submission form :reader-context :sexp)))))))
+    (expect '((:NAME nil)) :to-equal
+            (nshell.application:evaluate-reader-result-in-context
+             (make-test-shell-context)
+             (first (nshell.domain.parsing:read-submission
+                     "(where (quote ((:name nil) (:id 2))) (has :name))" :reader-context :sexp))))
+    (expect 1 :to-equal
+            (nshell.application:evaluate-reader-result-in-context
+             (make-test-shell-context)
+             (first (nshell.domain.parsing:read-submission
+                     "(-> (quote ((:id 2) (:id 1))) (sort-by :id :desc) (take 1) count)" :reader-context :sexp)))))
+  (it "sorts numeric and string keys ascending and rejects invalid where predicates"
+    (flet ((evaluate (source)
+             (nshell.application:evaluate-reader-result-in-context
+              (make-test-shell-context)
+              (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+      (expect '((:id 1) (:id 2)) :to-equal
+              (evaluate "(sort-by (quote ((:id 2) (:id 1))) :id)"))
+      (expect '((:name "Ada") (:name "Bob")) :to-equal
+              (evaluate "(sort-by (quote ((:name \"Bob\") (:name \"Ada\"))) :name)"))
+      (dolist (source '("(where (quote ((:id 1))) (= :id))"
+                        "(where (quote ((:id 1))) (unknown :id 1))"))
+        (expect (lambda () (evaluate source)) :to-throw 'error))))
 
   (it "rechecks-agent-command-arguments-after-variable-expansion"
     (let ((context (nshell.application:make-shell-context
@@ -2178,6 +2216,69 @@ process; those children still need the shell's exported variables."
          :to-throw (quote simple-error))
         (expect 127 :to-equal nshell.application::*function-call-depth*))
       (expect 128 :to-equal observed-depth)))
+  (it "propagates real defcmd status through pipelines and sequences"
+    (dolist (case (list (list "p2-status && echo skipped" 7)
+                        (list "(p2-status) (cl:print $status)" 7)))
+      (with-builtins-source (output code context
+                             (list "(defcmd p2-status () (^sh \"-c\" \"exit 7\"))"
+                                   (first case)))
+        (declare (ignore output context))
+        (expect (second case) :to-equal code)))
+    ;; The last stage is cat, so only $pipestatus shows the defcmd status.
+    (let* ((cat (namestring (merge-pathnames "cat" (uiop:ensure-directory-pathname
+                                                    (or (uiop:getenv "NSHELL_SPEC_BIN_DIR") "/bin")))))
+           (context (make-test-builtins-context :filesystem (%make-source-pipeline-test-filesystem cat))))
+      (with-called-source (output code context
+                           (list "(defcmd p2-status () (^sh \"-c\" \"exit 7\"))"
+                                 (format nil "p2-status | ~a" cat)
+                                 "echo $pipestatus"))
+        (expect (format nil "7 0~%") :to-equal output)
+        (expect 0 :to-equal code)))
+    (with-builtins-source (output code context
+                           (list "(defcmd p2-status () (^sh \"-c\" \"exit 7\"))"
+                                 "p2-status || echo recovered"))
+      (declare (ignore context))
+      (expect (format nil "recovered~%") :to-equal output)
+      (expect 0 :to-equal code))
+    (with-builtins-source (output code context
+                           (list "(defcmd p2-inherited () (cl:print $status))"
+                                 "(false)" "(p2-inherited)"))
+      (declare (ignore context))
+      (expect (format nil "~%1 ") :to-equal output)
+      (expect 0 :to-equal code))
+    (let* ((context (make-test-shell-context))
+           (stage-io (nshell.application::make-pipeline-stage-io
+                      nil nil nil (list (cons 0 *standard-input*)
+                                        (cons 1 *standard-output*)
+                                        (cons 2 *error-output*)))))
+      (expect '(7 0 0) :to-equal
+              (mapcar (lambda (status)
+                        (let* ((binding (nshell.application:make-shell-function-binding
+                                         (lambda (&rest args)
+                                           (declare (ignore args))
+                                           (values :value status))
+                                         nil "status-test" nil nil))
+                               (stage (nshell.application:make-evaluated-command-stage
+                                       (nshell.domain.parsing:make-command-node "status-test" nil)
+                                       :shell-function binding nil nil nil)))
+                          (nth-value 0 (nshell.application::%reader-dispatch-internal-stage
+                                        context stage stage-io nil))))
+                      '(7 nil :other))))
+    (with-builtins-source (output code context
+                           (list "(defcmd p2-observed () (^sh \"-c\" \"exit 7\"))"
+                                 "(p2-observed) (cl:print $status)"))
+      (declare (ignore context))
+      (expect (format nil "~%7 ") :to-equal output)
+      (expect 7 :to-equal code)))
+  (it "does not let capture inside defcmd leave the inherited status as the result"
+    (dolist (body (list "(cl:print (capture (echo hi)))"
+                        "(cl:print (capture-lines (echo hi)))"
+                        "(cl:print (run (echo hi)))"))
+      (with-builtins-source (output code context
+                             (list (format nil "(defcmd p2-capture () ~a)" body)
+                                   "(false)" "(p2-capture)"))
+        (declare (ignore output context))
+        (expect 0 :to-equal code))))
   (it "reader-single-internal-stage-runs-synchronously-with-stage-io"
       (cl-weave:expect-assertions 5)
       (let* ((context (make-test-shell-context))

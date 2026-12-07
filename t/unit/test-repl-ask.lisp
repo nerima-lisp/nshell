@@ -479,7 +479,32 @@
             (expect 1 :to-be execute-count)
             (expect :typed :to-be execution-origin)
             (expect nil :to-be panel))))))
-
+  (it "s02-proposal-awaits-approval-and-cancels"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ask-waiting :buffer "Create a file named S02_APPROVED")
+        (let ((panel nil) (execute-count 0))
+          (with-temporary-functions
+              (('nshell.application:evaluate-reader-result-in-context
+                (lambda (context result) (declare (ignore context result)) (incf execute-count) 0))
+               ('nshell.presentation::render-transient-panel
+                (lambda (content &rest args) (declare (ignore args)) (setf panel content)))
+               ('nshell.presentation::render-prompt-cont (lambda () nil)))
+            (nshell.presentation::%handle-ask-model-event
+             (nshell.feature.assistant::make-assistant-model-event
+              1 :result '(("structured_output" . (("command" . "(^touch S02_APPROVED)")
+                                                   ("reason" . "S02 local fixture")
+                                                   ("risk" . "low"))))))
+            (expect (and (first panel) (uiop:string-prefix-p "AI proposal [" (first panel))) :to-be-truthy)
+            (expect "(^touch S02_APPROVED)" :to-equal
+                    (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (expect 0 :to-be execute-count)
+            (let ((continuation
+                    (nshell.presentation::%process-input-event
+                     (input-key-event :ctrl-c))))
+              (when (functionp continuation)
+                (funcall continuation)))
+            (expect "" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (expect 0 :to-be execute-count))))))
   (it "resets-the-proposal-origin-when-ctrl-c-clears-in-vi-command-mode"
     (with-repl-test-state
       (with-repl-input-state (:mode :vi-command
@@ -688,6 +713,42 @@
                    nshell.presentation::*input-state*))
           (expect (search "The command failed" (first panel)) :to-be-truthy)
           (expect (search "1. ls" (third panel)) :to-be-truthy)))))
+  (it "s03-explain-cancel-keeps-shell-usable"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ask-waiting :buffer "" :cursor-pos 0)
+        (let ((panel nil)
+              (executed nil)
+              (nshell.presentation::*running* t)
+              (nshell.presentation::*history-persistence-enabled-p* nil))
+          (setf nshell.presentation::*assistant-request-kind* :explain)
+          (with-temporary-functions
+              (('nshell.application:evaluate-reader-result-in-context
+                (lambda (context result)
+                  (declare (ignore context))
+                  (push (nshell.domain.parsing:reader-result-source result) executed)
+                  (values nil 0)))
+               ('nshell.presentation::render-transient-panel
+                (lambda (content &rest args) (declare (ignore args)) (setf panel content)))
+               ('nshell.presentation::render-prompt-cont (lambda () nil))
+               ('nshell.presentation::%read-key-event-for-current-mode
+                (lambda (&rest args) (declare (ignore args)) (input-key-event :ctrl-c))))
+            (nshell.presentation::%handle-ask-model-event
+             (nshell.feature.assistant::make-assistant-model-event
+              1 :result '(("explanation" . "The last command was false; it exited with status 1.")
+                           ("structured_output" . (("next_steps" . ((("command" . "touch S03_UNAPPROVED")))))))))
+            (expect (some (lambda (line) (search "The last command was false; it exited with status 1." line)) panel) :to-be-truthy)
+            (expect (some (lambda (line) (search "1. touch S03_UNAPPROVED" line)) panel) :to-be-truthy)
+            (funcall (nshell.presentation::read-key-cont))
+            (expect nil :to-be nshell.presentation::*assistant-explain-candidates*)
+            (expect nil :to-be executed)
+            (loop for char across "printf S03_SHELL_ALIVE"
+                  do (nshell.presentation::%process-input-event (input-key-event :char char)))
+            (let ((continuation
+                    (nshell.presentation::%process-input-event
+                     (input-key-event :enter))))
+              (when (functionp continuation)
+                (funcall continuation)))
+            (expect '("printf S03_SHELL_ALIVE") :to-equal executed))))))
 
   (it "reads-explain-text-from-content-blocks"
     (with-repl-test-state

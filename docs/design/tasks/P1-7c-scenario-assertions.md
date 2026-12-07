@@ -1,5 +1,7 @@
 # P1-7c シナリオの assertion とテストの対応
 
+P2-6b で 130 本を削除・置き換え済みです。この文書は判定の記録で、現在の一覧は `t/scenarios/expected-scenarios.json` にあります。
+
 [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) の付録です。[削除]・[削除 (先にテストを足す)] のシナリオと、見直しで [残す] に変えた 4 本については、assertion ごとに、それを確かめているテストのファイル・行・名前と、テストの本文のどこが対応するかを書いています。確かめているテストが「なし」の assertion は、本文の「削除の前に」のテストで確かめるか、[残す] のシナリオが PTY で確かめます。[golden へ移す] のシナリオについては、`t/golden/<id>.json` に置くケースを書いています。
 
 [残す] のうち 37 本と、[削除 (F4)] の 1 本は、ここに載せていません。この 37 本は、PTY でしか確かめられない挙動があるので残すと判定したもので、assertion ごとの対応は確かめていません。残す理由は本文の表にあります。
@@ -561,9 +563,9 @@
 
 | assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
 |---|---|---|---|---|---|
-| `expected.stdout.contains[0]` | "C08_HEREDOC" | `t/e2e/test-smoke-script.lisp:328` it "e2e-main-here-document-quoted-delimiter-keeps-body-literal" | nshell --command TEXT を main サブプロセスで実行 (%run-nshell-main) | いいえ | --command で引用した区切りのヒアドキュメントを外部 cat に渡し、本文がそのまま stdout に出ることを確かめる。スクリプトモードではない。スクリプトモードの bare-heredoc probe は L7 の行 (`t/spec/l7-rows.lisp:896`) で v0.8 の E_UNSUPPORTED_SYNTAX を期待する it-fails で、v0.7.0 baseline のテストはない |
-| `expected.stdout.contains[1]` | "C08_HERESTRING" | `t/spec/probes.lisp:217` it "language-probe bare-herestring v0.7.0 baseline" | NSHELL_BIN のバイナリに case.nsh を渡すスクリプトモード (`t/spec/support.lisp:281` %run-probe) | はい | スクリプトモードで bare の cat <<< here を実行し、stdout が "here\n" と一致することを確かめる |
-| `expected.exit_code` | 0 | `t/spec/probes.lisp:217` it "language-probe bare-herestring v0.7.0 baseline" | NSHELL_BIN のバイナリに case.nsh を渡すスクリプトモード (`t/spec/support.lisp:281` %run-probe) | はい | 同じ probe で終了コード 0 を確かめる。ヒアドキュメントを含むスクリプト全体の終了コードではない |
+| `expected.stdout.equals` | "" | `t/unit/test-unsupported-syntax.lisp` it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs" | スクリプトファイルを in-process で実行 (`%crash-cause-run-script`、`t/unit/test-crash-cause-regressions.lisp`) | はい | `<<`・`<<-` の入力の表の各行を 2 行目に置き、stdout が空であることを確かめる。`--command` の入口では `t/e2e/test-smoke-script.lisp` の it "e2e-main-rejects-here-document"・"e2e-main-rejects-quoted-here-document" が同じ確認をする |
+| `expected.stderr.contains[0]` | "E_UNSUPPORTED_SYNTAX" | `t/unit/test-unsupported-syntax.lisp` it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs" | 同上 | はい | stderr に E_UNSUPPORTED_SYNTAX が 1 回、`case.nsh:2:<列>:` の位置が 1 回出ることを確かめる。拒否の前に先行行が実行されないことも見る |
+| `expected.exit_code` | 2 | `t/unit/test-unsupported-syntax.lisp` it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs" | 同上 | はい | 同じ実行で終了コード 2 を確かめる |
 
 ### C09-background-command-returns
 
@@ -2408,13 +2410,13 @@ probe はスクリプトモードで入るが、このシナリオの入力と a
     }
   },
   "files": {},
-  "input": "(progn (echo K06_COMMAND_ISLAND) (+ 20 22))"
+  "input": "(progn (echo K06_COMMAND_ISLAND) (echo ,(+ 20 22)))"
 }
 ```
 
-この期待値は、aarch64-darwin でビルドした nshell に、golden の実行器と同じ作業ディレクトリ・環境・正規化で 3 回流し、`error.message` を除いた envelope 全体が 3 回とも一致したものです。Linux では流していません。
+この期待値は、入力が `(progn (echo K06_COMMAND_ISLAND) (+ 20 22))` だったときに、aarch64-darwin でビルドした nshell へ golden の実行器と同じ作業ディレクトリ・環境・正規化で 3 回流し、`error.message` を除いた envelope 全体が 3 回とも一致したものです。スクリプトがトップレベルの値を表示しなくなった ([L4](../language/L4-values-and-positions.md) 4.8) ため、シナリオの入力を `(echo ,(+ 20 22))` に変え、このケースの入力も合わせました。入力を変えたあとは流していないので、`safety` を含む envelope は golden に置くときに取り直してください。Linux でも流していません。
 
-削除の前に: `t/e2e/test-smoke-script.lisp:18` の it "e2e-main-script-executes-multiline-blocks" の隣に it を足す。with-temporary-output-file (path :prefix "nshell-k06-script") に、シナリオの invocation.text "(progn (echo K06_COMMAND_ISLAND) (+ 20 22))"（末尾改行なし）をそのまま書く。`t/e2e/test-smoke-script.lisp:372` の it "e2e-main-script-errexit-option-and-shell-command-delegation" と同じく `t/support/runtime.lisp:37` の %e2e-child-environment を使い、HOME を新しい空の一時ディレクトリに、PATH を "PATH=/usr/bin:/bin" に、TERM を "TERM=xterm-256color" に置き換えた環境を :environment に渡す（シナリオの environment.variables）。(%run-nshell-main (list path) :environment environment)（`t/e2e/test-smoke.lisp:60` の %run-nshell-main）の結果について、exit-code が 0、stdout に "K06_COMMAND_ISLAND" と "42" が含まれることを確かめる。シナリオは stderr を確かめないので、stderr "" を要求する %assert-nshell-main-result ではなく %run-nshell-main と expect で書く。
+削除の前に: `t/e2e/test-smoke-script.lisp:18` の it "e2e-main-script-executes-multiline-blocks" の隣に it を足す。with-temporary-output-file (path :prefix "nshell-k06-script") に、シナリオの invocation.text "(progn (echo K06_COMMAND_ISLAND) (echo ,(+ 20 22)))"（末尾改行なし）をそのまま書く。`t/e2e/test-smoke-script.lisp:372` の it "e2e-main-script-errexit-option-and-shell-command-delegation" と同じく `t/support/runtime.lisp:37` の %e2e-child-environment を使い、HOME を新しい空の一時ディレクトリに、PATH を "PATH=/usr/bin:/bin" に、TERM を "TERM=xterm-256color" に置き換えた環境を :environment に渡す（シナリオの environment.variables）。(%run-nshell-main (list path) :environment environment)（`t/e2e/test-smoke.lisp:60` の %run-nshell-main）の結果について、exit-code が 0、stdout に "K06_COMMAND_ISLAND" と "42" が含まれることを確かめる。シナリオは stderr を確かめないので、stderr "" を要求する %assert-nshell-main-result ではなく %run-nshell-main と expect で書く。
 
 ### K07-one-line-source-diagnostic
 
@@ -2424,7 +2426,7 @@ probe はスクリプトモードで入るが、このシナリオの入力と a
 |---|---|---|---|
 | `expected.stderr.contains[0]` | "scenario.nsh:" | なし | e2e-main-script-stops-after-parse-error は stderr の syntax error しか見ず、スクリプトのパスが診断に出ることを確かめない。test-parser-diagnostics.lisp:407 は条件を手で作って format 関数に渡すだけで main の経路を通らない |
 | `expected.stderr.contains[1]` | "syntax error" | `t/e2e/test-smoke-script.lisp:43` it "e2e-main-script-stops-after-parse-error" | 閉じない ( を含むスクリプトを %run-nshell-main で実行し、stderr に syntax error があることを確かめる |
-| `expected.exit_code` | 1 | `t/e2e/test-smoke-script.lisp:43` it "e2e-main-script-stops-after-parse-error" | 同じ実行で終了コード 1 を確かめる |
+| `expected.exit_code` | 2 | `t/e2e/test-smoke-script.lisp:43` it "e2e-main-script-stops-after-parse-error" | 同じ実行で終了コード 2 を確かめる |
 
 ### K08-macro-expansion-error-location
 
@@ -2741,8 +2743,8 @@ probe はスクリプトモードで入るが、このシナリオの入力と a
 | assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
 |---|---|---|---|---|---|
 | `expected.stdout.contains[0]` | "Ada" | `t/spec/probes.lisp:217` it "language-probe json-roundtrip v0.7.0 baseline" | `NSHELL_BIN case.nsh` でスクリプトモードの nshell を起動し、stdout・stderr・終了状態を v0.7.0 の記録と比べる（`t/spec/support.lisp:281` %run-probe） | はい | (echo ,(to-json (from-json "{\"k\":[1,2]}"))) をスクリプトで実行し stdout を等値で見ている。from-json → to-json の往復をコンマの島で出す形は同じだが、値はシナリオの {"name":"Ada"} ではない（fixture :709）。 |
-| `expected.stdout.contains[1]` | "name" | `t/unit/test-sexp-value-conversion.lisp:26` it "converts JSON objects and lists with explicit empty-container behavior" | to-json / from-json を直接呼ぶ | いいえ | 変換結果を等値で見ているが、スクリプトの 2 行目の to-tsv(from-tsv ...) が name を出すことは確かめていない。 |
-| `expected.stdout.contains[2]` | "first" | `t/unit/test-sexp-value-conversion.lisp:55` it "O09-lowercase-conversion-api-dispatches-through-reader" | read-submission と評価関数を直接呼ぶ（スクリプトと stdout を通らない） | いいえ | 変換 API の名前解決を見ているが、スクリプトで from-lines(to-lines ...) を echo して first が出ることは確かめていない。 |
+| `expected.stdout.contains[1]` | "name" | `t/unit/test-sexp-value-conversion.lisp:26` it "converts JSON records and lists" | to-json / from-json を直接呼ぶ | いいえ | 変換結果を等値で見ているが、スクリプトの 2 行目の to-tsv(from-tsv ...) が name を出すことは確かめていない。 |
+| `expected.stdout.contains[2]` | "first" | `t/unit/test-sexp-value-conversion.lisp:55` it "O09-lowercase-conversion-api-dispatches-through-reader" | read-submission と評価関数を直接呼ぶ（スクリプトと stdout を通らない） | いいえ | 変換 API の名前解決を見ているが、スクリプトで to-lines(from-lines ...) を echo して first が出ることは確かめていない。 |
 | `expected.stdout.contains[3]` | "second" | `t/unit/test-sexp-value-conversion.lisp:55` it "O09-lowercase-conversion-api-dispatches-through-reader" | read-submission と評価関数を直接呼ぶ | いいえ | 同上で、second が出ることは確かめていない。 |
 | `expected.exit_code` | 0 | `t/unit/test-sexp-value-conversion.lisp:93` it "converts TSV rows and rejects malformed or unrepresentable data" | to-tsv / from-tsv を直接呼ぶ | いいえ | 関数の結果を見ており、3 行のスクリプトを実行したプロセスの終了状態ではない。 |
 

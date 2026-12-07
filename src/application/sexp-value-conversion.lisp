@@ -2,10 +2,16 @@
 
 (defun argv-scalar-string (value &key source-span)
   (cond
+    ((null value) nil)
+    ((eq value t) "true")
     ((stringp value) value)
     ((characterp value) (string value))
     ((numberp value) (princ-to-string value))
-    ((and (symbolp value) (not (null value))) (symbol-name value))
+    ((symbolp value)
+     (let ((name (symbol-name value)))
+       (if (string= name (string-upcase name))
+           (string-downcase name)
+           name)))
     (t
      (error 'command-argument-type-error
             :value value
@@ -61,38 +67,42 @@
             when (cdr tail)
               do (write-string separator output))))
 
-  (defun %json-object-alist-p (value)
-    (and (consp value)
-         (%proper-list-p value)
-         (every (lambda (entry)
-                  (and (consp entry)
-                       (stringp (car entry))))
-                value)))
+  (defun %json-object-plist-p (value)
+    (and (consp value) (%proper-list-p value) (evenp (length value))
+         (loop for tail on value by #'cddr always (keywordp (car tail)))))
+  (defun %json-key-for-input (key)
+    (intern (if (notany #'upper-case-p key)
+                (string-upcase key) key) :keyword))
+  (defun %json-key-for-output (key)
+    (let ((name (symbol-name key)))
+      (if (string= name (string-upcase name)) (string-downcase name) name)))
+  (defun %json-value-for-input (value)
+    (cond ((json-kit:json-false-p value) :false)
+          ((json-kit:json-null-p value) :null)
+          ((hash-table-p value)
+           (if (zerop (hash-table-count value)) :empty-object
+               (loop for key being the hash-keys of value using (hash-value item)
+                     append (list (%json-key-for-input key) (%json-value-for-input item)))))
+          ((and (vectorp value) (not (stringp value)))
+           (map 'list #'%json-value-for-input value))
+          (t value)))
 
-  ;; NIL is the public empty-list representation, so JSON empty containers cannot be distinguished.
+  ;; NIL is the public empty-list representation and is encoded as an array.
   (defun %json-value-for-output (value)
-    (cond
-      ((or (json-kit:json-null-p value)
-           (json-kit:json-false-p value))
-       value)
-      ((eq value t) t)
-      ((stringp value) value)
-      ((and (numberp value) (realp value)) value)
-      ((numberp value)
-       (error 'type-error :datum value :expected-type 'real))
-      ((%json-object-alist-p value)
-       (json-kit:make-json-object
-        (mapcar (lambda (entry)
-                  (cons (car entry)
-                        (%json-value-for-output (cdr entry))))
-                value)))
-      ((%proper-list-p value)
-       (mapcar #'%json-value-for-output value))
-      (t
-       (error 'type-error
-              :datum value
-              :expected-type '(or null string real
-                                  (satisfies %proper-list-p))))))
+    (cond ((eq value :false) json-kit:+json-false+)
+          ((eq value :null) json-kit:+json-null+)
+          ((eq value :empty-object) (json-kit:make-json-object nil))
+          ((eq value t) t)
+          ((stringp value) value)
+          ((and (numberp value) (realp value)) value)
+          ((numberp value) (error 'type-error :datum value :expected-type 'real))
+          ((%json-object-plist-p value)
+           (json-kit:make-json-object
+            (loop for (key item) on value by #'cddr
+                  collect (cons (%json-key-for-output key) (%json-value-for-output item)))))
+          ((%proper-list-p value) (mapcar #'%json-value-for-output value))
+          (t (error 'type-error :datum value :expected-type
+                    '(or null string real (satisfies %proper-list-p))))))
 
   (defun %compile-user-regex (pattern operation &key case-insensitive-p)
     (handler-case
@@ -140,17 +150,20 @@
                                (subseq text (+ match (length needle))))
                   text))))))
 
-(defun |to-json| (value)
+(defun count (records)
+  (length records))
+
+(defun to-json (value)
   (json-kit:stringify (%json-value-for-output value)))
 
-(defun |from-json| (text)
+(defun from-json (text)
   (check-type text string)
   (handler-case
-      (json-kit:parse text :object-type :alist :array-type :list)
+      (%json-value-for-input (json-kit:parse text :object-type :hash-table :array-type :vector))
     (json-kit:json-parse-error (cause)
       (%conversion-failure :from-json text cause))))
 
-(defun |to-tsv| (rows)
+(defun to-tsv (rows)
   (%ensure-proper-list rows)
   (let ((tab (string #\Tab))
         (newline (string #\Newline))
@@ -173,7 +186,7 @@
         (write-string record output)
         (write-string newline output)))))
 
-(defun |from-tsv| (text)
+(defun from-tsv (text)
   (check-type text string)
   (when (find #\Return text)
     (%conversion-failure :from-tsv text "TSV must use LF line endings"))
@@ -189,11 +202,11 @@
                  (%split-literal record (string #\Tab)))
                records)))))
 
-(defun |to-lines| (text)
+(defun from-lines (text)
   (check-type text string)
   (let ((normalized (%normalize-crlf text)))
     (when (find #\Return normalized)
-      (%conversion-failure :to-lines text
+      (%conversion-failure :from-lines text
                            "Line text contains a bare carriage return"))
     (if (zerop (length normalized))
         nil
@@ -202,13 +215,13 @@
               (butlast lines)
               lines)))))
 
-(defun |from-lines| (lines)
+(defun to-lines (lines)
   (%ensure-proper-list lines)
   (with-output-to-string (output)
     (dolist (line lines)
       (check-type line string)
       (when (or (find #\Newline line) (find #\Return line))
-        (%conversion-failure :from-lines lines
+        (%conversion-failure :to-lines lines
                              "A line value cannot contain a line break"))
       (write-string line output)
       (write-char #\Newline output))))
@@ -222,10 +235,10 @@
                   :case-insensitive-p case-insensitive-p)))
       (not (null (cl-regex-kit:scan regex text)))))
 
-  (defun |regex-match-p| (pattern text)
+  (defun regex-match-p (pattern text)
     (%regex-match-p pattern text)))
 
-(defun |regex-find| (pattern text &key (start 0))
+(defun regex-find (pattern text &key (start 0))
   (check-type pattern string)
   (check-type text string)
   (check-type start (integer 0 *))
@@ -240,7 +253,7 @@
                         'list))
         (values nil nil nil nil))))
 
-(defun |regex-replace| (pattern replacement text &key (all-p nil))
+(defun regex-replace (pattern replacement text &key (all-p nil))
   (check-type pattern string)
   (check-type replacement string)
   (check-type text string)
@@ -254,7 +267,7 @@
         (cl-regex-kit:replace-all regex text literal-replacement)
         (cl-regex-kit:replace-first regex text literal-replacement))))
 
-(defun |split-string| (text separator &key (omit-empty-p nil))
+(defun split-string (text separator &key (omit-empty-p nil))
   (check-type text string)
   (check-type separator string)
   (check-type omit-empty-p boolean)
@@ -263,14 +276,14 @@
         (remove "" parts :test #'string=)
         parts)))
 
-(defun |join-strings| (strings separator)
+(defun join-strings (strings separator)
   (%ensure-proper-list strings)
   (check-type separator string)
   (dolist (string strings)
     (check-type string string))
   (%join-literal strings separator))
 
-(defun |replace-string| (text needle replacement &key (all-p nil))
+(defun replace-string (text needle replacement &key (all-p nil))
   (check-type text string)
   (check-type needle string)
   (check-type replacement string)

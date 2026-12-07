@@ -234,11 +234,12 @@ is none.  It only looks for the file; it reads nothing."
                   (funcall
                    (symbol-function '%source-reader-scan-result)
                    context source)))
-            (unless (eq (nshell.domain.parsing:scan-result-status
-                         scan-result)
-                        :complete)
-              (error (nshell.domain.parsing:scan-result-reader-error
-                      scan-result :source-path path)))
+            (unless (eq (nshell.domain.parsing:scan-result-status scan-result) :complete)
+              (handler-case
+                  (nshell.domain.parsing:read-submission source :reader-context :auto :source-path path)
+                (nshell.domain.parsing:unsupported-syntax-error (condition) (error condition))
+                (nshell.domain.parsing:sexp-reader-error () nil))
+              (error (nshell.domain.parsing:scan-result-reader-error scan-result :source-path path)))
             (let* ((reader-results
                     (nshell.domain.parsing:read-submission
                      source :reader-context :auto :source-path path))
@@ -262,12 +263,12 @@ is none.  It only looks for the file; it reads nothing."
                           (lambda (call-context evaluated-command-args call-position)
                             (let ((*current-user-evaluator-context* call-context)
                                   (*current-user-evaluator-position* call-position))
-                              (apply
-                               function
-                               (mapcar
-                                (function
-                                 nshell.domain.parsing:evaluated-command-arg-value)
-                                evaluated-command-args))))
+                              (values (apply
+                                       function
+                                       (mapcar
+                                        (function
+                                         nshell.domain.parsing:evaluated-command-arg-value)
+                                        evaluated-command-args)))))
                           (third requested-defun) name path nil)
                          :escaped-p escaped-p)))))))))))))
 

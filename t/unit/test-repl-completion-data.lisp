@@ -420,3 +420,26 @@
           (expect (member "31415" process-ids :test #'string=) :to-be-truthy)
           (expect (member "27182" process-ids :test #'string=) :to-be-truthy))))))
 
+(describe "scenario-catalog-completion-tests"
+  (it "completes scenario catalog subcommands"
+    (with-seeded-completion-knowledge-base (kb)
+      (dolist (case '(("git st" "status") ("jj st" "status")
+                      ("nix b" "build") ("cargo b" "build")
+                      ("docker p" "ps") ("kubectl g" "get")
+                      ("npm i" "install") ("pnpm i" "install")))
+        (expect (member (second case)
+                        (completion-texts (nshell.domain.completion:complete kb (first case)))
+                        :test #'string=) :to-be-truthy))
+      (let ((context (make-test-builtins-context)))
+        (setf (nshell.application:shell-context-knowledge-base context) kb)
+        (multiple-value-bind (output code) (call-builtin context "complete" '("-C" "jj st"))
+          (expect 0 :to-equal code)
+          (expect (format nil "st~%status~%") :to-equal output)))))
+  (it "completes scenario wrapped subcommands"
+    (with-seeded-completion-knowledge-base (kb)
+      (dolist (case '(("env cargo bu" "build") ("nohup git st" "status")
+                      ("time npm in" "install") ("xargs cargo bu" "build")
+                      ("sudo kubectl ge" "get")))
+        (expect (member (second case)
+                        (completion-texts (nshell.domain.completion:complete kb (first case)))
+                        :test #'string=) :to-be-truthy)))))

@@ -8,15 +8,21 @@
 ;;; a bare-line command written unquoted and without ^. :REWRITE is the L5.3
 ;;; S-expression shown when none can be built from the commands around the
 ;;; head; :ADVICE replaces it for a row L5.3 gives no S-expression for.
-;;; The other L5.3 rows (if, for, while, switch, begin, !, here-docs) belong in
-;;; this table too.
+;;; A row without a safe rewrite gives advice instead.
 (defparameter +unsupported-bare-line-syntax+
-  '((:head "and" :rewrite "(and (cmd1) (cmd2))")
+  '((:head "if" :advice "no automatic rewrite is available")
+    (:head "for" :advice "no automatic rewrite is available")
+    (:head "while" :advice "no automatic rewrite is available")
+    (:head "switch" :advice "no automatic rewrite is available")
+    (:head "begin" :advice "no automatic rewrite is available")
+    (:head "<<" :advice "no automatic rewrite is available")
+    (:head "<<-" :advice "no automatic rewrite is available")
+    (:head "!" :rewrite "(not (cmd))")
+    (:head "and" :rewrite "(and (cmd1) (cmd2))")
     (:head "or" :rewrite "(or (cmd1) (cmd2))")
     (:head "not" :rewrite "(not (cmd))")
     (:head "break" :rewrite "(return)")
-    (:head "continue"
-     :advice "no S-expression corresponds to it; restructure the loop body with (when …) or (unless …)")
+    (:head "continue" :advice "no S-expression corresponds to it; restructure the loop body with (when …) or (unless …)")
     (:head "function" :rewrite "(defcmd f () …)")))
 
 ;;; The options of fish's function that take a value, given by the next word

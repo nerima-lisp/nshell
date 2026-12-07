@@ -17,6 +17,11 @@
    (cause :initarg :cause :reader sexp-evaluation-syntax-error-cause))
   (:default-initargs :error-code "E_PARSE"))
 
+(define-condition value-position-error (sexp-evaluation-syntax-error) ()
+  (:default-initargs :error-code "E_VALUE_POSITION")
+  (:report (lambda (condition stream)
+             (princ (sexp-evaluation-syntax-error-cause condition) stream))))
+
 (define-value-struct evaluated-command-stage
     ((command-node nil)
      (dispatch-kind :external

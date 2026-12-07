@@ -1,5 +1,52 @@
 (in-package #:nshell/test)
 
+(describe "sexp-reader-case-and-submission"
+  (it "uppercases-lisp-keywords"
+    (let ((result (first (nshell.domain.parsing:read-submission
+                          "(position 2 (list 1 2) :test (function =))"))))
+      (expect 1 :to-equal
+              (nshell.application:evaluate-reader-result-in-context
+               (make-test-shell-context) result))))
+  (it "uppercases-loop-symbols"
+    (let ((result (first (nshell.domain.parsing:read-submission
+                          "(loop for i from 1 to 2 collect i)"))))
+      (expect '(1 2) :to-equal
+              (nshell.application:evaluate-reader-result-in-context
+               (make-test-shell-context) result))))
+  (it "preserves-escaped-keyword-characters"
+    (let ((result (first (nshell.domain.parsing:read-submission "(identity :a\\b)"))))
+      (expect (intern "Ab" :keyword) :to-be
+              (nshell.application:evaluate-reader-result-in-context
+               (make-test-shell-context) result))))
+  (it "rejects-bare-line-after-sexp"
+    (let ((condition (handler-case
+                         (progn
+                           (nshell.domain.parsing:read-submission "(echo hi) | tr a-z A-Z")
+                           nil)
+                       (nshell.domain.parsing:sexp-reader-error (error) error))))
+      (expect condition :to-be-truthy)
+      (expect (search "(| (echo hi) (tr a-z A-Z))" (princ-to-string condition))
+              :to-be-truthy)))
+  (it "accepts-escaped-symbol-after-sexp"
+    (expect 2 :to-equal
+            (length (nshell.domain.parsing:read-submission "(echo hi) | Foo Bar|")))
+    (expect :complete :to-be
+            (nshell.domain.parsing:scan-result-status
+             (nshell.domain.parsing:scan-input
+              "(echo hi) | Foo Bar|" :reader-context :sexp
+              :head-classifier (lambda (head) (declare (ignore head)) :command-island)))))
+  (it "rejects-trailing-pipe"
+    (expect (handler-case
+                (progn (nshell.domain.parsing:read-submission "(echo hi) |") nil)
+              (nshell.domain.parsing:sexp-reader-error (error) error))
+            :to-be-truthy))
+  (it "marks-bare-line-after-sexp-invalid"
+    (expect :invalid :to-be
+            (nshell.domain.parsing:scan-result-status
+             (nshell.domain.parsing:scan-input
+              "(echo hi) | tr a-z A-Z" :reader-context :sexp
+              :head-classifier (lambda (head) (declare (ignore head)) :command-island))))))
+
 (defvar *sexp-reader-test-side-effect*
   nil)
 
@@ -902,3 +949,135 @@
                (expect (nshell.domain.parsing:text-span-text
                         (nshell.domain.parsing:command-node-name-span node))
                        :to-be source)))))
+
+(describe "S-expression lexical rules"
+  (it "decodes string escapes"
+    (let* ((source "(echo \"a\\nb\\tc\\rd\\ee\\0f\\\\g\\\"h\\u{1F600}\")")
+           (form (nshell.domain.parsing:reader-result-form
+                  (first (nshell.domain.parsing:read-submission source)))))
+      (expect (coerce (list #\a #\Newline #\b #\Tab #\c #\Return #\d
+                            (code-char 27) #\e (code-char 0) #\f #\\
+                            #\g #\" #\h (code-char #x1f600)) 'string)
+              :to-equal (second form))))
+  (it "decodes an escaped command word"
+    (let* ((source "(echo |Foo Bar| a\\ b)")
+           (result (first (nshell.domain.parsing:read-submission source)))
+           (node (nshell.domain.parsing:command-form->ast
+                  source (nshell.domain.parsing:reader-result-form result)
+                  (nshell.domain.parsing:reader-result-form-span-map result)
+                  (constantly :command-island))))
+      (expect '("Foo Bar" "a b") :to-equal
+              (mapcar (function nshell.domain.parsing:command-arg-value)
+                      (nshell.domain.parsing:command-node-args node)))))
+  (it "keeps a dollar before a digit literal"
+    (let* ((source "(echo $5)")
+           (result (first (nshell.domain.parsing:read-submission source)))
+           (node (nshell.domain.parsing:command-form->ast
+                  source (nshell.domain.parsing:reader-result-form result)
+                  (nshell.domain.parsing:reader-result-form-span-map result)
+                  (constantly :command-island))))
+      (expect "$5" :to-equal
+              (nshell.domain.parsing:command-arg-value
+               (first (nshell.domain.parsing:command-node-args node)))))))
+
+(defun %expect-reader-submission-output (source expected)
+  "Evaluate SOURCE in a REPL context and expect EXPECTED in its standard output."
+  (with-repl-test-state
+    (let ((output
+            (with-output-to-string (*standard-output*)
+              (multiple-value-bind (ignored status)
+                  (nshell.application::%source-evaluate-reader-submission
+                   (nshell.presentation::%make-repl-shell-context)
+                   source nil nil)
+                (declare (ignore ignored))
+                (expect 0 :to-equal status)))))
+      (expect (search expected output) :to-be-truthy))))
+(describe "S-expression lexical rules in evaluation"
+  (it "expands a braced variable in a command"
+    (let ((output
+            (with-output-to-string (*standard-output*)
+              (multiple-value-bind (ignored status)
+                  (nshell.application::%source-evaluate-reader-submission
+                   (nshell.presentation::%make-repl-shell-context)
+                   "(echo ${HOME})" nil nil)
+                (declare (ignore ignored))
+                (expect 0 :to-equal status)))))
+      (expect (format nil "~A~%" (uiop:getenv "HOME")) :to-equal output)))
+  (it "expands a braced variable with a suffix"
+    (let ((output
+            (with-output-to-string (*standard-output*)
+              (multiple-value-bind (ignored status)
+                  (nshell.application::%source-evaluate-reader-submission
+                   (nshell.presentation::%make-repl-shell-context)
+                   "(echo ${HOME}.txt)" nil nil)
+                (declare (ignore ignored))
+                (expect 0 :to-equal status)))))
+      (expect (format nil "~A.txt~%" (uiop:getenv "HOME")) :to-equal output)))
+  (it "reads less than as a function"
+    (%expect-reader-submission-output "(format t \"~s\" (function <))" "FUNCTION <"))
+  (it "reads greater than as a function"
+    (%expect-reader-submission-output "(format t \"~s\" (function >))" "FUNCTION >"))
+  (it "reads a function dispatch in Lisp"
+    (%expect-reader-submission-output
+     "(format t \"~s\" (mapcar #'identity (list #'<)))" "FUNCTION <")))
+(describe "Unicode escapes in strings"
+  (it "rejects an empty escape, a surrogate, and a value above Unicode"
+    (dolist (source '("(echo \"\\u{}\")"
+                      "(echo \"\\u{D800}\")"
+                      "(echo \"\\u{110000}\")"))
+      (expect (%sexp-reader-test-capture-error
+               (lambda () (nshell.domain.parsing:read-submission source)))
+              :to-be-truthy)))
+  (it "treats an unbraced u escape as the character u"
+    (let* ((result (first (nshell.domain.parsing:read-submission
+                           "(echo \"\\ux\")")))
+           (form (nshell.domain.parsing:reader-result-form result)))
+      (expect "ux" :to-equal (second form)))))
+
+(describe "command redirect forms"
+  (it "reads inline descriptor duplication and value targets"
+    (dolist (source '("(^echo 2>&1)" "(^echo > ,(identity \"out\"))"))
+      (let* ((result (first (nshell.domain.parsing:read-submission source)))
+             (node (nshell.domain.parsing:command-form->ast
+                    source (nshell.domain.parsing:reader-result-form result)
+                    (nshell.domain.parsing:reader-result-form-span-map result)
+                    (constantly :command-island)
+                    :symbol-origins
+                    (nshell.domain.parsing:reader-result-symbol-origins result)))
+             (redirects (nshell.domain.parsing:command-node-redirects node)))
+        (expect 1 :to-equal (length redirects))
+        (expect nil :to-equal (nshell.domain.parsing:command-node-args node))
+        (if (search "2>&1" source)
+            (let ((entry (first redirects)))
+              (expect :duplicate-output-fd :to-be
+                      (nshell.domain.parsing:ast-redirect-entry-kind entry))
+              (expect 2 :to-equal
+                      (nshell.domain.parsing:ast-redirect-entry-file-descriptor entry))
+              (expect 1 :to-equal
+                      (nshell.domain.parsing:redirect-fd-target-file-descriptor
+                       (nshell.domain.parsing:ast-redirect-entry-target entry))))
+            (expect (nshell.domain.parsing:command-value-form-p
+                     (nshell.domain.parsing:ast-redirect-entry-target (first redirects)))
+                    :to-be-truthy))))))
+
+(describe "command redirect operators"
+  (it "retains file and descriptor operators"
+    (dolist (case '(("(^echo >| out)" :force-output-file 1)
+                    ("(^echo 1> out)" :output-file 1)
+                    ("(^cat 0< in)" :input-file 0)
+                    ("(^cat <& 0)" :duplicate-input-fd 0)
+                    ("(^echo 1>&2)" :duplicate-output-fd 1)
+                    ("(^echo >&2)" :duplicate-output-fd 1)))
+      (destructuring-bind (source kind descriptor) case
+        (let* ((result (first (nshell.domain.parsing:read-submission source)))
+               (node (nshell.domain.parsing:command-form->ast
+                      source (nshell.domain.parsing:reader-result-form result)
+                      (nshell.domain.parsing:reader-result-form-span-map result)
+                      (constantly :command-island)
+                      :symbol-origins
+                      (nshell.domain.parsing:reader-result-symbol-origins result)))
+               (redirect (first (nshell.domain.parsing:command-node-redirects node))))
+          (expect 1 :to-equal (length (nshell.domain.parsing:command-node-redirects node)))
+          (expect kind :to-be (nshell.domain.parsing:ast-redirect-entry-kind redirect))
+          (expect descriptor :to-equal
+                  (nshell.domain.parsing:ast-redirect-entry-file-descriptor redirect)))))))

@@ -43,16 +43,106 @@ resolves it to a builtin, a function, or an alias."
          (and (eq kind :path) (namestring path)))))))
 
 (defun %explain-form (context reader-result source resolve)
-  (let ((kind (nshell.application:reader-result-form-kind context reader-result))
-        (span (nshell.domain.parsing:reader-result-source-span reader-result)))
-    (make-envelope-form
-     :text (subseq source (first span) (second span))
-     :kind (string-downcase (symbol-name kind))
-     ;; D-76: the rule number of language/L2 stays null until P2-2.
-     :rule nil
-     :path (and (eq kind :command)
-                (%external-path context (%command-ast context reader-result)
-                                resolve)))))
+  (let* ((legacy-kind (nshell.application:reader-result-form-kind context reader-result))
+         (span (nshell.domain.parsing:reader-result-source-span reader-result))
+         (head (nshell.application:reader-result-head-source reader-result)))
+    (multiple-value-bind (classification rule)
+        (if head (nshell.application:classify-sexp-head-v09 context head) (values nil nil))
+      (let ((kind (case classification
+                    (:command-island :command)
+                    (:host-form :lisp)
+                    (:syntax :syntax)
+                    (otherwise legacy-kind))))
+        (make-envelope-form
+         :text (subseq source (first span) (second span))
+         :kind (string-downcase (symbol-name kind))
+         :rule (if (and rule (not (eq kind legacy-kind)))
+                   (format nil "~a (v0.8 ~a)" rule (string-downcase (symbol-name legacy-kind)))
+                   rule)
+         :path (and (eq kind :command)
+                    (%external-path context (%command-ast context reader-result) resolve)))))))
+(defun %explain-warnings (context reader-results source)
+  (let ((warnings nil)
+        (definitions (make-hash-table :test (function equal))))
+    (labels ((value-warning (value)
+               (when
+                   (and (nshell.domain.parsing:command-value-form-p value)
+                        (eq :value
+                            (nshell.domain.parsing:command-value-form-kind value)))
+                 (let* ((span
+                         (nshell.domain.parsing:command-value-form-source-span value))
+                        (operand
+                         (nshell.domain.parsing:command-value-form-operand-span source
+                                                                                value))
+                        (head
+                         (and operand
+                              (let* ((text
+                                      (subseq source (first operand) (second operand)))
+                                     (parsed
+                                      (nshell.domain.parsing:read-submission text
+                                                                             :reader-context
+                                                                             :sexp)))
+                                (and parsed
+                                     (nshell.application:reader-result-head-source
+                                      (first parsed)))))))
+                   (when
+                       (nshell.application:value-position-find-collision-p context head)
+                     (push
+                      (migration-envelope-warning "W_VALUE_POSITION"
+                                                  source
+                                                  span
+                                                  "(cl:find ...)")
+                      warnings)))))
+             (walk (node)
+               (cond
+                 ((nshell.domain.parsing:command-node-p node)
+                  (mapc (function value-warning)
+                        (nshell.domain.parsing:command-node-argument-forms node)))
+                 ((nshell.domain.parsing:pipeline-node-p node)
+                  (mapc (function walk)
+                        (nshell.domain.parsing:pipeline-node-commands node)))
+                 ((nshell.domain.parsing:sequence-node-p node)
+                  (mapc (function walk)
+                        (nshell.domain.parsing:sequence-node-commands node))))))
+      (dolist (result reader-results)
+        (multiple-value-bind (name kind)
+            (nshell.application:reader-result-user-definition result)
+          (when name
+            (let* ((key (string-upcase name))
+                   (old
+                    (if (nth-value 1 (gethash key definitions))
+                        (gethash key definitions)
+                        (nshell.application:user-definition-history context name)))
+                   (span (nshell.domain.parsing:reader-result-source-span result)))
+              (when
+                  (or (and (eq kind :function) (intersection old '(:alias :command :shell-function)))
+                      (and (member kind '(:alias :command :shell-function)) (member :function old)))
+                (push (migration-envelope-warning "W_NAME_CONFLICT" source span nil)
+                      warnings))
+              (when
+                  (and (member kind '(:function :alias :abbreviation :shell-function))
+                       (nshell.application:reserved-definition-name-p name))
+                (push (migration-envelope-warning "W_REDEFINITION" source span nil)
+                      warnings))
+              (setf (gethash key definitions) (cons kind (remove kind old))))))
+        (let ((head (nshell.application:reader-result-head-source result)))
+          (when head
+            (multiple-value-bind (classification rule)
+                (nshell.application:classify-sexp-head-v09 context head)
+              (when
+                  (and (eq classification :host-form)
+                       (string= rule "2.1-8 cl")
+                       (eq :command
+                           (nshell.application:reader-result-form-kind context result)))
+                (push
+                 (migration-envelope-warning "W_RESOLUTION_ORDER"
+                                             source
+                                             (nshell.domain.parsing:reader-result-source-span
+                                              result)
+                                             (concatenate 'string "^" head))
+                 warnings)))))
+        (walk (%command-ast context result)))
+      (nreverse warnings))))
 
 (defun reader-results-effects (context reader-results)
   "Return the ENVELOPE-EFFECTs of the commands READER-RESULTS run in CONTEXT,
@@ -106,6 +196,7 @@ own code, such as E_UNSUPPORTED_SYNTAX, keeps that code."
                                     (%explain-form context reader-result text resolve))
                                   reader-results))
                  :effects effects
+                 :warnings (%explain-warnings context reader-results text)
                  :safety (classification-safety verdict)
                  :state (make-envelope-state :cwd cwd)
                  :duration-ms (%elapsed-ms started)))))

@@ -101,6 +101,17 @@
         27
         " --amend"
         :suggest-update))
+  (it "input-state-alt-right-stops-before-suggested-command-separator"
+    (with-expected-suggestion-reduction (new-state output)
+        ("touch" 5 " \"$SCENARIO_ALPHA\"; echo I03_$((1+1))" :alt-right)
+        "touch \"$SCENARIO_ALPHA\""
+        23
+        "; echo I03_$((1+1))"
+        :suggest-update
+      (with-reduced-input-state (submitted result) (reduce-once new-state :enter)
+        (expect :execute :to-be result)
+        (expect "touch \"$SCENARIO_ALPHA\"" :to-equal
+                (nshell.presentation:input-state-buffer submitted)))))
 
   ;; Retained: alt-right keeps the "my\ file.txt" token whole; gen-shell-word has no backslash.
   (it "input-state-alt-right-at-eol-keeps-escaped-space-in-suggestion-token"

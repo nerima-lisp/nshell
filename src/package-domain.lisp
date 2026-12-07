@@ -96,7 +96,7 @@ continuation line. A pure string-to-AST function with no filesystem access.")
            #:ast-node->command-line #:ast-node-span
            #:%balanced-substitution-end #:+control-flow-keywords+
            #:command-arg #:command-arg-p #:make-command-arg
-           #:command-arg-value #:command-arg-quote-style #:command-arg-fragments
+           #:command-arg-value #:command-arg-quote-style #:command-arg-fragments #:command-arg-keyword-p
            #:command-arg-source-span
            #:command-value-form #:command-value-form-p
            #:make-command-value-form #:command-value-form-kind
@@ -197,7 +197,7 @@ filesystem capability, so expansion remains testable without a disk.")
                 #:register-grouping #:register-ternary
                 #:parse-pratt-all #:parse-failure->string)
   (:export #:glob-match-p #:glob-pattern-p #:brace-expansion-p
-           #:expand-variables #:expand-tilde #:expand-glob #:expand-all
+           #:expand-variables #:variable-reference-names #:expand-tilde #:expand-glob #:expand-all
            #:expand-by-quote-style
            #:expand-command-name-fields-by-quote-style
            #:expand-command-name-by-quote-style

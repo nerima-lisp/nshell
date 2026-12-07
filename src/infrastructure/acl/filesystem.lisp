@@ -20,6 +20,23 @@ grow it without bound.")
 ;; worker both read and write it.
 (defvar *directory-listing-cache* (make-hash-table :test #'equal :synchronized t))
 
+(defun directory-file-records (directory)
+  (let ((root (probe-file directory)))
+    (when root
+      (let ((path (host-kit:ensure-directory-pathname root)))
+        (mapcar
+         (lambda (entry)
+           (let* ((stat (sb-posix:stat (namestring entry)))
+                  (directory-p (sb-posix:s-isdir (sb-posix:stat-mode stat)))
+                  (name
+                   (if directory-p
+                       (car (last (pathname-directory entry)))
+                       (file-namestring entry))))
+             (list :name name
+                   :type (if directory-p "directory" "file")
+                   :size (sb-posix:stat-size stat))))
+         (append (host-kit:directory-files path) (host-kit:subdirectories path)))))))
+
 (defun clear-directory-listing-cache ()
   (clrhash *directory-listing-cache*))
 

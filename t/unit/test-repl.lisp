@@ -407,6 +407,146 @@
                    :history-p nil))
           (expect 1 :to-equal stop-calls)
           (expect 1 :to-equal restore-calls)))))
+  (it "run-repl-deletes-history-from-file-and-memory"
+    (with-repl-test-state
+      (with-temporary-output-file (path :prefix "nshell-h08-history")
+        (let* ((nshell.infrastructure.persistence:*history-file-path-override* (pathname path))
+               (old-command (sb-ext:posix-getenv "SCENARIO_COMMAND"))
+               (old-text (sb-ext:posix-getenv "SCENARIO_HISTORY_TEXT"))
+               (line1 "eval \"$SCENARIO_COMMAND\"")
+               (line2 "history delete \"$SCENARIO_HISTORY_TEXT\"; echo H08_DELETE_FINISHED_$((1+1))")
+               (events (read-key-events-from-string (format nil "~a~%~a~%exit~%" line1 line2)))
+               (reads 0)
+               (was-present nil)
+               (output (make-string-output-stream)))
+          (unwind-protect
+               (progn
+                 (sb-posix:setenv "SCENARIO_COMMAND" "echo H08_CREATED_$((1+1))" 1)
+                 (sb-posix:setenv "SCENARIO_HISTORY_TEXT" line1 1)
+                 (with-open-file (out path :direction :output :if-exists :supersede)
+                   (dolist (text (list "echo H08_KEEP_BEFORE" line1 "echo H08_KEEP_AFTER"))
+                     (let ((record (format nil "(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)" text "/scenario/work")))
+                       (format out "# nshell-history-v3 ~D~%~A~%" (length record) record))))
+                 (with-stable-repl-prompt ()
+                   (with-fixed-terminal-size (24 80)
+                     (with-temporary-functions
+                         (('nshell.presentation::install-interactive-terminal (lambda () t))
+                          ('nshell.presentation::restore-interactive-terminal (lambda () nil))
+                          ('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
+                          ('nshell.feature.assistant:assistant-model-stop (lambda () nil))
+                          ('nshell.infrastructure.terminal:read-key-event
+                           (lambda (&rest args)
+                             (declare (ignore args))
+                             (incf reads)
+                             (when (= reads (+ (length line1) 2))
+                               (setf was-present
+                                     (search "eval \\\"$SCENARIO_COMMAND\\\""
+                                             (uiop:read-file-string path))))
+                             (or (pop events) (error "REPL read past exit")))))
+                       (let ((*standard-output* output) (*error-output* output))
+                         (expect 0 :to-equal
+                                 (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
+                 (let ((rendered (get-output-stream-string output))
+                       (file (uiop:read-file-string path)))
+                   (expect was-present :to-be-truthy)
+                   (expect (search "H08_CREATED_2" rendered) :to-be-truthy)
+                   (expect (search "H08_DELETE_FINISHED_2" rendered) :to-be-truthy)
+                   (expect (search "eval \\\"$SCENARIO_COMMAND\\\"" file) :to-be-falsy)
+                   (expect (member line1 (%history-refresh-texts) :test #'string=) :to-be-falsy)
+                   (dolist (text (list "echo H08_KEEP_BEFORE" "echo H08_KEEP_AFTER"))
+                     (expect (member text (%history-refresh-texts) :test #'string=) :to-be-truthy)
+                     (expect (member text
+                                     (mapcar #'nshell.infrastructure.persistence:history-record-text
+                                             (nshell.infrastructure.persistence:load-history-file))
+                                     :test #'string=)
+                             :to-be-truthy))
+                   (expect (member line2
+                                   (mapcar #'nshell.infrastructure.persistence:history-record-text
+                                           (nshell.infrastructure.persistence:load-history-file))
+                                   :test #'string=)
+                           :to-be-truthy)))
+            (if old-command (sb-posix:setenv "SCENARIO_COMMAND" old-command 1)
+                (sb-posix:unsetenv "SCENARIO_COMMAND"))
+            (if old-text (sb-posix:setenv "SCENARIO_HISTORY_TEXT" old-text 1)
+                (sb-posix:unsetenv "SCENARIO_HISTORY_TEXT")))))))
+  (it "run-repl-searches-loaded-history-and-exits-search"
+    (with-repl-test-state
+      (with-temporary-output-file (path :prefix "nshell-h10-history")
+        (let* ((nshell.infrastructure.persistence:*history-file-path-override* (pathname path))
+               (events (append (list (input-key-event :ctrl-r))
+                               (map 'list (lambda (ch) (input-key-event :char ch)) "TOKEN_MATCH")
+                               (list (input-key-event :escape) (input-key-event :ctrl-a)
+                                     (input-key-event :ctrl-k))
+                               (read-key-events-from-string
+                                (format nil "echo H10_AFTER_$((1+1))~%exit~%"))))
+               (output (make-string-output-stream)))
+          (with-open-file (out path :direction :output :if-exists :supersede)
+            (format out "# nshell-history-v3 121~%(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)~%"
+                    "echo before H10_TOKEN_MATCH after" "/scenario/work"))
+          (expect :escape :to-be
+                  (nshell.infrastructure.terminal:key-event-type
+                   (first (read-key-events-from-string (string #\Escape)))))
+          (with-stable-repl-prompt ()
+            (with-fixed-terminal-size (24 80)
+              (with-temporary-functions
+                  (('nshell.presentation::install-interactive-terminal (lambda () t))
+                   ('nshell.presentation::restore-interactive-terminal (lambda () nil))
+                   ('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
+                   ('nshell.feature.assistant:assistant-model-stop (lambda () nil))
+                   ('nshell.infrastructure.terminal:read-key-event
+                    (lambda (&rest args) (declare (ignore args)) (or (pop events) (error "REPL read past exit")))))
+                (let ((*standard-output* output))
+                  (expect 0 :to-equal
+                          (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
+          (let ((rendered (get-output-stream-string output)))
+            (expect (search "履歴: TOKEN_MATCH  (1 件)" rendered) :to-be-truthy)
+            (expect (search "before H10_TOKEN_MATCH after" rendered) :to-be-truthy)
+            (expect (search "H10_AFTER_2" rendered) :to-be-truthy))))))
+  (it "run-repl-recovers-and-replays-malformed-history"
+    (with-repl-test-state
+      (with-temporary-output-file (path :prefix "nshell-h13-history")
+        (let* ((nshell.infrastructure.persistence:*history-file-path-override* (pathname path))
+               (variables '(("SCENARIO_VALUE" "H13_RECOVERY_OK")
+                            ("SCENARIO_BEFORE_RESULT" "H13_BEFORE_REPLAY_RESULT")
+                            ("SCENARIO_AFTER_RESULT" "H13_AFTER_REPLAY_RESULT")))
+               (previous (mapcar (lambda (pair) (cons (first pair) (sb-ext:posix-getenv (first pair)))) variables))
+               (events (append (list (input-key-event :ctrl-r))
+                               (map 'list (lambda (ch) (input-key-event :char ch)) "H13_BEFORE_CORRUPTION")
+                               (list (input-key-event :right) (input-key-event :enter) (input-key-event :ctrl-r))
+                               (map 'list (lambda (ch) (input-key-event :char ch)) "H13_AFTER_CORRUPTION")
+                               (list (input-key-event :right) (input-key-event :enter))
+                               (read-key-events-from-string (format nil "echo \"$SCENARIO_VALUE\"~%exit~%"))))
+               (output (make-string-output-stream))
+               (errors (make-string-output-stream)))
+          (unwind-protect
+               (progn
+                 (dolist (pair variables) (sb-posix:setenv (first pair) (second pair) 1))
+                 (with-open-file (out path :direction :output :if-exists :supersede)
+                   (format out "# nshell-history-v3 144~%(:text \"echo \\\"$SCENARIO_BEFORE_RESULT\\\" # H13_BEFORE_CORRUPTION\" :timestamp 1 :cwd \"/scenario/work\" :exit-code 0 :duration-ms 1 :origin :typed)~%# nshell-history-v3 15~%(:text \"broken\"~%# nshell-history-v3 142~%(:text \"echo \\\"$SCENARIO_AFTER_RESULT\\\" # H13_AFTER_CORRUPTION\" :timestamp 1 :cwd \"/scenario/work\" :exit-code 0 :duration-ms 1 :origin :typed)~%"))
+                 (with-stable-repl-prompt ()
+                   (with-fixed-terminal-size (24 80)
+                     (with-temporary-functions
+                         (('nshell.presentation::install-interactive-terminal (lambda () t))
+                          ('nshell.presentation::restore-interactive-terminal (lambda () nil))
+                          ('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
+                          ('nshell.feature.assistant:assistant-model-stop (lambda () nil))
+                          ('nshell.infrastructure.terminal:read-key-event
+                           (lambda (&rest args) (declare (ignore args)) (or (pop events) (error "REPL read past exit")))))
+                       (let ((*standard-output* output) (*error-output* errors))
+                         (expect 0 :to-equal (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
+                 (let ((rendered (get-output-stream-string output))
+                       (warnings (get-output-stream-string errors))
+                       (file (uiop:read-file-string path)))
+                   (expect (search "nshell: history: unable to read" warnings) :to-be-truthy)
+                   (dolist (text '("H13_BEFORE_REPLAY_RESULT" "H13_AFTER_REPLAY_RESULT" "H13_RECOVERY_OK"))
+                     (expect (search text rendered) :to-be-truthy))
+                   (dolist (text '("echo \\\"$SCENARIO_BEFORE_RESULT\\\" # H13_BEFORE_CORRUPTION"
+                                   "echo \\\"$SCENARIO_AFTER_RESULT\\\" # H13_AFTER_CORRUPTION"
+                                   "echo \\\"$SCENARIO_VALUE\\\""))
+                     (expect (search text file) :to-be-truthy))))
+            (dolist (pair previous)
+              (if (cdr pair) (sb-posix:setenv (car pair) (cdr pair) 1)
+                  (sb-posix:unsetenv (car pair)))))))))
 
   (it "repl-terminal-setup-failure-returns-explicit-exit-and-status"
     "Raw mode setup failure stops through the sentinel and keeps status one."
@@ -601,3 +741,43 @@
               :to-equal
               (capture-standard-output
                 (nshell.presentation::print-session-greeting))))))
+
+(it "A08 exit warns then allows a command and exits"
+  (with-repl-test-state
+    (let* ((monitor (nshell.domain.job-control:make-job-monitor))
+           (job (make-test-job 0 "sleep"))
+           (nshell.application:*job-monitor* monitor)
+           (nshell.application::*exit-warning-state* nil))
+      (nshell.domain.job-control:monitor-add-job monitor job)
+      (with-temporary-function ('nshell.infrastructure.acl:consume-children-changed-p (lambda () nil))
+        (with-stable-repl-prompt ()
+          (with-fixed-terminal-size (24 80)
+            (flet ((run-line (line)
+                     (setf nshell.presentation::*input-state* (input-state :buffer line :cursor-pos (length line)))
+                     (capture-process-output-event :execute)))
+              (expect (search "there are active jobs. Exit again to leave." (run-line "exit")) :to-be-truthy)
+              (expect nshell.presentation::*running* :to-be-truthy)
+              (expect (search "A08_CONTINUED_8" (run-line "echo A08_CONTINUED_$((3+5))")) :to-be-truthy)
+              (run-line "exit")
+              (expect nshell.presentation::*running* :to-be nil)
+              (expect nshell.presentation::*last-exit-code* :to-equal 0))))))))
+
+(it "R10 whitespace input keeps the repl alive"
+  (with-repl-test-state
+    (with-stable-repl-prompt ()
+      (with-fixed-terminal-size (24 80)
+        (let ((events (read-key-events-from-string (format nil "   ~%printf '%s%s\\n' CPS_WS_ ALIVE~%exit~%")))
+              (output (make-string-output-stream)))
+          (with-temporary-functions
+              (('nshell.presentation::install-interactive-terminal (lambda () t))
+               ('nshell.presentation::restore-interactive-terminal (lambda () nil))
+               ('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
+               ('nshell.feature.assistant:assistant-model-stop (lambda () nil))
+               ('nshell.infrastructure.terminal:read-key-event (lambda (&rest args) (declare (ignore args)) (if events (pop events) (error "Unexpected EOF")))))
+            (let ((*standard-output* output) (*error-output* output))
+              (expect (nshell.presentation:run-repl :load-config-p nil :history-p nil) :to-equal 0)
+              (expect nshell.presentation::*running* :to-be nil)))
+          (let ((rendered (get-output-stream-string output)))
+            (expect (search "CPS_WS_ALIVE" rendered) :to-be-truthy)
+            (expect (search "Goodbye!" rendered) :to-be-truthy)
+            (expect (search "nshell error" rendered) :to-be-falsy)))))))

@@ -46,23 +46,20 @@
                   function-name
                   :scope (nshell.application:active-shell-function-scope))
                (if found-p
-                   (let* ((output-stream (make-string-output-stream))
-                          (nshell.application::*current-evaluation-status* 0)
-                          (value
-                            (let ((*standard-output* output-stream)
-                                  (*error-output* output-stream))
-                              (funcall
-                               (nshell.application:shell-function-binding-callable
-                                binding)
-                               context
-                               (list
-                                (nshell.domain.parsing:make-evaluated-command-arg
-                                 token))
-                               :stream))))
-                     (values
-                      (or (and (stringp value) value)
-                          (get-output-stream-string output-stream))
-                      nshell.application::*current-evaluation-status*))
+                   (let ((output-stream (make-string-output-stream))
+                         (nshell.application::*current-evaluation-status* 0))
+                     (multiple-value-bind (value status)
+                         (let ((*standard-output* output-stream)
+                               (*error-output* output-stream))
+                           (funcall
+                            (nshell.application:shell-function-binding-callable binding)
+                            context
+                            (list (nshell.domain.parsing:make-evaluated-command-arg token))
+                            :stream))
+                       (values
+                        (or (and (stringp value) value)
+                            (get-output-stream-string output-stream))
+                        (if (integerp status) status 0))))
                    (values nil 127)))))
         (%sync-repl-shell-context context code)
         (values output (zerop code)))))

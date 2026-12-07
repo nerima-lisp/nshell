@@ -1,5 +1,34 @@
 (in-package #:nshell/test)
 
+(describe "e2e-l04-prompt-scenario-tests"
+  (it "executes L04 commands in order in a PTY"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn
+                          program (%nshell-main-pty-arguments)
+                          :environment (append '("NSHELL_PROMPT=SCENARIO_L04> "
+                                                 "SCENARIO_VALUE_A=L04_FIRST"
+                                                 "SCENARIO_VALUE_B=L04_SECOND")
+                                               (%e2e-child-environment))
+                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (dolist (entry '(("echo \"$SCENARIO_VALUE_A\"" "L04_FIRST")
+                                  ("echo \"$SCENARIO_VALUE_B\"" "L04_SECOND")))
+                   (%e2e-pty-write-line fd (first entry))
+                   (%e2e-pty-read-until fd (format nil "~a~C~C" (second entry) #\Return #\Newline)
+                                        :process-id pid))
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
 (describe "e2e-tests"
   (it "e2e-seeded-completion-applies-hierarchical-subcommand-flag"
     (with-seeded-completion-knowledge-base (kb)
@@ -243,3 +272,49 @@
                       :completion-base-cursor nil
                       :last-candidates nil
                       :suggestion nil))))
+
+(it "G04 inserts killed text after later typing"
+  (let* ((input (concatenate 'string "discarded" (string (code-char 1))
+                             (string (code-char 11)) "touch " (string (code-char 25))
+                             "; echo G04_$((1+1))"))
+         (state (apply-key-events-to-input-state (input-state) (read-key-events-from-string input)))
+         (line (nshell.presentation:input-state-buffer state)))
+    (expect line :to-equal "touch discarded; echo G04_$((1+1))")
+    (expect (first (nshell.presentation:input-state-kill-ring state)) :to-equal "discarded")
+    (host-kit:with-temporary-directory (directory)
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main (list "--command" (format nil "cd ~S; ~A" (namestring directory) line)))
+        (declare (ignore stderr))
+        (expect (probe-file (merge-pathnames "discarded" directory)) :to-be-truthy)
+        (expect (search "G04_2" stdout) :to-be-truthy)
+        (expect code :to-equal 0)))))
+(describe "p04-abbreviation-scenario-tests"
+  (it "P04 registers and executes the expanded abbreviation"
+    (with-repl-test-state
+      (repl-test-set-env "SCENARIO_MARKER" "P04_ABBR_OK" t)
+      (multiple-value-bind (output builtin-p code)
+          (call-repl-builtin "abbr" '("-a" "-p" "command" "p04" "echo $SCENARIO_MARKER"))
+        (declare (ignore output))
+        (expect builtin-p :to-be-truthy)
+        (expect 0 :to-equal code))
+      (setf nshell.presentation::*input-state* (nshell.presentation::make-repl-input-state :buffer "p04"))
+      (multiple-value-bind (state event) (reduce-once nshell.presentation::*input-state* :enter)
+        (setf nshell.presentation::*input-state* state)
+        (expect "echo $SCENARIO_MARKER" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :execute :to-be event)
+        (expect (search "P04_ABBR_OK" (capture-process-output-event event)) :to-be-truthy)
+        (expect 0 :to-equal nshell.presentation::*last-exit-code*)))))
+(describe "q04-completion-scenario-tests"
+  (it "Q04 completes ec and clears the completion on Ctrl-C"
+    (with-seeded-completion-knowledge-base (kb)
+      (let* ((candidates (nshell.domain.completion:complete kb "ec"))
+             (texts (completion-texts candidates))
+             (state (input-state :buffer "ec" :cursor-pos 2 :last-candidates texts)))
+        (expect (member "echo" texts :test #'string=) :to-be-truthy)
+        (multiple-value-bind (completed event) (reduce-once state :tab)
+          (expect :complete :to-be event)
+          (expect (first texts) :to-equal (nshell.presentation:input-state-buffer completed))
+          (multiple-value-bind (cleared event) (reduce-once completed :ctrl-c)
+            (declare (ignore event))
+            (expect "" :to-equal (nshell.presentation:input-state-buffer cleared))
+            (expect nil :to-equal (nshell.presentation:input-state-last-candidates cleared))))))))

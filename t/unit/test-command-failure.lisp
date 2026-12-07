@@ -15,7 +15,8 @@
   (let* ((reader-symbol 'nshell.infrastructure.terminal:read-key-event)
          (original-reader (symbol-function reader-symbol))
          (read-count 0)
-         (results nil))
+         (results nil)
+         (output (make-string-output-stream)))
     (unwind-protect
         (progn
           (setf (symbol-function reader-symbol)
@@ -24,10 +25,10 @@
                   (incf read-count)
                   (pop events)))
           (setf results
-                (let ((*standard-output* (make-string-output-stream)))
+                (let ((*standard-output* output))
                   (multiple-value-list (funcall thunk)))))
       (setf (symbol-function reader-symbol) original-reader))
-    (values results read-count)))
+    (values results read-count (get-output-stream-string output))))
 
 (describe "command-failure-policy"
           (it
@@ -301,4 +302,28 @@
              (expect t :to-be (appears-once-p "nshell: gti: command not found"))
              (expect t :to-be (appears-once-p "nshell: did you mean: git"))
              (expect 0 :to-equal spawn-count)))))))
+(describe "o07-restart-scenario-tests"
+  (it "O07 displays the restart menu and continues the nested function"
+    (multiple-value-bind (command pipeline-result)
+        (%make-command-failure-fixture '("nested-failure") 7 '(7) '(nil))
+      (let ((continued-p nil))
+        (multiple-value-bind (results read-count output)
+            (%call-with-command-failure-test-input
+             (list (nshell.domain.input:make-key-event :char #\1)
+                   (nshell.domain.input:make-key-event :enter))
+             (lambda ()
+               (nshell.presentation:call-with-command-failure-restarts
+                (lambda ()
+                  (let ((nshell.application:*interactive-top-level-p* nil)
+                        (nshell.application:*errexit-p* nil)
+                        (nshell.application:*command-test-position-p* nil))
+                    (multiple-value-prog1
+                        (nshell.application:call-with-command-failure-policy
+                         (nshell.application:make-shell-context) command
+                         (lambda () (values :original-value 7 pipeline-result)))
+                      (setf continued-p t)))))))
+          (expect (search "Ignore and continue" output) :to-be-truthy)
+          (expect 2 :to-equal read-count)
+          (expect continued-p :to-be-truthy)
+          (expect '(nil 7) :to-equal results))))))
 

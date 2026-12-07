@@ -6,13 +6,24 @@
 ;;; removes count, contains, seq, math, prevd, nextd and pipeline-graph (P2-6).
 
 (defparameter +unsupported-syntax-cases+
-  '(("not false" "not" 1 "(not (false))")
-    ("true; and echo yes" "and" 7 "(and (true) (echo yes))")
-    ("false; or echo yes" "or" 8 "(or (false) (echo yes))")
-    ("break" "break" 1 "(return)")
-    ("continue" "continue" 1
-     "restructure the loop body with (when …) or (unless …)")
-    ("function greet; echo hi; end" "function" 1 "(defcmd greet () (echo hi))"))
+  '(("if true; echo yes; end" "if" 1 "(if (true) (echo yes))")
+        ("while true; echo yes; end" "while" 1 "(loop (unless (true) (return)) (echo yes))")
+        ("for x in a; echo x; end" "for" 1 "(dolist (x (list \"a\")) (echo x))")
+        ("switch x; case a; end" "switch" 1 "(cond ((equal \"x\" \"a\") nil))")
+        ("begin; echo x; end" "begin" 1 "(progn (echo x))")
+        ("cat <<EOF
+x
+EOF" "<<" 5 "(cat <<<")
+        ("cat <<-EOF
+x
+EOF" "<<-" 5 "(cat <<<")
+        ("! false" "!" 1 "(not (false))")
+        ("not false" "not" 1 "(not (false))")
+        ("true; and echo yes" "and" 7 "(and (true) (echo yes))")
+        ("false; or echo yes" "or" 8 "(or (false) (echo yes))")
+        ("break" "break" 1 "(return)")
+        ("continue" "continue" 1 "restructure the loop body with (when …) or (unless …)")
+        ("function greet; echo hi; end" "function" 1 "(defcmd greet () (echo hi))"))
   "(INPUT HEAD COLUMN TEXT): INPUT is rejected at the HEAD that starts at
 COLUMN of its line, with a message holding TEXT, its rewrite or advice.")
 
@@ -82,7 +93,7 @@ external-NAME and its arguments."
     (dolist (case '(("not false; and echo not-and" "(and (not (false)) (echo not-and))")
                     ("true; and not false" "(and (true) (not (false)))")
                     ("a; and b; or c" "(or (and (a) (b)) (c))")
-                    ("not grep x | wc -l" "(not (grep x | wc -l))")
+                    ("not grep x | wc -l" "(not (| (grep x) (wc -l)))")
                     ;; && and || bind tighter than ; (L5.1) and fold from the left.
                     ("a && b; and c" "(and (and (a) (b)) (c))")
                     ("a || b; or c" "(or (or (a) (b)) (c))")
@@ -128,7 +139,7 @@ external-NAME and its arguments."
                     ;; Each further not wraps the command it negates.
                     ("not not true" "(not (not (true)))")
                     ("true; and not not false" "(and (true) (not (not (false))))")
-                    ("not not grep x | wc -l" "(not (not (grep x | wc -l)))")
+                    ("not not grep x | wc -l" "(not (not (| (grep x) (wc -l))))")
                     ;; No command name follows the head: the generic form.
                     ("not" "(not (cmd))")
                     ("not <<< x" "(not (cmd))")
@@ -158,13 +169,86 @@ external-NAME and its arguments."
             :to-equal '("E_UNSUPPORTED_SYNTAX" "break" (15 20) "(return)"))
     (expect (%unsupported-finding "cat <(not ls)")
             :to-equal '("E_UNSUPPORTED_SYNTAX" "not" (6 9) "(not (ls))")))
+  (it "suggests here-string rewrites for literal here-documents"
+    (dolist (case (list (list (format nil "cat <<E~%x~%E") "(cat <<< \"x\")")
+                        (list (format nil "grep x <<E~%x~%E") "(grep x <<< \"x\")")
+                        (list (format nil "wc -l <<-E~%~cx~%E" #\Tab) "(wc -l <<< \"x\")")))
+      (let ((rewrite (fourth (%unsupported-finding (first case)))))
+        (expect (second case) :to-equal rewrite)
+        (expect (nshell.domain.parsing:read-submission rewrite :reader-context :sexp) :to-be-truthy))))
+  (it "suggests readable rewrites for if branches and pipelines"
+    (dolist (case (list (list "if true; echo a; else; echo b; end" "(if (true) (echo a) (echo b))")
+                        (list "if true; echo a; echo b; end" "(if (true) (progn (echo a) (echo b)))")
+                        (list "if true; if false; echo a; end; end" "(if (true) (if (false) (echo a)))")
+                        (list "if echo a | wc -l; echo b | wc -l; end" "(if (| (echo a) (wc -l)) (| (echo b) (wc -l)))")))
+      (let ((rewrite (fourth (%unsupported-finding (first case)))))
+        (expect (list (first case) (second case)) :to-equal (list (first case) rewrite))
+        (when rewrite (expect (nshell.domain.parsing:read-submission rewrite :reader-context :sexp) :to-be-truthy)))))
+  (it "rejects bare-line controls in S-expression substitutions"
+    (dolist (input (list "(echo $(if true; echo y; end))"
+                         "(defcmd blocked () (echo $(if true; echo y; end)))"))
+      (let ((finding (%unsupported-finding input)))
+        (expect "E_UNSUPPORTED_SYNTAX" :to-equal (first finding))
+        (expect "if" :to-equal (second finding))))
+    (expect :accepted :to-equal (%unsupported-read "(echo \"$(if true; echo y; end)\")")))
+  (it "rewrites stderr pipelines without changing their edge kinds"
+    (dolist (case (list (list "not echo x |& cat" "(not (|& (echo x) (cat)))")
+                        (list "if echo x |& cat; echo y |& cat; end" "(if (|& (echo x) (cat)) (|& (echo y) (cat)))")))
+      (let ((rewrite (fourth (%unsupported-finding (first case)))))
+        (expect (second case) :to-equal rewrite)
+        (expect (nshell.domain.parsing:read-submission rewrite :reader-context :sexp) :to-be-truthy)))
+    (let ((error (%unsupported-read "not echo x |& cat | wc")))
+      (expect (nshell.domain.parsing:unsupported-syntax-error-rewrite error) :to-be-falsy)
+      (expect (search "no automatic rewrite is available" (princ-to-string error)) :to-be-truthy)))
+  (it "rejects an unreadable substitution body"
+    (let ((condition (handler-case
+                         (progn (nshell.domain.parsing:read-submission "echo $(echo |)") nil)
+                       (nshell.domain.parsing:sexp-reader-error (error) error))))
+      (expect condition :to-be-truthy)
+      (when condition
+        (expect "E_PARSE" :to-equal (nshell.domain.error-codes:condition-error-code condition)))))
 
+  (it "locates an unreadable substitution body in the enclosing source and file"
+    ;; The body error is at offset 6 of the body, which starts after "$(".
+    (dolist (case '(("echo $(echo |)" 13)
+                    ("echo ok
+echo $(echo |)" 21)
+                    ("(echo $(echo |))" 14)))
+      (destructuring-bind (input offset) case
+        (let ((source-map (coerce (loop for index from 0 below (length input)
+                                        collect (list (+ index 100) (+ index 101)))
+                                  'vector)))
+          (let ((condition (handler-case
+                               (progn (nshell.domain.parsing:read-submission
+                                       input :source-path "case.nsh" :source-map source-map)
+                                      nil)
+                             (nshell.domain.parsing:sexp-reader-error (error) error))))
+            (expect condition :to-be-truthy)
+            (when condition
+              (expect (list input
+                            (nshell.domain.parsing:sexp-reader-error-source-span condition)
+                            (nshell.domain.parsing:sexp-reader-error-source-path condition)
+                            (eq source-map
+                                (nshell.domain.parsing:sexp-reader-error-source-map condition))
+                            (and (search (format nil "case.nsh: syntax error [~d,~d)"
+                                                 (+ 100 offset) (+ 100 offset))
+                                         (princ-to-string condition))
+                                 t))
+                      :to-equal (list input (list offset offset) "case.nsh" t t))))))))
+  (it "gives no rewrite for a control body whose and or or would repeat a statement"
+    (dolist (case '(("if true; a; and b; end" "if")
+                    ("if true; a; and b; else; c; or d; end" "if")
+                    ("while true; a; or b; end" "while")
+                    ("begin; a; and b; end" "begin")))
+      (let ((finding (%unsupported-finding (first case))))
+        (expect (list (first case) (second finding) (fourth finding))
+                :to-equal (list (first case) (second case) nil)))))
   (it "accepts the names where they are not a bare-line command head"
     (dolist (input '("(not (false))" "(and (true) (echo x))" "(or (false) (echo x))"
                      "(function car)" "(if (not (false)) (echo yes))"
                      "echo not and or break continue function"
                      "echo '$(not true)'" "^not x" "'and' x" "\"break\""
-                     "echo $((1 + 2))" "alias x='not false'"
+                     "echo $((1 + 2))"
                      "count a b" "contains a b" "seq 3" "math 1+2"
                      "prevd" "nextd" "pipeline-graph 'a | b'"))
       (expect (list input (%unsupported-read input)) :to-equal (list input :accepted)))))
@@ -205,6 +289,27 @@ external-NAME and its arguments."
                             (json-at envelope "stdout" "text")
                             (probe-file marker))
                       :to-equal (list input 2 "E_UNSUPPORTED_SYNTAX" 1 "" nil))))))))
+  (it "rejects S-expression command substitutions at each entry point"
+    (let ((input "(echo $(if true; echo y; end))"))
+      (multiple-value-bind (output status) (%unsupported-repl-run input)
+        (expect 2 :to-equal status)
+        (expect (search "E_UNSUPPORTED_SYNTAX" output) :to-be-truthy))
+      (multiple-value-bind (envelope status) (json-command input)
+        (expect 2 :to-equal status)
+        (expect "E_UNSUPPORTED_SYNTAX" :to-equal (json-at envelope "error" "code"))
+        (expect "" :to-equal (json-at envelope "stdout" "text")))
+      (multiple-value-bind (status output error-output) (%crash-cause-run-script input)
+        (expect 2 :to-equal status)
+        (expect "" :to-equal output)
+        (expect (search "E_UNSUPPORTED_SYNTAX" error-output) :to-be-truthy))
+      (with-temporary-output-file (path :prefix "nshell-substitution-source")
+        (with-open-file (stream path :direction :output :if-exists :supersede)
+          (write-line input stream))
+        (multiple-value-bind (status output error-output)
+            (%crash-cause-run-script (format nil "(source ~s)" (namestring path)))
+          (expect 2 :to-equal status)
+          (expect "" :to-equal output)
+          (expect (search "E_UNSUPPORTED_SYNTAX" error-output) :to-be-truthy)))))
 
   (it "rejects a script with exit status 2 and FILE:LINE:COLUMN before its first line runs"
     (host-kit:with-temporary-directory (directory)
@@ -235,10 +340,11 @@ external-NAME and its arguments."
 
   (it "runs a removed builtin name that a defun defines"
     (multiple-value-bind (status output error-output)
-        (%crash-cause-run-script
-         (format nil "(defun count () (echo my-count))~%count~%"))
-      (expect (list status output error-output)
-              :to-equal (list 0 (format nil "my-count~%") ""))))
+        (%crash-cause-run-script (format nil "(defun count () (echo my-count))~%count~%"))
+      (expect status :to-equal 0)
+      (expect output :to-equal (format nil "my-count~%"))
+      (expect (search "W_REDEFINITION" error-output) :to-be-truthy)
+      (expect (search "count" error-output) :to-be-truthy)))
 
   (it "keeps and and not as Lisp forms in S-expressions"
     ;; As in v0.7.0 (probes not-cmd and and-in-if); what a direct command
@@ -275,3 +381,128 @@ external-NAME and its arguments."
                                      error-output)
                              t))
                   :to-equal (list name 127 "" t)))))))
+
+(describe "unsupported bare-line syntax: indirect routes"
+  ;; Each case would run the marker command if the control block reached the
+  ;; bare-line parser.
+  (it "rejects a control block given to eval through builtin and command"
+    (host-kit:with-temporary-directory (directory)
+      (dolist (prefix '("builtin eval" "command eval"))
+        (let ((marker (namestring (merge-pathnames "ran" directory))))
+          (multiple-value-bind (status output error-output)
+              (%crash-cause-run-script
+               (format nil "~a \"if true; echo ran > ~a; end\"~%" prefix marker))
+            (expect (list prefix status
+                          (and (search "E_UNSUPPORTED_SYNTAX"
+                                       (concatenate 'string output error-output))
+                               t)
+                          (probe-file marker))
+                    :to-equal (list prefix 2 t nil)))))))
+
+  (it "rejects an alias that holds an unsupported construct when it is defined"
+    (host-kit:with-temporary-directory (directory)
+      (let ((marker (namestring (merge-pathnames "ran" directory))))
+        (dolist (case (list (list "if" "alias x 'if true; echo ran > ~a; end'")
+                            (list "if" "alias x 'echo $(if true; echo ran > ~a; else; echo B; end)'")
+                            (list "for" "alias x 'echo $(for i in a; echo ran > ~a; end)'")
+                            (list "begin" "alias x 'echo $(begin; echo ran > ~a; end)'")))
+          (destructuring-bind (head template) case
+            (let ((line (format nil template marker)))
+              (multiple-value-bind (status output error-output crash-logs)
+                  (%crash-cause-run-script (format nil "~a~%x~%echo after~%" line))
+                (expect (list line status output
+                              (%unsupported-occurrences "E_UNSUPPORTED_SYNTAX" error-output)
+                              (%unsupported-occurrences
+                               (format nil "case.nsh:1:~d:" (1+ (search head line)))
+                               error-output)
+                              crash-logs
+                              (probe-file marker))
+                        :to-equal (list line 2 "" 1 1 0 nil)))))))))
+
+  (it "rejects an unsupported construct in an alias body however the alias is defined"
+    (host-kit:with-temporary-directory (directory)
+      (let ((marker (namestring (merge-pathnames "ran" directory))))
+        (dolist (template
+                 (list "builtin alias x 'echo $(if true; echo ran > ~a; else; echo B; end)'"
+                       "command alias x 'echo $(if true; echo ran > ~a; else; echo B; end)'"
+                       "builtin alias x 'echo $(for i in a; echo ran > ~a; end)'"
+                       "alias a 'alias b \"if true; echo ran > ~a; end\"'"))
+          (let ((line (format nil template marker)))
+            (multiple-value-bind (status output error-output crash-logs)
+                (%crash-cause-run-script (format nil "~a~%" line))
+              (expect (list line status
+                            (%unsupported-occurrences
+                             "E_UNSUPPORTED_SYNTAX"
+                             (concatenate 'string output error-output))
+                            crash-logs
+                            (probe-file marker))
+                      :to-equal (list line 2 1 0 nil)))
+            ;; The rejected body must not be stored: calling it finds no alias.
+            (multiple-value-bind (status output error-output crash-logs)
+                (%crash-cause-run-script
+                 (format nil "~a~%builtin eval x~%echo $(x)~%x~%" line))
+              (declare (ignore status output error-output))
+              (expect (list line crash-logs (probe-file marker))
+                      :to-equal (list line 0 nil))))))))
+
+  (it "rejects an alias body that only expansion at run time makes unsupported"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((marker (namestring (merge-pathnames "ran" directory)))
+             (body (format nil "echo $(if true; echo ran > ~a; else; echo B; end)"
+                           marker)))
+        (dolist (definition
+                 (list "alias x=$BODY"
+                       "alias x=echo $BODY"
+                       "alias x echo $BODY"
+                       (format nil "alias x (printf \"%s\" \"echo \\$(if true; echo ran > ~a; else; echo B; end)\")"
+                               marker)))
+          (dolist (use '("builtin eval x" "echo $(x)"))
+            (multiple-value-bind (status output error-output crash-logs)
+                (%crash-cause-run-script
+                 (format nil "set BODY '~a'~%~a~%~a~%" body definition use))
+              (declare (ignore status))
+              (expect (list definition use
+                            (%unsupported-occurrences
+                             "E_UNSUPPORTED_SYNTAX"
+                             (concatenate 'string output error-output))
+                            crash-logs
+                            (probe-file marker))
+                      :to-equal (list definition use 1 0 nil)))))
+        (multiple-value-bind (status)
+            (%crash-cause-run-script
+             (format nil "set BODY '~a'~%alias x=$BODY~%" body))
+          (expect status :to-equal 2)))))
+
+  (it "locates a reader error in a nested alias body in the enclosing source"
+    (multiple-value-bind (status output error-output crash-logs)
+        (%crash-cause-run-script (format nil "alias a 'alias b \"echo |\"'~%"))
+      (expect (list status output crash-logs
+                    (%unsupported-occurrences "case.nsh:1:25: syntax error [24,24)"
+                                              error-output))
+              :to-equal (list 2 "" 0 1))))
+
+  (it "accepts alias bodies that use only supported syntax"
+    (dolist (line '("alias y 'echo hi'"
+                    "builtin alias ll 'ls -l'"
+                    "command alias ll 'ls -l'"
+                    "alias d 'echo $(date)'"
+                    "alias s '(+ 1 2)'"
+                    "alias z=echo hi"
+                    "alias w echo hi"
+                    "alias q='echo a  b'"))
+      (multiple-value-bind (status output error-output crash-logs)
+          (%crash-cause-run-script (format nil "~a~%echo after~%" line))
+        (expect (list line status output
+                      (%unsupported-occurrences "E_UNSUPPORTED_SYNTAX" error-output)
+                      crash-logs)
+                :to-equal (list line 0 (format nil "after~%") 0 0)))))
+
+  (it "does not expand a command substitution inside an S-expression string"
+    (host-kit:with-temporary-directory (directory)
+      (let ((marker (namestring (merge-pathnames "ran" directory))))
+        (multiple-value-bind (status output error-output)
+            (%crash-cause-run-script
+             (format nil "(echo \"$(echo ran > ~a)\")~%" marker))
+          (expect (list status error-output (probe-file marker))
+                  :to-equal (list 0 "" nil))
+          (expect (search "$(echo ran" output) :to-be-truthy))))))

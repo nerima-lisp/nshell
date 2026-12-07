@@ -26,6 +26,16 @@
       (%assert-nshell-main-result (list path "World")
                                   (list "n=1" "n=2" "hi World")
                                   0)))
+  (it "e2e-main-script-ai-status-is-disabled"
+    (with-temporary-output-file (path :prefix "nshell-ai-status")
+      (with-open-file (out path :direction :output :if-exists :supersede
+                                :if-does-not-exist :create)
+        (write-line "ai status" out))
+      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect (string= stdout (format nil "AI is disabled in non-interactive sessions~%"))
+                :to-be-truthy)
+        (expect 0 :to-equal exit-code))))
 
   (it "e2e-main-script-preserves-flag-like-argv"
     "Script arguments that look like top-level flags are passed through as $argv."
@@ -48,7 +58,7 @@
         (write-string (format nil "(echo bad~%(echo should-not-run)~%") out))
       (multiple-value-bind (stdout stderr exit-code)
           (%run-nshell-main (list path))
-        (expect 1 :to-equal exit-code)
+        (expect 2 :to-equal exit-code)
         (expect (search "syntax error" stderr) :to-be-truthy)
         (expect (search "should-not-run" stdout) :to-be-falsy))))
 
@@ -143,6 +153,24 @@
     (%assert-nshell-main-result '("--command" "echo posix=$(echo hi); echo fish=(echo bye); echo \"dq=$(echo quoted)\"")
                                 '("posix=hi" "fish=bye" "dq=quoted")
                                 0))
+
+  (it "e2e-main-command-substitution-preserves-lisp-values"
+    (let ((stdout (%assert-nshell-main-result '("--command" "echo $( (+ 1 2) )")
+                                              (format nil "3~%")
+                                              0)))
+      (expect (format nil "3~%") :to-equal stdout)))
+
+  (it "e2e-main-command-substitution-omits-definition-values"
+    (let ((stdout (%assert-nshell-main-result
+                   '("--command" "echo \"[$( (defun f () 1) )]\"")
+                   nil
+                   0)))
+      (expect (format nil "[]~%") :to-equal stdout)))
+
+  (it "e2e-main-command-and-stdin-do-not-print-lisp-values"
+    (expect "" :to-equal (%assert-nshell-main-result '("--command" "(+ 1 2)") nil 0))
+    (expect "" :to-equal (%assert-nshell-main-result
+                          nil nil 0 :input (format nil "(+ 1 2)~%"))))
 
   (it "e2e-main-command-merges-stderr-with-pipe-and-ampersand"
     "The public --command path supports |& by feeding the left stage's stderr downstream."
@@ -310,8 +338,8 @@
     "The no-argument non-interactive entry point must not run later forms after a parse error."
     (multiple-value-bind (stdout stderr exit-code)
         (%run-nshell-main nil :input (format nil "(echo bad~%(echo should-not-run)~%"))
-      (expect 1 :to-equal exit-code)
-      (progn (expect (search "nshell error:" stderr) :to-be-truthy) (expect (search "should-not-run" stdout) :to-be-falsy))))
+      (expect 2 :to-equal exit-code)
+      (progn (expect (search "E_PARSE" stderr) :to-be-truthy) (expect (search "should-not-run" stdout) :to-be-falsy))))
 
   (it "e2e-main-here-string-feeds-external-stdin"
     "The batch command path should feed here-strings to external stdin."
@@ -319,18 +347,19 @@
                                 (format nil "hello~%")
                                 0))
 
-  (it "e2e-main-here-document-feeds-external-stdin"
-    "The batch command path should feed here-documents to external stdin."
-    (%assert-nshell-main-result (list "--command" (format nil "cat << EOF~%hello~%EOF"))
-                                (format nil "hello~%")
-                                0))
+  (it "e2e-main-rejects-here-document"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-nshell-main (list "--command" (format nil "cat << EOF~%hello~%EOF")))
+      (expect 2 :to-equal exit-code)
+      (expect "" :to-equal stdout)
+      (expect (search "E_UNSUPPORTED_SYNTAX" stderr) :to-be-truthy)))
 
-  (it "e2e-main-here-document-quoted-delimiter-keeps-body-literal"
-    "The public batch command path must not expand a quoted here-document body."
-    (%assert-nshell-main-result
-     (list "--command" (format nil "cat << \"EOF\"~%$HOME $(printf substituted)~%EOF"))
-     (format nil "$HOME $(printf substituted)~%")
-     0))
+  (it "e2e-main-rejects-quoted-here-document"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-nshell-main (list "--command" (format nil "cat << \"EOF\"~%$HOME $(printf substituted)~%EOF")))
+      (expect 2 :to-equal exit-code)
+      (expect "" :to-equal stdout)
+      (expect (search "E_UNSUPPORTED_SYNTAX" stderr) :to-be-truthy)))
 
   (it "e2e-main-type-command-executes-cleanly"
     "The entry point executes type through the --command path."
@@ -392,3 +421,318 @@
       (%assert-nshell-main-result '("-e" "-c" "printf O13_C_DELEGATED")
                                   "O13_C_DELEGATED"
                                   0))))
+(describe "scenario corpus command and script replacements"
+  (it "M01 cd dash returns to the previous directory"
+    (host-kit:with-temporary-directory (root)
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main (list "--command" (format nil "cd ~A; mkdir first second; cd first; cd ../second; cd -; touch returned.txt" root)))
+        (declare (ignore stdout stderr))
+        (expect code :to-equal 0)
+        (expect (probe-file (merge-pathnames "first/returned.txt" root)) :to-be-truthy))))
+  (it "M02 logical pwd resolves symlink parent"
+    (host-kit:with-temporary-directory (root)
+      (ensure-directories-exist (merge-pathnames "other/marker.txt" root))
+      (ensure-directories-exist (merge-pathnames "work/placeholder" root))
+      (with-open-file (out (merge-pathnames "other/marker.txt" root) :direction :output :if-exists :supersede)
+        (write-string "outside" out))
+      (let ((file (merge-pathnames "work/logical.txt" root)))
+        (multiple-value-bind (stdout stderr code)
+            (%run-nshell-main (list "--command" (format nil "cd ~Awork; ln -s ../other logical-link; cd logical-link/..; printf '<%s>\\n' \"$PWD\" > logical.txt; pwd >> logical.txt" root)))
+          (declare (ignore stdout stderr))
+          (expect code :to-equal 0)
+          (expect (probe-file file) :to-be-truthy)
+          (let* ((contents (uiop:read-file-string file))
+                 (lines (remove "" (uiop:split-string contents :separator (list #\Newline))
+                                :test #'string=))
+                 (pwd (second lines)))
+            (expect (length lines) :to-equal 2)
+            (expect (and pwd (string= (first lines) (format nil "<~A>" pwd))) :to-be-truthy)
+            (expect (and pwd (uiop:string-suffix-p pwd "/work")) :to-be-truthy))))))
+  (it "M05 pushd popd returns to the first directory"
+    (host-kit:with-temporary-directory (root)
+      (let ((file (merge-pathnames "stack.txt" root)))
+        (multiple-value-bind (stdout stderr code)
+            (%run-nshell-main (list "--command" (format nil "cd ~A; mkdir a b; pushd a; pushd ../b; popd; pwd > ../stack.txt" root)))
+          (declare (ignore stdout stderr))
+          (expect code :to-equal 0)
+          (expect (probe-file file) :to-be-truthy)
+          (expect (uiop:string-suffix-p (string-right-trim '(#\Newline) (uiop:read-file-string file)) "/a") :to-be-truthy)))))
+  (it "N05 lexical scope restores the shell variable"
+    (with-temporary-output-file (path :prefix "nshell-n05")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (write-string (format nil "(set lexical_scope \"outer\")~%(defun scope_probe () (let ((lexical_scope \"inner\")) (echo $lexical_scope)))~%(scope_probe)~%(echo $lexical_scope)~%") out))
+      (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect code :to-equal 0)
+        (let ((inner (search "inner" stdout)) (outer (search "outer" stdout :from-end t)))
+          (expect inner :to-be-truthy)
+          (expect outer :to-be-truthy)
+          (expect (and inner outer (< inner outer)) :to-be-truthy)))))
+  (it "N07 script reports both pipeline statuses"
+    (with-temporary-output-file (path :prefix "nshell-n07")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (write-line "false | true && printf \"<%s,%s>\\n\" $status $pipestatus" out))
+      (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect code :to-equal 0)
+        (expect stdout :to-equal (format nil "<0,1 0>~%")))))
+  (it "O11 arithmetic result is a command argument"
+    (with-temporary-output-file (path :prefix "nshell-o11")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (write-line "(echo ,(* 3 (+ 2 4)))" out))
+      (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect code :to-equal 0)
+        (expect stdout :to-equal (format nil "18~%"))))))
+(describe "scenario corpus script forms replacements"
+  (it "O06-macro-expansion"
+    (with-temporary-output-file (path :prefix "nshell-o06")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (write-string (format nil "(defmacro o06_twice (form) `(progn ,form ,form))~%(o06_twice (echo O06_MACRO_OK))~%") out))
+      (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect 0 :to-equal code)
+        (expect (format nil "O06_MACRO_OK~%O06_MACRO_OK~%") :to-equal stdout))))
+  (it "O08-structured-pipeline"
+    (with-temporary-output-file (path :prefix "nshell-o08")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (write-string (format nil "(echo ,(length (-> '((:state \"stopped\" :id 7 :command \"demo\") (:state \"running\" :id 8 :command \"other\")) (where (= :state \"stopped\")) (select :id :command))))~%") out))
+      (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect 0 :to-equal code)
+        (expect (format nil "1~%") :to-equal stdout))))
+  (it "O09-json-tsv-lines-conversion"
+    (with-temporary-output-file (path :prefix "nshell-o09")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (write-string (format nil "(echo ,(to-json (from-json \"{\\\"name\\\":\\\"Ada\\\"}\")))~%(echo ,(to-tsv (from-tsv (concatenate (quote string) \"name\" (cl:string #\\Tab) \"Ada\" (cl:string #\\Newline)))))~%(echo ,(to-lines (from-lines (concatenate (quote string) \"first\" (cl:string #\\Newline) \"second\" (cl:string #\\Newline)))))~%") out))
+      (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect 0 :to-equal code)
+        (expect (search "{\"name\":\"Ada\"}" stdout) :to-be-truthy)
+        (expect (search (format nil "name~CAda" #\Tab) stdout) :to-be-truthy)
+        (expect (search "first" stdout) :to-be-truthy)
+        (expect (search "second" stdout) :to-be-truthy))))
+  (it "O10-regex-and-string-library"
+    (with-temporary-output-file (path :prefix "nshell-o10")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (write-string (format nil "string match -r \"^[a-z]+$\" nshell~%") out))
+      (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect 0 :to-equal code)
+        (expect (format nil "nshell~%") :to-equal stdout))))
+  (it "O12-comments"
+    (with-temporary-output-file (path :prefix "nshell-o12")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (write-string (format nil "(echo O12_FORM_OK) ; trailing comment~%; full-line comment~%(echo O12_AFTER_COMMENT_OK)~%") out))
+      (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect 0 :to-equal code)
+        (expect (search "O12_FORM_OK" stdout) :to-be-truthy)
+        (expect (search "O12_AFTER_COMMENT_OK" stdout) :to-be-truthy)
+        (expect (search "trailing comment" stdout) :to-be-falsy)
+        (expect (search "full-line comment" stdout) :to-be-falsy)))))
+(describe "golden scenario script entry points"
+  (it "executes K06 command islands from a script"
+    (host-kit:with-temporary-directory (home)
+      (with-temporary-output-file (path :prefix "nshell-k06-script")
+        (with-open-file (out path :direction :output :if-exists :supersede)
+          (write-string "(progn (echo K06_COMMAND_ISLAND) (echo ,(+ 20 22)))" out))
+        (let ((environment (append (list (format nil "HOME=~A" home) "PATH=/usr/bin:/bin" "TERM=xterm-256color")
+                                   (remove-if (lambda (x) (some (lambda (prefix) (uiop:string-prefix-p prefix x)) '("HOME=" "PATH=" "TERM="))) (%e2e-child-environment)))))
+          (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path) :environment environment)
+            (declare (ignore stderr))
+            (expect code :to-equal 0)
+            (expect (search "K06_COMMAND_ISLAND" stdout) :to-be-truthy)
+            (expect (search "42" stdout) :to-be-truthy))))))
+  (it "selects the P07 theme from a script"
+    (host-kit:with-temporary-directory (home)
+      (with-temporary-output-file (path :prefix "nshell-p07-script")
+        (with-open-file (out path :direction :output :if-exists :supersede)
+          (format out "theme use nord~%theme show~%"))
+        (let ((environment (append (list (format nil "HOME=~A" home) "PATH=/usr/bin:/bin" "TERM=dumb")
+                                   (remove-if (lambda (x) (some (lambda (prefix) (uiop:string-prefix-p prefix x)) '("HOME=" "PATH=" "TERM="))) (%e2e-child-environment)))))
+          (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path) :environment environment)
+            (declare (ignore stderr))
+            (expect code :to-equal 0)
+            (expect (search "nord" stdout) :to-be-truthy))))))
+  (it "defines P10 completion from a script"
+    (host-kit:with-temporary-directory (home)
+      (with-temporary-output-file (path :prefix "nshell-p10-script")
+        (with-open-file (out path :direction :output :if-exists :supersede)
+          (format out "complete -c p10_command -f --p10-option~%complete -C \"p10_command --p10\"~%"))
+        (let ((environment (append (list (format nil "HOME=~A" home) "PATH=/usr/bin:/bin" "TERM=dumb")
+                                   (remove-if (lambda (x) (some (lambda (prefix) (uiop:string-prefix-p prefix x)) '("HOME=" "PATH=" "TERM="))) (%e2e-child-environment)))))
+          (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path) :environment environment)
+            (declare (ignore stderr))
+            (expect code :to-equal 0)
+            (expect (search "--p10-option" stdout) :to-be-truthy))))))
+  (it "reports Q01 script parse errors without a debug dump"
+    (host-kit:with-temporary-directory (home)
+      (with-temporary-output-file (path :prefix "nshell-q01-script")
+        (with-open-file (out path :direction :output :if-exists :supersede) (format out ")~%"))
+        (let ((environment (append (list (format nil "HOME=~A" home) "PATH=/usr/bin:/bin" "TERM=dumb")
+                                   (remove-if (lambda (x) (some (lambda (prefix) (uiop:string-prefix-p prefix x)) '("HOME=" "PATH=" "TERM="))) (%e2e-child-environment)))))
+          (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path) :environment environment)
+            (expect code :to-equal 2)
+            (dolist (marker '("#S(" "Backtrace" "SB-DEBUG"))
+              (expect (search marker stdout) :to-be-falsy)
+              (expect (search marker stderr) :to-be-falsy))))))))
+(describe "script scenario replacements"
+  (it "preserves O16 case in arguments and glob paths"
+    (host-kit:with-temporary-directory (root)
+      (with-open-file (out (merge-pathnames "CaseSensitive.NSH" root) :direction :output :if-exists :supersede)
+        (write-line "fixture" out))
+      (with-temporary-output-file (path :prefix "nshell-o16")
+        (with-open-file (out path :direction :output :if-exists :supersede)
+          (format out "(echo -KeepCase ~a*.NSH)~%" root))
+        (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path) :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+          (declare (ignore stderr))
+          (expect code :to-equal 0)
+          (expect (search "-KeepCase" stdout) :to-be-truthy)
+          (expect (search "CaseSensitive.NSH" stdout) :to-be-truthy)))))
+  (it "executes O18 quoted alias and eval from a script"
+    (with-temporary-output-file (path :prefix "nshell-o18")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (format out "alias o18_alias 'echo \"O18_ALIAS_OK\"'~%o18_alias~%(eval \"echo O18_EVAL_OK\")~%"))
+      (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path) :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+        (declare (ignore stderr))
+        (expect code :to-equal 0)
+        (expect (search "O18_ALIAS_OK" stdout) :to-be-truthy)
+        (expect (search "O18_EVAL_OK" stdout) :to-be-truthy))))
+  (it "prints T03 help for echo from a script"
+    (with-temporary-output-file (path :prefix "nshell-t03")
+      (with-open-file (out path :direction :output :if-exists :supersede) (write-line "help echo" out))
+      (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path) :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+        (declare (ignore stderr))
+        (expect code :to-equal 0)
+        (expect (search "echo" stdout) :to-be-truthy)))))
+(describe "process substitution and theme scenario replacements"
+  (it "reads C16 process substitution from a script"
+    (with-temporary-output-file (path :prefix "nshell-c16")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (write-string "cat <(printf 'C16_PROCESS_VALUE')" out))
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main (list path) :environment (cons (format nil "PATH=~A" (or (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR") (sb-ext:posix-getenv "PATH"))) (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+        (declare (ignore stderr))
+        (expect stdout :to-equal "C16_PROCESS_VALUE")
+        (expect code :to-equal 0))))
+  (it "selects and displays the L07 theme"
+    (multiple-value-bind (stdout stderr code)
+        (%run-nshell-main '("--command" "theme use dracula; theme show") :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+      (let* ((lines (uiop:split-string stdout :separator (list #\Newline)))
+             (path-line (find-if (lambda (line) (search "prompt-path" line)) lines)))
+        (expect code :to-equal 0)
+        (expect stderr :to-equal "")
+        (expect (first lines) :to-equal "dracula")
+        (expect path-line :to-be-truthy)
+        (expect (and path-line (search "bd93f9" path-line)) :to-be-truthy)))))
+(describe "script source and autoload replacements"
+  (it "sources a relative child after the O13 shebang"
+    (host-kit:with-temporary-directory (directory)
+      (let ((script (merge-pathnames "scenario.nsh" directory))
+            (child (merge-pathnames "source-child.nsh" directory)))
+        (with-open-file (out child :direction :output :if-exists :supersede)
+          (format out "(echo O13_SOURCE_OK)~%"))
+        (with-open-file (out script :direction :output :if-exists :supersede)
+          (format out "#!/usr/bin/env nshell~%(source \"source-child.nsh\")~%"))
+        (multiple-value-bind (stdout stderr code)
+            (%run-nshell-main (list (namestring script)) :directory directory
+                              :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+          (declare (ignore stderr))
+          (expect code :to-equal 0)
+          (expect (search "O13_SOURCE_OK" stdout) :to-be-truthy)))))
+  (it "autoloads an O14 function from the default HOME directory"
+    (host-kit:with-temporary-directory (home)
+      (let ((function-file (merge-pathnames ".config/nshell/functions/o14_greet.nsh" home)))
+        (ensure-directories-exist function-file)
+        (with-open-file (out function-file :direction :output :if-exists :supersede)
+          (format out "(defun o14_greet () (echo O14_AUTOLOAD_OK))~%"))
+        (with-temporary-output-file (script :prefix "nshell-o14")
+          (with-open-file (out script :direction :output :if-exists :supersede) (write-line "o14_greet" out))
+          (let ((environment (append (list (format nil "HOME=~A" home) "PATH=/usr/bin:/bin")
+                                     (remove-if (lambda (entry) (some (lambda (prefix) (uiop:string-prefix-p prefix entry)) '("HOME=" "PATH=" "XDG_CONFIG_HOME="))) (%e2e-child-environment)))))
+            (multiple-value-bind (stdout stderr code) (%run-nshell-main (list script) :environment environment)
+              (declare (ignore stderr))
+              (expect code :to-equal 0)
+              (expect (search "O14_AUTOLOAD_OK" stdout) :to-be-truthy))))))))
+(describe "script ASDF scenario replacement"
+  (it "loads the O15 ASDF library from a script"
+    (host-kit:with-temporary-directory (directory)
+      (let ((asd (merge-pathnames "scenario-helper.asd" directory))
+            (source (merge-pathnames "scenario-helper.lisp" directory)))
+        (with-open-file (out asd :direction :output :if-exists :supersede)
+          (format out "(asdf:defsystem \"scenario-helper\" :serial t :components ((:file \"scenario-helper\")))~%"))
+        (with-open-file (out source :direction :output :if-exists :supersede)
+          (format out "(defpackage #:scenario-helper (:use #:cl))~%(in-package #:scenario-helper)~%(defun greeting () \"O15_ASDF_OK\")~%"))
+        (with-temporary-output-file (script :prefix "nshell-o15")
+          (with-open-file (out script :direction :output :if-exists :supersede)
+            (format out "(eval-when (:EXECUTE) (pushnew (truename ~S) asdf:*central-registry* :TEST #'equal))~%(asdf:load-system \"scenario-helper\")~%(format t \"~~a~~%\" (scenario-helper:greeting))~%" (namestring directory)))
+          (let ((environment (append (list (format nil "XDG_CACHE_HOME=~Acache" directory) (format nil "NSHELL_ASDF_OUTPUT_DIR=~Acache/asdf" directory) (format nil "PATH=~a" (%e2e-test-path)))
+                                     (remove-if (lambda (entry) (some (lambda (prefix) (uiop:string-prefix-p prefix entry)) '("XDG_CACHE_HOME=" "NSHELL_ASDF_OUTPUT_DIR=" "PATH="))) (%e2e-child-environment)))))
+            (multiple-value-bind (stdout stderr code) (%run-nshell-main (list script) :environment environment)
+              (declare (ignore stderr))
+              (expect code :to-equal 0)
+              (expect (search "O15_ASDF_OK" stdout) :to-be-truthy))))))))
+(describe "quoted heredoc script scenario replacement"
+  (it "rejects the C08 quoted heredoc before executing the script"
+    (with-temporary-output-file (path :prefix "nshell-c08")
+      (with-open-file (out path :direction :output :if-exists :supersede)
+        (format out "cat <<'C08_END'~%C08_HEREDOC~%C08_END~%cat <<< C08_HERESTRING"))
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main (list path) :environment (cons "PATH=/usr/bin:/bin" (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry)) (%e2e-child-environment))))
+        (expect stdout :to-equal "")
+        (expect (search "E_UNSUPPORTED_SYNTAX" stderr) :to-be-truthy)
+        (expect code :to-equal 2)))))
+(describe "e2e-redirection-scenarios"
+  (it "runs the script redirection family"
+    (host-kit:with-temporary-directory (directory)
+      (with-temporary-output-file (path :prefix "nshell-c07")
+        (with-open-file (out path :direction :output :if-exists :supersede)
+          (format out "printf 'C07_OVERWRITE\\n' > redirected.txt; printf 'C07_APPEND\\n' >> redirected.txt; cat < redirected.txt; printf 'C07_DUP\\n' 3>dup.txt 1>&3; printf 'C07_FORCE\\n' >| force.txt; printf 'C07_BOTH\\n' &> both.txt; printf 'C07_ERR\\n' 2>err.txt; printf 'C07_MERGED\\n' >&2 2>&1; sh -c 'printf \"C07_PIPE_ERR\\n\" >&2' |& cat~%" ))
+        (let ((environment (cons (format nil "PATH=~A" (or (sb-ext:posix-getenv "NSHELL_SPEC_BIN_DIR") (sb-ext:posix-getenv "PATH")))
+                                 (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                            (%e2e-child-environment)))))
+          (multiple-value-bind (stdout stderr exit-code)
+              (%run-nshell-main (list path) :environment environment :directory directory)
+            (expect exit-code :to-equal 0)
+            (expect (search "C07_OVERWRITE" stdout) :to-be-truthy)
+            (expect (search "C07_APPEND" stdout) :to-be-truthy)
+            (expect (search "C07_PIPE_ERR" stdout) :to-be-truthy)
+            (expect stderr :to-equal (format nil "C07_MERGED~%"))
+            (dolist (pair '(("redirected.txt" "C07_OVERWRITE" "C07_APPEND")
+                            ("dup.txt" "C07_DUP") ("force.txt" "C07_FORCE")
+                            ("both.txt" "C07_BOTH")))
+              (let ((file (merge-pathnames (first pair) directory)))
+                (expect (probe-file file) :to-be-truthy)
+                (dolist (marker (rest pair))
+                  (expect (search marker (uiop:read-file-string file)) :to-be-truthy))))
+            (expect (probe-file (merge-pathnames "err.txt" directory)) :to-be-truthy)))))))
+
+(it "C18 external SIGPIPE pipeline remains quiet"
+  (skip-in-sandbox "Requires external commands on the host PATH."
+  (multiple-value-bind (stdout stderr status)
+      (%run-nshell-main (list "--command" "yes | head -1"))
+    (expect stdout :to-equal (format nil "y~%"))
+    (expect stderr :to-equal "")
+    (expect status :to-equal 0))))
+
+(it "C12 dispatches arguments through sudo and doas wrappers"
+  (skip-in-sandbox "Requires external commands on the host PATH."
+  (host-kit:with-temporary-directory (directory)
+    (let* ((bin (merge-pathnames "bin/" directory))
+           (environment (append (list (format nil "PATH=~A:/usr/bin:/bin" (namestring bin))
+                                      "C12_SUDO_OUTPUT=C12_SUDO_OK" "C12_DOAS_OUTPUT=C12_DOAS_OK")
+                                (remove-if (lambda (entry) (uiop:string-prefix-p "PATH=" entry))
+                                           (%e2e-child-environment)))))
+      (ensure-directories-exist bin)
+      (dolist (pair '(("sudo" "C12_SUDO_WRAPPER") ("doas" "C12_DOAS_WRAPPER")))
+        (let ((path (merge-pathnames (first pair) bin)))
+          (with-open-file (out path :direction :output :if-exists :supersede)
+            (format out "#!/bin/sh~%printf '%s\\n' ~A~%exec \"$@\"~%" (second pair)))
+          (sb-posix:chmod (namestring path) #o755)))
+      (multiple-value-bind (stdout stderr code)
+          (%run-nshell-main (list "--command" "sudo echo $C12_SUDO_OUTPUT; doas echo $C12_DOAS_OUTPUT") :environment environment)
+        (declare (ignore stderr))
+        (expect 0 :to-equal code)
+        (dolist (marker '("C12_SUDO_WRAPPER" "C12_SUDO_OK" "C12_DOAS_WRAPPER" "C12_DOAS_OK"))
+          (expect (search marker stdout) :to-be-truthy)))))))

@@ -10,7 +10,7 @@ drives the domain through the infrastructure boundary. Executing a pipeline,
 running a builtin, and fg/bg/jobs/disown live here; this is the only layer
 permitted to know both the domain and infrastructure.")
   (:use #:cl)
-  (:export #:assistant-command-resolver)
+  (:export #:assistant-command-resolver #:classify-sexp-head-v09 #:reader-result-head-source #:*migration-warning-handler* #:reader-result-user-definition #:user-definition-history #:reserved-definition-name-p #:value-position-find-collision-p)
   (:export #:reader-result-form-kind #:reader-result-command-ast
            #:context-current-directory)
   (:import-from #:nshell.util #:define-value-struct #:string-prefix-p)

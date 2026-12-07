@@ -33,6 +33,26 @@ schema accepts it."
 (defun %machine-reason-rules (parsed)
   (mapcar (lambda (reason) (gethash "rule" reason))
           (%machine-list (gethash "reasons" (gethash "safety" parsed)))))
+(describe "explain definition warnings"
+  (it "reports reserved names and conflicts without executing definitions"
+    (let* ((parsed (%machine-parsed (%machine-explain "(defun count (x) x) (defun p2-explain-conflict (x) x) (alias p2-explain-conflict echo)")))
+           (warnings (gethash "warnings" parsed)))
+      (expect (find "W_REDEFINITION" warnings :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy)
+      (expect (find "W_NAME_CONFLICT" warnings :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy))))
+(describe "explain structured migration warnings"
+  (it "reports a value-position warning without running the input"
+    (let* ((parsed (%machine-parsed (%machine-explain "(echo ,(find 2 (list 1 2 3)))")))
+           (warning (aref (gethash "warnings" parsed) 0)))
+      (expect "W_VALUE_POSITION" :to-equal (gethash "code" warning))
+      (expect (search "cl:find" (gethash "input" (aref (gethash "fixes" warning) 0))) :to-be-truthy))))
+(describe "machine L2 rules"
+  (it "reports collision and package rules"
+    (dolist (case '(("(sort data.txt)" "command" "2.1-7 collision")
+                    ("(cl:sort xs)" "lisp" "2.1-3 package")))
+      (let* ((parsed (%machine-parsed (%machine-explain (first case))))
+             (form (aref (gethash "forms" parsed) 0)))
+        (expect (second case) :to-equal (gethash "kind" form))
+        (expect (third case) :to-equal (gethash "rule" form))))))
 
 (describe "machine explain"
   (it "classifies a pipeline without running it"
@@ -51,15 +71,13 @@ schema accepts it."
 
   (it "returns one form per top-level list with its kind"
     (expect (%machine-form-summaries (%machine-parsed (%machine-explain "(ls) (pwd)")))
-            :to-equal '(("(ls)" "command" t) ("(pwd)" "command" t)))
-    (expect (%machine-form-summaries
-             (%machine-parsed (%machine-explain "(format t \"x\")")))
-            :to-equal '(("(format t \"x\")" "lisp" t)))
+            :to-equal (quote (("(ls)" "command" nil) ("(pwd)" "command" nil))))
+    (expect (%machine-form-summaries (%machine-parsed (%machine-explain "(format t \"x\")")))
+            :to-equal (quote (("(format t \"x\")" "lisp" nil))))
     (expect (%machine-form-summaries (%machine-parsed (%machine-explain "git status")))
-            :to-equal '(("git status" "command" t)))
-    (expect (%machine-form-summaries
-             (%machine-parsed (%machine-explain "(| (ls) (wc -l))")))
-            :to-equal '(("(| (ls) (wc -l))" "syntax" t))))
+            :to-equal (quote (("git status" "command" t))))
+    (expect (%machine-form-summaries (%machine-parsed (%machine-explain "(| (ls) (wc -l))")))
+            :to-equal (quote (("(| (ls) (wc -l))" "syntax" nil)))))
 
   (it "reports the deletion of a sequence and the command's verdict"
     (let ((parsed (%machine-parsed (%machine-explain "ls; rm -r build"))))
@@ -189,7 +207,7 @@ schema accepts it."
     ;; path depends on PATH; the other fields do not.
     (let ((parsed (%machine-parsed (%machine-explain "(sort data.txt)"))))
       (expect (%machine-form-summaries parsed)
-              :to-equal '(("(sort data.txt)" "command" t)))))
+              :to-equal '(("(sort data.txt)" "command" nil)))))
 
   (it "reports the effects of an S-expression command"
     (expect (%machine-effect-summaries
@@ -214,13 +232,13 @@ schema accepts it."
             "echo aliased")
       (expect (%machine-form-summaries
                (%machine-parsed (%machine-explain "(quote x)" context)))
-              :to-equal '(("(quote x)" "lisp" t)))
+              :to-equal '(("(quote x)" "lisp" nil)))
       ;; The evaluator returns the quoted value instead of running the alias.
       (let ((value (nshell.application:evaluate-reader-result-in-context
                     context
                     (first (nshell.domain.parsing:read-submission "(quote x)")))))
         (expect (symbolp value) :to-be-truthy)
-        (expect (symbol-name value) :to-equal "x"))))
+        (expect (symbol-name value) :to-equal "X"))))
 
   (it "interns no name it explains and picks the branch evaluation picks"
     ;; D-81: explain leaves no state behind.  Evaluation interns an unknown
@@ -425,3 +443,14 @@ of the same input differ only in how long they took."
   (it "leaves ./explain to the script runner"
     (expect (%bug-report-script-call '("./explain" "a"))
             :to-equal '(31 ("./explain" ("a"))))))
+
+(describe "dynamic redirect effects"
+  (it "reports a write without guessing its target path"
+    (let* ((parsed (%machine-parsed
+                    (%machine-explain "(echo hi > ,(concatenate (quote string) \"o\" \"3.txt\"))")))
+           (effects (%machine-list (gethash "effects" parsed)))
+           (write (find "writes" effects :key (lambda (item) (gethash "kind" item))
+                        :test #'string=)))
+      (expect write :to-be-truthy)
+      (expect nil :to-equal (gethash "path" write))
+      (expect "confirm" :to-equal (gethash "level" (gethash "safety" parsed))))))

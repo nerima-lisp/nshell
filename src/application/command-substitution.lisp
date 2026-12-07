@@ -39,7 +39,9 @@
     (when (and end (> end (1+ open-paren)))
       (let* ((text (%command-substitution-source-text (subseq value (1+ open-paren) end)))
              (replacement
-               (let ((nshell.domain.expansion::*fragment-escape-context* nil))
+               (let ((nshell.domain.expansion::*fragment-escape-context* nil)
+                     (*bare-sexp-substitution* nil))
+                 (declare (special *bare-sexp-substitution*))
                  (if preserve-newlines-p
                      (%execute-command-substitution-output context text)
                      (%execute-command-substitution-fields context text)))))
@@ -71,16 +73,25 @@
                       (%append-command-substitution-fields parts replacement)) next)
           (values (%append-command-substitution-char parts #\$) (1+ pos))))))
 
-(defun %expand-bare-command-substitution-at
-    (context value pos parts &optional preserve-newlines-p)
-  (when (char= (char value pos) #\()
-    (multiple-value-bind (replacement next)
-        (%command-sub-fields-at context value pos preserve-newlines-p)
-      (if next
-          (values (if preserve-newlines-p
-                      (%append-command-substitution-string parts (or replacement ""))
-                      (%append-command-substitution-fields parts replacement)) next)
-          (values (%append-command-substitution-char parts #\() (1+ pos))))))
+(progn
+  (defvar *bare-sexp-substitution* nil)
+  (defun %expand-bare-command-substitution-at
+      (context value pos parts &optional preserve-newlines-p)
+    (when (char= (char value pos) #\()
+      (multiple-value-bind (replacement next)
+          (if *bare-sexp-substitution*
+              (let ((end (nshell.domain.parsing:%balanced-substitution-end value pos)))
+                (when end
+                  (let ((fields (funcall *bare-sexp-substitution*
+                                         (%command-substitution-source-text (subseq value pos (1+ end))))))
+                    (values (mapcar (function nshell.domain.expansion::%encode-fragment-data) fields)
+                            (1+ end)))))
+              (%command-sub-fields-at context value pos preserve-newlines-p))
+        (if next
+            (values (if preserve-newlines-p
+                        (%append-command-substitution-string parts (or replacement ""))
+                        (%append-command-substitution-fields parts replacement)) next)
+            (values (%append-command-substitution-char parts #\() (1+ pos)))))))
 
 (defun %expand-command-substitution-at
     (context value pos parts len &optional preserve-newlines-p (allow-bare-p t))

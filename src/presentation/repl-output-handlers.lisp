@@ -934,8 +934,12 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                            (nshell.domain.parsing:parse-result-state
                             function-parse-result)))
                   (%execute-incomplete-command function-parse-result))
-                 ((eq :incomplete
-                      (nshell.domain.parsing:scan-result-status scan-result))
+                 ((and (eq :incomplete (nshell.domain.parsing:scan-result-status scan-result))
+                       (not (and (eq reader-context :sexp)
+                                 (handler-case
+                                     (progn (nshell.domain.parsing:read-submission expanded-text :reader-context :sexp) nil)
+                                   (nshell.domain.parsing:unsupported-syntax-error () t)
+                                   (nshell.domain.parsing:sexp-reader-error () nil)))))
                   (%execute-incomplete-command
                    scan-result
                    (nshell.domain.parsing:scan-result-next-indent scan-result)))

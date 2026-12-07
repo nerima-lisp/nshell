@@ -122,6 +122,23 @@
            (name (subseq input name-start name-end)))
       (values name name-end t))))
 
+(defun variable-reference-names (input)
+  (loop with len = (length input)
+        for position from 0 below len
+        when (and (char= (char input position) #\$) (< (1+ position) len))
+          append (let* ((braced (char= (char input (1+ position)) #\{))
+                        (start (if braced
+                                   (if (and (< (+ position 2) len)
+                                            (char= (char input (+ position 2)) #\#))
+                                       (+ position 2)
+                                       (1+ position))
+                                   position)))
+                   (multiple-value-bind (name end recognized-p)
+                       (%scan-variable-reference-name input start len)
+                     (when recognized-p
+                       (setf position (1- end))
+                       (list name))))))
+
 (defun %bracket-spec-after-name (input name-end len)
   "Return (values spec next-index status) for optional [SPEC] after NAME-END.
 STATUS is :INDEXED for a balanced bracket, :UNBALANCED for '[' without ']',

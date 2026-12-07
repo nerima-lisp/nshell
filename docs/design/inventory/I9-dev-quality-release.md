@@ -38,7 +38,7 @@
 | PTY 統合テスト — CI の Linux ジョブ | [残す] | そのまま。 |
 | mutation テスト — スコア 1.0 を要求 | [簡素化] | 対象を parser と expansion に絞る。 |
 | 静的チェックと allowlist — 層の向き (domain ← infrastructure ← application ← presentation) に反する参照を失敗にする検査を含む | [残す] | そのまま。packages/ の再編後も、パスの層名で層を判定して同じ検査を続ける。 |
-| シナリオコーパス — 200 件超、run-scenarios.py | [簡素化] | PTY 中心の 30〜40 本を残し、batch のものは --json の golden test へ移す。それ以外は 1 本ずつ削除の理由を記録する。 |
+| シナリオコーパス — 一覧は `t/scenarios/expected-scenarios.json`、実行は `scripts/run-scenarios.py` | [簡素化] | PTY 中心の 30〜40 本を残し、batch のものは --json の golden test へ移す。それ以外は 1 本ずつ削除の理由を記録する。 |
 | カバレッジ — 最低 85% | [残す] | そのまま。 |
 | test-fast・golden test — なし | [追加] | 03 を参照。 |
 

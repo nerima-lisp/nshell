@@ -381,6 +381,7 @@
       (expect (search "demo.nsh" line) :to-be-truthy)
       (expect (search "2:2" line) :to-be-truthy)
       (expect (search "[6,7)" line) :to-be-truthy)
+      (expect (search "E_PARSE" line) :to-be-truthy)
       (expect (search "reader broken" line) :to-be-truthy)
       (expect nil :to-be (position #\Newline line))))
   (it "e05-source-diagnostic-prefers-condition-source-path"

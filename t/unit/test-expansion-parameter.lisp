@@ -1,5 +1,11 @@
 (in-package #:nshell/test)
 
+(describe "variable-reference-names"
+  (it "collects unbraced and braced names in source order"
+    (expect '("one" "MiXeD" "count" "one") :to-equal
+            (nshell.domain.expansion:variable-reference-names
+             "pre$one/${MiXeD}/${#count}/$one/$5"))))
+
 (defmacro %assert-parameter-operator-fields (form op word colon-p)
   `(let ((operator ,form))
      (expect ,op :to-equal (nshell.domain.expansion::parameter-operator-op operator))

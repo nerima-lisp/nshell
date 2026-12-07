@@ -14,12 +14,12 @@
  :v08 (:expect :v07
        :warning (:code "W_MID_WORD_SPECIAL" :rewrite nil)
        :owners ("S6")
-       :basis ("language/L7-diff-and-migration.md:9" "language/L7-diff-and-migration.md:42"
-               "language/L7-diff-and-migration.md:52" "proposal/02-machine-interface.md:141"
+       :basis ("language/L7-diff-and-migration.md:9" "language/L7-diff-and-migration.md:45"
+               "language/L7-diff-and-migration.md:55" "proposal/02-machine-interface.md:141"
                "execution-plan.md:482" "execution-plan.md:341"))
  :v09 (:expect (:exit 0 :stdout ("a,b") :stdout-final-newline t)
        :input nil
-       :basis ("language/L7-diff-and-migration.md:9" "language/L7-diff-and-migration.md:52" "language/L1-lexical.md:28"
+       :basis ("language/L7-diff-and-migration.md:9" "language/L7-diff-and-migration.md:55" "language/L1-lexical.md:28"
                "language/L6-execution-and-errors.md:9"
                "conformance/language-probes-v0.7.0.json:1231")))
 
@@ -30,12 +30,12 @@
  :v08 (:expect :v07
        :warning (:code "W_BRACE_EXPANSION" :rewrite nil)
        :owners ("S6")
-       :basis ("language/L7-diff-and-migration.md:10" "language/L7-diff-and-migration.md:42"
-               "language/L7-diff-and-migration.md:53" "proposal/02-machine-interface.md:142"
+       :basis ("language/L7-diff-and-migration.md:10" "language/L7-diff-and-migration.md:45"
+               "language/L7-diff-and-migration.md:56" "proposal/02-machine-interface.md:142"
                "execution-plan.md:482" "execution-plan.md:341"))
  :v09 (:expect (:exit 0 :stdout ("ac bc" "ac bc") :stdout-final-newline t)
        :input nil
-       :basis ("language/L7-diff-and-migration.md:10" "language/L7-diff-and-migration.md:53" "language/L3-command-forms.md:9"
+       :basis ("language/L7-diff-and-migration.md:10" "language/L7-diff-and-migration.md:56" "language/L3-command-forms.md:9"
                "language/L3-command-forms.md:40" "language/L6-execution-and-errors.md:9"
                "conformance/language-probes-v0.7.0.json:1161")))
 
@@ -46,12 +46,12 @@
  :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 8) :contains ("\"a|b\""))
        ;; W_MID_WORD_SPECIAL is not asserted. L7-diff-and-migration.md:11 files the row under
        ;; "警告し v0.9.0 で切り替え", which can be read as the warning plus E_PARSE, while
-       ;; L7-diff-and-migration.md:52 names (echo a|b) as the case that keeps E_PARSE with a
+       ;; L7-diff-and-migration.md:55 names (echo a|b) as the case that keeps E_PARSE with a
        ;; rewrite in place of the warning. S6 decides which reading holds when it settles the
        ;; design; until then only the E_PARSE and its rewrite are checked.
        :warning nil
        :owners ("S3" "S6")
-       :basis ("language/L7-diff-and-migration.md:11" "language/L7-diff-and-migration.md:52"
+       :basis ("language/L7-diff-and-migration.md:11" "language/L7-diff-and-migration.md:55"
                "language/L1-lexical.md:32" "language/L6-execution-and-errors.md:5"
                "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27"
                "language/L6-execution-and-errors.md:29" "language/L6-execution-and-errors.md:40"
@@ -60,7 +60,7 @@
                "tasks/P2-language-and-cuts.md:53"))
  :v09 (:expect (:exit 0 :stdout ("a|b") :stdout-final-newline t)
        :input nil
-       :basis ("language/L7-diff-and-migration.md:11" "language/L7-diff-and-migration.md:52" "language/L1-lexical.md:32"
+       :basis ("language/L7-diff-and-migration.md:11" "language/L7-diff-and-migration.md:55" "language/L1-lexical.md:32"
                "language/L6-execution-and-errors.md:9")))
 
 (:row 12
@@ -69,7 +69,7 @@
  :input-basis ("language/L7-diff-and-migration.md:12")
  :v08 (:expect (:exit 0 :stdout ("Foo Bar a b") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:12" "language/L1-lexical.md:21" "language/L1-lexical.md:31"
                "language/L1-lexical.md:32" "language/L1-lexical.md:48" "language/L6-execution-and-errors.md:9"
                "execution-plan.md:336")))
@@ -80,7 +80,7 @@
  :input-basis ("language/L7-diff-and-migration.md:13")
  :v08 (:expect (:exit 0 :stdout ("a" "b t	x") :stdout-final-newline t)   ; TAB between t and x
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:13" "language/L1-lexical.md:44" "language/L3-command-forms.md:10"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:336")))
 
@@ -88,11 +88,11 @@
  :probe "kw-arg"
  :input "(echo :foo)
 "
- :input-basis ("language/L7-diff-and-migration.md:14" "language/L7-diff-and-migration.md:44" "execution-plan.md:75")
+ :input-basis ("language/L7-diff-and-migration.md:14" "language/L7-diff-and-migration.md:47" "execution-plan.md:75")
  :v08 (:expect (:exit 0 :stdout (":foo") :stdout-final-newline t)
        :warning (:code "W_KEYWORD_ARGUMENT" :rewrite nil)
-       :owners ("S4" "S6")
-       :basis ("language/L7-diff-and-migration.md:14" "language/L7-diff-and-migration.md:51" "language/L3-command-forms.md:13"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:14" "language/L7-diff-and-migration.md:54" "language/L3-command-forms.md:13"
                "language/L1-lexical.md:50" "proposal/02-machine-interface.md:140" "execution-plan.md:62"
                "execution-plan.md:481" "execution-plan.md:337" "execution-plan.md:341"
                "tasks/P2-language-and-cuts.md:28")))
@@ -103,7 +103,7 @@
  :input-basis ("language/L7-diff-and-migration.md:15")
  :v08 (:expect (:exit 0 :stdout ("true kw str 1.5 a") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners nil
        :basis ("language/L7-diff-and-migration.md:15" "language/L3-command-forms.md:17" "language/L3-command-forms.md:27"
                "language/L3-command-forms.md:29" "language/L3-command-forms.md:30" "language/L3-command-forms.md:31"
                "language/L3-command-forms.md:32" "language/L3-command-forms.md:33" "language/L1-lexical.md:47"
@@ -115,7 +115,7 @@
  :input-basis ("language/L7-diff-and-migration.md:16")
  :v08 (:expect (:exit 0 :stdout :home)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:16" "language/L1-lexical.md:33" "language/L4-values-and-positions.md:35"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:336")))
 
@@ -124,12 +124,12 @@
  :input "(set xs a b c)
 (^printf \"[%s]\" $xs)
 "
- :input-basis ("language/L7-diff-and-migration.md:17" "language/L7-diff-and-migration.md:54" "language/L7-diff-and-migration.md:44")
+ :input-basis ("language/L7-diff-and-migration.md:17" "language/L7-diff-and-migration.md:57" "language/L7-diff-and-migration.md:47")
  :v08 (:expect (:exit 0 :stdout ("[a b c]") :stdout-final-newline nil)
        :warning (:code "W_LIST_SPLICE" :rewrite nil)
-       :owners ("S6")
-       :basis ("language/L7-diff-and-migration.md:17" "language/L7-diff-and-migration.md:42"
-               "language/L7-diff-and-migration.md:54" "proposal/02-machine-interface.md:143"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:17" "language/L7-diff-and-migration.md:45"
+               "language/L7-diff-and-migration.md:57" "proposal/02-machine-interface.md:143"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:482" "execution-plan.md:341"))
  :v09 (:expect (:exit 0 :stdout ("[a][b][c]") :stdout-final-newline nil)
        :input "(set xs a b c)
@@ -145,7 +145,7 @@
  :input-basis ("language/L7-diff-and-migration.md:18" "language/L3-command-forms.md:57" "language/L3-command-forms.md:67")
  :v08 (:expect (:exit 0 :stdout ("err") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:18" "language/L3-command-forms.md:57" "language/L3-command-forms.md:63"
                "language/L3-command-forms.md:67" "language/L2-resolution.md:9" "language/L1-lexical.md:26"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:336")))
@@ -156,7 +156,7 @@
  :input-basis ("language/L7-diff-and-migration.md:19" "language/L3-command-forms.md:65")
  :v08 (:expect (:exit 0 :stdout ("hi") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:19" "language/L3-command-forms.md:52" "language/L3-command-forms.md:65"
                "language/L2-resolution.md:16" "language/L2-resolution.md:66" "language/L1-lexical.md:47"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:336")))
@@ -181,7 +181,7 @@
  :input-basis ("language/L7-diff-and-migration.md:21")
  :v08 (:expect (:exit 0 :stdout ("and-ok") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:21"
                "language/L4-values-and-positions.md:15"
                "language/L4-values-and-positions.md:8"
@@ -196,7 +196,7 @@
  :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 8)
                 :contains ("(capture (echo inner))"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:22"
                "language/L6-execution-and-errors.md:22"
                "language/L4-values-and-positions.md:9"
@@ -213,7 +213,7 @@
  :input-basis ("language/L7-diff-and-migration.md:23")
  :v08 (:expect (:exit 0 :stdout ("nested") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:23"
                "language/L3-command-forms.md:19"
                "language/L2-resolution.md:64"
@@ -225,7 +225,7 @@
  :input-basis ("language/L7-diff-and-migration.md:24")
  :v08 (:expect (:exit 0 :stdout ("HELLO") :stdout-final-newline t)
        :warning nil
-       :owners ("S2" "S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:24"
                "language/L4-values-and-positions.md:31"
                "language/L4-values-and-positions.md:33"
@@ -239,7 +239,7 @@
  :input-basis ("language/L7-diff-and-migration.md:25")
  :v08 (:expect (:exit 0 :stdout ("1") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:25"
                "language/L1-lexical.md:47"
                "language/L2-resolution.md:16"
@@ -252,7 +252,7 @@
  :input-basis ("language/L7-diff-and-migration.md:26")
  :v08 (:expect (:exit 0 :stdout ("i 1" "i 2") :stdout-final-newline t)
        :warning nil
-       :owners ("S2" "S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:26"
                "language/L1-lexical.md:47"
                "language/L2-resolution.md:27"
@@ -268,7 +268,7 @@
  :input-basis ("language/L7-diff-and-migration.md:27")
  :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 8))
        :warning nil
-       :owners ("S2" "S3" "S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:27"
                "language/L1-lexical.md:38"
                "language/L2-resolution.md:15"
@@ -288,17 +288,17 @@
  :input-basis ("language/L7-diff-and-migration.md:28")
  :v08 (:expect :v07
        :warning (:code "W_VALUE_POSITION" :rewrite "(cl:find")
-       :owners ("S6")
+       :owners nil
        :basis ("language/L7-diff-and-migration.md:28"
-               "language/L7-diff-and-migration.md:42"
-               "language/L7-diff-and-migration.md:50"
+               "language/L7-diff-and-migration.md:45"
+               "language/L7-diff-and-migration.md:53"
                "language/L2-resolution.md:54"
                "proposal/02-machine-interface.md:139"
                "execution-plan.md:64"))
  :v09 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 8))
        :input nil
        :basis ("language/L7-diff-and-migration.md:28"
-               "language/L7-diff-and-migration.md:50"
+               "language/L7-diff-and-migration.md:53"
                "language/L2-resolution.md:49"
                "language/L2-resolution.md:54"
                "language/L6-execution-and-errors.md:65"
@@ -311,12 +311,12 @@
  :input-basis ("language/L7-diff-and-migration.md:29")
  :v08 (:expect :unsettled
        :reason :design-conflict
-       :conflict "language/L7-diff-and-migration.md:29, language/L7-diff-and-migration.md:49 vs language/L3-command-forms.md:19, language/L7-diff-and-migration.md:23: v0.8 keeps PATH-before-CL resolution for last, but the v0.8 substitution rule turns (list 1 2) in a command argument into one argument per element, so v0.8 runs the command `last 1 2` instead of v0.7.0's argument type error"
+       :conflict "language/L7-diff-and-migration.md:29, language/L7-diff-and-migration.md:52 vs language/L3-command-forms.md:19, language/L7-diff-and-migration.md:23: v0.8 keeps PATH-before-CL resolution for last, but the v0.8 substitution rule turns (list 1 2) in a command argument into one argument per element, so v0.8 runs the command `last 1 2` instead of v0.7.0's argument type error"
        :warning (:code "W_RESOLUTION_ORDER" :rewrite nil)
-       :owners ("S6")
+       :owners nil
        :basis ("language/L7-diff-and-migration.md:29"
-               "language/L7-diff-and-migration.md:42"
-               "language/L7-diff-and-migration.md:49"
+               "language/L7-diff-and-migration.md:45"
+               "language/L7-diff-and-migration.md:52"
                "proposal/02-machine-interface.md:138"))
  ;; The marker line makes a binary that prints nothing fail: the value of
  ;; (last (list 1 2)) itself is not displayed in a script (L4.8).
@@ -326,10 +326,10 @@
 "
        :basis ("language/L7-diff-and-migration.md:29"
                "language/L6-execution-and-errors.md:5"
-               "language/L7-diff-and-migration.md:49"
+               "language/L7-diff-and-migration.md:52"
                "language/L2-resolution.md:16"
                "language/L2-resolution.md:50"
-               "language/L4-values-and-positions.md:102"
+               "language/L4-values-and-positions.md:106"
                "language/L6-execution-and-errors.md:9")))
 
 (:row 30
@@ -344,11 +344,11 @@
                "ruling 4")
  :v08 (:expect (:exit 0 :stdout ("got=") :stdout-final-newline t)
        :warning (:code "W_DEFUN_WORD_ARGS" :rewrite "defcmd")
-       :owners ("S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:30"
-               "language/L7-diff-and-migration.md:42"
-               "language/L7-diff-and-migration.md:56"
-               "language/L4-values-and-positions.md:102"
+               "language/L7-diff-and-migration.md:45"
+               "language/L7-diff-and-migration.md:59"
+               "language/L4-values-and-positions.md:106"
                "language/L6-execution-and-errors.md:9"
                "proposal/02-machine-interface.md:145"))
  :v09 (:expect (:exit 1 :error "E_LISP_ERROR" :position (2 5))
@@ -356,90 +356,111 @@
 (g2 sym)
 "
        :basis ("language/L7-diff-and-migration.md:30"
-               "language/L7-diff-and-migration.md:56"
+               "language/L7-diff-and-migration.md:59"
                "language/L4-values-and-positions.md:59"
                "language/L1-lexical.md:47"
                "language/L6-execution-and-errors.md:39"
                "language/L6-execution-and-errors.md:55"
                "language/L6-execution-and-errors.md:65"
                "language/L6-execution-and-errors.md:27")))
+
 (:row 31
+ :probe "set-list-sexp"
+ ;; The value of the bare (count $ys) is not displayed in a script (L4.8);
+ ;; the echo line shows the count and the last line is a marker.
+ :input "(set ys a b c)
+(count $ys)
+(echo ,(count $ys))
+(echo after-count)
+"
+ :input-basis ("language/L7-diff-and-migration.md:31" "language/L4-values-and-positions.md:106" "language/L6-execution-and-errors.md:5")
+ :v08 (:expect (:exit 0 :stdout ("3" "after-count") :stdout-final-newline t)
+       :warning nil
+       :owners ()
+       :basis ("language/L2-resolution.md:12" "language/L2-resolution.md:30"
+               "language/L4-values-and-positions.md:97" "language/L4-values-and-positions.md:100"
+               "language/L4-values-and-positions.md:33" "language/L4-values-and-positions.md:106"
+               "language/L4-values-and-positions.md:59" "language/L6-execution-and-errors.md:9"
+               "tasks/P2-language-and-cuts.md:20" "tasks/P2-language-and-cuts.md:42"
+               "execution-plan.md:337" "execution-plan.md:338")))
+
+(:row 32
  :probe "print-top"
  :input nil
- :input-basis ("language/L7-diff-and-migration.md:31")
+ :input-basis ("language/L7-diff-and-migration.md:32")
  :v08 (:expect (:exit 0 :stdout ("" "42 ") :stdout-final-newline nil)
        :warning nil
-       :owners ("S3")
-       :basis ("language/L7-diff-and-migration.md:31" "language/L4-values-and-positions.md:102"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:32" "language/L4-values-and-positions.md:106"
                "language/L2-resolution.md:16" "language/L2-resolution.md:50" "language/L6-execution-and-errors.md:9"
                "execution-plan.md:481" "execution-plan.md:338" "tasks/P2-language-and-cuts.md:42")))
 
-(:row 32
+(:row 33
  :probe "bare-fish-if"
  :input "if test 1 = 1
  echo fish-if | tr a-z A-Z
 end
 "
- :input-basis ("language/L7-diff-and-migration.md:32" "language/L5-bare-line.md:34" "language/L5-bare-line.md:11")
+ :input-basis ("language/L7-diff-and-migration.md:33" "language/L5-bare-line.md:34" "language/L5-bare-line.md:11")
  :v08 (:expect (:exit 2 :error "E_UNSUPPORTED_SYNTAX" :position (1 1)
                 :contains ("(if (test 1 = 1)") :absent ("FISH-IF"))
        :warning nil
-       :owners ("S3")
-       :basis ("language/L7-diff-and-migration.md:32" "language/L7-diff-and-migration.md:48" "language/L5-bare-line.md:34"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:33" "language/L7-diff-and-migration.md:51" "language/L5-bare-line.md:34"
                "language/L5-bare-line.md:38" "language/L6-execution-and-errors.md:50" "language/L5-bare-line.md:54" "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27"
                "language/L6-execution-and-errors.md:29" "language/L6-execution-and-errors.md:64" "execution-plan.md:63"
                "execution-plan.md:76" "execution-plan.md:338" "tasks/P2-language-and-cuts.md:46"
                "ruling 2")))
 
-(:row 33
+(:row 34
  :probe "bare-paren-mid"
  :input nil
- :input-basis ("language/L7-diff-and-migration.md:33")
+ :input-basis ("language/L7-diff-and-migration.md:34")
  :v08 (:expect (:exit 0 :stdout ("3") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
-       :basis ("language/L7-diff-and-migration.md:33" "language/L5-bare-line.md:24" "language/L3-command-forms.md:19"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:34" "language/L5-bare-line.md:24" "language/L3-command-forms.md:19"
                "language/L3-command-forms.md:28" "inventory/I4-builtins.md:51" "language/L6-execution-and-errors.md:9"
                "execution-plan.md:336" "tasks/P2-language-and-cuts.md:47")))
 
-(:row 34
+(:row 35
  :probe "pipe-mixed-2"
  :input "(| (echo before-marker) (tr a-z A-Z))
 (echo hi) | tr a-z A-Z
 "
- :input-basis ("language/L7-diff-and-migration.md:34" "language/L6-execution-and-errors.md:5" "language/L3-command-forms.md:73")
+ :input-basis ("language/L7-diff-and-migration.md:35" "language/L6-execution-and-errors.md:5" "language/L3-command-forms.md:73")
  :v08 (:expect (:exit 2 :error "E_PARSE" :position (2 11)
                 :contains ("(| (echo hi) (tr a-z A-Z))")
                 :absent ("BEFORE-MARKER" "HI"))
        :warning nil
-       :owners ("S3")
-       :basis ("language/L7-diff-and-migration.md:34" "language/L1-lexical.md:9" "language/L6-execution-and-errors.md:5"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:35" "language/L1-lexical.md:9" "language/L6-execution-and-errors.md:5"
                "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27"
                "language/L6-execution-and-errors.md:29" "language/L6-execution-and-errors.md:40"
                "language/L6-execution-and-errors.md:49" "language/L6-execution-and-errors.md:64" "execution-plan.md:66"
                "execution-plan.md:76" "execution-plan.md:338" "tasks/P2-language-and-cuts.md:14"
                "tasks/P2-language-and-cuts.md:16" "ruling 2")))
 
-(:row 35
+(:row 36
  :probe "bare-var-list"
  :input nil
- :input-basis ("language/L7-diff-and-migration.md:35")
+ :input-basis ("language/L7-diff-and-migration.md:36")
  :v08 (:expect (:exit 0 :stdout ("b" "b") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
-       :basis ("language/L7-diff-and-migration.md:35" "language/L3-command-forms.md:15" "language/L5-bare-line.md:19"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:36" "language/L3-command-forms.md:15" "language/L5-bare-line.md:19"
                "language/L4-values-and-positions.md:31" "inventory/I4-builtins.md:51"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:336" "tasks/P2-language-and-cuts.md:48")))
 
-(:row 36
+(:row 37
  :probe "glob-nomatch"
  :input "(echo *.nomatch)
 "
- :input-basis ("language/L7-diff-and-migration.md:36" "language/L7-diff-and-migration.md:57" "execution-plan.md:75")
+ :input-basis ("language/L7-diff-and-migration.md:37" "language/L7-diff-and-migration.md:60" "execution-plan.md:75")
  :v08 (:expect (:exit 0 :stdout ("*.nomatch") :stdout-final-newline t)
        :warning (:code "W_NO_MATCH" :rewrite "\"*.nomatch\"")
-       :owners ("S6")
-       :basis ("language/L7-diff-and-migration.md:36" "language/L7-diff-and-migration.md:42" "language/L7-diff-and-migration.md:57"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:37" "language/L7-diff-and-migration.md:45" "language/L7-diff-and-migration.md:60"
                "language/L3-command-forms.md:44" "proposal/02-machine-interface.md:146" "execution-plan.md:65"
                "execution-plan.md:482" "execution-plan.md:341" "inventory/I4-builtins.md:51"
                "language/L6-execution-and-errors.md:9" "tasks/P2-language-and-cuts.md:34"
@@ -447,35 +468,58 @@ end
  :v09 (:expect (:exit 1 :error "E_NO_MATCH" :position (1 7))
        :input "(echo *.nomatch)
 "
-       :basis ("language/L7-diff-and-migration.md:36" "language/L7-diff-and-migration.md:57" "language/L3-command-forms.md:44"
+       :basis ("language/L7-diff-and-migration.md:37" "language/L7-diff-and-migration.md:60" "language/L3-command-forms.md:44"
                "language/L6-execution-and-errors.md:27" "language/L6-execution-and-errors.md:53"
                "language/L6-execution-and-errors.md:65")))
 
-(:row 37
+(:row 38
  :probe "mid-dollar"
  :input nil
- :input-basis ("language/L7-diff-and-migration.md:37")
+ :input-basis ("language/L7-diff-and-migration.md:38")
  :v08 (:expect (:exit 0 :stdout ("prev vpost" "prev") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
-       :basis ("language/L7-diff-and-migration.md:37" "language/L1-lexical.md:33" "language/L3-command-forms.md:16"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:38" "language/L1-lexical.md:33" "language/L3-command-forms.md:16"
                "language/L5-bare-line.md:16" "language/L5-bare-line.md:17" "language/L5-bare-line.md:19"
                "language/L4-values-and-positions.md:31" "inventory/I4-builtins.md:51"
                "execution-plan.md:336" "tasks/P2-language-and-cuts.md:11")))
 
-(:row 38
+(:row 39
  :probe "err-lisp"
  :input nil
- :input-basis ("language/L7-diff-and-migration.md:38")
+ :input-basis ("language/L7-diff-and-migration.md:39")
  :v08 (:expect (:exit 1 :error "E_LISP_ERROR" :position (1 8)
                 :absent ("after-lisp-error"))
        :warning nil
        :owners ("S3")
-       :basis ("language/L7-diff-and-migration.md:38" "language/L6-execution-and-errors.md:21" "language/L6-execution-and-errors.md:25"
+       :basis ("language/L7-diff-and-migration.md:39" "language/L6-execution-and-errors.md:21" "language/L6-execution-and-errors.md:25"
                "language/L6-execution-and-errors.md:27" "language/L6-execution-and-errors.md:29"
                "language/L6-execution-and-errors.md:39" "language/L6-execution-and-errors.md:55"
                "language/L6-execution-and-errors.md:65" "execution-plan.md:76" "execution-plan.md:338"
                "tasks/P2-language-and-cuts.md:16" "ruling 2")))
+
+(:row 40
+ :probe "lines-direction"
+ ;; The v0.8 script swaps the directions of the v0.7.0 fixture src (L4.7).
+ :input "(echo ,(to-lines (list \"a\" \"b\")))
+(echo ,(length (from-lines \"a
+b\")))
+"
+ :input-basis ("language/L7-diff-and-migration.md:40" "language/L4-values-and-positions.md:98")
+ :v08 (:expect (:exit 0 :stdout ("a" "b" "" "2") :stdout-final-newline t)
+       :warning nil
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:40" "language/L4-values-and-positions.md:98")))
+
+(:row 41
+ :probe "from-json-length"
+ :input nil
+ :input-basis ("language/L7-diff-and-migration.md:41")
+ :v08 (:expect (:exit 0 :stdout ("2") :stdout-final-newline t)
+       :warning nil
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:41" "language/L4-values-and-positions.md:72"
+               "language/L4-values-and-positions.md:78")))
 )))
 
 ;;; JSON probes outside L7.1 whose v0.8 behaviour differs from the v0.7.0
@@ -484,6 +528,18 @@ end
 (defparameter *probe-changes*
   (quote
    (
+(:probe "loop-upper"
+ :input nil
+ :v08 (:expect (:exit 0 :stdout ("i 1" "i 2") :stdout-final-newline t)
+       :warning nil
+       :owners ()
+       :basis ("language/L1-lexical.md:21" "language/L7-diff-and-migration.md:26")))
+(:probe "time-head"
+ :input nil
+ :v08 (:expect (:exit 0 :stdout-lines-include ("Evaluation took:"))
+       :warning nil
+       :owners ()
+       :basis ("language/L4-values-and-positions.md:13" "language/L2-resolution.md:27")))
 ;; ---- r4b-diag: error probes ----
 ;; ---- E_ARG_TYPE -------------------------------------------------------
 (:probe "cl-sort"
@@ -564,7 +620,7 @@ end
  :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 10)
                 :contains ("(capture (echo inner2))"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:9" "language/L6-execution-and-errors.md:19"
                "language/L6-execution-and-errors.md:20" "language/L6-execution-and-errors.md:22"
                "language/L6-execution-and-errors.md:52" "language/L6-execution-and-errors.md:65"
@@ -579,7 +635,7 @@ end
  :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 10)
                 :contains ("(capture (true))"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:9" "language/L6-execution-and-errors.md:20"
                "language/L6-execution-and-errors.md:22" "language/L6-execution-and-errors.md:52"
                "language/L6-execution-and-errors.md:65" "language/L6-execution-and-errors.md:25"
@@ -594,7 +650,7 @@ end
  :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 10)
                 :contains ("(capture (false))"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:9" "language/L6-execution-and-errors.md:20"
                "language/L6-execution-and-errors.md:22" "language/L6-execution-and-errors.md:52"
                "language/L6-execution-and-errors.md:65" "language/L6-execution-and-errors.md:25"
@@ -649,7 +705,7 @@ end
  ;; Lisp arguments, not command arguments, so no W_KEYWORD_ARGUMENT (L3:13).
  :v08 (:expect (:exit 0 :stdout ("n" "1") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:25" "language/L1-lexical.md:47"
                "language/L1-lexical.md:50" "language/L2-resolution.md:16"
                "language/L3-command-forms.md:17" "language/L3-command-forms.md:27"
@@ -662,7 +718,7 @@ end
  ;; (L4.3); string= is CL; the if body is a statement position, so echo runs.
  :v08 (:expect (:exit 0 :stdout ("eq") :stdout-final-newline t)
        :warning nil
-       :owners ("S2" "S4")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:24" "language/L4-values-and-positions.md:33"
                "language/L4-values-and-positions.md:35" "language/L2-resolution.md:12"
                "language/L2-resolution.md:16" "language/L4-values-and-positions.md:7"
@@ -672,11 +728,10 @@ end
 (:probe "cmd-capture-dollar"
  :input nil
  ;; $(…) at word head: run the content as bare-line, stdout without the final newline as one
- ;; argument (L3.1). Owner S4 per P2-3 "(FORM) 置換と $(…)"; S2 may also be needed if the
- ;; S-expression reader must learn $( (inferred, no W3 line names it).
+ ;; argument (L3.1).
  :v08 (:expect (:exit 0 :stdout ("cap") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L3-command-forms.md:20" "language/L5-bare-line.md:26"
                "language/L6-execution-and-errors.md:9" "execution-plan.md:337"
                "tasks/P2-language-and-cuts.md:27")))
@@ -726,20 +781,20 @@ end
 
 (:probe "value-pipe"
  :input nil
- ;; :a reads as :A (L1:47, L1:50); (-> X (select :a)) is (select X :a) (L4:96) and keeps
- ;; the column (L4:91); to-json of a select result is fixed in v0.8 (L4:76) and maps :A to
- ;; "a" (L4:70), the list to an array (L4:71), numbers to numbers (L4:73). echo prints the
+ ;; :a reads as :A (L1:47, L1:50); (-> X (select :a)) is (select X :a) (L4:100) and keeps
+ ;; the column (L4:95); to-json of a select result is fixed in v0.8 (L4:78) and maps :A to
+ ;; "a" (L4:72), the list to an array (L4:73), numbers to numbers (L4:75). echo prints the
  ;; one argument (L3:27). No line fixes the JSON spacing or line layout, so stdout is
  ;; compared as one parsed JSON value with object member order ignored.
  :v08 (:expect (:exit 0 :stdout-json "[{\"a\": 1}, {\"a\": 2}]"
                 :stderr () :stderr-final-newline nil)
        :warning nil
-       :owners ("S5")
+       :owners ()
        :basis ("language/L1-lexical.md:47" "language/L1-lexical.md:50"
-               "language/L4-values-and-positions.md:96" "language/L4-values-and-positions.md:91"
-               "language/L4-values-and-positions.md:76" "language/L4-values-and-positions.md:70"
-               "language/L4-values-and-positions.md:71" "language/L4-values-and-positions.md:73"
-               "language/L4-values-and-positions.md:94" "language/L3-command-forms.md:27"
+               "language/L4-values-and-positions.md:100" "language/L4-values-and-positions.md:95"
+               "language/L4-values-and-positions.md:78" "language/L4-values-and-positions.md:72"
+               "language/L4-values-and-positions.md:73" "language/L4-values-and-positions.md:75"
+               "language/L4-values-and-positions.md:98" "language/L3-command-forms.md:27"
                "language/L3-command-forms.md:13" "language/L6-execution-and-errors.md:9"
                "execution-plan.md:340" "tasks/P2-language-and-cuts.md:41")))
 
@@ -749,11 +804,11 @@ end
  :v08 (:expect :unsettled
        :reason :design-conflict
        :deferred t
-       :conflict "C4 with C1: v0.8 keeps PATH-before-CL for last (language/L7-diff-and-migration.md:29, language/L7-diff-and-migration.md:49), so ,(last (list 1 2 3)) is a command in a value position, E_VALUE_POSITION at (1 8) (language/L4-values-and-positions.md:9) with W_RESOLUTION_ORDER (proposal/02-machine-interface.md:138); whether line 2 runs depends on C1, language/L6-execution-and-errors.md:39 (only E_LISP_ERROR ends a script) vs language/L6-execution-and-errors.md:60 (exit codes for every code), and line 2 inherits row 29's conflict"
+       :conflict "C4 with C1: v0.8 keeps PATH-before-CL for last (language/L7-diff-and-migration.md:29, language/L7-diff-and-migration.md:52), so ,(last (list 1 2 3)) is a command in a value position, E_VALUE_POSITION at (1 8) (language/L4-values-and-positions.md:9) with W_RESOLUTION_ORDER (proposal/02-machine-interface.md:138); whether line 2 runs depends on C1, language/L6-execution-and-errors.md:39 (only E_LISP_ERROR ends a script) vs language/L6-execution-and-errors.md:60 (exit codes for every code), and line 2 inherits row 29's conflict"
        :warning nil
        :owners ("S4")
        :basis ("language/L7-diff-and-migration.md:29"
-               "language/L7-diff-and-migration.md:49"
+               "language/L7-diff-and-migration.md:52"
                "language/L4-values-and-positions.md:9"
                "proposal/02-machine-interface.md:138"
                "language/L6-execution-and-errors.md:39"
@@ -763,7 +818,7 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("x$ y") :stdout-final-newline t)
        :warning nil
-       :owners ("S2" "S4")
+       :owners ()
        :basis ("language/L1-lexical.md:7" "language/L1-lexical.md:25" "language/L1-lexical.md:33"
                "language/L3-command-forms.md:19" "language/L2-resolution.md:14"
                "language/L2-resolution.md:64" "inventory/I4-builtins.md:51"
@@ -776,8 +831,8 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("end") :stdout-final-newline t)
        :warning nil
-       :owners ("S3")
-       :basis ("language/L4-values-and-positions.md:102"
+       :owners ()
+       :basis ("language/L4-values-and-positions.md:106"
                "tasks/P2-language-and-cuts.md:42"
                "execution-plan.md:338"
                "language/L6-execution-and-errors.md:9")))
@@ -786,7 +841,7 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("1") :stdout-final-newline t)
        :warning nil
-       :owners ("S2")
+       :owners ()
        :basis ("language/L1-lexical.md:47"
                "language/L1-lexical.md:50"
                "language/L2-resolution.md:16"
@@ -799,7 +854,7 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("yes" "right" "and-ok" "or-ok") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:15"
                "language/L4-values-and-positions.md:8"
                "language/L3-command-forms.md:77"
@@ -819,7 +874,7 @@ end
                "language/L3-command-forms.md:40"
                "language/L3-command-forms.md:44"
                "language/L4-values-and-positions.md:37"
-               "language/L7-diff-and-migration.md:57"
+               "language/L7-diff-and-migration.md:60"
                "proposal/02-machine-interface.md:146"
                "execution-plan.md:65"
                "execution-plan.md:336"
@@ -831,8 +886,8 @@ end
  :input nil
  :v08 (:expect (:exit 0 :stdout ("true") :stdout-final-newline t)
        :warning (:code "W_STATUS_AS_VALUE" :rewrite "(status (false))")
-       :owners ("S4" "S6")
-       :basis ("language/L7-diff-and-migration.md:55"
+       :owners ()
+       :basis ("language/L7-diff-and-migration.md:58"
                "language/L3-command-forms.md:32"
                "language/L7-diff-and-migration.md:15"
                "execution-plan.md:481"
@@ -842,7 +897,7 @@ end
                "execution-plan.md:341"))
  :v09 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 11))
        :input nil
-       :basis ("language/L7-diff-and-migration.md:55"
+       :basis ("language/L7-diff-and-migration.md:58"
                "language/L4-values-and-positions.md:9"
                "language/L6-execution-and-errors.md:65"
                "language/L6-execution-and-errors.md:27")))
@@ -859,7 +914,7 @@ end
        :basis ("language/L5-bare-line.md:34"
                "language/L5-bare-line.md:38"
                "language/L5-bare-line.md:54"
-               "language/L7-diff-and-migration.md:48"
+               "language/L7-diff-and-migration.md:51"
                "language/L6-execution-and-errors.md:25"
                "language/L6-execution-and-errors.md:27"
                "language/L6-execution-and-errors.md:50"
@@ -879,11 +934,11 @@ end
  :v08 (:expect (:exit 2 :error "E_UNSUPPORTED_SYNTAX" :position (1 1)
                 :contains ("(dolist (i") :absent ("I="))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L5-bare-line.md:34"
                "language/L5-bare-line.md:39"
                "language/L5-bare-line.md:54"
-               "language/L7-diff-and-migration.md:48"
+               "language/L7-diff-and-migration.md:51"
                "language/L6-execution-and-errors.md:25"
                "language/L6-execution-and-errors.md:27"
                "language/L6-execution-and-errors.md:50"
@@ -903,12 +958,12 @@ EOF
  :v08 (:expect (:exit 2 :error "E_UNSUPPORTED_SYNTAX" :position (1 5)
                 :contains ("(cat <<<") :absent ("LINE1"))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L3-command-forms.md:61"
                "language/L5-bare-line.md:34"
                "language/L5-bare-line.md:44"
                "language/L5-bare-line.md:54"
-               "language/L7-diff-and-migration.md:48"
+               "language/L7-diff-and-migration.md:51"
                "language/L6-execution-and-errors.md:25"
                "language/L6-execution-and-errors.md:27"
                "language/L6-execution-and-errors.md:50"
@@ -923,7 +978,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 1))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L6-execution-and-errors.md:5"
                "language/L6-execution-and-errors.md:15"
                "language/L6-execution-and-errors.md:25"
@@ -940,8 +995,8 @@ EOF
  :v08 (:expect (:exit 1 :error "E_ARG_TYPE" :position (1 8))
        :warning nil
        :owners ("S3" "S4" "S5")
-       :basis ("language/L4-values-and-positions.md:90"
-               "language/L4-values-and-positions.md:96"
+       :basis ("language/L4-values-and-positions.md:94"
+               "language/L4-values-and-positions.md:100"
                "language/L2-resolution.md:30"
                "language/L1-lexical.md:36"
                "language/L3-command-forms.md:35"
@@ -972,11 +1027,11 @@ EOF
 
 (:probe "dollar-undefined"
  :input nil
- ;; S6: the kept $xs shape with W_LIST_SPLICE (L7:17, L7:54) must say whether it covers an undefined variable.
+ ;; S6: the kept $xs shape with W_LIST_SPLICE (L7:17, L7:57) must say whether it covers an undefined variable.
  :v08 (:expect :unsettled
        :reason :rule-scope
        :deferred t
-       :conflict "language/L3-command-forms.md:14 with language/L4-values-and-positions.md:31 and language/L4-values-and-positions.md:33 (an undefined variable gives no argument, \"< >\") vs language/L7-diff-and-migration.md:17 and language/L7-diff-and-migration.md:54 (v0.8 keeps the old $xs argument shape with W_LIST_SPLICE, one empty argument \"<  >\"); no line says whether W_LIST_SPLICE fires for an undefined variable"
+       :conflict "language/L3-command-forms.md:14 with language/L4-values-and-positions.md:31 and language/L4-values-and-positions.md:33 (an undefined variable gives no argument, \"< >\") vs language/L7-diff-and-migration.md:17 and language/L7-diff-and-migration.md:57 (v0.8 keeps the old $xs argument shape with W_LIST_SPLICE, one empty argument \"<  >\"); no line says whether W_LIST_SPLICE fires for an undefined variable"
        :warning nil
        :owners ("S6")
        :basis ("language/L3-command-forms.md:14"
@@ -984,7 +1039,7 @@ EOF
                "language/L4-values-and-positions.md:33"
                "language/L3-command-forms.md:33"
                "language/L7-diff-and-migration.md:17"
-               "language/L7-diff-and-migration.md:54"
+               "language/L7-diff-and-migration.md:57"
                "execution-plan.md:482")))
 
 (:probe "pipe-mixed-1"
@@ -993,12 +1048,12 @@ EOF
  :v08 (:expect :unsettled
        :reason :rule-scope
        :deferred t
-       :conflict "language/L5-bare-line.md:17 and language/L5-bare-line.md:24 (( ... ) in a bare-line word is an S-expression and substituted, L7:33 switch) vs language/L3-command-forms.md:19 (substitution is defined only in argument position, not as the command name, nor which stdin the substituted tr reads in a pipeline stage)"
+       :conflict "language/L5-bare-line.md:17 and language/L5-bare-line.md:24 (( ... ) in a bare-line word is an S-expression and substituted, L7:34 switch) vs language/L3-command-forms.md:19 (substitution is defined only in argument position, not as the command name, nor which stdin the substituted tr reads in a pipeline stage)"
        :warning nil
        :owners ("S2")
        :basis ("language/L5-bare-line.md:17"
                "language/L5-bare-line.md:24"
-               "language/L7-diff-and-migration.md:33"
+               "language/L7-diff-and-migration.md:34"
                "language/L3-command-forms.md:19"
                "execution-plan.md:336")))
 
@@ -1007,11 +1062,11 @@ EOF
  ;; S4: the kept evaluation of (g x y z) gives "空" (L7:30), undefined as nil or "", which the ,@ conversion (L3:33) turns into different output; S6 owns the warning.
  :v08 (:expect :unsettled
        :reason :behaviour-undefined
-       :conflict "language/L7-diff-and-migration.md:30, language/L7-diff-and-migration.md:56 and proposal/02-machine-interface.md:145 (v0.8 keeps the old evaluation of x y z and warns W_DEFUN_WORD_ARGS) vs language/L3-command-forms.md:18, language/L3-command-forms.md:33 and language/L7-diff-and-migration.md:15 (v0.8 drops nil elements of ,@): line 1 is \"\" or \"  \"; line 2 \"p q\" per language/L4-values-and-positions.md:59"
+       :conflict "language/L7-diff-and-migration.md:30, language/L7-diff-and-migration.md:59 and proposal/02-machine-interface.md:145 (v0.8 keeps the old evaluation of x y z and warns W_DEFUN_WORD_ARGS) vs language/L3-command-forms.md:18, language/L3-command-forms.md:33 and language/L7-diff-and-migration.md:15 (v0.8 drops nil elements of ,@): line 1 is \"\" or \"  \"; line 2 \"p q\" per language/L4-values-and-positions.md:59"
        :warning (:code "W_DEFUN_WORD_ARGS" :rewrite "defcmd")
-       :owners ("S4" "S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:30"
-               "language/L7-diff-and-migration.md:56"
+               "language/L7-diff-and-migration.md:59"
                "proposal/02-machine-interface.md:145"
                "language/L3-command-forms.md:18"
                "language/L3-command-forms.md:33"
@@ -1023,7 +1078,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 0 :stdout ("true") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners nil
        :basis ("language/L3-command-forms.md:32" "language/L7-diff-and-migration.md:15"
                "execution-plan.md:481" "language/L1-lexical.md:36" "language/L2-resolution.md:16"
                "language/L6-execution-and-errors.md:9" "tasks/P2-language-and-cuts.md:27"
@@ -1033,7 +1088,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 0 :stdout ("or-ok") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:15" "language/L4-values-and-positions.md:8"
                "language/L3-command-forms.md:77" "language/L2-resolution.md:26"
                "language/L6-execution-and-errors.md:9" "tasks/P2-language-and-cuts.md:31"
@@ -1043,8 +1098,8 @@ EOF
  :input nil
  :v08 (:expect (:exit 0 :stdout ("9") :stdout-final-newline t)
        :warning nil
-       :owners ("S3")
-       :basis ("language/L4-values-and-positions.md:102" "language/L7-diff-and-migration.md:31"
+       :owners ()
+       :basis ("language/L4-values-and-positions.md:106" "language/L7-diff-and-migration.md:32"
                "execution-plan.md:481" "language/L4-values-and-positions.md:59"
                "language/L3-command-forms.md:28" "language/L6-execution-and-errors.md:9"
                "tasks/P2-language-and-cuts.md:42" "execution-plan.md:338")))
@@ -1053,7 +1108,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 0 :stdout ("true") :stdout-final-newline t)
        :warning nil
-       :owners ("S4")
+       :owners nil
        :basis ("inventory/I2-language.md:38" "language/L3-command-forms.md:32"
                "language/L7-diff-and-migration.md:15" "execution-plan.md:481"
                "language/L6-execution-and-errors.md:9" "tasks/P2-language-and-cuts.md:27"
@@ -1063,7 +1118,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 1))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L1-lexical.md:29" "language/L1-lexical.md:7" "language/L6-execution-and-errors.md:5"
                "language/L6-execution-and-errors.md:15" "language/L6-execution-and-errors.md:25"
                "language/L6-execution-and-errors.md:27" "language/L6-execution-and-errors.md:29"
@@ -1071,31 +1126,13 @@ EOF
                "tasks/P2-language-and-cuts.md:15" "tasks/P2-language-and-cuts.md:16"
                "execution-plan.md:76" "execution-plan.md:338")))
 
-(:probe "set-list-sexp"
- ;; The marker line makes a binary that prints nothing fail: the value of
- ;; (count $ys) itself is not displayed in a script (L4.8).
- :input "(set ys a b c)
-(count $ys)
-(echo after-count)
-"
- :input-basis ("language/L4-values-and-positions.md:102" "language/L6-execution-and-errors.md:5")
- :v08 (:expect (:exit 0 :stdout ("after-count") :stdout-final-newline t)
-       :warning nil
-       :owners ("S3" "S4")
-       :basis ("language/L2-resolution.md:12" "language/L2-resolution.md:30"
-               "language/L4-values-and-positions.md:93" "language/L4-values-and-positions.md:96"
-               "language/L4-values-and-positions.md:33" "language/L4-values-and-positions.md:102"
-               "language/L4-values-and-positions.md:59" "language/L6-execution-and-errors.md:9"
-               "tasks/P2-language-and-cuts.md:20" "tasks/P2-language-and-cuts.md:42"
-               "execution-plan.md:337" "execution-plan.md:338")))
-
 (:probe "bang"
  :input nil
  :v08 (:expect (:exit 2 :error "E_UNSUPPORTED_SYNTAX" :position (1 1) :contains ("(not (false))"))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L5-bare-line.md:45" "language/L5-bare-line.md:34" "language/L5-bare-line.md:54"
-               "language/L7-diff-and-migration.md:48" "language/L6-execution-and-errors.md:50"
+               "language/L7-diff-and-migration.md:51" "language/L6-execution-and-errors.md:50"
                "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27"
                "language/L6-execution-and-errors.md:64" "tasks/P2-language-and-cuts.md:46"
                "execution-plan.md:63" "execution-plan.md:76" "execution-plan.md:338")))
@@ -1106,7 +1143,7 @@ EOF
        :warning nil
        :owners ()
        :basis ("language/L5-bare-line.md:46" "language/L5-bare-line.md:34" "language/L5-bare-line.md:54"
-               "language/L7-diff-and-migration.md:48" "language/L6-execution-and-errors.md:50"
+               "language/L7-diff-and-migration.md:51" "language/L6-execution-and-errors.md:50"
                "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27"
                "language/L6-execution-and-errors.md:64" "tasks/P2-language-and-cuts.md:46"
                "execution-plan.md:63" "execution-plan.md:76" "execution-plan.md:338")))
@@ -1115,17 +1152,17 @@ EOF
  :input nil
  :v08 (:expect (:exit 0 :stdout ("?" "ab") :stdout-final-newline t)
        :warning (:code "W_NO_MATCH" :rewrite "\"?\"")   ; rewrite inferred: L6:53 "引用する" applied to `?`
-       :owners ("S6")
+       :owners ()
        :basis ("language/L1-lexical.md:35" "language/L3-command-forms.md:40" "language/L3-command-forms.md:42"
-               "language/L3-command-forms.md:44" "language/L7-diff-and-migration.md:42"
-               "language/L7-diff-and-migration.md:57" "language/L6-execution-and-errors.md:53"
+               "language/L3-command-forms.md:44" "language/L7-diff-and-migration.md:45"
+               "language/L7-diff-and-migration.md:60" "language/L6-execution-and-errors.md:53"
                "proposal/02-machine-interface.md:146" "language/L6-execution-and-errors.md:9"
                "tasks/P2-language-and-cuts.md:34" "tasks/P2-language-and-cuts.md:53"
                "execution-plan.md:65" "execution-plan.md:341"))
  :v09 (:expect (:exit 1 :error "E_NO_MATCH" :position (1 7))
        :input "(echo ?)
 "
-       :basis ("language/L3-command-forms.md:44" "language/L7-diff-and-migration.md:57"
+       :basis ("language/L3-command-forms.md:44" "language/L7-diff-and-migration.md:60"
                "language/L6-execution-and-errors.md:27" "language/L6-execution-and-errors.md:53"
                "language/L6-execution-and-errors.md:65")))
 
@@ -1177,14 +1214,14 @@ EOF
 
 (:probe "set-list-bare"
  :input nil
- ;; S4: how a bare-line head count resolves after F3 deletes the builtin (L2:5, L2:30) is undefined; line 2 also needs the L7:54 bare-line scope.
+ ;; S4: how a bare-line head count resolves after F3 deletes the builtin (L2:5, L2:30) is undefined; line 2 also needs the L7:57 bare-line scope.
  :v08 (:expect :unsettled
        :reason :rule-scope
        :deferred t
-       :conflict "line 2: language/L7-diff-and-migration.md:54 (warn on $xs element splitting, not restricted to S-expressions) makes the v0.7.0 record insufficient; line 4: F3 deletes the builtin count (execution-plan.md:331, inventory/I4-builtins.md:54) vs count as an L2.2 form (language/L2-resolution.md:30) while language/L2-resolution.md:5 classifies only S-expression lists; the v0.8 output of line 4 and the exit are not derivable"
+       :conflict "line 2: language/L7-diff-and-migration.md:57 (warn on $xs element splitting, not restricted to S-expressions) makes the v0.7.0 record insufficient; line 4: F3 deletes the builtin count (execution-plan.md:331, inventory/I4-builtins.md:54) vs count as an L2.2 form (language/L2-resolution.md:30) while language/L2-resolution.md:5 classifies only S-expression lists; the v0.8 output of line 4 and the exit are not derivable"
        :warning nil
        :owners ("S4")
-       :basis ("language/L7-diff-and-migration.md:54"
+       :basis ("language/L7-diff-and-migration.md:57"
                "execution-plan.md:331"
                "inventory/I4-builtins.md:54"
                "language/L2-resolution.md:30"
@@ -1204,6 +1241,6 @@ EOF
   :basis ("proposal/08-robustness.md:40"))
  (:probe "time-head" :owners ()
   :basis ("proposal/08-robustness.md:40"))
- (:probe "loop-upper" :owners ("C")
+ (:probe "loop-upper" :owners ()
   :basis ("proposal/08-robustness.md:40")))
 ))

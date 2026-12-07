@@ -217,6 +217,15 @@ envelope, and isError is set exactly when the envelope is not ok."
                 :to-be-truthy)
         (expect (stringp (json-at (%mcp-envelope messages 12) "value" "text"))
                 :to-be-truthy))))
+  (it "rejects unsupported syntax in an S-expression substitution"
+    (with-json-cache-home (root)
+      (declare (ignorable root))
+      (let* ((messages (%mcp-exchange (%mcp-initialize)
+                                      (%mcp-run-call 2 "(echo $(if true; echo y; end))")))
+             (envelope (%mcp-envelope messages 2)))
+        (expect 2 :to-equal (gethash "status" envelope))
+        (expect "E_UNSUPPORTED_SYNTAX" :to-equal (json-at envelope "error" "code"))
+        (expect "" :to-equal (json-at envelope "stdout" "text")))))
 
   (it "saves cut output under the session and run seq for read_output"
     (host-kit:with-temporary-directory (directory)

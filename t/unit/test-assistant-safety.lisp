@@ -591,6 +591,44 @@ over the s/c/b stages: safe < confirm < block."
                   (nshell.feature.assistant:assistant-safety-result-classification
                    (%test-classify-ast ast)))
         (error "confirmable command substitution was not classified as confirm"))))
+  ;; Retained: echo $(ls) :safe, echo $(rm -rf /) :block, echo (rm -rf /)
+  ;; :block and echo $(git push --force) :confirm follow the inner command.
+  (it "classifies bare substitutions as S-expression evaluation"
+    (with-complete-ast (ast "echo (delete-file \"x\")")
+      (let ((subjects nil))
+        (let* ((nshell.feature.assistant::*assistant-subject-visitor*
+                 (lambda (subject runs-p) (declare (ignore runs-p)) (push (getf subject :command) subjects)))
+               (result (%test-classify-ast ast)))
+          (expect :confirm :to-be (nshell.feature.assistant:assistant-safety-result-classification result))
+          (expect (assoc "classify/unclassifiable-form" (nshell.feature.assistant:assistant-safety-result-reasons result) :test (function equal)) :to-be-truthy)
+          (expect (member "delete-file" subjects :test (function equal)) :to-be-falsy)))))
+
+  ;; The evaluator runs a command-island body as command-substitution text, so
+  ;; a newline in it separates commands where the S-expression reader sees
+  ;; whitespace.  MV is outside the embedded-command list, so only a read of
+  ;; the body as that text visits it.
+  (it "classifies a command-island substitution body as the evaluator runs it"
+    (flet ((subjects-of (source)
+             (let* ((subjects nil)
+                    (nshell.feature.assistant::*assistant-subject-visitor*
+                      (lambda (subject runs-p)
+                        (declare (ignore runs-p))
+                        (push (getf subject :command) subjects)))
+                    (results (nshell.domain.parsing:read-submission
+                              source :reader-context :auto)))
+               (%test-classify-ast (if (rest results) results (first results)))
+               subjects)))
+      (dolist (source (list (format nil "echo (echo hi ;~%mv a b)")
+                            (format nil "echo (echo a > f ;~%mv a b)")
+                            (format nil "echo (echo a &&~%mv a b)")
+                            "echo (echo a && mv a b)"
+                            (format nil "echo $(echo hi ;~%mv a b)")))
+        (expect (list source (and (member "mv" (subjects-of source) :test #'equal) t))
+                :to-equal (list source t)))
+      (expect (member "ls" (subjects-of "echo $(echo (ls))") :test #'equal)
+              :to-be-truthy)
+      (expect (member "echo" (subjects-of "echo $((1+2))") :test #'equal)
+              :to-be-truthy)))
 
   ;; Retained: sudo -u root, nice -n 10, time -p, env FOO=bar --,
   ;; /usr/bin/env and unknown-wrapper with rm -rf / are all :block.

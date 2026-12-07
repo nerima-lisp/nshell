@@ -3,6 +3,7 @@
 (defvar *current-source-reader-source-path* nil)
 (defun %source-evaluate-reader-result (context reader-result form-type)
   (let ((*interactive-top-level-p* (eq form-type :command-island))
+        (*source-print-lisp-values-p* nil)
         (*current-source-reader-source-path*
          (nshell.domain.parsing:reader-result-source-path reader-result)))
     (evaluate-reader-result-in-context context reader-result)))
@@ -185,31 +186,155 @@ collector."
                       (return))))))
       (values (get-output-stream-string output) code))))
 
-(defun %source-reader-scan-result (context source)
+(defun %source-reader-scan-result (context source &optional definitions)
   (nshell.domain.parsing:scan-input
    source
    :reader-context :auto
    :head-classifier
    (lambda (head-source)
-     (classify-sexp-head context head-source))))
+     (multiple-value-bind (name escaped-p package-name forced-p)
+         (%parse-head-source head-source)
+       (or (and definitions (not package-name) (not forced-p)
+                (not (%evaluator-aware-head-p name escaped-p))
+                (or (gethash (list :command name) definitions)
+                    (gethash (list :host (%cl-head-name name escaped-p)) definitions)))
+           (classify-sexp-head context head-source))))))
+
+(defun %source-check-reader-result (context source source-path source-map result multiple-p
+                                           &optional definitions)
+  (let* ((span (nshell.domain.parsing:reader-result-source-span result))
+         (start (if multiple-p (first span) 0))
+         (end (if multiple-p (second span) (length source)))
+         (text (if multiple-p (subseq source start end) source))
+         (map (if multiple-p
+                  (if source-map
+                      (subseq source-map start end)
+                      (coerce (loop for i from start below end collect (list i (1+ i))) (quote vector)))
+                  source-map))
+         (scan-result (%source-reader-scan-result context text definitions)))
+    (unless (eq (nshell.domain.parsing:scan-result-status scan-result) :complete)
+      (error (nshell.domain.parsing:scan-result-reader-error
+              scan-result :source-path source-path :source-map map)))))
+
+(defun %source-record-static-definition (result definitions)
+  (labels ((record (name kind &optional escaped-p)
+             (when name
+               (remhash (if (eq kind :host-form)
+                            (list :command name)
+                            (list :host (string-upcase name)))
+                        definitions)
+               (setf (gethash (list (if (eq kind :host-form) :host :command)
+                                    (if (and (eq kind :host-form) (not escaped-p))
+                                        (string-upcase name) name))
+                              definitions)
+                     kind)))
+           (record-command (head args)
+             (cond
+               ((and (string= head "alias") args
+                     (or (rest args) (position #\= (first args)))
+                     (not (and (> (length (first args)) 0)
+                               (char= (char (first args) 0) #\-))))
+                (record (subseq (first args) 0 (position #\= (first args))) :command-island))
+               ((and (string= head "abbr") (member (first args) (list "-a" "--add") :test (function equal)))
+                (multiple-value-bind (name expansion position regex function-name marker error)
+                    (%abbr-parse-add-arguments (rest args))
+                  (declare (ignore expansion position regex function-name marker))
+                  (unless error (record name :command-island)))))))
+    (let* ((form (nshell.domain.parsing:reader-result-form result))
+           (origins (nshell.domain.parsing:reader-result-symbol-origins result)))
+      (labels ((source-name (value)
+                 (typecase value
+                   (string value)
+                   (symbol (or (getf (gethash value origins) :source-name)
+                               (symbol-name value))))))
+        (cond
+          ((and (consp form) (symbolp (first form)))
+           (let ((head (source-name (first form)))
+                 (name (source-name (second form))))
+             (cond ((member head (list "defun" "defmacro") :test (function string-equal))
+                    (record name :host-form (getf (gethash (second form) origins) :escaped-p)))
+                   ((member head (list "defcmd" "define-shell-function") :test (function string-equal))
+                    (record name :command-island))
+                   ((member head (list "alias" "abbr") :test (function string=))
+                    (when (%proper-list-p form)
+                      (let ((args (mapcar (function source-name) (rest form))))
+                        (when (every (function identity) args)
+                          (record-command head args))))))))
+          ((nshell.domain.parsing:command-node-p form)
+           (record-command (nshell.domain.parsing:command-node-command form)
+                           (mapcar (function nshell.domain.parsing:command-arg-value)
+                                   (nshell.domain.parsing:command-node-args form)))))))))
+
+(defun user-definition-history (context name)
+  (%user-definition-history context name))
+
+(defun reserved-definition-name-p (name)
+  (not
+   (null
+    (member (string-downcase name) +resolution-special-names+ :test (function string=)))))
+
+(defun reader-result-user-definition (result)
+  (let* ((form (nshell.domain.parsing:reader-result-form result))
+         (origins (nshell.domain.parsing:reader-result-symbol-origins result)))
+    (labels ((name-of (value)
+               (typecase value
+                 (string value)
+                 (symbol
+                  (or (getf (gethash value origins) :source-name) (symbol-name value)))))
+             (command (head args)
+               (cond
+                 ((and (string= head "alias")
+                       args
+                       (or (rest args) (position #\= (first args)))
+                       (not
+                        (and (plusp (length (first args)))
+                             (char= (char (first args) 0) #\-))))
+                  (values (subseq (first args) 0 (position #\= (first args))) :alias))
+                 ((and (string= head "abbr")
+                       (member (first args) (list "-a" "--add") :test (function equal)))
+                  (multiple-value-bind (name expansion
+                                             position
+                                             regex
+                                             function-name
+                                             marker
+                                             error)
+                      (%abbr-parse-add-arguments (rest args))
+                    (declare (ignore expansion position regex function-name marker))
+                    (unless error
+                      (values name :abbreviation)))))))
+      (cond
+        ((and (consp form) (symbolp (first form)))
+         (let ((head (name-of (first form)))
+               (name (name-of (second form))))
+           (cond
+             ((string-equal head "defun") (values name :function))
+             ((string-equal head "defmacro") (values name :macro))
+             ((string-equal head "defcmd") (values name :command))
+             ((string-equal head "define-shell-function") (values name :shell-function))
+             ((and (%proper-list-p form)
+                   (member head (list "alias" "abbr") :test (function string=)))
+              (let ((args (mapcar (function name-of) (rest form))))
+                (when (every (function identity) args)
+                  (command head args)))))))
+        ((nshell.domain.parsing:command-node-p form)
+         (command (nshell.domain.parsing:command-node-command form)
+                  (mapcar (function nshell.domain.parsing:command-arg-value)
+                          (nshell.domain.parsing:command-node-args form))))))))
 
 (defun %source-evaluate-reader-submission (context source source-path source-map)
   (labels ((source-span-in-file (span)
              (nshell.domain.parsing:source-map-span source-map span)))
-    (let* ((scan-result (%source-reader-scan-result context source))
-           (reader-results
+    (let* ((reader-results
              (nshell.domain.parsing:read-submission
               source :reader-context :auto :source-path source-path
               :source-map source-map)))
-      ;; The reader accepted the text but the scanner did not: report it as a
-      ;; syntax error of the source, located where the scanner stopped.
-      (unless (eq (nshell.domain.parsing:scan-result-status scan-result)
-                  :complete)
-        (error (nshell.domain.parsing:scan-result-reader-error
-                scan-result :source-path source-path :source-map source-map)))
+      ;; Earlier evaluation can introduce definitions that change the scanner
+      ;; classification, so check each form again in the current context.
       (let ((code 0))
         (with-output-collector (output)
           (dolist (reader-result reader-results)
+            (%source-check-reader-result context source source-path source-map
+                                         reader-result (not (null (rest reader-results))))
             (let* ((form
                      (nshell.domain.parsing:reader-result-form reader-result))
                    (classification
@@ -223,15 +348,11 @@ collector."
                             (%reader-pipeline-form-p form reader-result)
                             (eq classification :command-island))
                         :command-island)
-                       ((and (consp form)
+                       ((and *source-print-lisp-values-p*
+                             (consp form)
                              (symbolp (first form))
-                             (member
-                              (%resolve-form-operator context form reader-result)
-                              (quote (cl:defun cl:defmacro
-                                       nshell.user::define-shell-function))
-                              :test (function eq)))
-                        :definition)
-                       (t :lisp-value))))
+                             (member (%reader-result-branch context reader-result) (quote (:defun :defmacro :define-shell-function)) :test (function eq)))
+                        :definition))))
               (multiple-value-bind (value result-code)
                   (handler-case
                       (%source-evaluate-reader-result
@@ -239,7 +360,7 @@ collector."
                     (sexp-evaluation-syntax-error (condition)
                       (error
                        (make-condition
-                        (quote sexp-evaluation-syntax-error)
+                        (type-of condition)
                         :source-span
                         (source-span-in-file
                          (sexp-evaluation-syntax-error-source-span condition))
@@ -263,7 +384,8 @@ collector."
                    ((and (eq form-type :command-island)
                          (stringp value))
                     value)
-                   ((and (eq form-type :lisp-value)
+                   ((and *source-print-lisp-values-p*
+                         (not form-type)
                          (not (null value))
                          (not (eq value t)))
                     (format nil "~a~%" value)))
@@ -340,7 +462,7 @@ collector."
                (nshell.domain.parsing:signal-unsupported-syntax
                 "function" (list start (+ start (length "function")))
                 :source-path source-path :source-map source-map)))
-           (read-logical-line (line line-offset entries source-length)
+           (read-logical-line (line line-offset entries source-length &optional definitions)
              ;; The command that starts at LINE, joined with the ENTRIES it
              ;; continues into: its text, its source map, whether it is an
              ;; S-expression, and the entries after it.
@@ -356,7 +478,7 @@ collector."
                                   (code-char 40))))
                     (text line)
                     (source-map (source-map-for-line line line-offset))
-                    (scan-result (%source-reader-scan-result context line))
+                    (scan-result (%source-reader-scan-result context line definitions))
                     (parse-result
                       (and (not sexp-p)
                            (nshell.domain.parsing:parse-command-line line))))
@@ -396,42 +518,36 @@ collector."
                           (setf text next-text
                                 source-map next-source-map
                                 scan-result
-                                (%source-reader-scan-result context text)
+                                (%source-reader-scan-result context text definitions)
                                 parse-result
                                 (and (not sexp-p)
                                      (nshell.domain.parsing:parse-command-line
                                       text)))))
                (values text source-map sexp-p entries)))
            (reject-unsupported-syntax (entries source-length)
-             ;; Read every command before running any, so that syntax v0.8
-             ;; rejects stops the whole input (language/L5 5.3). Other reader
-             ;; errors are still reported when their command is reached.
-             (loop while entries
-                   for entry = (pop entries)
-                   for line = (car entry)
-                   for line-offset = (cdr entry)
-                   for split = (split-entry entry)
-                   do (cond
-                        ((%comment-or-blank-source-line-p line) nil)
-                        (split (setf entries (append split entries)))
-                        ((%function-start-p line)
-                         (reject-function-start line line-offset))
-                        (t
-                         (multiple-value-bind (text source-map sexp-p rest)
-                             (read-logical-line line line-offset entries
-                                                source-length)
-                           (setf entries rest)
-                           (unless sexp-p
-                             (handler-case
-                                 (nshell.domain.parsing:read-submission
-                                  text :reader-context :bare-line
-                                  :source-path source-path
-                                  :source-map source-map)
-                               (nshell.domain.parsing:unsupported-syntax-error
-                                   (condition)
-                                 (error condition))
-                               (nshell.domain.parsing:sexp-reader-error ()
-                                 nil)))))))))
+             (let ((definitions (make-hash-table :test (function equal))))
+               (loop while entries
+                     for entry = (pop entries)
+                     for line = (car entry)
+                     for line-offset = (cdr entry)
+                     for split = (split-entry entry)
+                     do (cond
+                          ((%comment-or-blank-source-line-p line) nil)
+                          (split (setf entries (append split entries)))
+                          ((%function-start-p line)
+                           (reject-function-start line line-offset))
+                          (t
+                           (multiple-value-bind (text source-map sexp-p rest)
+                               (read-logical-line line line-offset entries source-length definitions)
+                             (declare (ignore sexp-p))
+                             (setf entries rest)
+                             (let ((results (nshell.domain.parsing:read-submission
+                                             text :reader-context :auto :source-path source-path
+                                             :source-map source-map)))
+                               (dolist (result results)
+                                 (%source-check-reader-result context text source-path source-map
+                                                              result (not (null (rest results))) definitions)
+                                 (%source-record-static-definition result definitions))))))))))
     (let* ((source-length (length (format nil "~{~a~^~%~}" lines)))
            (code 0)
            (remaining (source-line-entries lines)))

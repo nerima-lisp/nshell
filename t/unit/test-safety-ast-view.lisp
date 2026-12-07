@@ -155,8 +155,8 @@ stubbed so no substitution runs."
     (let ((context (make-test-shell-context)))
       (with-temporary-function
           ('nshell.application::%expand-source-arg-in-context
-           (lambda (context arg &optional environment)
-             (declare (ignore context environment))
+           (lambda (context arg &optional environment no-match)
+             (declare (ignore context environment no-match))
              (list (nshell.domain.parsing:arg-value arg))))
         (flet ((agrees-p (path node)
                  (equal (%safety-view-classifier path node)
@@ -280,8 +280,8 @@ when the executor dispatches no stage for it."
           (compared 0))
       (with-temporary-function
           ('nshell.application::%expand-source-arg-in-context
-           (lambda (context arg &optional environment)
-             (declare (ignore context environment))
+           (lambda (context arg &optional environment no-match)
+             (declare (ignore context environment no-match))
              (list (nshell.domain.parsing:arg-value arg))))
         (flet ((agrees-p (pair)
                  (and pair (equal (first pair) (second pair)))))
@@ -907,7 +907,6 @@ the gate, and the executor see them."
           (dolist (source '("command -v ls $X" "command -V ls \"$X\"" "command -v -- $X"))
             (expect (list source t) :to-equal (list source (runs-p source))))
           (progn
-            ;; T is a Lisp constant in the reader path, not the generated variable binding.
             (let ((original (nshell.application:shell-context-environment context)))
               (unwind-protect
                    (progn
@@ -916,7 +915,7 @@ the gate, and the executor see them."
                      (expect t :to-be (gated-p "command -v ls $T"))
                      (multiple-value-bind (status stopped-p)
                          (%safety-view-run-ai-line context "command -v ls $T" :auto :safe)
-                       (expect (list 1 nil) :to-equal (list status stopped-p))))
+                       (expect (list 3 t) :to-equal (list status stopped-p))))
                 (setf (nshell.application:shell-context-environment context) original)))
             (check-property (:trials 50)
                 ((word (gen-shell-variable-name)))

@@ -469,6 +469,39 @@
       (check-property (:trials 50)
           ((starting-p (gen-in-range 0 1)))
         (check-cancel (if (zerop starting-p) :ready :starting) starting-p))))
+  (it "s07-agent-cancel-startup-and-new-proposal"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ask-waiting :buffer "first delayed startup")
+        (let* ((stop-count 0) (panel nil)
+               (boundary (nshell.feature.assistant:make-assistant-model-boundary
+                          :start-fn (lambda () t)
+                          :request-fn (lambda (generation payload) (declare (ignore generation payload)) t)
+                          :poll-fn (lambda (generation) (declare (ignore generation)) (values nil nil))
+                          :stop-fn (lambda () (incf stop-count) t)
+                          :status-fn (lambda () (list :state :starting)))))
+          (setf nshell.feature.assistant:*assistant-boundaries*
+                (nshell.feature.assistant:make-assistant-boundary-context boundary)
+                nshell.presentation::*agent-session* (nshell.application:make-agent-session "first delayed startup")
+                nshell.presentation::*assistant-request-kind* :agent
+                nshell.presentation::*assistant-model-event-handler* #'nshell.presentation::%handle-agent-model-event)
+          (with-temporary-functions
+              (('nshell.infrastructure.acl:consume-terminal-resize-p (lambda () nil))
+               ('nshell.infrastructure.terminal:read-key-event
+                (lambda (&key interrupt-predicate) (declare (ignore interrupt-predicate)) (input-key-event :ctrl-c)))
+               ('nshell.presentation::render-transient-panel
+                (lambda (content &rest args) (declare (ignore args)) (setf panel content)))
+               ('nshell.presentation::render-prompt-cont (lambda () nil)))
+            (let ((continuation (nshell.presentation::read-key-cont)))
+              (expect (functionp continuation) :to-be-truthy)
+              (funcall continuation))
+            (expect 1 :to-be stop-count)
+            (expect (some (lambda (line) (search "agent: canceled" line)) panel) :to-be-truthy)
+            (expect nil :to-be nshell.presentation::*agent-session*)
+            (setf nshell.presentation::*agent-session* (nshell.application:make-agent-session "new request"))
+            (nshell.presentation::%handle-agent-model-event
+             (nshell.feature.assistant::make-assistant-model-event
+              2 :result '(("command" . "echo S07_CANCEL_RECOVERY_RESULT"))))
+            (expect (some (lambda (line) (search "echo S07_CANCEL_RECOVERY_RESULT" line)) panel) :to-be-truthy))))))
 
   ;; A second cancel inside the window stops and restarts the sidecar.
   ;; The fixed zero-based clock and generated clock offsets use the same checks.

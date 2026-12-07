@@ -47,7 +47,7 @@
   (form-spans (make-hash-table :test #'eq))
   (symbol-origins (make-hash-table :test #'eq))
   (list-elements (make-hash-table :test #'eq)))
-(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-alias-template-depth* nil))
+(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-bare-value-p* nil) (defvar *sexp-reader-escaped-top-level-p* nil))
 (progn (defvar *sexp-reader-backquote-depth* 0) (defvar *sexp-reader-nesting-depth* 0) (defparameter +sexp-reader-max-nesting-depth+ 256))
 (defparameter *sexp-reader-eof* (gensym "READER-EOF-"))
 (defparameter *sexp-reader-skipped* (gensym "READER-SKIPPED-"))
@@ -192,11 +192,16 @@ unchanged when it cannot be mapped."
                          (= (char-code next) 38)
                          (%sexp-reader-token-delimiter-p after-next)))))
          (barred-p nil))
-    (when pipe-token-p
+    (when (and pipe-token-p (not *sexp-reader-escaped-top-level-p*))
       (let ((token (if (and next (= (char-code next) 38)) "|&" "|")))
         (%sexp-reader-advance (length token))
         (return-from %sexp-reader-read-token
           (values token (list start (%sexp-reader-current-position))))))
+    (when (and first next (char= first #\>) (char= next #\|)
+               (%sexp-reader-token-delimiter-p after-next))
+      (%sexp-reader-advance 2)
+      (return-from %sexp-reader-read-token
+        (values ">|" (list start (%sexp-reader-current-position)))))
     (loop for character = (%sexp-reader-peek)
           while character
           do (cond
@@ -220,7 +225,10 @@ unchanged when it cannot be mapped."
             (list start (%sexp-reader-current-position))))
 )
 (defun %sexp-reader-decode-symbol-token (token)
+  (when (string= token ">|")
+    (return-from %sexp-reader-decode-symbol-token (values token nil nil token)))
   (let ((characters nil)
+        (canonical nil)
         (colon-positions nil)
         (barred-p nil)
         (escaped-p nil)
@@ -235,6 +243,7 @@ unchanged when it cannot be mapped."
                   (%sexp-reader-fail "Trailing escape in symbol token."
                                      (%sexp-reader-current-position)))
                 (push (char token position) characters)
+                (push (char token position) canonical)
                 (incf position))
                ((= code 124)
                 (setf barred-p (not barred-p)
@@ -244,12 +253,14 @@ unchanged when it cannot be mapped."
                 (when (and (not barred-p) (= code 58))
                   (push (length characters) colon-positions))
                 (push character characters)
+                (push (if barred-p character (char-upcase character)) canonical)
                 (incf position))))
     (values (coerce (nreverse characters) 'string)
             escaped-p
-            (nreverse colon-positions))))
+            (nreverse colon-positions)
+            (coerce (nreverse canonical) 'string))))
 (defun %sexp-reader-symbol-from-token (token span)
-  (multiple-value-bind (name escaped-p colon-positions)
+  (multiple-value-bind (name escaped-p colon-positions canonical)
       (%sexp-reader-decode-symbol-token token)
     (let ((qualifier nil)
           (keyword-p nil))
@@ -258,24 +269,29 @@ unchanged when it cannot be mapped."
         ((and (= (length colon-positions) 1)
               (zerop (first colon-positions)))
          (setf keyword-p t
-               name (subseq name 1)))
+               name (subseq name 1)
+               canonical (subseq canonical 1)))
         ((and (member (length colon-positions) '(1 2))
               (plusp (first colon-positions))
               (or (= (length colon-positions) 1)
                   (= (second colon-positions) (1+ (first colon-positions)))))
          (let* ((separator-count (length colon-positions))
-                (separator-position (first colon-positions))
-                (raw-qualifier (subseq name 0 separator-position)))
-           (setf qualifier
-                 (if escaped-p raw-qualifier (string-upcase raw-qualifier))
-                 name (subseq name (+ separator-position separator-count)))))
+                (separator-position (first colon-positions)))
+           (setf qualifier (subseq canonical 0 separator-position)
+                 name (subseq name (+ separator-position separator-count))
+                 canonical (subseq canonical (+ separator-position separator-count)))))
         (t
          (%sexp-reader-fail "Invalid package-qualified symbol token."
                             (first span))))
       (if keyword-p
-          (intern name :keyword)
-          (%sexp-reader-new-marker name escaped-p qualifier
-                                   (first span) (second span))))))
+          (intern canonical :keyword)
+          (let ((marker (%sexp-reader-new-marker name escaped-p qualifier
+                                                (first span) (second span))))
+            (setf (getf (gethash marker
+                                 (%sexp-reader-state-symbol-origins *sexp-reader-state*))
+                        :lisp-name)
+                  canonical)
+            marker)))))
 (defun %sexp-reader-decimal-number-token-p (token)
   (let ((length (length token))
         (position 0)
@@ -371,10 +387,42 @@ unchanged when it cannot be mapped."
                    (return))
                   ((char= character #\\)
                    (%sexp-reader-advance)
-                   (unless (%sexp-reader-peek)
-                     (%sexp-reader-fail "Trailing escape in string literal." start))
-                   (write-char (%sexp-reader-peek) output)
-                   (%sexp-reader-advance))
+                   (let ((escaped (%sexp-reader-peek)))
+                     (unless escaped
+                       (%sexp-reader-fail "Trailing escape in string literal." start))
+                     (%sexp-reader-advance)
+                     (write-char
+                      (case escaped
+                        (#\n #\Newline)
+                        (#\t #\Tab)
+                        (#\r #\Return)
+                        (#\e (code-char 27))
+                        (#\0 (code-char 0))
+                        (#\u
+                         (if (eql (%sexp-reader-peek) #\{)
+                             (progn
+                               (%sexp-reader-advance)
+                               (let ((digits-start (%sexp-reader-current-position)))
+                                 (loop while (and (%sexp-reader-peek)
+                                                  (digit-char-p (%sexp-reader-peek) 16))
+                                       do (%sexp-reader-advance))
+                                 (unless (and (> (%sexp-reader-current-position) digits-start)
+                                              (eql (%sexp-reader-peek) #\}))
+                                   (%sexp-reader-fail "Invalid Unicode escape." start))
+                                 (let* ((code (parse-integer
+                                               (%sexp-reader-source-slice
+                                                digits-start (%sexp-reader-current-position))
+                                               :radix 16))
+                                        (value (and (<= code #x10ffff)
+                                                    (not (<= #xd800 code #xdfff))
+                                                    (code-char code))))
+                                   (unless value
+                                     (%sexp-reader-fail "Invalid Unicode escape." start))
+                                   (%sexp-reader-advance)
+                                   value)))
+                             escaped))
+                        (otherwise escaped))
+                      output)))
                   (t
                    (write-char character output)
                    (%sexp-reader-advance)))))
@@ -393,7 +441,7 @@ unchanged when it cannot be mapped."
       (%sexp-reader-skip-trivia)
       (case (and (%sexp-reader-peek)
                  (char-code (%sexp-reader-peek)))
-        (nil
+        ((nil)
          (%sexp-reader-fail "Unterminated list." span-start))
         (41
          (%sexp-reader-advance)
@@ -783,8 +831,16 @@ unchanged when it cannot be mapped."
             "CL" start length (+ start length)
             (if splicing-p :unquote-splicing :unquote))))
         (36
-         (%sexp-reader-read-prefixed-datum
-          "UNQUOTE" "NSHELL.USER" start 1 (1+ start) :unquote))
+         (if (and (not *sexp-reader-bare-value-p*)
+                  (%sexp-reader-peek 1)
+                  (not (%sexp-reader-token-delimiter-p (%sexp-reader-peek 1)))
+                  (not (or (alpha-char-p (%sexp-reader-peek 1))
+                           (char= (%sexp-reader-peek 1) #\_))))
+             (multiple-value-bind (token span) (%sexp-reader-read-token)
+               (values (%sexp-reader-atom-from-token token span)
+                       (first span) (second span) nil))
+           (%sexp-reader-read-prefixed-datum
+            "UNQUOTE" "NSHELL.USER" start 1 (1+ start) :unquote)))
         (35
          (if (null (%sexp-reader-peek 1))
              (progn
@@ -852,9 +908,34 @@ unchanged when it cannot be mapped."
       (%sexp-reader-skip-trivia)
       (when (null (%sexp-reader-peek))
         (return (nreverse results)))
+      (when (and results (eql (%sexp-reader-peek) #\|)
+                 (or (null (%sexp-reader-peek 1))
+                     (%sexp-reader-whitespace-p (%sexp-reader-peek 1)))
+                 (let* ((source (%sexp-reader-state-source *sexp-reader-state*))
+                        (position (%sexp-reader-current-position))
+                        (end (or (position #\Newline source :start position) (length source))))
+                   (null (position #\| source :start (1+ position) :end end))))
+        (let* ((source (%sexp-reader-state-source *sexp-reader-state*))
+               (position (%sexp-reader-current-position))
+               (end (or (position #\Newline source :start position) (length source)))
+               (tail (string-trim '(#\Space #\Tab #\Return) (subseq source (1+ position) end)))
+               (safe-p (and (plusp (length tail))
+                            (every (lambda (character)
+                                     (or (alphanumericp character)
+                                         (find character " -_./")))
+                                   tail)))
+               (span (reader-result-source-span (first results))))
+          (%sexp-reader-advance)
+          (%sexp-reader-fail
+           (if safe-p
+               (format nil "A bare-line cannot follow an S-expression; use (| ~a (~a))."
+                       (subseq source (first span) (second span)) tail)
+               "A bare-line cannot follow an S-expression; combine the commands in one S-expression.")
+           position)))
       (let ((position-before (%sexp-reader-current-position)))
         (multiple-value-bind (form start end skipped-p)
-            (%sexp-reader-read-datum)
+            (let ((*sexp-reader-escaped-top-level-p* (and results (eql (%sexp-reader-peek) #\|))))
+              (%sexp-reader-read-datum))
           (unless (> (%sexp-reader-current-position) position-before)
             (%sexp-reader-fail
              (format nil "Reader datum did not consume input (~D to ~D at ~S)."
@@ -899,7 +980,7 @@ unchanged when it cannot be mapped."
                   :bare-line))))
     (handler-case
         (if (eq context :sexp)
-            (%sexp-reader-read-sexps)
+            (progn (reject-unsupported-sexp-substitutions source :source-path source-path :source-map source-map) (%sexp-reader-read-sexps))
             (multiple-value-bind (form span)
                 (%sexp-reader-read-bare-line source)
               (when form
@@ -970,6 +1051,22 @@ unchanged when it cannot be mapped."
          (if (eq (source-symbol head) quote-symbol)
              (make-command-value-form :quoted value-form span)
              (make-command-value-form :value form span)))))))
+(defun %sexp-reader-command-word (raw span)
+  (multiple-value-bind (value escaped-positions)
+      (let ((characters nil) (positions nil) (index 0))
+        (loop for offset from 0 below (length raw)
+              for character = (char raw offset)
+              do (when (char= character #\\)
+                   ;; Take the next character literally and record its position.
+                   (incf offset)
+                   (setf character (char raw offset))
+                   (push index positions))
+                 (push character characters)
+                 (incf index))
+        (values (coerce (nreverse characters) 'string) (nreverse positions)))
+    (make-command-arg value nil nil
+                      (list (make-command-fragment value nil escaped-positions))
+                      span t t)))
 (defun %sexp-reader-command-argument (form span)
   (let* ((raw (%sexp-reader-source-slice (first span) (second span)))
          (origin (and (symbolp form)
@@ -984,7 +1081,9 @@ unchanged when it cannot be mapped."
       ((stringp form)
        (make-command-arg form :double nil nil span nil nil))
       ((and (symbolp form) (keywordp form))
-       (make-command-arg (symbol-name form) nil nil nil span nil nil))
+       (make-command-arg
+        (nth-value 0 (%sexp-reader-decode-symbol-token raw))
+        nil nil nil span nil nil t))
       (opaque-dispatch-p
        (make-command-arg raw nil nil nil span nil nil))
       (opaque-dot-p
@@ -992,7 +1091,7 @@ unchanged when it cannot be mapped."
       (escaped-p
        (make-command-arg (getf origin :source-name) nil nil nil span nil nil))
       ((and origin (symbolp form))
-       (make-command-arg raw nil nil nil span t t))
+       (%sexp-reader-command-word raw span))
       ((or (numberp form) (characterp form))
        (make-command-arg raw nil nil nil span nil nil))
       (t
@@ -1322,68 +1421,81 @@ unchanged when it cannot be mapped."
                                       argument argument-span)))
                               (multiple-value-bind (kind descriptor)
                                   (and operator
-                                       (%sexp-reader-command-redirect-spec
-                                        operator))
+                                       (if (or (%redirect-dynamic-fd-dup-target operator)
+                                               (%redirect-dynamic-fd-dup-target
+                                                (concatenate 'string "1" operator)))
+                                           (%sexp-reader-command-redirect-spec operator t)
+                                           (%sexp-reader-command-redirect-spec operator)))
                                 (if (and kind
                                      (not (nth-value
                                            0
                                            (%sexp-reader-command-process-substitution-at
                                             elements index))))
-                                    (let ((target-index (1+ index)))
-                                      (when (>= target-index (length elements))
-                                        (%sexp-reader-command-error
-                                         "A redirect requires a target."
-                                         argument-span))
-                                      (let* ((target-element
-                                               (nth target-index elements))
-                                             (target-form
-                                               (%sexp-reader-list-element-form
-                                                target-element))
-                                             (target-span
-                                               (%sexp-reader-list-element-span
-                                                target-element)))
-                                        (multiple-value-bind
-                                              (direction process-form
-                                                         process-span)
-                                            (%sexp-reader-command-process-substitution-at
-                                             elements target-index)
-                                          (let ((process-target
-                                                  (and direction
-                                                       (make-redirect-procsub-target
-                                                        direction
-                                                        (convert-form
-                                                         process-form
-                                                         process-span
-                                                         t
-                                                         t)))))
-                                            (multiple-value-bind
-                                                  (target terminator-index)
-                                                (if process-target
-                                                    (values process-target nil)
-                                                    (%sexp-reader-command-redirect-target
-                                                     kind target-form
-                                                     target-span elements
-                                                     target-index))
-                                              (let* ((redirect-span
-                                                       (list
-                                                        (first argument-span)
-                                                        (if process-span
-                                                            (second process-span)
-                                                            (second target-span))))
-                                                     (entry
-                                                       (make-ast-redirect-entry
-                                                        kind descriptor target
-                                                        redirect-span
-                                                        redirect-order)))
-                                                (push entry redirects)
-                                                (incf redirect-order)
-                                                (setf index
-                                                      (if terminator-index
-                                                          (1+ terminator-index)
-                                                          (+ target-index
-                                                             (if process-target
-                                                                 2
-                                                                 1))))))))))
+                                    (multiple-value-bind (inline-target inline-p)
+                                        (%sexp-reader-bare-inline-fd-target
+                                         operator argument-span)
+                                      (if inline-p
+                                          (progn (push (make-ast-redirect-entry
+                                                         kind descriptor inline-target
+                                                         argument-span redirect-order)
+                                                        redirects)
+                                                   (incf redirect-order)
+                                                   (incf index))
+                                          (let ((target-index (1+ index)))
+                                            (when (>= target-index (length elements))
+                                              (%sexp-reader-command-error
+                                               "A redirect requires a target."
+                                               argument-span))
+                                            (let* ((target-element
+                                                     (nth target-index elements))
+                                                   (target-form
+                                                     (%sexp-reader-list-element-form
+                                                      target-element))
+                                                   (target-span
+                                                     (%sexp-reader-list-element-span
+                                                      target-element)))
+                                              (multiple-value-bind
+                                                    (direction process-form
+                                                               process-span)
+                                                  (%sexp-reader-command-process-substitution-at
+                                                   elements target-index)
+                                                (let ((process-target
+                                                        (and direction
+                                                             (make-redirect-procsub-target
+                                                              direction
+                                                              (convert-form
+                                                               process-form
+                                                               process-span
+                                                               t
+                                                               t)))))
+                                                  (multiple-value-bind
+                                                        (target terminator-index)
+                                                      (if process-target
+                                                          (values process-target nil)
+                                                          (%sexp-reader-command-redirect-target
+                                                           kind target-form
+                                                           target-span elements
+                                                           target-index))
+                                                    (let* ((redirect-span
+                                                             (list
+                                                              (first argument-span)
+                                                              (if process-span
+                                                                  (second process-span)
+                                                                  (second target-span))))
+                                                           (entry
+                                                             (make-ast-redirect-entry
+                                                              kind descriptor target
+                                                              redirect-span
+                                                              redirect-order)))
+                                                      (push entry redirects)
+                                                      (incf redirect-order)
+                                                      (setf index
+                                                            (if terminator-index
+                                                                (1+ terminator-index)
+                                                                (+ target-index
+                                                                   (if process-target
+                                                                       2
+                                                                       1))))))))))))
                                     (multiple-value-bind
                                           (direction process-form process-span)
                                         (%sexp-reader-command-process-substitution-at
@@ -1642,14 +1754,18 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
                 (= (char-code (char source (1+ form-start))) 40))))
     (when (and first-character
                (not command-substitution-p)
-               (member (char-code first-character) '(36 44))
+               (not (and (char= first-character #\$)
+                         (let ((open (position #\[ source :start (1+ form-start) :end form-end)))
+                           (and open (position #\] source :start (1+ open) :end form-end)))))
+               (member (char-code first-character) (list 36 44))
                (not (and escaped-zero-p (not double-quoted-prefix-p))))
       (let ((saved-position (%sexp-reader-current-position)))
         (unwind-protect
              (progn
                (setf (%sexp-reader-state-position *sexp-reader-state*) form-start)
                (multiple-value-bind (wrapper wrapper-start wrapper-end skipped-p)
-                   (%sexp-reader-read-datum)
+                   (let ((*sexp-reader-bare-value-p* t))
+                     (%sexp-reader-read-datum))
                  (unless (and (not skipped-p)
                               (= wrapper-start form-start)
                               (= wrapper-end form-end)
@@ -2128,7 +2244,6 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
                (ordered-argument-forms (nreverse argument-forms))
                (alias-source
                  (when (and (string= command "alias")
-                            (not *sexp-reader-alias-template-depth*)
                             (every #'command-arg-p ordered-arguments))
                    (let* ((values
                             (mapcar #'command-arg-value ordered-arguments))
@@ -2176,13 +2291,24 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
                        body))))
                (alias-template
                  (when alias-source
-                   (let* ((*sexp-reader-alias-template-depth* t)
-                          (*sexp-reader-state*
-                            (%make-sexp-reader-state :source alias-source)))
-                     (multiple-value-bind (template span)
-                         (%sexp-reader-read-bare-line alias-source)
-                       (declare (ignore span))
-                       template)))))
+                   (let* ((start
+                            (search alias-source
+                                    (%sexp-reader-state-source *sexp-reader-state*)
+                                    :start2 command-start :end2 command-end))
+                          (fallback-span (list command-start command-end))
+                          (template
+                            (call-with-nested-alias-location
+                             (lambda ()
+                               (let ((*sexp-reader-state*
+                                       (%make-sexp-reader-state
+                                        :source alias-source)))
+                                 (values (%sexp-reader-read-bare-line
+                                          alias-source))))
+                             start fallback-span)))
+                     (when template
+                       (reject-unsupported-alias-template
+                        template alias-source start fallback-span))
+                     template))))
           (make-command-node
            command
            ordered-arguments
@@ -2197,7 +2323,8 @@ none.  Return NIL when SOURCE does not hold exactly one datum there."
            (make-text-span (token-start command-token)
                            (token-end command-token)
                            (%sexp-reader-state-source *sexp-reader-state*)
-                           nil force-external-p))))))
+                           nil force-external-p)
+           (and alias-template alias-source))))))
 ) (defun %sexp-reader-read-bare-line (source)
   (let ((tokens (%sexp-reader-bare-tokenize source))
         (segment-reversed nil)

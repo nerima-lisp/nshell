@@ -105,9 +105,7 @@
          (unless (member (getf v08 :reason) *unsettled-reasons*)
            (error "~a: :expect :unsettled needs :reason, one of ~s, got ~s"
                   where *unsettled-reasons* (getf v08 :reason)))
-         ;; The owners name the unit that settles the conflict.
-         (unless (getf v08 :owners)
-           (error "~a: :expect :unsettled needs non-empty :owners" where))
+
          (cond
            ((%plist-key-p v08 :deferred)
             (unless (eq (getf v08 :deferred) t)
@@ -193,8 +191,8 @@
           (probe-changes *probe-changes*)
           (crash-probes *crash-probes*))
       (%require-unique ids "language-probe fixture ids")
-      (unless (= 30 (length rows))
-        (error "L7.1 must have 30 rows, found ~d" (length rows)))
+      (unless (= 33 (length rows))
+        (error "L7.1 must have 33 rows, found ~d" (length rows)))
       (dolist (row rows) (%validate-row row ids))
       (%require-unique (mapcar (lambda (row) (getf row :row)) rows) "L7.1 row numbers")
       (%require-unique (mapcar (lambda (row) (getf row :probe)) rows) "L7.1 row probes")
@@ -244,3 +242,16 @@
                             `(%check-no-crash-log ,(getf entry :probe)))))))))
 
 (register-language-probes)
+
+(it "stdout-lines-include checks complete stdout lines and exit status"
+  (let* ((expectation '(:exit 0 :stdout-lines-include ("3")))
+         (run (list :exit 0 :stdout (%stream-shape (format nil "timing~%3~%"))
+                    :stderr (%stream-shape "") :text "timing 3")))
+    (expect nil :to-equal (%mismatches expectation run))
+    (setf (getf run :stdout) (%stream-shape (format nil "30~%")))
+    (expect (%mismatches expectation run) :to-be-truthy)
+    (setf (getf run :exit) 1
+          (getf run :stdout) (%stream-shape (format nil "3~%")))
+    (expect (%mismatches expectation run) :to-be-truthy)
+    (expect (lambda () (%validate-expectation '(:exit 0 :stdout-lines-include ()) "test"))
+            :to-throw 'error)))

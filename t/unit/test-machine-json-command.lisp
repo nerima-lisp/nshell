@@ -48,6 +48,117 @@ JSON OBJECT; NIL when a member is missing."
     (setf object (cond ((null object) nil)
                        ((integerp key) (aref object key))
                        (t (gethash key object))))))
+(describe "machine definition precedence"
+  (it "runs the later alias after a defun"
+    (let ((envelope (json-command "(defun p2-run-alias (x) (echo function)) (alias p2-run-alias echo) (p2-run-alias word)")))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "word~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect (find "W_NAME_CONFLICT" (gethash "warnings" envelope) :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy)))
+  (it "runs the later defun after an alias"
+    (let ((envelope (json-command "(alias p2-run-defun echo) (defun p2-run-defun (x) (echo function)) (p2-run-defun \"word\")")))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "function~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect (find "W_NAME_CONFLICT" (gethash "warnings" envelope) :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy)))
+  (it "runs a later defcmd after a defun"
+    (let ((envelope (json-command "(defun p2-run-defcmd (x) (echo function)) (defcmd p2-run-defcmd (x) (echo command)) (p2-run-defcmd word)")))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "command~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect (find "W_NAME_CONFLICT" (gethash "warnings" envelope) :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy)))
+  (it "propagates a defcmd status"
+    (let ((envelope (json-command "(defcmd p2-status () (false)) (p2-status)")))
+      (expect 1 :to-equal (gethash "status" envelope))))
+  (it "uses the last condition command as the defcmd status"
+    (let ((envelope (json-command "(defcmd p2-condition-status () (and (false) (true))) (p2-condition-status)")))
+      (expect 1 :to-equal (gethash "status" envelope))))
+  (it "exposes only the supplied defcmd arguments in argv"
+    (let ((envelope (json-command "(defcmd p2-argv (a &optional (b \"default\")) (^printf \"[%s]\" $argv)) (p2-argv one)")))
+      (expect "[one]" :to-equal (json-at envelope "stdout" "text"))))
+  (it "warns when define-shell-function replaces a defun"
+    (let ((envelope (json-command "(defun p2-legacy (x) x) (define-shell-function p2-legacy (x) (echo new)) (p2-legacy word)")))
+      (expect (format nil "new~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect (find "W_NAME_CONFLICT" (gethash "warnings" envelope) :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy))))
+(describe "machine definition warnings"
+  (it "reports a definition conflict in the warnings array"
+    (let* ((envelope (json-command "(defun p2-warning-conflict (x) x) (alias p2-warning-conflict echo)"))
+           (warnings (gethash "warnings" envelope)))
+      (expect (find "W_NAME_CONFLICT" warnings :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy))))
+
+(describe "machine command boolean arguments"
+  (it "converts true and omits nil arguments"
+    (let ((envelope (json-command "(echo ,t ,nil x)")))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "true x~%") :to-equal (json-at envelope "stdout" "text"))))
+  (it "omits a false optional flag and keeps a true one"
+    (dolist (case '(("(let ((v nil)) (echo ,(when v \"-v\") x))" "x")
+                    ("(let ((v t)) (echo ,(when v \"-v\") x))" "-v x")))
+      (let ((envelope (json-command (first case))))
+        (expect 0 :to-equal (gethash "status" envelope))
+        (expect (format nil "~a~%" (second case)) :to-equal
+                (json-at envelope "stdout" "text"))))))
+
+(describe "machine L2 value warning"
+  (it "keeps CL find and warns in value position"
+    (let ((envelope (json-command "(echo ,(find 2 (list 1 2 3)))")))
+      (expect "2" :to-equal (string-trim '(#\Newline #\Return) (json-at envelope "stdout" "text")))
+      (expect (search "W_VALUE_POSITION" (json-at envelope "stderr" "text")) :to-be-truthy)
+      (expect (search "cl:find" (json-at envelope "stderr" "text")) :to-be-truthy))))
+(describe "machine structured migration warnings"
+  (it "returns a value-position warning with its code and rewrite"
+    (let* ((envelope (json-command "(echo ,(find 2 (list 1 2 3)))"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect "W_VALUE_POSITION" :to-equal (gethash "code" warning))
+      (expect (search "cl:find" (gethash "input" (aref (gethash "fixes" warning) 0))) :to-be-truthy)))
+  (it "reports a bare-line unquote warning and a command rewrite"
+    (let* ((envelope (json-command "  echo ,(+ 1 2) # c"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect "W_BARE_LINE_UNQUOTE" :to-equal (gethash "code" warning))
+      (expect "behavior will change; use (echo ,(+ 1 2))" :to-equal (gethash "message" warning))
+      (expect "  (echo ,(+ 1 2)) # c" :to-equal (gethash "input" (aref (gethash "fixes" warning) 0)))))
+  (it "reports pipeline unquote without inventing a rewrite"
+    (let* ((envelope (json-command "echo ,(+ 1 2) | cat"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect "W_BARE_LINE_UNQUOTE" :to-equal (gethash "code" warning))
+      (expect "behavior will change" :to-equal (gethash "message" warning))
+      (expect (gethash "fixes" warning) :to-be-null))))
+
+(describe "status comparison migration warning"
+  (it "preserves the result and suggests an explicit status form"
+    (let* ((envelope (json-command "(echo ,(= (false) 1))"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "true~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_STATUS_AS_VALUE" :to-equal (gethash "code" warning))
+      (expect (search "(status (false))" (gethash "input" (aref (gethash "fixes" warning) 0)))
+              :to-be-truthy))))
+
+(describe "command argument migration warnings"
+  (it "warns for a keyword but preserves value-form conversion"
+    (let* ((envelope (json-command "(echo :foo ,:foo)"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil ":foo foo~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_KEYWORD_ARGUMENT" :to-equal (gethash "code" warning))))
+  (it "warns while retaining list argument expansion"
+    (let* ((envelope (json-command "(set xs a b c) (^printf \"[%s]\" $xs)"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect "[a b c]" :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_LIST_SPLICE" :to-equal (gethash "code" warning))))
+  (it "warns for an unmatched glob and quotes its rewrite"
+    (let* ((envelope (json-command "(echo *.nshell-no-match-test)"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "*.nshell-no-match-test~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_NO_MATCH" :to-equal (gethash "code" warning))
+      (expect (search "\"*.nshell-no-match-test\"" (json-at warning "fixes" 0 "input")) :to-be-truthy)))
+  (it "warns when a word is passed to a defun"
+    (let* ((envelope (json-command "(defun p25-g (a) (echo got=$a)) (p25-g sym)"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "got=~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_DEFUN_WORD_ARGS" :to-equal (gethash "code" warning))
+      (expect (search "defcmd" (json-at warning "fixes" 0 "input")) :to-be-truthy))))
 
 (defun json-effects (envelope)
   "Return the effects of decoded ENVELOPE as (KIND PATH) lists."
@@ -697,3 +808,22 @@ identity for positive rationals, so the model needs no clamping."
         (let ((envelope (json-command (format nil "echo gti; source ~A" script))))
           (expect (json-at envelope "error" "code") :to-equal "E_COMMAND_NOT_FOUND")
           (expect (json-fixes envelope) :to-be-null))))))
+
+(describe "JSON dynamic redirect effects"
+  (it "reports the write when its target is evaluated at runtime"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((path (merge-pathnames "result.txt" directory))
+             (input (format nil "(echo hi > ,(concatenate (quote string) ~S \"result.txt\"))"
+                            (namestring directory)))
+             (envelope (json-command input)))
+        (expect t :to-equal (json-at envelope "ok"))
+        (expect '(("writes" nil)) :to-equal (json-effects envelope))
+        (expect (format nil "hi~%") :to-equal (host-kit:read-file-string path))))))
+
+(describe "JSON invalid redirect target"
+  (it "reports the error code and the target position"
+    (let ((envelope (json-command "(echo hi > ,(list 1 2))")))
+      (expect "E_REDIRECT_TARGET" :to-equal (json-at envelope "error" "code"))
+      (expect '(1 12) :to-equal
+              (list (json-at envelope "error" "span" "line")
+                    (json-at envelope "error" "span" "column"))))))

@@ -66,13 +66,28 @@
 (defun %alias-usage ()
   (%builtin-usage "alias" "alias name expansion..."))
 
+(defun %alias-body-rejection (expansion)
+  "The reader error that reading EXPANSION as a bare line signals, or NIL. Every
+route that defines an alias ends in %ALIAS-STORE, so a body the reader rejects
+is refused here whichever command (`alias', `builtin alias', `command alias')
+defined it."
+  (handler-case (progn (nshell.domain.parsing:read-submission
+                        expansion :reader-context :bare-line)
+                       nil)
+    (nshell.domain.parsing:sexp-reader-error (condition) condition)))
+
 (defun %alias-store (table name expansion)
   (if (or (string= name "")
           (string= expansion ""))
       (%alias-usage)
-      (progn
-        (setf (gethash name table) expansion)
-        (values nil 0))))
+      (let ((rejection (and (not (equal *alias-checked-body* expansion))
+                            (%alias-body-rejection expansion))))
+        (if rejection
+            (values (format nil "alias: ~a~%" (%reader-error-message rejection))
+                    2)
+            (progn
+              (setf (gethash name table) expansion)
+              (values nil 0))))))
 
 (defun %alias-query-or-list (table args)
   (values (%format-aliases table args)
@@ -93,21 +108,29 @@
 
 (defun %builtin-alias (context args)
   (let ((table (shell-context-alias-table context)))
-    (%table-builtin-case args
-      (:empty
-       (values (%format-aliases table) 0))
-      (:option ("-e" "--erase")
-       (%with-required-argument (%builtin-alias args "alias" "-e" "a name" 2)
-         (%table-erase-names table (rest args))))
-      (:option ("-q" "--query")
-       (values nil (%table-query-status table (rest args))))
-      (:default
-       (if (rest args)
-           (multiple-value-bind (name inline-value) (%split-alias-assignment (first args))
-             (%alias-store table
-                           (or name (first args))
-                           (%alias-inline-expansion name inline-value args)))
-           (%alias-store-assignment table args))))))
+    (multiple-value-bind (output status)
+        (%table-builtin-case args
+          (:empty (values (%format-aliases table) 0))
+          (:option ("-e" "--erase")
+           (%with-required-argument (%builtin-alias args "alias" "-e" "a name" 2)
+             (%table-erase-names table (rest args))))
+          (:option ("-q" "--query") (values nil (%table-query-status table (rest args))))
+          (:default
+           (if (rest args)
+               (multiple-value-bind (name inline-value) (%split-alias-assignment (first args))
+                 (%alias-store table (or name (first args)) (%alias-inline-expansion name inline-value args)))
+               (%alias-store-assignment table args))))
+      (when (zerop status)
+        (cond
+          ((member (first args) (list "-e" "--erase") :test (function string=))
+           (dolist (name (rest args)) (%forget-user-definition context name :alias)))
+          ((and args (not (%builtin-option-p (first args) (list "-q" "--query")))
+                (or (rest args) (position #\= (first args))))
+           (let* ((name (or (nth-value 0 (%split-alias-assignment (first args))) (first args)))
+                  (reader *command-stage-reader-result*))
+             (%record-user-definition context name :alias reader
+                                      (and reader (nshell.domain.parsing:reader-result-source-span reader)))))))
+      (values output status))))
 
 (%define-name-table-formatter %format-aliases (name value)
   (format out "alias ~a=~a~%" name value))
@@ -275,11 +298,13 @@
            (%abbr-parse-add-arguments (rest args))
          (if error
              (values error 2)
-             (%abbr-store table name expansion position regex function-name
-                          set-cursor-marker))))
+             (multiple-value-prog1 (%abbr-store table name expansion position regex function-name set-cursor-marker)
+               (let ((reader *command-stage-reader-result*))
+                 (%record-user-definition context name :abbreviation reader
+                                          (and reader (nshell.domain.parsing:reader-result-source-span reader))))))))
       (:option ("-e" "--erase")
        (%with-required-argument (%builtin-abbr args "abbr" "-e" "a name" 2)
-         (%table-erase-names table (rest args))))
+         (%table-erase-names table (rest args) :on-erase (lambda (name) (%forget-user-definition context name :abbreviation)))))
       (:option ("-q" "--query")
        (values nil (%table-query-status table (rest args))))
       (:option ("-l" "--list")

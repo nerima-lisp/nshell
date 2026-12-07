@@ -35,7 +35,12 @@
                          (lambda ()
                            (nshell.application:evaluate-reader-result-in-context
                             context reader-result)))
-                      (declare (ignore value))
+                      (when (and value
+                                 (eq :lisp (nshell.application:reader-result-form-kind
+                                            context reader-result)))
+                        (let ((*print-case* :downcase)
+                              (*package* (find-package "NSHELL.USER")))
+                          (format t "⇒ ~s~%" value)))
                       (setf last-status result-status))
                  finally (return (values nil last-status))))))
     (declare (ignore output))

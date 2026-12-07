@@ -6,6 +6,25 @@
                   extra-executable-paths)))
 
 (describe "builtin-tests"
+  (it "defun-pipeline-keeps-external-command-output"
+    (let* ((cat (namestring (merge-pathnames "cat" (uiop:ensure-directory-pathname
+                                                    (or (uiop:getenv "NSHELL_SPEC_BIN_DIR") "/bin")))))
+           (context (make-test-builtins-context :filesystem (%make-source-pipeline-test-filesystem cat))))
+      (with-called-source (output code context
+                           (list "(defun f () (sh -c \"echo x\"))"
+                                 (format nil "f | ~a" cat)))
+        (expect 0 :to-equal code)
+        (expect (format nil "x~%") :to-equal output))))
+
+  (it "command-substitution-pipeline-resolves-defun"
+    (let* ((cat (namestring (merge-pathnames "cat" (uiop:ensure-directory-pathname
+                                                    (or (uiop:getenv "NSHELL_SPEC_BIN_DIR") "/bin")))))
+           (context (make-test-builtins-context :filesystem (%make-source-pipeline-test-filesystem cat))))
+      (with-called-source (output code context '("(defun f () (echo a))"))
+        (expect 0 :to-equal code)
+        (expect "a" :to-equal
+                (nshell.application::%execute-command-substitution-output context (format nil "f | ~a" cat))))))
+
   (it "source-pipeline-feeds-builtin-output-to-read"
     "source executes builtin pipeline stages in the current shell context."
     (with-builtins-source (output code context
@@ -126,61 +145,31 @@
                     (nshell.application:shell-context-environment context)
                     "captured"))))
 
-  (it "source-pipeline-here-document-feeds-builtin-stdin"
-    "source accumulates here-document bodies before executing the command."
-    (with-builtins-source (output code context
-                                   '("read captured << EOF"
-                                     "inline-doc"
-                                     "EOF"))
-      (expect "" :to-equal output)
-      (expect 0 :to-equal code)
-      (expect "inline-doc" :to-equal (nshell.domain.environment:env-get
-                    (nshell.application:shell-context-environment context)
-                    "captured"))))
-  (it "source-pipeline-tabbed-here-document-feeds-builtin-stdin"
-    "source strips leading tabs from here-document bodies before executing the command."
-    (with-builtins-source (output code context
-                                   (list "read captured <<- EOF"
-                                         (format nil "~cinline-doc" #\Tab)
-                                         (format nil "~cEOF" #\Tab)))
-      (expect "" :to-equal output)
-      (expect 0 :to-equal code)
-      (expect "inline-doc" :to-equal (nshell.domain.environment:env-get
-                    (nshell.application:shell-context-environment context)
-                    "captured"))))
+  (it "source rejects a here-document before execution"
+    (multiple-value-bind (status output errors)
+        (%crash-cause-run-script (format nil "echo before~%read captured << EOF~%inline-doc~%EOF~%"))
+      (expect status :to-equal 2)
+      (expect output :to-equal "")
+      (expect (search "E_UNSUPPORTED_SYNTAX" errors) :to-be-truthy)))
+  (it "source rejects a tab-stripping here-document"
+    (multiple-value-bind (status output errors)
+        (%crash-cause-run-script (format nil "read captured <<- EOF~%~cinline-doc~%~cEOF~%" #\Tab #\Tab))
+      (expect status :to-equal 2)
+      (expect output :to-equal "")
+      (expect (search "E_UNSUPPORTED_SYNTAX" errors) :to-be-truthy)))
 
-  (it "source-pipeline-here-document-continues-after-delimiter"
-    "source leaves commands after a here-document delimiter for normal execution."
-    (with-builtins-source (output code context
-                                   '("read captured << EOF"
-                                     "inline-doc"
-                                     "EOF"
-                                     "echo after"))
-      (expect (format nil "after~%") :to-equal output)
-      (expect 0 :to-equal code)
-      (expect "inline-doc" :to-equal (nshell.domain.environment:env-get
-                    (nshell.application:shell-context-environment context)
-                    "captured"))))
-  (it "source-pipeline-file-backed-heredoc-keeps-following-command-source-map"
-    "source preserves reader spans after a file-backed here-document continuation."
-    (with-builtins-source-tree
-        (context root source :prefix "nshell-test-source-heredoc-map")
-      (write-test-lines
-       source
-       (list "read captured << EOF"
-             "inline-doc"
-             "EOF"
-             "read following <<< after"))
-      (expect 0 :to-equal
-              (nth-value 1 (call-source-file context source)))
-      (expect "inline-doc" :to-equal
-              (nshell.domain.environment:env-get
-               (nshell.application:shell-context-environment context)
-               "captured"))
-      (expect "after" :to-equal
-              (nshell.domain.environment:env-get
-               (nshell.application:shell-context-environment context)
-               "following"))))
+  (it "source does not execute after a here-document"
+    (multiple-value-bind (status output errors)
+        (%crash-cause-run-script (format nil "read captured << EOF~%inline-doc~%EOF~%echo after~%"))
+      (expect status :to-equal 2)
+      (expect output :to-equal "")
+      (expect (search "E_UNSUPPORTED_SYNTAX" errors) :to-be-truthy)))
+  (it "source reports the here-document location"
+    (multiple-value-bind (status output errors)
+        (%crash-cause-run-script (format nil "echo before~%read captured << EOF~%inline-doc~%EOF~%"))
+      (expect status :to-equal 2)
+      (expect output :to-equal "")
+      (expect (search "case.nsh:2:15:" errors) :to-be-truthy)))
 
   (it "source-pipeline-input-redirect-overrides-pipe-input"
     "source applies an input redirect to a S-expression pipeline stage."
@@ -267,3 +256,17 @@
         (expect t :to-equal (required-p :cps (list external)))
         (expect t :to-equal (required-p :os-pipes (list internal)))
         (expect nil :to-equal (required-p :os-pipes (list external)))))))
+(describe "k03-relative-redirection-scenario-tests"
+  (it "K03 sources a relative redirection in the current directory"
+    (with-builtins-source-tree (context root source :prefix "nshell-test-k03")
+      (let ((saved (nshell.infrastructure.acl:current-working-directory))
+            (target (merge-pathnames "redirected.txt" root)))
+        (unwind-protect
+             (progn
+               (write-test-lines source (list (format nil "cd ~a" (namestring root))
+                                              "echo K03_$((1+1)) > redirected.txt"))
+               (multiple-value-bind (output code) (call-source-file context source)
+                 (expect "" :to-equal output)
+                 (expect 0 :to-equal code)
+                 (expect "K03_2" :to-equal (read-test-file-line target))))
+          (uiop:chdir saved))))))

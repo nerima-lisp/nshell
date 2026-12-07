@@ -40,8 +40,8 @@ file entry requires a relative `path` and can include string `content`, which
 defaults to empty text. Set `environment.terminal_size.columns` and
 `environment.terminal_size.rows` to override its dimensions. Every scenario
 must define `expected.exit_code`. See
-the [batch example](C01/batch-command.json) and
-[PTY example](C01/pty-paste.json).
+the [batch example](C01/batch-script.json) and
+[PTY example](F08/approx-large-bracketed-paste.json).
 
 Use `preconditions.file_sets` to generate bounded file collections. Each
 entry requires a `directory` relative to the scenario's isolated root, a
@@ -81,9 +81,6 @@ range for startup, empty Enter, key echo, command output, and the next prompt,
 and the output compares startup and empty Enter with the 150 ms and 60 ms
 targets on a line marked `(not gating)`. Performance is guarded by relative
 checks planned in task P0-7 (`docs/design/tasks/P0-foundation.md`).
-`L02/slow-git-status-does-not-block-input.json` is a separate PTY scenario: its
-fake Git status command sleeps 2 seconds, below nshell's 5-second Git probe
-timeout, and it checks that input and command output remain responsive.
 
 The `source` mode reads files under the repository root and checks their text.
 Each `source_checks` entry has a repository-relative `path` and at least one of
@@ -105,13 +102,17 @@ each string in `invocation.arguments` as one argument after a prepended
 `--no-config` flag. It sends `invocation.stdin` to standard input; omitted
 `stdin` means empty input.
 
-Use case J12 creates 20,000 files in one directory. The unit test
-`filesystem-candidate-membership-probes-scale-linearly` counts candidate-set
-lookups for 2,000 and 20,000 entries and asserts that the count scales by the
-same factor as the input. This count-based check is independent of wall-clock
-load. Run the repository test suite, which includes this unit test, with
-`nix build .#checks.aarch64-darwin.default` on Apple Silicon macOS or
-`nix build .#checks.x86_64-linux.default` on Linux. For end-to-end timing, run
+J12 の 20,000 ファイルのシナリオは `t/e2e/test-smoke.lisp` の
+`completes a directory of twenty thousand files through main` に置き換えた。
+このテストは `:slow` を指定している。単体テスト
+`filesystem-candidate-membership-probes-scale-linearly` は 2,000 件と
+20,000 件の候補集合の検索回数を数え、入力と同じ倍率で増えることを確かめる。
+この回数による検査は実行時間の負荷に依存しない。この単体テストを含む
+リポジトリのテストスイートは、次のコマンドで実行する。
+Apple Silicon macOS では `nix build .#checks.aarch64-darwin.default`、
+Linux では `nix build .#checks.x86_64-linux.default`。
+
+For end-to-end timing, run
 `bash bench/completion-filesystem.sh
 <before-binary> <after-binary>` with binaries built from the baseline and
 change revisions. In a checkout of each revision, build `nshell` with the
@@ -271,9 +272,6 @@ These scenarios exercise the `-l` and `-c` entry points on the real binary.
 They use controlled fixtures so the corpus does not depend on a developer's
 home directory or exact machine environment.
 
-- A03 runs a login command and checks its output. Its manual check covers the
-  account-specific login shell behavior; the scenario does not change the
-  account's login shell with `chsh`.
 - A04 and A05 share `t/scenarios/A04/login-path-handoff.json`. The scenario
   runs `-l -c` in a PTY. It sets `load_config: true` to prevent the runner
   from prepending `--no-config`, so the delegated login shell can read the
@@ -286,19 +284,15 @@ home directory or exact machine environment.
   covers host-specific values from `/etc/profile`.
 - A06 starts with `SHLVL=40` and checks that the delegated shell sees a larger
   value while preserving the supplied `USER` and `SHELL`.
-- A07 checks that a non-interactive login command produces no stdout or stderr.
 - B01 through B06 share a POSIX loop command as a generic child-shell smoke
-  test. B02, B03, and B06 also have separate approximation scenarios for
-  remote-shell, remote-copy, and `-c` behavior. These scenarios do not launch
+  test. B02 and B03 also have separate approximation scenarios for remote-shell
+  and remote-copy behavior. These scenarios do not launch
   Vim, SSH, scp, rsync, Git, make, fzf, xargs, cron, or launchd; B04 and B05
   retain their manual caller checks.
-- B07 and B08 share an interactive PTY startup scenario. It does not launch
-  Emacs, VS Code, or JetBrains; their manual checks cover those callers.
-- B09 has four scenarios. Its batch command case runs the nshell `string`
-  builtin so the scenario fails if the runner sends the command to `/bin/sh`.
-  Three `argv` cases cover exact shell-command arguments, including quotes,
-  spaces, a newline, `--`, a leading-dash value, an empty command, stdin,
-  stdout, stderr, and status. They do not test a particular external caller.
+- B07 と B08 の対話起動は `t/e2e/test-smoke.lisp` の
+  `B07 interactive flag runs caller input under PTY` で確かめる。
+  Emacs、VS Code、JetBrains は起動せず、各 manual check で確認する。
+- B09 runs the nshell `string` builtin in a PTY.
 - B10 runs `-ilc env` in a PTY with `load_config: true` and
   `wait_for_prompt: false`. Its temporary
   `home/.config/nshell/init.lisp` adds a unique PATH entry and emits a startup
@@ -335,7 +329,7 @@ Repeat `--scenario-id` to select more than one scenario. For example:
 binary=$(nix build .#packages.aarch64-darwin.default --no-link --print-out-paths)
 nix develop .#scenarios -c python3 scripts/run-scenarios.py \
   --binary "$binary/bin/nshell" \
-  --scenario-id C10-short-circuit-followed-by-sequence
+  --scenario-id C01-batch-script
 ```
 
 Batch scenarios also run in a

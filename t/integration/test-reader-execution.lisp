@@ -67,41 +67,21 @@
                   (expect 0 :to-equal code)
                   (expect "two words" :to-equal output))))
   (describe "sexp-reader-compatibility-tests"
-            (it "preserves-lowercase-keyword-interning-without-uppercase-twins"
-                (let* ((name
-                        (concatenate 'string
-                                     "nshell-reader-keyword-probe-"
-                                     (string-downcase (symbol-name (gensym)))))
-                       (uppercase-name (string-upcase name))
-                       (source (format nil "(printf %s :~a)" name))
-                       (reader-result
-                        (first
-                         (nshell.domain.parsing:read-submission source
-                                                                :reader-context
-                                                                :sexp)))
-                       (node
-                        (nshell.domain.parsing:command-form->ast source
-                                                                 (nshell.domain.parsing:reader-result-form
-                                                                  reader-result)
-                                                                 (nshell.domain.parsing:reader-result-form-span-map
-                                                                  reader-result)
-                                                                 (lambda (head)
-                                                                   (declare (ignore
-                                                                             head))
-                                                                   :command-island)))
-                       (symbol nil)
-                       (status nil))
-                  (expect nil :to-equal (find-symbol uppercase-name "KEYWORD"))
-                  (multiple-value-setq (symbol status) (find-symbol name
-                                                                    "KEYWORD"))
-                  (expect :external :to-equal status)
-                  (expect (find-package "KEYWORD")
-                          :to-equal
-                          (symbol-package symbol))
-                  (expect nil :to-equal (find-symbol uppercase-name "KEYWORD"))
-                  (expect (list "%s" name)
-                          :to-equal
-                          (nshell.domain.parsing:command-node-arg-values node))))
+            (it "normalizes-keywords-and-preserves-command-argument-spelling"
+              (let* ((name (concatenate 'string "nshell-reader-keyword-probe-"
+                                        (string-downcase (symbol-name (gensym)))))
+                     (uppercase-name (string-upcase name))
+                     (source (format nil "(printf %s :~a)" name))
+                     (reader-result (first (nshell.domain.parsing:read-submission
+                                            source :reader-context :sexp)))
+                     (form (nshell.domain.parsing:reader-result-form reader-result))
+                     (node (nshell.domain.parsing:command-form->ast
+                            source form (nshell.domain.parsing:reader-result-form-span-map reader-result)
+                            (lambda (head) (declare (ignore head)) :command-island))))
+                (expect nil :to-equal (find-symbol name "KEYWORD"))
+                (expect (find-symbol uppercase-name "KEYWORD") :to-equal (third form))
+                (expect (list "%s" (concatenate 'string ":" name))
+                        :to-equal (nshell.domain.parsing:command-node-arg-values node))))
             (it "does-not-call-the-bare-line-parser-for-sexp-command-islands"
                 (with-temporary-function
                  ('nshell.domain.parsing::parse-command-line

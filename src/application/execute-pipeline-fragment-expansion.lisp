@@ -46,12 +46,20 @@
                      field))
               fields)))
 
-(defun %expand-complete-fragment-fields (fields filesystem)
+(defun %expand-complete-fragment-fields (fields filesystem &optional no-match)
   ;; Globbing sees the complete word, but quoted metacharacters remain protected.
   (loop for field in fields
-        append (mapcar #'%restore-command-fragment-escapes
-                       (nshell.domain.expansion::%expand-glob-with-prefix
-                        field filesystem))))
+        append (progn
+                 (when no-match
+                   (multiple-value-bind (prefix suffix)
+                       (nshell.domain.expansion::%glob-assignment-prefix-parts field)
+                     (declare (ignore prefix))
+                     (let ((pattern (or suffix field)))
+                       (when (and (nshell.domain.expansion::glob-pattern-p pattern)
+                                  (null (nshell.domain.expansion::%glob-matching-paths pattern filesystem)))
+                         (funcall no-match)))))
+                 (mapcar #'%restore-command-fragment-escapes
+                         (nshell.domain.expansion::%expand-glob-with-prefix field filesystem)))))
 
 (defun %expand-source-fragment-fields
     (fragment environment &optional filesystem (glob-p t))

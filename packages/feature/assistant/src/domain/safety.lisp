@@ -137,7 +137,15 @@ process substitutions."
   "Classify TEXT as a command substitution runs it: one bare line is parsed
 as a command line, anything else goes through the auto reader
 (execute-command-substitution.lisp)."
-  (let* ((scan (nshell.domain.parsing:scan-input text :reader-context :auto))
+  (let* ((scan (nshell.domain.parsing:scan-input
+                text :reader-context :auto
+                :head-classifier
+                (lambda (head)
+                  (if resolve
+                      (funcall resolve
+                               (nshell.domain.parsing:make-command-node head nil)
+                               :sexp-head)
+                      :command-island))))
          (complete-p (eq (nshell.domain.parsing:scan-result-status scan) :complete))
          (first-token
            (and complete-p
@@ -163,9 +171,47 @@ as a command line, anything else goes through the auto reader
            (%assistant-unparsable-result
             "the command substitution could not be read")))))))
 
+(defun %assistant-classify-sexp-substitution (text resolve)
+  "Classify the body TEXT of a bare ( ... ) substitution.  A body that is a
+Lisp form needs confirmation.  A body that is a command island is read as an
+S-expression and, because the evaluator runs the island's text as a command
+substitution (%execute-command-substitution-fields), also as that text: the
+reads differ when the body holds a newline, which the S-expression reader
+treats as whitespace and the substitution runs as a command separator."
+  (handler-case
+      (let* ((source (format nil "(~a)" text))
+             (results (nshell.domain.parsing:read-submission
+                       source :reader-context :sexp))
+             (result (first results))
+             (form (nshell.domain.parsing:reader-result-form result))
+             (ast (and (consp form)
+                       (nshell.domain.parsing:command-form->ast
+                        source form
+                        (nshell.domain.parsing:reader-result-form-span-map result)
+                        (lambda (head)
+                          (declare (ignore head))
+                          :command-island))))
+             (span (and (nshell.domain.parsing:command-node-p ast)
+                        (nshell.domain.parsing:command-node-name-span ast)))
+             (head (and span
+                        (subseq source
+                                (nshell.domain.parsing:text-span-start span)
+                                (nshell.domain.parsing:text-span-end span)))))
+        (if (and resolve head
+                 (eq (funcall resolve
+                              (nshell.domain.parsing:make-command-node head nil)
+                              :sexp-head)
+                     :host-form))
+            (%assistant-unclassifiable-result "Lisp substitution requires confirmation")
+            (%assistant-most-restrictive-result
+             (list (%assistant-classify-node results :reader resolve)
+                   (%assistant-classify-substitution-text text resolve)))))
+    (error ()
+      (%assistant-unparsable-result "the S-expression substitution could not be read"))))
+
 (defparameter +assistant-substitution-markers+
-  '(("$(" . :substitution) ("(" . :substitution)
-    ("<(" . :command-line) (">(" . :command-line))
+  '(("$(" . :substitution) ("(" . :sexp)
+          ("<(" . :command-line) (">(" . :command-line))
   "Substitution openers and the reader their body runs with.")
 
 (defun %assistant-substituted-word-p (word)
@@ -189,6 +235,8 @@ precaution but do not run."
                                  ((eq text :incomplete)
                                   (%assistant-unparsable-result
                                    "an incomplete command substitution cannot be classified safely"))
+                                 ((eq reader :sexp)
+                                  (%assistant-classify-sexp-substitution text resolve))
                                  ((eq reader :command-line)
                                   (%assistant-classify-command-line text resolve))
                                  (t (%assistant-classify-substitution-text text resolve))))
@@ -345,8 +393,8 @@ as written."
         (results nil))
     (labels ((output (kind target)
                (push target writes)
-               (unless (string= target "/dev/null")
-                 (push (format nil "~(~a~) ~a" kind target) problems)))
+               (unless (and target (string= target "/dev/null"))
+                 (push (format nil "~(~a~) ~a" kind (or target "<dynamic>")) problems)))
              (duplicate (source target)
                ;; 2>&1, 1>&2, and >&2 only; a closed or other descriptor is
                ;; outside the safe forms.
@@ -389,6 +437,10 @@ as written."
                              (nshell.domain.parsing:redirect-fd-target-file-descriptor
                               target))))
             ((eq kind :duplicate-input-fd))
+            ((nshell.domain.parsing:command-value-form-p target)
+             (if (member kind +assistant-output-redirect-kinds+)
+                 (output kind nil)
+                 (push (format nil "~(~a~)" kind) problems)))
             ((nshell.domain.parsing:command-arg-p target)
              (let ((value (nshell.domain.parsing:command-arg-value target)))
                (push value texts)

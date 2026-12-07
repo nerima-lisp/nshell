@@ -1,4 +1,25 @@
 (in-package #:nshell/test)
+(describe "multiplexer-terminal-tests"
+  (it "detects screen and tmux terminal capabilities"
+    (let* ((names '("TERM" "COLORTERM" "NO_COLOR"))
+           (old-values (mapcar #'host-kit:getenv names))
+           (nshell.infrastructure.terminal:*terminal-color-depth* nil))
+      (unwind-protect
+           (progn
+             (sb-posix:unsetenv "COLORTERM")
+             (sb-posix:unsetenv "NO_COLOR")
+             (dolist (term '("screen-256color" "tmux-256color"))
+               (sb-posix:setenv "TERM" term 1)
+               (nshell.infrastructure.terminal:reset-terminal-color-depth)
+               (expect :256 :to-be (nshell.infrastructure.terminal::%detect-terminal-color-depth))
+               (expect :256 :to-be (nshell.infrastructure.terminal:terminal-color-depth))
+               (with-temporary-function
+                   ('nshell.infrastructure.terminal:interactive-terminal-p
+                    (lambda (&optional fd) (declare (ignore fd)) t))
+                 (expect (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+                         :to-be-truthy))))
+        (loop for name in names for old in old-values do
+          (if old (sb-posix:setenv name old 1) (sb-posix:unsetenv name)))))))
 
 ;;; Local generators and helpers for the theme-style properties.  They are
 ;;; theme-specific, so they live here rather than in t/support; every generator

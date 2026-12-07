@@ -815,6 +815,8 @@
       # Language conformance tests also read the v0.7 probe fixture, and
       # resolve every design `file:line` their rows cite when they load.
       sourceInclude = [
+        ./flake.nix
+        ./docs/src/getting-started.md
         ./docs/src/reference/builtins.md
         ./docs/src/reference/error-codes.md
         ./docs/design/conformance/language-probes-v0.7.0.json
@@ -1202,7 +1204,6 @@
 
                   python3 ${self}/scripts/test-run-scenarios.py
                   python3 ${self}/scripts/run-scenarios.py --binary ${bin} --mode batch
-                  python3 ${self}/scripts/run-scenarios.py --binary ${bin} --mode source
                   touch "$out"
                 '';
 

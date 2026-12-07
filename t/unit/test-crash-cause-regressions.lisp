@@ -49,35 +49,34 @@ Return the exit status, the error output, and the crash log count."
                 (length (%crash-log-files state-home)))))))
 
 (describe "crash-cause-regressions"
-  (it "scanner-rejected-script-forms-are-e-parse-diagnostics-without-a-crash-log"
-    ;; Probes redir-value-target and pipe-mixed-2: the reader accepts each
-    ;; form but the scanner reports it invalid or incomplete.
-    (dolist (case '(("(echo hi > ,(concatenate (quote string) \"o\" \"3.txt\"))
-(^cat o3.txt)
-" 2 "case.nsh:1:13: syntax error [12,13)")
-                    ;; An empty span at the end of the input exits 1, as
-                    ;; %REPORT-REPL-SCRIPT-SOURCE-DIAGNOSTIC does for an
-                    ;; unclosed parenthesis.
-                    ("(echo hi) | tr a-z A-Z
-" 1 "case.nsh:1:23: syntax error [22,22)")))
-      (destructuring-bind (source expected-status expected-diagnostic) case
-        (multiple-value-bind (status output error-output crash-logs)
-            (%crash-cause-run-script source)
-          (expect 0 :to-equal crash-logs)
-          (expect expected-status :to-equal status)
-          (expect "" :to-equal output)
-          (expect (search expected-diagnostic error-output) :to-be-truthy)
-          (expect (search "crash log" error-output) :to-be-null)))))
+  (it "rejects background builtins and Lisp without a crash log"
+    (dolist (source '("(& (echo hi))" "echo hi &" "(& (+ 1 2))"))
+      (multiple-value-bind (status error-output crash-logs) (%crash-cause-run-batch source)
+        (expect 1 :to-equal status)
+        (expect 0 :to-equal crash-logs)
+        (expect (search "builtin と Lisp 形式の背景実行は未対応。外部コマンドは (^cmd) で書く"
+                        error-output)
+                :to-be-truthy))))
+
+  (it "scanner-rejected-script-form-is-e-parse-without-a-crash-log"
+    (multiple-value-bind (status output error-output crash-logs)
+        (%crash-cause-run-script (format nil "(echo hi) | tr a-z A-Z~%"))
+      (expect 0 :to-equal crash-logs)
+      (expect 2 :to-equal status)
+      (expect "" :to-equal output)
+      (expect (search "case.nsh:1:11: syntax error [10,11)" error-output)
+              :to-be-truthy)
+      (expect (search "crash log" error-output) :to-be-null)))
 
   (it "a-function-form-in-a-value-is-lisp-without-a-crash-log"
-    ;; Probe sort-in-value: with the function builtin gone (P2-6), (function <)
-    ;; is the CL special form, so the sorted list reaches ECHO as an argument.
+    ;; Probe sort-in-value: SORT is a command in the collision table.
+    ;; The command is rejected before it runs in the value position.
     (multiple-value-bind (status output error-output crash-logs)
         (%crash-cause-run-script "(echo ,(sort (list 3 1 2) (function <)))
 ")
       (expect 0 :to-equal crash-logs)
       (expect 1 :to-equal status)
-      (expect (search "Command argument (1 2 3) is not a string" output) :to-be-truthy)
+      (expect (search "E_VALUE_POSITION" error-output) :to-be-truthy)
       (expect (search "crash log" error-output) :to-be-null)))
 
   (it "a-non-scalar-command-argument-is-e-arg-type-without-a-crash-log"
@@ -98,16 +97,14 @@ Return the exit status, the error output, and the crash log count."
               :to-be-truthy)
       (expect (search "crash log" error-output) :to-be-null)))
 
-  (it "a-function-object-as-a-command-argument-is-e-arg-type-without-a-crash-log"
-    ;; Probe time-head: with no time program on PATH, (time …) is the CL macro,
-    ;; whose expansion passes a function object to a head resolved as a command.
+  (it "a-host-time-macro-runs-without-a-crash-log"
     (host-kit:with-temporary-directory (empty-bin)
       (multiple-value-bind (status output error-output crash-logs)
-          (%crash-cause-run-script (format nil "(time (+ 1 2))~%")
+          (%crash-cause-run-script (format nil "(time (format t \"~~a~~%\" (+ 1 2)))~%")
                                    :path-directory empty-bin)
         (expect 0 :to-equal crash-logs)
-        (expect 1 :to-equal status)
-        (expect (search "#<FUNCTION" output) :to-be-truthy)
+        (expect 0 :to-equal status)
+        (expect (format nil "3~%") :to-equal output)
         (expect (search "crash log" error-output) :to-be-null))))
 
   (it "argv-scalar-string-rejects-every-non-scalar-value-with-e-arg-type"
@@ -144,10 +141,9 @@ Return the exit status, the error output, and the crash log count."
       (expect (search "Inconsistent command status" error-output) :to-be-null)
       (expect (search "Inconsistent command status" output) :to-be-null)))
 
+  ;; The script has one line; the diagnostic must name the function file
+  ;; and point to the opening parenthesis at line 1, column 1.
   (it "an-incomplete-autoloaded-function-file-is-located-in-that-file"
-    ;; The script has one line; the location must come from the function
-    ;; file's own text. Its lines are joined without the final newline, so
-    ;; the end of the input is the end of line 2, column 12.
     (host-kit:with-temporary-directory (config-home)
       (let ((function-file
               (merge-pathnames "nshell/functions/bug1_incomplete_fn.nsh"
@@ -159,23 +155,47 @@ Return the exit status, the error output, and the crash log count."
             (%crash-cause-run-script (format nil "(bug1_incomplete_fn)~%")
                                      :config-home config-home)
           (expect 0 :to-equal crash-logs)
-          (expect 1 :to-equal status)
+          (expect 2 :to-equal status)
           (expect "" :to-equal output)
-          (expect (search (format nil "~a:2:12: syntax error [41,41): Incomplete form at the end of the input."
-                                  (namestring function-file))
+          (expect (search (format nil "~a:1:1: syntax error [0,1): E_PARSE:" (namestring function-file))
                           error-output)
                   :to-be-truthy)
           (expect (search "crash log" error-output) :to-be-null)))))
 
   (it "a-reader-error-in-batch-mode-reports-its-message-and-location"
-    (dolist (case '(("(echo hi" "<input>: syntax error [8,8): Expected a datum.")
-                    ("(echo hi > ,(concatenate (quote string) \"o\" \"3.txt\"))"
-                     "<input>: syntax error [12,13): Invalid syntax in this form.")))
+    (dolist (case (list (list "(echo hi" "<input>:1:1: syntax error [0,8): E_PARSE:")))
       (destructuring-bind (line expected) case
         (multiple-value-bind (status error-output crash-logs)
             (%crash-cause-run-batch line)
           (expect 0 :to-equal crash-logs)
-          (expect 1 :to-equal status)
-          (expect (search (format nil "nshell error: ~a" expected) error-output)
-                  :to-be-truthy)
+          (expect 2 :to-equal status)
+          (expect (search expected error-output) :to-be-truthy)
+          (expect 1 :to-equal (count #\Newline error-output))
           (expect (search "was signalled" error-output) :to-be-null))))))
+
+(describe "value redirect regression"
+  (it "evaluates a redirect target before opening the file"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((path (merge-pathnames "out.txt" directory))
+             (source (format nil "(echo hi > ,(concatenate (quote string) ~S \"out.txt\"))~%"
+                             (namestring directory))))
+        (multiple-value-bind (status output error-output crash-logs)
+            (%crash-cause-run-script source)
+          (expect 0 :to-equal status)
+          (expect "" :to-equal output)
+          (expect "" :to-equal error-output)
+          (expect 0 :to-equal crash-logs)
+          (expect (format nil "hi~%") :to-equal
+                  (host-kit:read-file-string path)))))))
+
+(describe "invalid value redirect"
+  (it "reports an invalid value redirect once at its source position"
+    (multiple-value-bind (status output error-output crash-logs)
+        (%crash-cause-run-script
+         (format nil "(echo before)~%(echo hi > ,(list 1 2))~%"))
+      (expect 1 :to-equal status)
+      (expect (format nil "before~%") :to-equal output)
+      (expect (search "case.nsh:2:12:" error-output) :to-be-truthy)
+      (expect (search "E_REDIRECT_TARGET" error-output) :to-be-truthy)
+      (expect 1 :to-equal (count #\Newline error-output))
+      (expect 0 :to-equal crash-logs))))

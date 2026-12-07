@@ -315,3 +315,15 @@ status stay separated by exactly one space."
         (assert-builtin-call (context "prompt" nil)
           :code 0
           :contains (list "left:  '{path} '" "right: '{time}'"))))))
+(describe "p08-prompt-scenario-tests"
+  (it "P08 applies and renders an expanded prompt format"
+    (with-repl-test-state
+      (repl-test-set-env "SCENARIO_MARKER" "P08_CUSTOM_PROMPT_OK" t)
+      (let ((nshell.application:*prompt-format-apply-handler* #'nshell.presentation::apply-prompt-format)
+            (nshell.presentation::*prompt-left-format* nil))
+        (nshell.presentation::%execute-command-line "prompt left \"$SCENARIO_MARKER\"")
+        (expect "P08_CUSTOM_PROMPT_OK" :to-equal nshell.presentation::*prompt-left-format*)
+        (multiple-value-bind (output results)
+            (call-render-prompt :left-format nshell.presentation::*prompt-left-format*)
+          (declare (ignore results))
+          (expect (search "P08_CUSTOM_PROMPT_OK" output) :to-be-truthy))))))

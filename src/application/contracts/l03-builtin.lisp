@@ -4,11 +4,12 @@
 
 (define-value-struct builtin-binding
     ((handler nil :type function)
-     (argument-mode :argv :type (member :argv :value)))
+     (argument-mode :argv :type (member :argv :value))
+     (value-handler nil :type (or null function)))
   :keyword-constructor t)
 
-(defun make-builtin-binding (handler argument-mode)
-  (%make-builtin-binding :handler handler :argument-mode argument-mode))
+(defun make-builtin-binding (handler argument-mode &optional value-handler)
+  (%make-builtin-binding :handler handler :argument-mode argument-mode :value-handler value-handler))
 
 (defun register-builtin (name binding)
   (unless (stringp name)
@@ -55,7 +56,7 @@ EXPAND-P is source eligibility; GLOB-P gates globbing. L03 owns C14."
             (nshell.domain.parsing:evaluated-command-arg-expand-p argument)
           for glob-p =
             (nshell.domain.parsing:evaluated-command-arg-glob-p argument)
-          append
+          when value append
           (if expand-p
               (loop for braced in
                     (nshell.domain.expansion:expand-braces value)

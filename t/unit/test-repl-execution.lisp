@@ -264,6 +264,28 @@
                 (nshell.presentation::%process-ask-submit-output-event))
                :to-be-truthy)
               (expect 0 :to-be audit-count)))))))
+  (it "private-history-loads-existing-without-changing-file"
+    (with-repl-test-state
+      (with-temporary-output-file (path :prefix "nshell-h05-history")
+        (let ((nshell.infrastructure.persistence:*history-file-path-override* (pathname path))
+              (nshell.presentation::*history-loading-enabled-p* t)
+              (contents (format nil "# nshell-history-v3 111~%(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)~%"
+                                "echo H05_EXISTING_ENTRY" "/scenario/work")))
+          (with-open-file (out path :direction :output :if-exists :supersede)
+            (write-string contents out))
+          (with-temporary-functions
+              (('nshell.presentation::execute-ast (lambda (ast) (declare (ignore ast)) 0))
+               ('nshell.presentation::render-prompt-cont (lambda () nil)))
+            (nshell.presentation::initialize-repl-state
+             :load-config-p nil :history-p t :private-p t)
+            (expect '("echo H05_EXISTING_ENTRY") :to-equal
+                    (history-kit:history-entry-texts
+                     (history-kit:history-entries nshell.presentation::*history*)))
+            (nshell.presentation::%execute-complete-command nil "echo \"$SCENARIO_PRIVATE\"")
+            (expect '("echo H05_EXISTING_ENTRY") :to-equal
+                    (history-kit:history-entry-texts
+                     (history-kit:history-entries nshell.presentation::*history*)))
+            (expect contents :to-equal (uiop:read-file-string path)))))))
   (it "private-cli-option-and-environment-select-private-mode"
     (multiple-value-bind (invocation usage-error-p)
         (nshell::%parse-cli-arguments '("--private" "--no-history"))
@@ -292,7 +314,10 @@
             (expect (list nil t) :to-equal captured)
             (setf captured nil)
             (nshell::%run-default-invocation :history-p nil)
-            (expect (list nil t) :to-equal captured))))))
+            (expect (list nil t) :to-equal captured)
+            (setf captured nil)
+            (nshell::%run-default-invocation)
+            (expect (list t t) :to-equal captured))))))
   (it "repl-execute-expands-history-designator-before-parsing"
     "Interactive execution expands history references before parsing and persistence."
     (let ((persisted nil))
@@ -1024,3 +1049,80 @@ path must be converted from a pathname before being appended."
       (let ((code (nshell.presentation:run-repl-batch :line "true")))
         (expect 7 :to-equal code)
         (expect 7 :to-equal nshell.presentation::*last-exit-code*))))))
+
+(it "R10 whitespace execution resets the edit state"
+  (with-repl-test-state
+    (setf nshell.presentation::*last-command-duration-ms* 10)
+    (with-stable-repl-prompt ()
+      (with-fixed-terminal-size (24 80)
+        (with-repl-input-state (:buffer "   " :cursor-pos 3)
+          (let ((output (capture-process-output-event :execute)))
+            (expect (search (format nil "~%") output) :to-be-truthy)
+            (expect nshell.presentation::*last-exit-code* :to-equal 0)
+            (expect nshell.presentation::*last-command-duration-ms* :to-be-null)
+            (is-input-state nshell.presentation::*input-state* :buffer "" :cursor-pos 0)))))))
+
+(it "E03 blank continuation executes then accepts another command"
+  (with-repl-test-state
+    (with-stable-repl-prompt ()
+      (with-fixed-terminal-size (24 80)
+        (with-repl-input-state (:buffer "echo $(echo E03_$((1+1))" :cursor-pos 24)
+          (dotimes (i 2)
+            (declare (ignore i))
+            (multiple-value-bind (state event) (reduce-once nshell.presentation::*input-state* :enter)
+              (expect event :to-be :suggest-update)
+              (setf nshell.presentation::*input-state* state)
+              (expect (search "E03_" (capture-process-output-event event)) :to-be-truthy)))
+          (let ((buffer (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))
+            (expect (uiop:string-prefix-p "echo $(echo E03_$((1+1))" buffer) :to-be-truthy)
+            (expect (count #\Newline buffer) :to-equal 2))
+          (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :char #\)))
+          (setf nshell.presentation::*last-exit-code* 99)
+          (let ((output (capture-process-output-event :execute)))
+            (expect (search "E03_2" output) :to-be-truthy)
+            (expect (search "nshell error" output) :to-be-falsy)
+            (expect nshell.presentation::*last-exit-code* :to-equal 0)
+            (is-input-state nshell.presentation::*input-state* :buffer "" :cursor-pos 0))
+          (repl-test-set-env "E03_READY" "E03_SHELL_CONTINUES")
+          (setf nshell.presentation::*input-state* (input-state :buffer "echo $E03_READY" :cursor-pos 15))
+          (let ((output (capture-process-output-event :execute)))
+            (expect (search "E03_SHELL_CONTINUES" output) :to-be-truthy)
+            (expect (search "nshell error" output) :to-be-falsy)))))))
+(describe "q02-recursion-scenario-tests"
+  (it "Q02 bounds an S-expression function and recovers"
+    (with-repl-test-state
+      (nshell.presentation::%execute-command-line "(define-shell-function q02_recurse () (q02_recurse))")
+      (let ((output (with-output-to-string (stream)
+                      (let ((*standard-output* stream) (*error-output* stream))
+                        (nshell.presentation::%execute-command-line "q02_recurse")))))
+        (expect (search "recursion" output) :to-be-truthy)
+        (expect (search "Backtrace" output) :to-be-null)
+        (expect (search "#S(" output) :to-be-null)
+        (expect 0 :to-equal nshell.application::*function-call-depth*))
+      (let ((output (capture-standard-output
+                      (nshell.presentation::%execute-command-line "echo Q02_AFTER_$((1+1))"))))
+        (expect (search "Q02_AFTER_2" output) :to-be-truthy))
+      (expect nshell.presentation::*running* :to-be-truthy))))
+(describe "q08-normal-key-scenario-tests"
+  (it "Q08 processes Ctrl-F and remains usable"
+    (with-repl-test-state
+      (let ((nshell.presentation::*input-state* (nshell.presentation::make-repl-input-state))
+            (original (symbol-function 'nshell.presentation::reduce-input-state))
+            (calls 0))
+        (with-temporary-functions
+            (('nshell.presentation::reduce-input-state
+              (lambda (state event)
+                (incf calls)
+                (funcall original state event)))
+             ('nshell.presentation::render-prompt-cont (lambda () nil)))
+          (let ((output (capture-standard-output
+                          (nshell.presentation::%process-input-event
+                           (nshell.domain.input:make-key-event :ctrl-f)))))
+            (expect 1 :to-equal calls)
+            (dolist (text '("input processing failed; input was preserved" "Q08_TEST_CONDITION" "Backtrace" "#S("))
+              (expect (search text output) :to-be-null))
+            (expect "" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))
+          (repl-test-set-env "Q08_NORMAL_MARKER" "Q08_NORMAL_OK" t)
+          (let ((output (capture-standard-output
+                          (nshell.presentation::%execute-command-line "echo $Q08_NORMAL_MARKER"))))
+            (expect (search "Q08_NORMAL_OK" output) :to-be-truthy)))))))

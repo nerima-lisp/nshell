@@ -75,6 +75,7 @@ again here, with the same reader context."
 SBCL thread otherwise sees only global values.")
 
 (defstruct (json-run (:constructor %make-json-run))
+  (warnings (list nil))
   (status nil)
   (condition nil)
   ;; Signalled when the worker ends and when a program switches to the
@@ -132,6 +133,11 @@ RUN-DELIVERING-CAPTURED-OUTPUT)."
     (flet ((bind (symbol value)
              (push symbol symbols)
              (push value values)))
+      (bind 'nshell.application:*migration-warning-handler*
+            (lambda (code source span rewrite path)
+              (declare (ignore path))
+              (push (migration-envelope-warning code source span rewrite)
+                    (car (json-run-warnings run)))))
       (bind '*standard-output* out)
       (bind '*error-output* err)
       (bind 'nshell.application::*exec-exit-function* (%exec-exit-function run tag))
@@ -173,7 +179,7 @@ RUN-DELIVERING-CAPTURED-OUTPUT)."
     (ecase kind
       (:missing-command (setf (json-run-missing-command run)
                               (list value (first details))))
-      (:command-failed (setf (json-run-condition run) value))
+      ((:command-failed :reader-error) (setf (json-run-condition run) value))
       (:crash (setf (json-run-condition run) value
                     (json-run-user-code-p run) (first details))))))
 
@@ -402,7 +408,14 @@ did."
       ((equal code "E_PARSE")
        (values code nil "the input could not be parsed"))
       ((and code (string/= code "E_COMMAND_FAILED"))
-       (values code nil (or (%condition-line condition) message)))
+       (let* ((span (and (member code '("E_REDIRECT_TARGET" "E_VALUE_POSITION") :test #'string=)
+                         (typep condition 'nshell.application:sexp-evaluation-syntax-error)
+                         (null (nshell.application:sexp-evaluation-syntax-error-source-path condition))
+                         (nshell.application:sexp-evaluation-syntax-error-source-span condition)))
+              (start (first span))
+              (end (second span)))
+         (values code nil (or (%condition-line condition) message)
+                 (and start end (%input-span input start (- end start))))))
       ((and condition (not code))
        (values (if (json-run-user-code-p run) "E_LISP_ERROR" "E_INTERNAL")
                nil
@@ -552,6 +565,7 @@ run SEQ."
                (parts (list :duration-ms (%elapsed-ms start)
                             :stdout stdout
                             :stderr stderr
+                            :warnings (nreverse (car (json-run-warnings run)))
                             :effects effects
                             :safety (%envelope-safety-of verdict)
                             :state (%state)

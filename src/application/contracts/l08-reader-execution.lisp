@@ -239,12 +239,14 @@
   (let* ((target
            (nshell.domain.parsing:ast-redirect-entry-target redirect))
          (evaluated-target
-           (when (nshell.domain.parsing:command-arg-p target)
+           (when (or (nshell.domain.parsing:command-arg-p target)
+                   (nshell.domain.parsing:command-value-form-p target))
              (%reader-find-evaluated-redirect-target
               evaluated-stage redirect)))
          (span
            (nshell.domain.parsing:ast-redirect-entry-source-span redirect)))
-    (when (and (nshell.domain.parsing:command-arg-p target)
+    (when (and (or (nshell.domain.parsing:command-arg-p target)
+                   (nshell.domain.parsing:command-value-form-p target))
                (null evaluated-target))
       (%reader-plan-error
        span :redirect-target
@@ -396,6 +398,7 @@
                   :input-state (shell-context-input-state context)
                   :process-registry (shell-context-process-registry context)
                   :terminal-rows (shell-context-terminal-rows context)
+                  :migration-warning-state (shell-context-migration-warning-state context)
                   :terminal-cols (shell-context-terminal-cols context))))))
     (let* ((binding
              (nshell.application:evaluated-command-stage-binding
@@ -432,9 +435,7 @@
                evaluated-stage)
               :argv-strings argv-strings)
            (when (and output
-                     (not (member *command-evaluation-position*
-                                  (quote (:test :status-value))
-                                  :test (function eq))))
+                     (not (eq *command-evaluation-position* :status-value)))
              (write-string output *standard-output*))
            (values status nil)))
         (:shell-function
@@ -442,14 +443,11 @@
            (error "function recursion limit exceeded"))
          (let ((*function-call-depth* (1+ *function-call-depth*)))
            (handler-case
-               (progn
-                 (funcall
-                  (shell-function-binding-callable binding)
-                  context
-                  (nshell.application:evaluated-command-stage-arguments
-                   evaluated-stage)
-                  :stream)
-                 (values 0 nil))
+               (values (call-shell-function-status
+                        binding context
+                        (nshell.application:evaluated-command-stage-arguments evaluated-stage)
+                        :stream)
+                       nil)
              (command-failed (condition)
                (values (command-failed-status condition)
                        (command-failed-signal condition))))))
@@ -788,7 +786,8 @@
                     #'<
                     :key #'nshell.domain.parsing:ast-redirect-entry-source-order)
                  collect (terminal-redirect stage redirect))))
-    (when (and (or *foreground-terminal-runner*
+    (when (and (not *pipeline-stage-io*)
+               (or *foreground-terminal-runner*
                     (eq :os-pipes (shell-context-execution-strategy context)))
                (null plans)
                evaluated-stages
@@ -1084,6 +1083,28 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
            (first commands))
        :path :reader))))
 
+(defun %reader-value-builtin (context evaluated-stages)
+  ;; Value positions use the value handler; assignments need the existing environment path.
+  (when
+      (and (eq *command-evaluation-position* :value)
+           (= (length evaluated-stages) 1))
+    (let* ((stage (first evaluated-stages))
+           (binding (evaluated-command-stage-binding stage))
+           (command (evaluated-command-stage-command-node stage)))
+      (when
+          (and (eq (evaluated-command-stage-dispatch-kind stage) :builtin)
+               (builtin-binding-value-handler binding)
+               (null
+                (nshell.domain.parsing:command-node-environment-assignments
+                 command)))
+        (multiple-value-bind (value status)
+            (funcall (builtin-binding-value-handler binding)
+                     context
+                     (command-argv-strings context
+                                           (evaluated-command-stage-arguments
+                                            stage)))
+          (values value status t))))))
+
 (defun %reader-execute-foreground-in-context
     (context ast stage-evaluator)
   (let ((assignment-words
@@ -1181,7 +1202,16 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
                       (%reader-build-stage-bindings
                        context state ast evaluated-stages))
                     (stage-io
-                      (%reader-stage-io-list bindings state))
+                      (multiple-value-bind (value status handled)
+                          (%reader-value-builtin context evaluated-stages)
+                        (when handled
+                          (%reader-close-owned-descriptors state)
+                          (%reader-wait-process-substitutions state)
+                          (%record-pipeline-statuses context (list status))
+                          (return-from %reader-execute-foreground-in-context
+                            (values value status
+                                    (make-pipeline-execution-result status (list status) (list nil)))))
+                        (%reader-stage-io-list bindings state)))
                     (single-stage-result
                       (%reader-run-single-internal-stage
                        context evaluated-stages stage-io))
@@ -1221,6 +1251,14 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
                          (pipeline-execution-result-status result)
                          result)))))
       (%reader-cleanup-execution-state state))))
+
+(define-condition background-form-not-implemented
+    (error nshell.domain.error-codes:nshell-error-code-mixin)
+  ()
+  (:default-initargs :error-code "E_NOT_IMPLEMENTED")
+  (:report (lambda (condition stream)
+             (declare (ignore condition))
+             (write-string "builtin と Lisp 形式の背景実行は未対応。外部コマンドは (^cmd) で書く" stream))))
 
 (defun %reader-background-unsupported (ast message &optional source-span)
   (%reader-plan-error
@@ -1279,8 +1317,7 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
        ast "Background pipelines support only ordinary pipe edges."))
     (dolist (command commands)
       (unless (command-node-external-p context command)
-        (%reader-background-unsupported
-         ast "Background execution requires external command stages.")))
+        (error 'background-form-not-implemented)))
     (let* ((gate-parent-kind *execution-gate-parent-kind*)
            (*execution-gate-parent-kind* :command)
            (evaluated-stages
@@ -1292,13 +1329,10 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
                (%reader-evaluate-stages context commands stage-evaluator)))
            (background-commands
              (loop for stage in evaluated-stages
-                   for command in commands
                    unless (eq :external
                               (nshell.application:evaluated-command-stage-dispatch-kind
                                stage))
-                     do (%reader-background-unsupported
-                         ast "Background execution requires external command stages."
-                         (nshell.domain.parsing:ast-node-span command))
+                     do (error 'background-form-not-implemented)
                    collect (%reader-background-command context stage)))
            (refusal
              (%reader-gate-evaluated-stages context evaluated-stages gate-parent-kind))
@@ -1327,6 +1361,6 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
             (values nil 127
                     (make-pipeline-execution-result
                      127 statuses (make-list (length statuses) :initial-element nil))))))
-      (%register-background-job context stage-results command-line)
-      (values nil 0 (make-pipeline-execution-result 0 nil nil)))))
+      (let ((job-id (%register-background-job context stage-results command-line)))
+        (values nil 0 (make-pipeline-execution-result 0 nil nil) job-id)))))
 

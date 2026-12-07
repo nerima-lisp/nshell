@@ -720,6 +720,22 @@
                  '(:missing-from-documentation ("new-command")
                                                :unknown-in-documentation
                                                nil))))
+          (it "matches documented platforms to the flake"
+              (let ((flake (uiop:read-file-string (merge-pathnames "flake.nix" (static-check-project-root))))
+                    (doc (uiop:read-file-string (merge-pathnames "docs/src/getting-started.md" (static-check-project-root)))))
+                (dolist (text '("systems = [" "\"x86_64-linux\"" "\"aarch64-darwin\""))
+                  (expect (search text flake) :to-be-truthy))
+                (dolist (text '("Apple Silicon macOS (`aarch64-darwin`) and x86-64 Linux"
+                                "`x86_64-linux`" "It does not declare an Intel macOS target."))
+                  (expect (search text doc) :to-be-truthy))))
+          (it "documents registration as a login shell"
+              (let ((doc (uiop:read-file-string (merge-pathnames "docs/src/getting-started.md" (static-check-project-root)))))
+                (dolist (text '("nshell_path=\"$(command -v nshell)\""
+                                "grep -Fxq \"$nshell_path\" /etc/shells"
+                                "sudo tee -a /etc/shells"
+                                "grep -Fx \"$nshell_path\" /etc/shells"
+                                "chsh -s \"$nshell_path\""))
+                  (expect (search text doc) :to-be-truthy))))
           (it "rejects unallowlisted test declarations in test bodies"
               (let* ((expected
                        (sort

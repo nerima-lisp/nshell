@@ -105,7 +105,7 @@ with the one-character ^ marker in front, which the range includes."
                  (command args &optional span command-quote-style
                           command-fragments redirects force-external-p
                           argument-forms environment-assignments alias-template
-                          name-span)))
+                          name-span alias-source)))
   (command "" :type string :read-only t)
   (command-quote-style nil :type (member nil :single :double) :read-only t)
   (args nil :type list :read-only t)
@@ -115,6 +115,10 @@ with the one-character ^ marker in front, which the range includes."
   (force-external-p nil :type boolean :read-only t)
   (environment-assignments nil :type list :read-only t)
   (alias-template nil :type (or null ast-node) :read-only t)
+  ;; The body text the reader read ALIAS-TEMPLATE from, as written in the
+  ;; source. An alias definition whose stored body is this exact string needs
+  ;; no second read.
+  (alias-source nil :type (or null string) :read-only t)
   ;; Where the command name token, as written, sits in the parsed text, or
   ;; NIL when the parser recorded none.
   (name-span nil :type (or null text-span) :read-only t))
@@ -140,7 +144,7 @@ with the one-character ^ marker in front, which the range includes."
                                   command-fragments redirects force-external-p
                                   (argument-forms nil argument-forms-supplied-p)
                                   environment-assignments alias-template
-                                  name-span)
+                                  name-span alias-source)
   (let* ((legacy-args (%copy-command-args args))
          (argument-forms
            (%copy-command-argument-forms
@@ -176,7 +180,8 @@ with the one-character ^ marker in front, which the range includes."
                         argument-forms
                         validated-environment-assignments
                         alias-template
-                        name-span)))
+                        name-span
+                        alias-source)))
 
 (defun command-node-with-name-span (node name-span)
   "Return a copy of the command NODE whose command name sits at NAME-SPAN."
@@ -190,7 +195,8 @@ with the one-character ^ marker in front, which the range includes."
                       (command-node-argument-forms node)
                       (command-node-environment-assignments node)
                       (command-node-alias-template node)
-                      name-span))
+                      name-span
+                      (command-node-alias-source node)))
 
 (defun %validated-source-span (span)
   (when span

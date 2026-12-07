@@ -826,14 +826,15 @@ pipe, so the standard streams are the ones a real run has."
         (expect (%file-octets out) :to-equal '(255 195 169 128)))))
 
   (it "passes an octal escape down a pipe to an external command as the single octet it names"
-    (with-temporary-output-file (script :prefix "nshell-printf-script")
-      (with-temporary-output-file (out :prefix "nshell-printf-pipe")
-        (%write-script-file
-         script (format nil "printf '\\377A\\200' | cat > ~A~%printf '%b' '\\0377' | cat >> ~A~%"
-                        out out))
-        (capture-standard-output
-          (nshell.presentation:run-repl-script script nil))
-        (expect (%file-octets out) :to-equal '(255 65 128 255))))))
+    (skip-in-sandbox "Requires external commands on the host PATH."
+      (with-temporary-output-file (script :prefix "nshell-printf-script")
+        (with-temporary-output-file (out :prefix "nshell-printf-pipe")
+          (%write-script-file
+           script (format nil "printf '\\377A\\200' | cat > ~A~%printf '%b' '\\0377' | cat >> ~A~%"
+                          out out))
+          (capture-standard-output
+            (nshell.presentation:run-repl-script script nil))
+          (expect (%file-octets out) :to-equal '(255 65 128 255)))))))
 
 (describe "e2e-printf-octal-escapes-real-run"
   (it "writes an octal escape to a piped stdout as the single octet it names"
@@ -874,13 +875,14 @@ pipe, so the standard streams are the ones a real run has."
         (expect octets :to-equal '(97 255 98 255)))))
 
   (it "keeps working after the output is held in a variable and exported"
-    (multiple-value-bind (octets code)
-        (%run-nshell-main-octets
-         (list "--command"
-               "x=$(printf 'a\\377'); export x; /bin/echo ok; printf '%s' \"$x\" | od -An -tx1"))
-      (expect 0 :to-equal code)
-      (expect (%octets-search (map 'list #'char-code (format nil "ok~%")) octets)
-              :to-be-truthy)))
+    (skip-in-sandbox "Requires external commands on the host PATH."
+      (multiple-value-bind (octets code)
+          (%run-nshell-main-octets
+           (list "--command"
+                 "x=$(printf 'a\\377'); export x; /bin/echo ok; printf '%s' \"$x\" | od -An -tx1"))
+        (expect 0 :to-equal code)
+        (expect (%octets-search (map 'list #'char-code (format nil "ok~%")) octets)
+                :to-be-truthy))))
 
   (it "reports raw output in a --json envelope instead of failing"
     (multiple-value-bind (octets code)
@@ -890,13 +892,14 @@ pipe, so the standard streams are the ones a real run has."
       (expect (%octets-search (map 'list #'char-code "\"bytes\":3") octets) :to-be-truthy)))
 
   (it "lets a regex read a raw byte held in a variable"
-    (multiple-value-bind (octets code)
-        (%run-nshell-main-octets
-         (list "--command"
-               "string match -r 'a.b' \"$(printf 'a\\377b')\" | od -An -tx1"))
-      (expect 0 :to-equal code)
-      (expect (%octets-search (map 'list #'char-code "61 ff 62") octets)
-              :to-be-truthy)))
+    (skip-in-sandbox "Requires external commands on the host PATH."
+      (multiple-value-bind (octets code)
+          (%run-nshell-main-octets
+           (list "--command"
+                 "string match -r 'a.b' \"$(printf 'a\\377b')\" | od -An -tx1"))
+        (expect 0 :to-equal code)
+        (expect (%octets-search (map 'list #'char-code "61 ff 62") octets)
+                :to-be-truthy))))
 
   (it "fails a batch run whose builtin reads a raw byte from a pipe, as it does for a child's"
     (multiple-value-bind (octets code)

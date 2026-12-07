@@ -924,3 +924,65 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
               :to-be-truthy)
       (expect (%octets-search (map 'list #'char-code "\"error\":{") octets)
               :to-be-truthy))))
+
+(describe "e2e-batch-entry-points"
+  (it "hands USER, SHELL and SHLVL from the caller to the -l -c child unchanged"
+    (skip-in-sandbox "Requires /bin/sh on the host."
+      (flet ((caller-environment ()
+               (append (list "USER=r04-user" "SHELL=/r04-login-shell" "SHLVL=40")
+                       (remove-if (lambda (entry)
+                                    (some (lambda (name)
+                                            (eql 0 (search name entry)))
+                                          '("USER=" "SHELL=" "SHLVL=")))
+                                  (%e2e-child-environment)))))
+        ;; nshell delegates -c to /bin/sh, which owns the SHLVL increment, so
+        ;; the expected value is what /bin/sh itself prints for the same input.
+        (let* ((script "printf '%s|%s|%s\\n' \"$USER\" \"$SHELL\" \"$SHLVL\"")
+               (direct (host-kit:run-program "/bin/sh" (list "-c" script)
+                                             :environment (caller-environment)
+                                             :timeout 60)))
+          (expect (host-kit:process-result-exit-code direct) :to-equal 0)
+          (multiple-value-bind (stdout stderr exit-code)
+              (%run-nshell-main (list "--no-config" "-l" "-c" script)
+                                :environment (caller-environment))
+            (expect stdout :to-equal (host-kit:process-result-stdout direct))
+            (expect (search "r04-user|/r04-login-shell|" stdout) :to-equal 0)
+            (expect stderr :to-equal "")
+            (expect exit-code :to-equal 0))))))
+
+  (it "writes a large output followed by a NUL and a raw 0xFF byte unchanged"
+    (skip-in-sandbox "Requires yes and head on the host PATH."
+      (multiple-value-bind (octets code stderr)
+          (%run-nshell-main-octets
+           (list "--command"
+                 "yes C17_LARGE | head -n 10000; printf '\\000C17_BINARY\\377'"))
+        (let ((line (append (map 'list #'char-code "C17_LARGE") '(10))))
+          (expect code :to-equal 0)
+          (expect stderr :to-equal "")
+          (expect (length octets) :to-equal 100012)
+          (expect (subseq octets 0 100000)
+                  :to-equal (loop repeat 10000 append line))
+          (expect (subseq octets 100000)
+                  :to-equal (append '(0) (map 'list #'char-code "C17_BINARY")
+                                    '(255)))))))
+
+  (it "reports a macro expansion error at the call site and exits 1"
+    (with-temporary-output-file (path :prefix "nshell-k08")
+      (%write-script-file
+       path (format nil "(defmacro bad-form () (error \"K08_EXPANSION_ERROR\"))~%(bad-form)"))
+      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+        (declare (ignore stdout))
+        (expect (search (format nil "~A:2:1" (file-namestring path)) stderr)
+                :to-be-truthy)
+        (expect (search "K08_EXPANSION_ERROR" stderr) :to-be-truthy)
+        (expect exit-code :to-equal 1))))
+
+  (it "skips a false when body and catches a missing command with handler-case"
+    (with-temporary-output-file (path :prefix "nshell-o07")
+      (%write-script-file
+       path (format nil "(when (false) (echo O07_FALSE_BRANCH_WRONG))~%(handler-case (^o07-command-that-does-not-exist) (COMMAND-FAILED () (echo O07_HANDLER_OK)))~%"))
+      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect (search "O07_HANDLER_OK" stdout) :to-be-truthy)
+        (expect (search "O07_FALSE_BRANCH_WRONG" stdout) :to-be-falsy)
+        (expect exit-code :to-equal 0)))))

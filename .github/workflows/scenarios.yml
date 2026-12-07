@@ -154,7 +154,7 @@ jobs:
           ".#packages.${{ matrix.system }}.q08-fault-injected"
           --out-link "$RUNNER_TEMP/nshell-q08-fault-injected-binary"
 
-      - name: Run J05 PTY scenario before batch check
+      - name: Run J05 PTY scenario
         run: >-
           nix develop .#scenarios -c python3 scripts/run-scenarios.py
           --binary "$RUNNER_TEMP/nshell-scenario-binary/bin/nshell"
@@ -162,10 +162,10 @@ jobs:
           --mode pty
           --scenario-id J05-option-name-and-description
 
-      - name: Build and run the batch scenario check
+      - name: Run the scenario runner tests
         run: >-
           nix build --print-build-logs
-          ".#checks.${{ matrix.system }}.scenarios-batch"
+          ".#checks.${{ matrix.system }}.scenario-runner-tests"
           --out-link "$RUNNER_TEMP/nshell-scenario-check"
 
       - name: Run PTY scenarios

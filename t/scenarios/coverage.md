@@ -9,23 +9,17 @@
 | A03 | — | `t/scenarios/A03/manual.md` |
 | A04 | `t/scenarios/A04/login-path-handoff.json` | `t/scenarios/A04/manual.md` |
 | A05 | `t/scenarios/A04/login-path-handoff.json` | `t/scenarios/A05/manual.md` |
-| A06 | `t/scenarios/A06/login-environment.json` | `t/scenarios/A06/manual.md` |
+| A06 | — | `t/scenarios/A06/manual.md` |
 | A07 | — | `t/scenarios/A07/manual.md` |
 | A09 | `t/scenarios/A09/WP-R01-hup-forwards-to-job.json` | `t/scenarios/A09/manual.md` |
 | A11 | `t/scenarios/A11/nested-nshell-session.json` | `t/scenarios/A11/manual.md` |
-| B01 | `t/scenarios/B01/shell-caller-handoff.json` | `t/scenarios/B01/manual.md` |
-| B02 | `t/scenarios/B01/shell-caller-handoff.json` | — |
-| B03 | `t/scenarios/B01/shell-caller-handoff.json`<br>`t/scenarios/B03/approx-remote-copy-output-is-clean.json` | — |
-| B04 | `t/scenarios/B01/shell-caller-handoff.json` | `t/scenarios/B04/manual.md` |
-| B05 | `t/scenarios/B01/shell-caller-handoff.json` | `t/scenarios/B05/manual.md` |
-| B06 | `t/scenarios/B01/shell-caller-handoff.json` | — |
+| B01 | — | `t/scenarios/B01/manual.md` |
+| B04 | — | `t/scenarios/B04/manual.md` |
+| B05 | — | `t/scenarios/B05/manual.md` |
 | B07 | — | `t/scenarios/B07/manual.md` |
 | B08 | — | `t/scenarios/B08/manual.md` |
 | B09 | `t/scenarios/B09/pty-command-uses-nshell-builtins.json` | — |
 | B10 | `t/scenarios/B10/login-command-environment.json` | `t/scenarios/B10/manual.md` |
-| C01 | `t/scenarios/C01/batch-script.json` | — |
-| C06 | `t/scenarios/C06/pipeline-streams-mixed-stages.json` | — |
-| C17 | `t/scenarios/C17/approx-large-binary-and-invalid-utf8-output.json` | — |
 | D01 | `t/scenarios/D01/approx-editor-tty.json` | — |
 | D02 | `t/scenarios/D02/approx-pager-tty.json` | — |
 | D03 | `t/scenarios/D03/approx-monitor-tty.json` | — |
@@ -67,15 +61,10 @@
 | J13 | `t/scenarios/J13/completion-pager.json` | — |
 | J17 | `t/scenarios/J17/approx-unknown-command-learning-responsiveness.json` | — |
 | J18 | `t/scenarios/J18/approx-completion-candidate-preview.json` | — |
-| K08 | `t/scenarios/K08/macro-expansion-error-location.json` | — |
 | L02 | `t/scenarios/L02/git-prompt-responsiveness.json` | `t/scenarios/L02/manual.md` |
 | M04 | — | `t/scenarios/M04/manual.md` |
 | M06 | `t/scenarios/M06/shell-continues-after-current-directory-is-removed.json` | — |
 | N06 | — | `t/scenarios/N06/manual.md` |
-| O01 | `t/scenarios/O01/O01-bare-line-sugar.json` | — |
-| O07 | `t/scenarios/O07/O07-conditional-and-handler-case.json` | — |
-| O17 | `t/scenarios/O17/O17-force-external-command.json` | — |
-| P05 | `t/scenarios/P05/P05-alias-expansion.json` | — |
 | P09 | `t/scenarios/P09/hooks-order-arguments-and-error-recovery.json` | `t/scenarios/P09/manual.md` |
 | P12 | `t/scenarios/P12/public-api-stability.json` | `t/scenarios/P12/manual.md` |
 | Q03 | `t/scenarios/Q03/Q03-real-heap-exhaustion.json` | `t/scenarios/Q03/manual.md` |
@@ -92,7 +81,7 @@
 | T06 | `t/scenarios/T06/copied-release-bundle-pty-smoke.json` | `t/scenarios/T06/manual.md` |
 | U01 | — | `t/scenarios/U01/manual.md` |
 | U02 | `t/scenarios/U02/approx-U02-osc-133-markers.json` | — |
-| Total | 68 | 47 |
+| Total | 57 | 47 |
 
 ## 置き換えたシナリオ
 
@@ -201,3 +190,19 @@ P2-6b のジョブ系統の直前 `8849ac66` から L04 の置き換え `a9f2291
 | `A12-no-config-skips-startup`<br>`B02-approx-remote-shell-command-contract`<br>`C02-quoted-unicode-arguments`<br>`C13-glob-patterns-and-unmatched-path`<br>`C15-approx-captured-command-value`<br>`E03-kill-percent-one`<br>`E04-disown-removes-job`<br>`E05-wait-collects-background-status`<br>`J02-same-second-directory-cache-invalidation`<br>`K06-sexp-and-command-island-evaluation`<br>`P07-theme-selection`<br>`P10-completion-definition`<br>`Q01-no-debug-dump` | `t/golden/A12-no-config-skips-startup.json`<br>`t/golden/B02-approx-remote-shell-command-contract.json`<br>`t/golden/C02-quoted-unicode-arguments.json`<br>`t/golden/C13-glob-patterns-and-unmatched-path.json`<br>`t/golden/C15-approx-captured-command-value.json`<br>`t/golden/E03-kill-percent-one.json`<br>`t/golden/E04-disown-removes-job.json`<br>`t/golden/E05-wait-collects-background-status.json`<br>`t/golden/J02-same-second-directory-cache-invalidation.json`<br>`t/golden/K06-sexp-and-command-island-evaluation.json`<br>`t/golden/P07-theme-selection.json`<br>`t/golden/P10-completion-definition.json`<br>`t/golden/Q01-no-debug-dump.json` |
 | `J03-cd-and-cdpath` | `t/golden/J03-cd-and-cdpath.json`<br>`t/unit/test-completion-context.lisp`<br>「cd-completes-directories-under-cdpath-entries」 |
 | `J04-home-and-variable-path` | `t/golden/J04-home-and-variable-path.json`<br>`t/unit/test-completion-context.lisp`<br>「completes-a-relative-variable-path-before-the-closing-paren」<br>`t/unit/test-completion-dynamic.lisp`<br>「tilde-prefix-completion-lists-files-beneath-the-injected-home」 |
+
+
+## batch のシナリオの置き換え
+
+最後の batch のシナリオを削除し、batch の実行を外した。`t/e2e/test-smoke-script.lisp` の 4 本は新しく足したテストで、残りは既存のテストが同じ入口と出力を確かめている。
+
+| 削除したシナリオ ID | 置き換えテスト |
+|---|---|
+| `A06-login-environment` | `t/e2e/test-smoke-script.lisp`<br>「hands USER, SHELL and SHLVL from the caller to the -l -c child unchanged」 |
+| `C17-approx-large-binary-and-invalid-utf8-output` | `t/e2e/test-smoke-script.lisp`<br>「writes a large output followed by a NUL and a raw 0xFF byte unchanged」 |
+| `K08-macro-expansion-error-location` | `t/e2e/test-smoke-script.lisp`<br>「reports a macro expansion error at the call site and exits 1」 |
+| `O07-conditional-and-handler-case` | `t/e2e/test-smoke-script.lisp`<br>「skips a false when body and catches a missing command with handler-case」 |
+| `B01-B06-shell-caller-handoff` | `t/e2e/test-smoke-script.lisp`<br>「e2e-main-shell-command-delegates-with-argv-and-login-config」 |
+| `B03-approx-remote-copy-output-is-clean` | `t/e2e/test-smoke.lisp`<br>「e2e-main-adjacent-quoted-fragments-concatenate」 |
+| `C01-batch-script` | `t/e2e/test-smoke-script.lisp`<br>「e2e-main-script-preserves-flag-like-argv」 |
+| `C06-pipeline-streams-mixed-stages`<br>`O01-bare-line-sugar`<br>`O17-force-external-command`<br>`P05-alias-expansion` | `t/spec` の language probe (`docs/design/conformance/language-probes-v0.7.0.json`)<br>「language-probe pipe-sexp v0.7.0 baseline」<br>「language-probe case-cmd v0.7.0 baseline」<br>「language-probe splice v0.7.0 baseline」<br>「language-probe alias-sexp v0.7.0 baseline」 |

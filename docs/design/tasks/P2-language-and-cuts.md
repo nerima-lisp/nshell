@@ -67,7 +67,8 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 - [ ] シナリオコーパスを、30〜40 本を目安に (基準に当たる 41 本) 絞る。batch のものは golden へ移し、それ以外は 1 本ずつ削除の理由を記録する。CI が ID を指定している P12・L02・T06・J05・Q03・Q07・Q08 は残す。1 本ずつの判定は [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) に従う。Q05 の NFS VM 専用ジョブと試行は、2026-11-15 の別々の試行で delayed glob の 3 回目と baseline glob の 1 回目が失敗し、nshell の変更ごとに CI が不安定になっていたため前倒しで外した (`e0c76568`)。git のプローブ待ちで入力が止まらないことを確かめるシナリオは、前倒しで外したものに含まれない。このシナリオは P2-6b で `t/e2e/test-signals.lisp` のテストに置き換えた。
   - [ ] [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) で [削除 (先にテストを足す)] にしたシナリオは、一覧の「削除の前に」に書いたテストを足し、そのテストと同じコミットで消す。系統ごとに次の小項目で進める
     進捗: reducer・描画、履歴、AI の対象は置き換え済み。e2e と補完には未置き換えのシナリオが残る。対応先は `t/scenarios/coverage.md` を参照する。
-  - [ ] `--command` とスクリプトの e2e (残り 4 本): A06-login-environment、C17-approx-large-binary-and-invalid-utf8-output、K08-macro-expansion-error-location、O07-conditional-and-handler-case。この系統のほかのシナリオは置き換え済みである (対応は `t/scenarios/coverage.md` を参照)。golden へ移す K06・P07・P10・Q01 のスクリプトの入口を確かめる e2e も、この小項目で足す
+  - [ ] `--command` とスクリプトの e2e (4 本): A06-login-environment、C17-approx-large-binary-and-invalid-utf8-output、K08-macro-expansion-error-location、O07-conditional-and-handler-case。この系統のほかのシナリオは置き換え済みである (対応は `t/scenarios/coverage.md` を参照)。golden へ移す K06・P07・P10・Q01 のスクリプトの入口を確かめる e2e も、この小項目で足す
+    進捗: 4 本は `t/e2e/test-smoke-script.lisp` に置き換えて削除した。未完了: K06・P07・P10・Q01 のスクリプトの入口を確かめる e2e。
   - [x] reducer と描画 (67 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)。paste のシナリオは、残す F08-large-bracketed-paste のシナリオに `screen.contains` を足してから消した
   - [x] 履歴 (27 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)
   - [ ] 補完 (6 本): J02-filename-insertion-pty、J03-cd-and-cdpath、J04-home-and-variable-path、J07-ssh-hostname、J17-approx-unknown-command-learning-responsiveness、J18-approx-completion-candidate-preview。この系統のほかのシナリオは置き換え済みである (対応は `t/scenarios/coverage.md` を参照)
@@ -76,10 +77,9 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
   - [x] 静的な照合と flake (2 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)。2 本の確認を `t/unit/test-static-checks.lisp` に移し、`flake.nix` の 817〜829 行の `sourceInclude` (チェック用のソース) に `./flake.nix` と `./docs/src/getting-started.md` を足した。この 2 つを読み比べる確認なので、足さないと CI のサンドボックスでファイルが見つからない。もう一方の確認を読んでいる `scripts/test-run-scenarios.py` の 213 行も直した
   - [x] golden の追加: P1-7c で [golden へ移す] にした 13 本 (A12-no-config-skips-startup、B02-approx-remote-shell-command-contract、C02-quoted-unicode-arguments、C13-glob-patterns-and-unmatched-path、C15-approx-captured-command-value、E03-kill-percent-one、E04-disown-removes-job、E05-wait-collects-background-status、J02-same-second-directory-cache-invalidation、K06-sexp-and-command-island-evaluation、P07-theme-selection、P10-completion-definition、Q01-no-debug-dump) と、J03・J04 の「削除の前に」に書いた golden のケース 2 本 (`t/golden/J03-cd-and-cdpath.json`・`t/golden/J04-home-and-variable-path.json`) を `t/golden/` に置き、いまの 4 本と合わせて 19 本にする。Linux (x86_64-linux) の CI で 19 本が一致することを確かめてから、元のシナリオを消す
     #77 で Linux (x86_64-linux) の CI が 19 本すべてを通した。元のシナリオは #80 で消した。
-  - [ ] batch と source のシナリオ実行の削除: source の実行は最後の source シナリオを削除した `9bb0b174` で外した。batch の実行は最後の batch シナリオを削除するコミットで `flake.nix` から外す。先に外すと残りのシナリオが流れず、後に外すと空の選択で CI が失敗する。
-    未完了: batch のシナリオが残っているため、batch の実行は外せない。
-  - [ ] 後始末: batch の実行を外したあとに残る名前を直す。`.github/workflows/scenarios.yml` の 163 行と 171 行の step の名前、`flake.nix` 1186 行の `checks.scenarios-batch`、`t/scenarios/README.md` 343〜347 行の `scenarios-batch` と `--mode batch` の説明
-    未完了: batch の実行が残っているため、その後の名前変更は行っていない。
+  - [x] batch と source のシナリオ実行の削除: source の実行は最後の source シナリオを削除した `9bb0b174` で外した。batch の実行は最後の batch シナリオを削除するコミットで `flake.nix` から外す。先に外すと残りのシナリオが流れず、後に外すと空の選択で CI が失敗する。
+    最後の batch のシナリオを削除するコミットで `scenarios-batch` の batch 実行を外した。runner のテストだけを `scenario-runner-tests` として残す。
+  - [x] 後始末: batch の実行を外したあとに残る名前を直した。`.github/workflows/scenarios.yml` の 163 行と 171 行の step の名前、`flake.nix` 1186 行の `checks.scenarios-batch`、`t/scenarios/README.md` 343〜347 行の `scenarios-batch` と `--mode batch` の説明
 - [x] cl-dataflow-kit・cl-boundary-kit への依存を外す。cl-dataflow-kit を参照するコードは残っていなかった。cl-boundary-kit の REPL 境界 (ホスト名・作業ディレクトリ・単調時計) と assistant のモデル境界の入れ物は、nshell 自身の構造体 (`src/presentation/repl-boundaries.lisp`、`packages/feature/assistant/src/infrastructure/model-boundary.lisp`) に置き換えた。cl-concurrent-kit と cl-resilience-kit は、固定している版の ASDF 定義が cl-boundary-kit に依存しないため変更していない
     両方とも flake の入力としては残す。cl-process-kit が cl-boundary-kit を、cl-regex-kit/benchmark が cl-dataflow-kit を要求し、`scripts/test-dependencies.lisp` の `cl-cli/test/shell-verification` と `cl-regex-kit/test` がそれらを読むため、開発シェルの `NSHELL_DEPENDENCY_SOURCE_REGISTRY` にだけ入れた。nshell のイメージにも `LICENSES/` にも入らない
 

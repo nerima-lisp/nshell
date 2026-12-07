@@ -72,6 +72,7 @@
    (:file "domain/error-code-table")
    (:file "domain/error-codes")
    (:file "infrastructure/acl/timeout")
+   (:file "infrastructure/acl/raw-byte-output")
    (:module "feature-command-line"
     :pathname "../packages/feature/command-line/src"
     :serial t
@@ -655,6 +656,8 @@
    (:file "unit/test-machine-noninteractive")
    (:file "unit/test-machine-full-screen")
    (:file "unit/test-machine-mcp")
+   (:file "unit/test-util-strings")
+   (:file "unit/test-raw-byte-output")
    (:file "unit/static-check-allowlist")
    (:file "unit/test-static-checks"))
    ;; Not HOST-KIT:SYMBOL-CALL, and no longer UIOP:SYMBOL-CALL either: a .asd is

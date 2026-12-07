@@ -198,7 +198,7 @@ script as $argv. Returns the exit status of the last command."
                     (values (format nil "source: ~a: ~a~%" path (%crash-message crash))
                             1))
                   :pass-through 'repl-script-diagnostic-condition))
-             (when output (nshell.util:write-string-with-raw-bytes output *standard-output*))
+             (when output (nshell.infrastructure.acl:write-string-with-raw-bytes output *standard-output*))
              (setf *last-exit-code* (or code 0)))))
        (lambda (crash)
          (format *error-output* "nshell: ~a~%" (%crash-message crash))

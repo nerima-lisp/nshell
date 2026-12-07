@@ -28,6 +28,7 @@ tests rebind these boundary functions when they need deterministic behavior.")
            #:%call-with-foreground-process-group
            #:%abort-pipeline
            #:%external-command-not-found-message
+           #:write-string-with-raw-bytes
            #:%run-git
            #:run-sidecar-version-cancellable
            #:external-command-environment

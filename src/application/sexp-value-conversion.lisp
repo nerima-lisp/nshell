@@ -226,6 +226,11 @@
       (write-string line output)
       (write-char #\Newline output))))
 
+(defun %regex-subject (text)
+  "TEXT as the regex engine can scan it: it rejects a raw-byte character, so each
+becomes U+FFFD. The text keeps its length, so match positions stay valid."
+  (substitute-if (code-char #xfffd) #'nshell.util:raw-byte-char-p text))
+
 (progn
   (defun %regex-match-p (pattern text &key case-insensitive-p)
     (check-type pattern string)
@@ -233,7 +238,7 @@
     (let ((regex (%compile-user-regex
                   pattern :regex-match-p
                   :case-insensitive-p case-insensitive-p)))
-      (not (null (cl-regex-kit:scan regex text)))))
+      (not (null (cl-regex-kit:scan regex (%regex-subject text))))))
 
   (defun regex-match-p (pattern text)
     (%regex-match-p pattern text)))
@@ -244,7 +249,7 @@
   (check-type start (integer 0 *))
   (let* ((regex (%compile-user-regex pattern :regex-find))
          (match (when (<= start (length text))
-                  (cl-regex-kit:scan regex text :start start))))
+                  (cl-regex-kit:scan regex (%regex-subject text) :start start))))
     (if match
         (values (cl-regex-kit:match-string match text)
                 (cl-regex-kit:match-start match)
@@ -264,8 +269,8 @@
              (declare (ignore match input))
              replacement)))
     (if all-p
-        (cl-regex-kit:replace-all regex text literal-replacement)
-        (cl-regex-kit:replace-first regex text literal-replacement))))
+        (cl-regex-kit:replace-all regex (%regex-subject text) literal-replacement)
+        (cl-regex-kit:replace-first regex (%regex-subject text) literal-replacement))))
 
 (defun split-string (text separator &key (omit-empty-p nil))
   (check-type text string)

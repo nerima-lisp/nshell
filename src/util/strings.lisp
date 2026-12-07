@@ -20,6 +20,10 @@ octets which are not valid UTF-8; only the octets #x80-#xFF use it.")
       (char-code character)
       (+ +raw-byte-base+ #xff)))
 
+(defun raw-byte-octet (character)
+  "The octet a raw-byte CHARACTER stands for."
+  (- (char-code character) +raw-byte-base+))
+
 (defun utf-8-octets (text)
   "Encode TEXT as a freshly allocated vector of UTF-8 octets. A raw-byte
 character becomes the single octet it stands for."
@@ -35,7 +39,7 @@ character becomes the single octet it stands for."
                  ((<= code #x7f)
                   (emit code))
                  ((raw-byte-char-p character)
-                  (emit (- code +raw-byte-base+)))
+                  (emit (raw-byte-octet character)))
                  ((<= code #x7ff)
                   (emit (logior #xc0 (ash code -6)))
                   (emit (logior #x80 (logand code #x3f))))
@@ -107,20 +111,3 @@ character they encode."
   (if (find-if #'raw-byte-char-p text)
       (octets-to-string (utf-8-octets text))
       text))
-
-(defun write-string-with-raw-bytes (text stream &key (start 0) end)
-  "Write TEXT between START and END to STREAM, emitting each raw-byte character
-as the octet it stands for when STREAM takes octets. Other streams keep the
-character."
-  (let ((end (or end (length text))))
-    (if (and (typep stream 'sb-sys:fd-stream)
-             (sb-impl::fd-stream-bivalent-p stream)
-             (find-if #'raw-byte-char-p text :start start :end end))
-        (loop for position = (position-if #'raw-byte-char-p text :start start :end end)
-              while position
-              do (write-string text stream :start start :end position)
-                 (write-byte (- (char-code (char text position)) +raw-byte-base+)
-                             stream)
-                 (setf start (1+ position))
-              finally (write-string text stream :start start :end end))
-        (write-string text stream :start start :end end))))

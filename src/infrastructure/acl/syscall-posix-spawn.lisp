@@ -451,7 +451,7 @@ record.")
                (loop for count = (read-sequence buffer source)
                      while (plusp count)
                      do (if (stringp buffer)
-                            (nshell.util:write-string-with-raw-bytes
+                            (write-string-with-raw-bytes
                              buffer child-stream :end count)
                             (write-sequence buffer child-stream :end count)))
                (finish-output child-stream))
@@ -674,20 +674,47 @@ afterwards. Every copy of a child's output starts here, so the watcher
             (%posix-spawnattr-setflags attributes flags)))
       (sb-alien:free-alien signals))))
 
-(defun %spawn-c-string-vector (strings)
-  (let* ((count (length strings))
-         (vector (sb-alien:make-alien sb-alien:c-string (1+ count))))
-    (loop for string in strings
-          for index from 0
-          do (when (find #\Null string)
-               (error "Subprocess argument contains NUL"))
-             (setf (sb-alien:deref vector index) string))
-    (setf (sb-alien:deref vector count) nil)
-    vector))
-
 (defun %spawn-free-c-string-vector (vector)
+  "Free VECTOR and the NUL-terminated strings its entries point to."
   (when vector
+    (let ((base (sb-alien:alien-sap vector)))
+      (loop for offset from 0 by sb-vm:n-word-bytes
+            for entry = (sb-sys:sap-ref-sap base offset)
+            until (zerop (sb-sys:sap-int entry))
+            do (ignore-errors
+                (sb-alien:free-alien
+                 (sb-alien:sap-alien entry (* (sb-alien:unsigned 8)))))))
     (ignore-errors (sb-alien:free-alien vector))))
+
+(defun %spawn-c-string-vector (strings)
+  "A NULL-terminated argv or envp vector of STRINGS. Each string is its UTF-8
+octets, where a raw-byte character is the one octet it stands for; the alien
+C-STRING type would refuse such a character."
+  (let* ((count (length strings))
+         (vector (sb-alien:make-alien sb-alien:c-string (1+ count)))
+         (base (sb-alien:alien-sap vector))
+         (complete-p nil))
+    (dotimes (index (1+ count))
+      (setf (sb-sys:sap-ref-sap base (* index sb-vm:n-word-bytes))
+            (sb-sys:int-sap 0)))
+    (unwind-protect
+         (progn
+           (loop for string in strings
+                 for index from 0
+                 do (when (find #\Null string)
+                      (error "Subprocess argument contains NUL"))
+                    (let* ((octets (nshell.util:utf-8-octets string))
+                           (buffer (sb-alien:make-alien (sb-alien:unsigned 8)
+                                                        (1+ (length octets))))
+                           (sap (sb-alien:alien-sap buffer)))
+                      (dotimes (position (length octets))
+                        (setf (sb-sys:sap-ref-8 sap position) (aref octets position)))
+                      (setf (sb-sys:sap-ref-8 sap (length octets)) 0
+                            (sb-sys:sap-ref-sap base (* index sb-vm:n-word-bytes)) sap)))
+           (setf complete-p t)
+           vector)
+      (unless complete-p
+        (%spawn-free-c-string-vector vector)))))
 
 (defun %spawn-validate-inputs (program args environment preserve-fds process-group)
   (check-type program string)

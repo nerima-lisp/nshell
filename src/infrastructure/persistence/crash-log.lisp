@@ -178,7 +178,8 @@ with HOME shown as ~. Signals an error when the log cannot be written."
                             (sb-sys:make-fd-stream fd
                                                    :output t
                                                    :element-type 'character
-                                                   :external-format :utf-8
+                                                   :external-format
+                                                   '(:utf-8 :replacement #\Replacement_Character)
                                                    :auto-close t))
                         (error (condition)
                           (sb-posix:close fd)

@@ -62,6 +62,11 @@ character that cannot occur in the sequence ends it and is kept."
     (and (or (< code #x20) (<= #x7f code #x9f))
          (not (member code '(#x09 #x0a))))))
 
+(defun %json-safe-text (text)
+  "TEXT with each raw-byte character shown as U+FFFD: a JSON string cannot carry
+one, and the saved output keeps the octet."
+  (substitute-if (code-char #xfffd) #'nshell.util:raw-byte-char-p text))
+
 (defun clean-output-text (string)
   "Return STRING without ANSI escape sequences and control characters other
 than newline and tab. On each line, a carriage return discards the text before
@@ -194,9 +199,8 @@ that cleaned text, is kept only when the text was cut."
         (economize-output-text cleaned :max-bytes max-bytes
                                        :head-lines head-lines
                                        :tail-lines tail-lines)
-      (make-envelope-output :text shown
-                            :bytes (length (sb-ext:string-to-octets
-                                            cleaned :external-format :utf-8))
+      (make-envelope-output :text (%json-safe-text shown)
+                            :bytes (length (nshell.util:utf-8-octets cleaned))
                             :lines (%line-count cleaned)
                             :truncated truncated
                             :path (and truncated path)))))

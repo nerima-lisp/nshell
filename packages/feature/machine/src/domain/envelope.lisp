@@ -51,8 +51,8 @@ which PATH holds when TRUNCATED."
 (defun output-from-text (text)
   "Return an untruncated ENVELOPE-OUTPUT holding all of TEXT."
   (make-envelope-output
-   :text text
-   :bytes (length (sb-ext:string-to-octets text :external-format :utf-8))
+   :text (substitute-if (code-char #xfffd) #'nshell.util:raw-byte-char-p text)
+   :bytes (length (nshell.util:utf-8-octets text))
    :lines (%line-count text)))
 
 (defstruct (envelope-effect (:constructor make-envelope-effect (&key kind path size)))

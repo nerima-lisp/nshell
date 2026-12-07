@@ -89,7 +89,7 @@
         (funcall thunk context)
       (%sync-repl-shell-context context (or code 0))
       (when output
-        (nshell.util:write-string-with-raw-bytes output *standard-output*))
+        (nshell.infrastructure.acl:write-string-with-raw-bytes output *standard-output*))
       (values output (or code 0)))))
 
 (defmacro %with-repl-shell-context ((context) &body body)

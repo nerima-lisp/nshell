@@ -154,6 +154,17 @@
                                 '("posix=hi" "fish=bye" "dq=quoted")
                                 0))
 
+  (it "e2e-main-command-rejects-an-s-expression-command-head-before-running-anything"
+    "A parenthesised command name after a bare-line command is E_PARSE at parse time, so the earlier command does not run."
+    (let ((stdout (%assert-nshell-main-result
+                   '("--command" "echo a; (echo b)")
+                   nil
+                   2
+                   :expected-error '("E_PARSE"
+                                     "A bare-line command name cannot be an S-expression"
+                                     "use (echo a) (echo b)."))))
+      (expect "" :to-equal stdout)))
+
   (it "e2e-main-command-substitution-preserves-lisp-values"
     (let ((stdout (%assert-nshell-main-result '("--command" "echo $( (+ 1 2) )")
                                               (format nil "3~%")

@@ -11,7 +11,7 @@ show these codes yet.
 
 | Code | Exit status | Meaning | How to fix |
 |---|---|---|---|
-| `E_PARSE` | 2 | Syntax error, such as an unclosed parenthesis or a bare line after an S-expression. | Look at the reported start position and write the input as a single form. |
+| `E_PARSE` | 2 | Syntax error, such as an unclosed parenthesis, a bare line after an S-expression, or a command name written as an S-expression inside a bare line (`echo a; (echo b)`). | Look at the reported start position and write the input as S-expressions, as the message shows. |
 | `E_UNSUPPORTED_SYNTAX` | 2 | Removed syntax, such as bare-line control flow, here-docs, or !. | Use the equivalent S-expression shown in the message. |
 | `E_PROTOCOL` | 2 | Protocol error in --serve or MCP. | - |
 | `E_ARG_TYPE` | 1 | A list or another non-word value was passed as a command argument. | Splice it with ,@ or convert it with (str …). |

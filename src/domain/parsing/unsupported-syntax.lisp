@@ -420,7 +420,9 @@ located in SOURCE as the enclosing read sees it."
     (let* ((body (subseq source start end))
            (outer *sexp-reader-state*)
            (form (handler-case
-                     (let ((*sexp-reader-state* (%make-sexp-reader-state :source body)))
+                     (let ((*sexp-reader-state* (%make-sexp-reader-state :source body))
+                           (*sexp-reader-bare-sexp-head-allowed-p*
+                             (eq (submission-reader-context body) :sexp)))
                        (%sexp-reader-read-bare-line body))
                    (sexp-reader-error (condition)
                      (let ((span (sexp-reader-error-source-span condition)))

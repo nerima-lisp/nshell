@@ -39,6 +39,7 @@
 | (echo ,(car 1)) | 同じエラーが 2 回、位置なし | 1 回、E_LISP_ERROR と位置 | 切り替え |
 | (echo ,(from-lines (list "a" "b"))) (echo ,(length (to-lines "a⏎b"))) | from-lines はリストを文字列 "a⏎b⏎" に、to-lines は文字列を行のリストにする (出力は a、b、空行、2) | 向きを入れ替える。(echo ,(to-lines (list "a" "b"))) が a と b の行、(echo ,(length (from-lines "a⏎b"))) が 2 (L4.7: to-… はテキストへ)。旧い向きの入力は型エラー | 切り替え |
 | (echo ,(length (from-json "{\"k\":[1,2]}"))) | 1 (文字列キーの alist) | 2 ((:K (1 2)) の plist。キーは keyword。L4.6) | 切り替え |
+| echo a; (echo b) | a を出力したあと (echo b): command not found (127)。(cat $NOTE) のように 2 語に展開されるときは実行時エラー (1) | 実行前に E_PARSE (2)。(echo a) (echo b) を提示 | 切り替え。以前も必ず失敗したので警告期間は置かない |
 
 ## 7.2 移行
 

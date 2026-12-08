@@ -30,11 +30,11 @@
                  (nshell.application:sexp-evaluation-syntax-error-source-span condition)
                  (nshell.application:sexp-evaluation-syntax-error-cause condition)
                  nil))
-               ((typep condition 'nshell.application:command-macro-syntax-error)
+               ((typep condition 'nshell.application:command-macro-expansion-error)
                 (values
-                 (nshell.application:command-macro-syntax-error-source-path condition)
-                 (nshell.application:command-macro-syntax-error-source-span condition)
-                 (nshell.application:command-macro-syntax-error-cause condition)
+                 (nshell.application:command-macro-expansion-error-source-path condition)
+                 (nshell.application:command-macro-expansion-error-source-span condition)
+                 (nshell.application:command-macro-expansion-error-cause condition)
                  nil))
                (t (values nil nil condition nil))))
            (single-line (value)
@@ -79,12 +79,16 @@
                  (pathname (namestring path))
                  (t (princ-to-string path))))
              (message (cause-text cause)))
-        (let ((code (if (typep condition 'nshell.application:sexp-evaluation-syntax-error)
+        (let ((code (if (typep condition '(or nshell.application:sexp-evaluation-syntax-error
+                                              nshell.application:command-macro-expansion-error))
                         (nshell.domain.error-codes:condition-error-code condition)
                         "E_PARSE")))
           (format nil "nshell: ~a:~d:~d: ~a [~d,~d): ~a: ~a"
                   (single-line path-text) line column
-                  (if (string= code "E_PARSE") "syntax error" "error")
+                  (cond ((typep condition 'nshell.application:command-macro-expansion-error)
+                         "macro expansion error")
+                        ((string= code "E_PARSE") "syntax error")
+                        (t "error"))
                   start end code (single-line message)))))))
 (defun %read-repl-source-text (path)
   (with-open-file (stream path :direction :input)
@@ -97,8 +101,8 @@
              (nshell.domain.parsing:sexp-reader-error-source-path condition))
             (nshell.application:sexp-evaluation-syntax-error
              (nshell.application:sexp-evaluation-syntax-error-source-path condition))
-            (nshell.application:command-macro-syntax-error
-             (nshell.application:command-macro-syntax-error-source-path condition))
+            (nshell.application:command-macro-expansion-error
+             (nshell.application:command-macro-expansion-error-source-path condition))
             (t nil))))
     (format-sexpr-source-diagnostic
      condition

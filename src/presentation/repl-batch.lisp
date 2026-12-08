@@ -88,6 +88,14 @@ nshell's own output has no color. The interactive shell never reads it.")
                             (format-sexpr-source-diagnostic-for-input
                              condition (format nil "~{~a~^~%~}" lines)))
                     (values nil 2))
+                  ((or nshell.application:sexp-evaluation-syntax-error
+                       nshell.application:command-macro-expansion-error)
+                      (condition)
+                    (%observe-batch-outcome :source-error condition)
+                    (format *error-output* "~a~%"
+                            (format-sexpr-source-diagnostic-for-input
+                             condition (format nil "~{~a~^~%~}" lines)))
+                    (values nil (%source-diagnostic-exit-code condition)))
                   (nshell.application:command-failed (condition)
                     (%observe-batch-outcome :command-failed condition)
                     (values
@@ -138,8 +146,9 @@ in the shell state the previous batch run left."
   "Run LINE as RUN-REPL-BATCH does and return its exit status. OBSERVER is
 called with :MISSING-COMMAND, the last command name that was not found and its
 source span (NIL when unknown),
-:COMMAND-FAILED and the condition that ended the run, or :CRASH, the condition
-and whether the user's own Lisp code signalled it."
+:COMMAND-FAILED, :READER-ERROR or :SOURCE-ERROR (an evaluation syntax or
+macro-expansion error) and the condition that ended the run, or :CRASH, the
+condition and whether the user's own Lisp code signalled it."
   (let ((*batch-outcome-observer* observer))
     (run-repl-batch :line line :script-args script-args :errexit-p errexit-p
                     :reset-state-p reset-state-p)))
@@ -160,20 +169,28 @@ and whether the user's own Lisp code signalled it."
     (format nil "~{~a~^~%~}"
             (nshell.application:collect-source-lines stream))))
 
+(defun %source-diagnostic-exit-code (condition)
+  "The exit status the error-code table (L6 6.4) gives CONDITION's code, 1 when
+the code has no fixed status."
+  (let* ((entry (nshell.domain.error-codes:find-error-code
+                 (nshell.domain.error-codes:condition-error-code condition)))
+         (status (and entry (nshell.domain.error-codes:error-code-exit-code entry))))
+    (if (integerp status) status 1)))
+
 (defun %report-repl-script-source-diagnostic (condition path)
   ;; The condition can come from another file, such as an autoloaded
   ;; function file; locate it in the text of the file it names.
   (format *error-output* "~a~%"
           (format-sexpr-source-diagnostic-for-input
            condition (%read-repl-script-source-text path)))
-  (setf *last-exit-code* (if (typep condition (quote nshell.domain.parsing:sexp-reader-error)) 2 1)))
+  (setf *last-exit-code* (%source-diagnostic-exit-code condition)))
 
 (deftype repl-script-diagnostic-condition ()
   "Source errors that RUN-REPL-SCRIPT reports with their location. They are
 diagnostics of the script, not crashes, so no crash log is written for them."
   '(or nshell.domain.parsing:sexp-reader-error
        nshell.application:sexp-evaluation-syntax-error
-       nshell.application:command-macro-syntax-error))
+       nshell.application:command-macro-expansion-error))
 
 (defun run-repl-script (path &optional script-args)
   "Execute the script file at PATH (multiline blocks supported, via the same
@@ -209,6 +226,6 @@ script as $argv. Returns the exit status of the last command."
       (%report-repl-script-source-diagnostic condition path))
     (nshell.application:sexp-evaluation-syntax-error (condition)
       (%report-repl-script-source-diagnostic condition path))
-    (nshell.application:command-macro-syntax-error (condition)
+    (nshell.application:command-macro-expansion-error (condition)
       (%report-repl-script-source-diagnostic condition path)))
   *last-exit-code*)

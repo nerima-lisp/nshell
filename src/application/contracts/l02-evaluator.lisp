@@ -1,13 +1,17 @@
 (in-package #:nshell.application)
 
-(define-condition command-macro-syntax-error
+(define-condition command-macro-expansion-error
     (error nshell.domain.error-codes:nshell-error-code-mixin)
   ((source-span :initarg :source-span
-                :reader command-macro-syntax-error-source-span)
+                :reader command-macro-expansion-error-source-span)
    (source-path :initarg :source-path
-                :reader command-macro-syntax-error-source-path)
-   (cause :initarg :cause :reader command-macro-syntax-error-cause))
-  (:default-initargs :error-code "E_PARSE"))
+                :reader command-macro-expansion-error-source-path)
+   (cause :initarg :cause :reader command-macro-expansion-error-cause))
+  (:default-initargs :error-code "E_LISP_ERROR")
+  (:report (lambda (condition stream)
+             (princ (or (command-macro-expansion-error-cause condition)
+                        "macro expansion failed")
+                    stream))))
 (define-condition sexp-evaluation-syntax-error
     (error nshell.domain.error-codes:nshell-error-code-mixin)
   ((source-span :initarg :source-span

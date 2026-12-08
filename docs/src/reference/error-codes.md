@@ -18,7 +18,7 @@ show these codes yet.
 | `E_VALUE_POSITION` | 1 | A command was written directly where a value is expected. | Wrap it in (capture …) or (status …). |
 | `E_NO_MATCH` | 1 | A glob matched nothing (from v0.9.0; v0.8 warns with W_NO_MATCH). | Quote the pattern. |
 | `E_REDIRECT_TARGET` | 1 | A redirection target does not evaluate to a single value. | Make the target a single value. |
-| `E_LISP_ERROR` | 1 | A Lisp error at run time. | Check the expression at the reported position and the Common Lisp message. |
+| `E_LISP_ERROR` | 1 | A Lisp error at run time, including an error while a macro expands (reported at the macro call). | Check the expression at the reported position and the Common Lisp message. |
 | `E_NOT_IMPLEMENTED` | 1 | A form that is not implemented yet was called (out, view, clip, ?-). | Wait for the implementation. |
 | `E_COMMAND_FAILED` | child's exit status | A command exited with a non-zero status. | Ignore the failure with (status CMD) or (ignore-errors …), or catch it with (handler-case … (command-failed (c) …)). |
 | `E_COMMAND_NOT_FOUND` | 127 | The command was not found. | Use one of the close matches offered as fixes. |

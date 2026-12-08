@@ -36,7 +36,7 @@
 |---|---|---|---|
 | コマンドが 0 以外で終了 | $status に入れて続行 (-e なら終了) | command-failed を信号。対話では restart を選べる | E_COMMAND_FAILED |
 | コマンドが見つからない | 127 で続行 | 同上 | E_COMMAND_NOT_FOUND |
-| Lisp のエラー | 対話ではプロンプトへ、スクリプトでは終了 (1) | 同じ | E_LISP_ERROR |
+| Lisp のエラー。マクロ展開中のエラー (展開器のエラー、展開の入れ子の上限) を含み、位置は呼び出し側。展開は実行中で手前の式は実行済みなので、構文エラーではない | 対話ではプロンプトへ、スクリプトでは終了 (1) | 同じ | E_LISP_ERROR |
 | 構文エラー | 実行しない (2) | — | E_PARSE |
 | Ctrl-C | 130 | 同じ | E_INTERRUPTED |
 
@@ -52,7 +52,7 @@
 | E_VALUE_POSITION | 値の位置にコマンドを直接書いた | (capture …)・(status …) |
 | E_NO_MATCH | glob が一致しない (v0.9.0 から。v0.8 は警告) | 引用する |
 | E_REDIRECT_TARGET | リダイレクトの対象が 1 つの値にならない | 対象を 1 つにする |
-| E_LISP_ERROR | Lisp の実行時エラー | 式の位置と、CL のメッセージ |
+| E_LISP_ERROR | Lisp の実行時エラー。マクロ展開中のエラーを含む | 式の位置 (マクロは呼び出し側の位置) と、CL のメッセージ |
 | E_NOT_IMPLEMENTED | まだ実装していない形式を呼んだ (out・view・clip・?-) | 実装を待つ |
 
 ## 6.5 終了コード

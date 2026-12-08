@@ -977,26 +977,125 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
                   :to-equal (append '(0) (map 'list #'char-code "C17_BINARY")
                                     '(255)))))))
 
-  (it "reports a macro expansion error at the call site and exits 1"
+  (it "reports a macro expansion error as E_LISP_ERROR at the call site and exits 1"
     (with-temporary-output-file (path :prefix "nshell-k08")
       (%write-script-file
-       path (format nil "(defmacro bad-form () (error \"K08_EXPANSION_ERROR\"))~%(bad-form)"))
+       path (format nil "(echo before)~%(defmacro bad-form () (error \"K08_EXPANSION_ERROR\"))~%(bad-form)~%(echo after)~%"))
       (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
-        (declare (ignore stdout))
-        (expect (search (format nil "~A:2:1" (file-namestring path)) stderr)
+        (expect (search (format nil "~A:3:1" (file-namestring path)) stderr)
                 :to-be-truthy)
         (expect (search "K08_EXPANSION_ERROR" stderr) :to-be-truthy)
+        (expect (search "E_LISP_ERROR" stderr) :to-be-truthy)
+        (expect (search "syntax error" stderr) :to-be-falsy)
+        (expect (search "before" stdout) :to-be-truthy)
+        (expect (search "after" stdout) :to-be-falsy)
         (expect exit-code :to-equal 1))))
 
-  (it "skips a false when body and catches a missing command with handler-case"
+  (it "reports a macro expansion error of --command as E_LISP_ERROR with its message and exits 1"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-nshell-main
+         (list "--command"
+               "(defmacro bad-form () (error \"K08_EXPANSION_ERROR\")) (bad-form)"))
+      (declare (ignore stdout))
+      (expect (search "K08_EXPANSION_ERROR" stderr) :to-be-truthy)
+      (expect (search "E_LISP_ERROR" stderr) :to-be-truthy)
+      (expect (search "syntax error" stderr) :to-be-falsy)
+      (expect (search "was signalled" stderr) :to-be-falsy)
+      (expect exit-code :to-equal 1)))
+
+  (it "reports a macro expansion error in a --json envelope as E_LISP_ERROR with status 1"
+    (multiple-value-bind (octets code stderr)
+        (%run-nshell-main-octets
+         (list "--json" "--command"
+               "(defmacro bad-form () (error \"K08_EXPANSION_ERROR\")) (bad-form)"))
+      (declare (ignore stderr))
+      (expect code :to-equal 1)
+      (expect (%octets-search (map 'list #'char-code "\"code\":\"E_LISP_ERROR\"") octets)
+              :to-be-truthy)
+      (expect (%octets-search (map 'list #'char-code "K08_EXPANSION_ERROR") octets)
+              :to-be-truthy)
+      (expect (%octets-search (map 'list #'char-code "E_PARSE") octets)
+              :to-be-falsy)))
+
+  (it "exits 2 with E_PARSE for a defcmd that redefines a reserved name and runs nothing after it"
+    (with-temporary-output-file (path :prefix "nshell-k08-defcmd")
+      (%write-script-file
+       path (format nil "(defcmd first () (echo x))~%(echo after)~%"))
+      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+        (expect (search "E_PARSE" stderr) :to-be-truthy)
+        (expect (search "A reserved name cannot be defined by defcmd." stderr)
+                :to-be-truthy)
+        (expect (search "after" stdout) :to-be-falsy)
+        (expect exit-code :to-equal 2))))
+
+  (it "exits 2 with E_PARSE for a package-qualified defcmd name and runs nothing after it"
+    (with-temporary-output-file (path :prefix "nshell-k08-qualified")
+      (%write-script-file
+       path (format nil "(defcmd cl:k08-qualified () (echo x))~%(echo after)~%"))
+      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+        (expect (search (format nil "~A:1:1" (file-namestring path)) stderr)
+                :to-be-truthy)
+        (expect (search "syntax error" stderr) :to-be-truthy)
+        (expect (search "E_PARSE" stderr) :to-be-truthy)
+        (expect (search "A shell-function name must be unqualified." stderr)
+                :to-be-truthy)
+        (expect (search "after" stdout) :to-be-falsy)
+        (expect exit-code :to-equal 2))))
+
+  (it "reports a reserved-name defcmd of --command with its location and exits 2"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-nshell-main (list "--command" "(defcmd first () (echo x)) (echo after)"))
+      (expect (search "after" stdout) :to-be-falsy)
+      (expect (search "<input>:1:1" stderr) :to-be-truthy)
+      (expect (search "syntax error" stderr) :to-be-truthy)
+      (expect (search "E_PARSE" stderr) :to-be-truthy)
+      (expect (search "A reserved name cannot be defined by defcmd." stderr)
+              :to-be-truthy)
+      (expect (search "was signalled" stderr) :to-be-falsy)
+      (expect exit-code :to-equal 2)))
+
+  (it "reports a reserved-name defcmd in a --json envelope as E_PARSE with status 2"
+    (multiple-value-bind (octets code stderr)
+        (%run-nshell-main-octets
+         (list "--json" "--command" "(defcmd first () (echo x))"))
+      (declare (ignore stderr))
+      (expect code :to-equal 2)
+      (expect (%octets-search (map 'list #'char-code "\"code\":\"E_PARSE\"") octets)
+              :to-be-truthy)
+      (expect (%octets-search (map 'list #'char-code "\"status\":2") octets)
+              :to-be-truthy)))
+
+  (it "O07 skips a false when body"
     (with-temporary-output-file (path :prefix "nshell-o07")
       (%write-script-file
-       path (format nil "(when (false) (echo O07_FALSE_BRANCH_WRONG))~%(handler-case (^o07-command-that-does-not-exist) (COMMAND-FAILED () (echo O07_HANDLER_OK)))~%"))
+       path (format nil "(when (false) (echo O07_FALSE_BRANCH_WRONG))~%(echo O07_AFTER)~%"))
       (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
         (declare (ignore stderr))
-        (expect (search "O07_HANDLER_OK" stdout) :to-be-truthy)
         (expect (search "O07_FALSE_BRANCH_WRONG" stdout) :to-be-falsy)
-        (expect exit-code :to-equal 0)))))
+        (expect (search "O07_AFTER" stdout) :to-be-truthy)
+        (expect exit-code :to-equal 0))))
+
+  (it "O07 catches a missing external command with handler-case inside a function body"
+    (with-temporary-output-file (path :prefix "nshell-o07-fn")
+      (%write-script-file
+       path (format nil "(defun o07-f () (handler-case (^o07-command-that-does-not-exist) (COMMAND-FAILED () (echo O07_FN_HANDLER_OK))))~%(o07-f)~%"))
+      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect (search "O07_FN_HANDLER_OK" stdout) :to-be-truthy)
+        (expect exit-code :to-equal 0))))
+
+  ;; L6 6.3: at top level a missing command sets $status 127 and the script
+  ;; continues without signalling COMMAND-FAILED, so the clause never runs.
+  ;; The shell still signals it there; the S3 probes errexit-like and
+  ;; handler-upper own the change.
+  (it-fails "O07 top-level handler-case does not run its clause for a missing command and exits 127 (S3)"
+    (with-temporary-output-file (path :prefix "nshell-o07-top")
+      (%write-script-file
+       path (format nil "(handler-case (^o07-command-that-does-not-exist) (COMMAND-FAILED () (echo O07_HANDLER_OK)))~%"))
+      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+        (declare (ignore stderr))
+        (expect (search "O07_HANDLER_OK" stdout) :to-be-falsy)
+        (expect exit-code :to-equal 127)))))
 
 (defun %run-script-text (text &key (term "dumb"))
   "Write TEXT to a script file and run it through the shell entry point with a

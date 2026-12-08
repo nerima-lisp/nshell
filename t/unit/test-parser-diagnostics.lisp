@@ -490,7 +490,7 @@
               :format-arguments nil))
            (condition
              (make-condition
-              (find-class (intern "COMMAND-MACRO-SYNTAX-ERROR" :nshell.application))
+              (find-class (intern "COMMAND-MACRO-EXPANSION-ERROR" :nshell.application))
               :source-span (list 2 9)
               :source-path "macro.nsh"
               :cause cause))
@@ -500,4 +500,7 @@
       (expect (search "2:1" line) :to-be-truthy)
       (expect (search "[2,9)" line) :to-be-truthy)
       (expect (search "macro expansion failed" line) :to-be-truthy)
+      (expect (search "E_LISP_ERROR" line) :to-be-truthy)
+      (expect (search "syntax error" line) :to-be-falsy)
+      (expect (search "E_PARSE" line) :to-be-falsy)
       (expect nil :to-be (position #\Newline line)))))

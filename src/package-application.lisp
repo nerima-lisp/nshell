@@ -35,13 +35,13 @@ permitted to know both the domain and infrastructure.")
             #:command-argument-type-error
             #:command-argument-type-error-value
             #:command-argument-type-error-source-span
-            #:command-macro-syntax-error
+            #:command-macro-expansion-error
             #:sexp-evaluation-syntax-error
-            #:command-macro-syntax-error-source-span
+            #:command-macro-expansion-error-source-span
             #:sexp-evaluation-syntax-error-source-span
-            #:command-macro-syntax-error-source-path
+            #:command-macro-expansion-error-source-path
             #:sexp-evaluation-syntax-error-source-path
-            #:command-macro-syntax-error-cause
+            #:command-macro-expansion-error-cause
             #:sexp-evaluation-syntax-error-cause
             #:*interactive-top-level-p* #:*command-test-position-p* #:*errexit-p*
             #:builtin-binding #:builtin-binding-p #:make-builtin-binding

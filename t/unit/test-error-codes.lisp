@@ -67,7 +67,7 @@
     "Each condition that mixes in the error code reports a code from the table."
     (dolist (spec '((nshell.domain.parsing::sexp-reader-error "E_PARSE")
                     (nshell.application::sexp-evaluation-syntax-error "E_PARSE")
-                    (nshell.application::command-macro-syntax-error "E_PARSE")
+                    (nshell.application::command-macro-expansion-error "E_LISP_ERROR")
                     (nshell.application::command-failed "E_COMMAND_FAILED")
                     (nshell.application::command-argument-type-error "E_ARG_TYPE")
                     (nshell.application::value-conversion-error "E_LISP_ERROR")

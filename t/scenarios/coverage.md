@@ -200,8 +200,8 @@ P2-6b のジョブ系統の直前 `8849ac66` から L04 の置き換え `a9f2291
 |---|---|
 | `A06-login-environment` | `t/e2e/test-smoke-script.lisp`<br>「hands USER, SHELL and SHLVL from the caller to the -l -c child unchanged」 |
 | `C17-approx-large-binary-and-invalid-utf8-output` | `t/e2e/test-smoke-script.lisp`<br>「writes a large output followed by a NUL and a raw 0xFF byte unchanged」 |
-| `K08-macro-expansion-error-location` | `t/e2e/test-smoke-script.lisp`<br>「reports a macro expansion error at the call site and exits 1」 |
-| `O07-conditional-and-handler-case` | `t/e2e/test-smoke-script.lisp`<br>「skips a false when body and catches a missing command with handler-case」 |
+| `K08-macro-expansion-error-location` | `t/e2e/test-smoke-script.lisp`<br>「reports a macro expansion error as E_LISP_ERROR at the call site and exits 1」 |
+| `O07-conditional-and-handler-case` | `t/e2e/test-smoke-script.lisp`<br>「O07 skips a false when body」<br>「O07 catches a missing external command with handler-case inside a function body」<br>「O07 top-level handler-case does not run its clause for a missing command and exits 127 (S3)」(`it-fails`) |
 | `B01-B06-shell-caller-handoff` | `t/e2e/test-smoke-script.lisp`<br>「e2e-main-shell-command-delegates-with-argv-and-login-config」 |
 | `B03-approx-remote-copy-output-is-clean` | `t/e2e/test-smoke.lisp`<br>「e2e-main-adjacent-quoted-fragments-concatenate」 |
 | `C01-batch-script` | `t/e2e/test-smoke-script.lisp`<br>「e2e-main-script-preserves-flag-like-argv」 |

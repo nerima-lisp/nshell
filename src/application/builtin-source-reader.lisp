@@ -367,17 +367,17 @@ collector."
                         (sexp-evaluation-syntax-error-source-path condition)
                         :cause
                         (sexp-evaluation-syntax-error-cause condition))))
-                    (command-macro-syntax-error (condition)
+                    (command-macro-expansion-error (condition)
                       (error
                        (make-condition
-                        (quote command-macro-syntax-error)
+                        (quote command-macro-expansion-error)
                         :source-span
                         (source-span-in-file
-                         (command-macro-syntax-error-source-span condition))
+                         (command-macro-expansion-error-source-span condition))
                         :source-path
-                        (command-macro-syntax-error-source-path condition)
+                        (command-macro-expansion-error-source-path condition)
                         :cause
-                        (command-macro-syntax-error-cause condition)))))
+                        (command-macro-expansion-error-cause condition)))))
                 (%source-lines-add-chunk
                  (cond
                    ((and (eq form-type :command-island)

@@ -517,7 +517,8 @@
           '';
         };
 
-      ptyMachineSupervisorPathFor = ctx: "${ptyMachineSupervisorFor ctx}/bin/nshell-pty-machine-supervisor";
+      ptyMachineSupervisorPathFor =
+        ctx: "${ptyMachineSupervisorFor ctx}/bin/nshell-pty-machine-supervisor";
 
       ptyBootstrapPathFor = ctx: "${ptyBootstrapFor ctx}/bin/nshell-pty-bootstrap";
 

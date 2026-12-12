@@ -595,6 +595,10 @@ afterwards. Every copy of a child's output starts here, so the watcher
   nil)
 
 (defun %spawn-add-file-actions (actions mappings preserve-fds)
+  #+linux
+  (dolist (fd preserve-fds)
+    (%spawn-check-result "posix_spawn_file_actions_adddup2"
+                         (%posix-spawn-file-actions-adddup2 actions fd fd)))
   (dolist (mapping mappings)
     (%spawn-check-result
      "posix_spawn_file_actions_adddup2"

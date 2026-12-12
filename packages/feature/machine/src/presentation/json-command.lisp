@@ -219,7 +219,7 @@ Return true when the worker has exited."
     (nshell.infrastructure.acl:stop-process-groups
      (set-difference (nshell.infrastructure.acl:registered-processes) before
                      :test #'eq)
-     :groups (car log) :grace-seconds 2)
+     :groups (car log))
     (sleep *json-drain-seconds*)
     (sb-thread:signal-semaphore release)
     (let ((exited-p (%finish-worker worker)))
@@ -237,7 +237,7 @@ Return true when the worker has exited."
         (reap (run-processes))
         ;; What is left: a process spawned before the interrupt took effect.
         (let ((late (run-processes)))
-          (nshell.infrastructure.acl:stop-process-groups late :groups (car log) :grace-seconds 2)
+          (nshell.infrastructure.acl:stop-process-groups late :groups (car log))
           (reap late))
         exited-p))))
 

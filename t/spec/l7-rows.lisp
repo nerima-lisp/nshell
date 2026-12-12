@@ -44,20 +44,9 @@
  :input nil
  :input-basis ("language/L7-diff-and-migration.md:11")
  :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 8) :contains ("\"a|b\""))
-       ;; W_MID_WORD_SPECIAL is not asserted. L7-diff-and-migration.md:11 files the row under
-       ;; "警告し v0.9.0 で切り替え", which can be read as the warning plus E_PARSE, while
-       ;; L7-diff-and-migration.md:56 names (echo a|b) as the case that keeps E_PARSE with a
-       ;; rewrite in place of the warning. S6 decides which reading holds when it settles the
-       ;; design; until then only the E_PARSE and its rewrite are checked.
        :warning nil
        :owners ("S3" "S6")
-       :basis ("language/L7-diff-and-migration.md:11" "language/L7-diff-and-migration.md:56"
-               "language/L1-lexical.md:32" "language/L6-execution-and-errors.md:5"
-               "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27"
-               "language/L6-execution-and-errors.md:29" "language/L6-execution-and-errors.md:40"
-               "language/L6-execution-and-errors.md:64" "execution-plan.md:76"
-               "execution-plan.md:338" "execution-plan.md:341" "execution-plan.md:482"
-               "tasks/P2-language-and-cuts.md:54"))
+       :basis ("language/L7-diff-and-migration.md:11" "language/L7-diff-and-migration.md:56" "language/L1-lexical.md:32" "language/L6-execution-and-errors.md:5" "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27" "language/L6-execution-and-errors.md:29" "language/L6-execution-and-errors.md:40" "language/L6-execution-and-errors.md:64" "execution-plan.md:76" "execution-plan.md:338" "execution-plan.md:341" "execution-plan.md:482" "tasks/P2-language-and-cuts.md:54"))
  :v09 (:expect (:exit 0 :stdout ("a|b") :stdout-final-newline t)
        :input nil
        :basis ("language/L7-diff-and-migration.md:11" "language/L7-diff-and-migration.md:56" "language/L1-lexical.md:32"
@@ -309,15 +298,7 @@
  :probe "last-top"
  :input nil
  :input-basis ("language/L7-diff-and-migration.md:29")
- :v08 (:expect :unsettled
-       :reason :design-conflict
-       :conflict "language/L7-diff-and-migration.md:29, language/L7-diff-and-migration.md:53 vs language/L3-command-forms.md:19, language/L7-diff-and-migration.md:23: v0.8 keeps PATH-before-CL resolution for last, but the v0.8 substitution rule turns (list 1 2) in a command argument into one argument per element, so v0.8 runs the command `last 1 2` instead of v0.7.0's argument type error"
-       :warning (:code "W_RESOLUTION_ORDER" :rewrite nil)
-       :owners nil
-       :basis ("language/L7-diff-and-migration.md:29"
-               "language/L7-diff-and-migration.md:46"
-               "language/L7-diff-and-migration.md:53"
-               "proposal/02-machine-interface.md:138"))
+ :v08 (:expect (:exit 0 :stdout ("nshell-spec-last") :stdout-final-newline t) :warning (:code "W_RESOLUTION_ORDER" :rewrite nil) :owners nil :basis ("language/L7-diff-and-migration.md:29"))
  ;; The marker line makes a binary that prints nothing fail: the value of
  ;; (last (list 1 2)) itself is not displayed in a script (L4.8).
  :v09 (:expect (:exit 0 :stdout ("after-last") :stdout-final-newline t)
@@ -749,47 +730,11 @@ b\")))
                "tasks/P2-language-and-cuts.md:28")))
 
 ;; ---- r4b-diag: probes with no writable v0.8 expectation ----
-(:probe "quote-arg"
- :input nil
- ;; S2: the reader's command-word ' rule (L1:27, L3:11) must define whether '(a b) is a quoted list or a word.
- :v08 (:expect :unsettled
-       :reason :rule-scope
-       :deferred t
-       :conflict "C2: language/L1-lexical.md:27 (command word: ' passes the following word without expansion) vs language/L2-resolution.md:64 with language/L3-command-forms.md:19 (a list in argument position is a substitution); reading A gives stdout `x a b`, reading B `x (a b)`, exit 0 both"
-       :warning nil
-       :owners ("S2")
-       :basis ("language/L1-lexical.md:27"
-               "language/L2-resolution.md:64"
-               "language/L3-command-forms.md:19"
-               "language/L6-execution-and-errors.md:25")))
+(:probe "quote-arg" :input nil :v08 (:expect (:exit 0 :stdout ("x (a b)") :stdout-final-newline t) :warning nil :owners ("S2") :basis ("language/L1-lexical.md:27")))
 
-(:probe "quote-list"
- :input nil
- ;; S2: same command-word ' rule as quote-arg.
- :v08 (:expect :unsettled
-       :reason :rule-scope
-       :deferred t
-       :conflict "C2: language/L1-lexical.md:27 (command word: ' passes the following word without expansion) vs language/L2-resolution.md:64 with language/L3-command-forms.md:19 (a list in argument position is a substitution); reading A gives stdout `a b`, reading B `(a b)`, exit 0 both"
-       :warning nil
-       :owners ("S2")
-       :basis ("language/L1-lexical.md:27"
-               "language/L2-resolution.md:64"
-               "language/L3-command-forms.md:19"
-               "language/L6-execution-and-errors.md:25")))
+(:probe "quote-list" :input nil :v08 (:expect (:exit 0 :stdout ("(a b)") :stdout-final-newline t) :warning nil :owners ("S2") :basis ("language/L1-lexical.md:27")))
 
-(:probe "redir-3"
- :input nil
- ;; S4: the value-position check (D-28 walker/lowering, execution-plan.md:69) decides whether it runs before CL evaluation.
- :v08 (:expect :unsettled
-       :reason :behaviour-undefined
-       :deferred t
-       :conflict "C3: language/L4-values-and-positions.md:9 (command in a value position is E_VALUE_POSITION, at (1 13)) vs CL left-to-right evaluation with language/L6-execution-and-errors.md:39 (unbound OUT3.TXT evaluated first, E_LISP_ERROR at (1 4)); the design does not say whether the position check precedes evaluation; exit 1 both"
-       :warning nil
-       :owners ("S4")
-       :basis ("language/L4-values-and-positions.md:9"
-               "language/L6-execution-and-errors.md:39"
-               "language/L4-values-and-positions.md:13"
-               "execution-plan.md:69")))
+(:probe "redir-3" :input nil :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 13) :stdout () :stdout-final-newline nil) :warning nil :owners ("S4") :basis ("language/L4-values-and-positions.md:13")))
 
 (:probe "value-pipe"
  :input nil
@@ -810,21 +755,7 @@ b\")))
                "language/L3-command-forms.md:13" "language/L6-execution-and-errors.md:9"
                "execution-plan.md:340" "tasks/P2-language-and-cuts.md:42")))
 
-(:probe "cl-last"
- :input nil
- ;; S4: line 2 inherits row 29's conflict between PATH-first resolution and element-wise substitution (L3:19), which S4 implements.
- :v08 (:expect :unsettled
-       :reason :design-conflict
-       :deferred t
-       :conflict "C4 with C1: v0.8 keeps PATH-before-CL for last (language/L7-diff-and-migration.md:29, language/L7-diff-and-migration.md:53), so ,(last (list 1 2 3)) is a command in a value position, E_VALUE_POSITION at (1 8) (language/L4-values-and-positions.md:9) with W_RESOLUTION_ORDER (proposal/02-machine-interface.md:138); whether line 2 runs depends on C1, language/L6-execution-and-errors.md:39 (only E_LISP_ERROR ends a script) vs language/L6-execution-and-errors.md:60 (exit codes for every code), and line 2 inherits row 29's conflict"
-       :warning nil
-       :owners ("S4")
-       :basis ("language/L7-diff-and-migration.md:29"
-               "language/L7-diff-and-migration.md:53"
-               "language/L4-values-and-positions.md:9"
-               "proposal/02-machine-interface.md:138"
-               "language/L6-execution-and-errors.md:39"
-               "language/L6-execution-and-errors.md:60")))
+(:probe "cl-last" :input nil :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 8) :stdout () :stdout-final-newline nil) :warning (:code "W_RESOLUTION_ORDER" :rewrite nil) :owners ("S4") :basis ("language/L7-diff-and-migration.md:29")))
 
 (:probe "dollar-paren-sexp-word"
  :input nil
@@ -1021,38 +952,9 @@ EOF
                "execution-plan.md:340"
                "tasks/P2-language-and-cuts.md:42")))
 
-(:probe "num-arg"
- :input nil
- ;; S2: the reader's word-head # dispatch (L1:34, D-26) versus numbers passed as written (L1:46, L3:12).
- :v08 (:expect :unsettled
-       :reason :design-conflict
-       :deferred t
-       :conflict "language/L1-lexical.md:21, language/L1-lexical.md:34 and execution-plan.md:67 (D-26: # is a dispatch character at word head in command words, #x10 reads as 16 -> \"16\") vs language/L1-lexical.md:46 with language/L3-command-forms.md:12 (a number in a command word is passed as written, \"#x10\")"
-       :warning nil
-       :owners ("S2")
-       :basis ("language/L1-lexical.md:21"
-               "language/L1-lexical.md:34"
-               "language/L1-lexical.md:45"
-               "language/L1-lexical.md:46"
-               "language/L3-command-forms.md:12"
-               "execution-plan.md:67")))
+(:probe "num-arg" :input nil :v08 (:expect (:exit 0 :stdout ("1.50 007 1/2 #x10 1e3") :stdout-final-newline t) :warning nil :owners ("S2") :basis ("language/L1-lexical.md:46")))
 
-(:probe "dollar-undefined"
- :input nil
- ;; S6: the kept $xs shape with W_LIST_SPLICE (L7:17, L7:58) must say whether it covers an undefined variable.
- :v08 (:expect :unsettled
-       :reason :rule-scope
-       :deferred t
-       :conflict "language/L3-command-forms.md:14 with language/L4-values-and-positions.md:31 and language/L4-values-and-positions.md:33 (an undefined variable gives no argument, \"< >\") vs language/L7-diff-and-migration.md:17 and language/L7-diff-and-migration.md:58 (v0.8 keeps the old $xs argument shape with W_LIST_SPLICE, one empty argument \"<  >\"); no line says whether W_LIST_SPLICE fires for an undefined variable"
-       :warning nil
-       :owners ("S6")
-       :basis ("language/L3-command-forms.md:14"
-               "language/L4-values-and-positions.md:31"
-               "language/L4-values-and-positions.md:33"
-               "language/L3-command-forms.md:33"
-               "language/L7-diff-and-migration.md:17"
-               "language/L7-diff-and-migration.md:58"
-               "execution-plan.md:482")))
+(:probe "dollar-undefined" :input nil :v08 (:expect (:exit 0 :stdout ("<  >") :stdout-final-newline t) :warning (:code "W_LIST_SPLICE" :rewrite nil) :owners ("S6") :basis ("language/L3-command-forms.md:14")))
 
 (:probe "pipe-mixed-1"
  :input nil
@@ -1066,21 +968,7 @@ EOF
                "language/L3-command-forms.md:19"
                "language/L1-lexical.md:9")))
 
-(:probe "defun-rest"
- :input nil
- ;; S4: the kept evaluation of (g x y z) gives "空" (L7:30), undefined as nil or "", which the ,@ conversion (L3:33) turns into different output; S6 owns the warning.
- :v08 (:expect :unsettled
-       :reason :behaviour-undefined
-       :conflict "language/L7-diff-and-migration.md:30, language/L7-diff-and-migration.md:60 and proposal/02-machine-interface.md:145 (v0.8 keeps the old evaluation of x y z and warns W_DEFUN_WORD_ARGS) vs language/L3-command-forms.md:18, language/L3-command-forms.md:33 and language/L7-diff-and-migration.md:15 (v0.8 drops nil elements of ,@): line 1 is \"\" or \"  \"; line 2 \"p q\" per language/L4-values-and-positions.md:59"
-       :warning (:code "W_DEFUN_WORD_ARGS" :rewrite "defcmd")
-       :owners ()
-       :basis ("language/L7-diff-and-migration.md:30"
-               "language/L7-diff-and-migration.md:60"
-               "proposal/02-machine-interface.md:145"
-               "language/L3-command-forms.md:18"
-               "language/L3-command-forms.md:33"
-               "language/L7-diff-and-migration.md:15"
-               "execution-plan.md:481")))
+(:probe "defun-rest" :input nil :v08 (:expect (:exit 0 :stdout ("  " "p q") :stdout-final-newline t) :warning (:code "W_DEFUN_WORD_ARGS" :rewrite "defcmd") :owners () :basis ("language/L7-diff-and-migration.md:30")))
 
 ;; ---- r4b-scan-ab ----
 (:probe "lt-host"
@@ -1205,37 +1093,9 @@ EOF
                "language/L6-execution-and-errors.md:9" "language/L2-resolution.md:9"
                "language/L2-resolution.md:28" "language/L1-lexical.md:47")))
 
-(:probe "argv-index-fn"
- :input nil
- ;; S4: $argv inside a defun called from bare-line (L4:59, L4:60, L4:35) is undefined.
- :v08 (:expect :unsettled
-       :reason :behaviour-undefined
-       :deferred t
-       :conflict "language/L4-values-and-positions.md:60 ($argv only for defcmd), language/L4-values-and-positions.md:59, inventory/I2-language.md:40 and language/L6-execution-and-errors.md:7 ($argv is the empty script argv: an empty line) vs inventory/I3-expansion.md:26 ($argv / $argv[N] kept as is: p); language/L4-values-and-positions.md:35 does not say whether a defun binds $argv"
-       :warning nil
-       :owners ("S4")
-       :basis ("language/L4-values-and-positions.md:60"
-               "language/L4-values-and-positions.md:59"
-               "inventory/I2-language.md:40"
-               "language/L6-execution-and-errors.md:7"
-               "inventory/I3-expansion.md:26"
-               "language/L4-values-and-positions.md:35")))
+(:probe "argv-index-fn" :input nil :v08 (:expect (:exit 0 :stdout ("") :stdout-final-newline t) :warning nil :owners ("S4") :basis ("language/L4-values-and-positions.md:35")))
 
-(:probe "set-list-bare"
- :input nil
- ;; S4: how a bare-line head count resolves after F3 deletes the builtin (L2:5, L2:30) is undefined; line 2 also needs the L7:58 bare-line scope.
- :v08 (:expect :unsettled
-       :reason :rule-scope
-       :deferred t
-       :conflict "line 2: language/L7-diff-and-migration.md:58 (warn on $xs element splitting, not restricted to S-expressions) makes the v0.7.0 record insufficient; line 4: F3 deletes the builtin count (execution-plan.md:331, inventory/I4-builtins.md:54) vs count as an L2.2 form (language/L2-resolution.md:30) while language/L2-resolution.md:5 classifies only S-expression lists; the v0.8 output of line 4 and the exit are not derivable"
-       :warning nil
-       :owners ("S4")
-       :basis ("language/L7-diff-and-migration.md:58"
-               "execution-plan.md:331"
-               "inventory/I4-builtins.md:54"
-               "language/L2-resolution.md:30"
-               "language/L2-resolution.md:5"
-               "tasks/P2-language-and-cuts.md:64"))))))
+(:probe "set-list-bare" :input nil :v08 (:expect (:exit 127 :stdout ("[a b c]") :stdout-final-newline t :contains ("count")) :warning (:code "W_LIST_SPLICE" :rewrite nil) :owners ("S4") :basis ("language/L7-diff-and-migration.md:58"))))))
 
 ;;; Probes whose run must not write a crash log. An owner marks a known crash.
 (defparameter *crash-probes*

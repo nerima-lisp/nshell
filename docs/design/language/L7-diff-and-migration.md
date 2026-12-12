@@ -8,7 +8,7 @@
 |---|---|---|---|
 | (echo a,b) | a (b が消える) | a,b | 警告し v0.9.0 で切り替え |
 | (echo {a,b}c) | {a | ac bc | 警告し v0.9.0 で切り替え |
-| (echo a\|b) | 構文エラー | a\|b | 警告し v0.9.0 で切り替え。v0.8 は今までどおり E_PARSE で、書き換え案を付ける |
+| (echo a\|b) | 構文エラー | a\|b | v0.8 は E_PARSE と書き換え案だけを出し、v0.9.0 で切り替える |
 | (echo a\ b) | a\ b | a b | 切り替え |
 | (echo "a\nb") | anb | a と b の 2 行 | 切り替え |
 | (echo :foo) | foo | :foo | 切り替え (警告つき) |
@@ -26,7 +26,7 @@
 | (loop for i from 1 to 2 do (echo ,i)) | LOOP の keyword が不明 | 1 と 2 | 切り替え |
 | (echo ,(sort (list 3 1 2) (function <))) | 読み込みエラー (< をリダイレクトと解釈) | 読める。sort は衝突表でコマンドなので E_VALUE_POSITION。(echo ,@(cl:sort (list 3 1 2) #'<)) なら 1 2 3 | 切り替え ((function <) の読み取り) |
 | (echo ,(find 2 (list 1 2 3))) | 2 | E_VALUE_POSITION。find は衝突表でコマンド。CL の find は (cl:find …) | 警告し v0.9.0 で切り替え |
-| (last (list 1 2)) | /usr/bin/last のコマンドとして扱われ、引数の型エラー | CL の last。値は (2) | 警告し v0.9.0 で切り替え |
+| (last (list 1 2)) | PATH の last のコマンドとして扱われ、引数の型エラー | CL の last。値は (2) | v0.8 は PATH の last を実行し W_RESOLUTION_ORDER を出す。v0.9.0 で切り替える |
 | (defun g (a) …) (g sym) | sym を変数として評価し空 | defun は Lisp 関数: sym が未束縛なら E_LISP_ERROR。語で渡すなら defcmd | 警告し v0.9.0 で切り替え |
 | (set ys a b c) (count $ys) | 1 (組み込みの count)。`(count #\a "banana")` は CL の count で 3 | 値パイプラインの count。リストの件数で、`(echo ,(count $ys))` は 3。`(count #\a "banana")` は引数の個数エラー (invalid number of arguments: 2、終了コード 1)。従来の数え上げは `(cl:count #\a "banana")` で 3 | 切り替え |
 | (print 42) (スクリプト) | 42 が 2 回 | 1 回 | 切り替え |
@@ -43,7 +43,7 @@
 
 ## 7.2 移行
 
-v0.8 では、7.1 で「警告し v0.9.0 で切り替え」とした入力は旧挙動のまま動かし、書き換え案つきの警告を出します。v0.9.0 で新しい挙動に切り替えます。7.1 で「切り替え」とした入力は v0.8 から新しい挙動になります。
+v0.8 では、7.1 で「警告し v0.9.0 で切り替え」とした入力は旧挙動のまま動かし、書き換え案つきの警告を出します。v0.9.0 で新しい挙動に切り替えます。7.1 で「切り替え」とした入力は v0.8 から新しい挙動になります。削除した builtin の `count` を bare-line のコマンド名に書いた場合、PATH にコマンドがなければ command not found になります。
 
 同じ箇所への警告は、1 セッションに 1 回だけ出す。
 
@@ -53,11 +53,11 @@ v0.8 では、7.1 で「警告し v0.9.0 で切り替え」とした入力は旧
 | 名前解決の順序 (PATH より CL。(last (list 1 2)) など) | 意味が変わる入力に警告 | 新しい順序のみ |
 | ,(find …) (find は衝突表でコマンド) | 警告 | E_VALUE_POSITION |
 | :kw を引数にしたとき | ":kw" として渡し、警告 | ":kw" |
-| 語の途中の , と \| | 警告 ((echo a\|b) は今までどおり E_PARSE で、書き換え案を付ける) | 文字として扱う |
+| 語の途中の , と \| | 警告 ((echo a\|b) は E_PARSE と書き換え案だけを出す) | 文字として扱う |
 | (echo {a,b}c) の brace 展開 | 警告 | ac bc |
-| $xs が要素ごとの引数になる | 警告 | 要素ごと |
+| $xs が要素ごとの引数になる | W_LIST_SPLICE。未定義なら空の引数 1 個 | 要素ごと。未定義なら引数なし |
 | (= (cmd) 0) で終了コード | 警告し (status …) を提示 | E_VALUE_POSITION |
-| S式から defun の関数に語を渡す ((g sym)) | 警告し defcmd を提示 | Lisp の呼び出しのみ |
+| S式から defun の関数に語を渡す ((g sym)) | 旧評価のまま W_DEFUN_WORD_ARGS を出し defcmd を提示 | Lisp の呼び出しのみ |
 | 一致しない glob (コマンド引数だけ。補完の expand-glob は変えない) | 警告 (今までどおり語のまま) | E_NO_MATCH |
 | L2.2 の名前の再定義 | defcmd は E_PARSE。defun・define-shell-function・alias・abbr は警告 | E_PARSE |
 | bare-line の ,expr | 警告 (今までどおり動かす) | 削る |

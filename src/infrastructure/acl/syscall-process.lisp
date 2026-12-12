@@ -345,6 +345,7 @@ reaped before its status is recorded, and then its pid may be reused."
       (let ((actual (ignore-errors (sb-posix:getpgid pid))))
         (cond
           ((null actual) nil)
+          ((native-process-machine-supervisor-p process) (cons :process pid))
           ((and (integerp pgid) (plusp pgid) (/= pgid own-pgid))
            (and (eql actual pgid) (cons :group pgid)))
           ((eql actual own-pgid) (cons :process pid)))))))

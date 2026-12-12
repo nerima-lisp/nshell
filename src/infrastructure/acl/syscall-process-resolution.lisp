@@ -81,18 +81,78 @@ process's own stdout, calling REGISTER on any stream opened here."
           stream)
         t)))
 
-(defun %spawn-in-own-process-group (resolved-cmd args environment input output
-                                    &key (error nil error-supplied-p)
-                                         input-source-owned-p)
-  (if error-supplied-p
-      (%spawn-external-command resolved-cmd args environment
-                               :input input :output output :error error
-                               :process-group :new
-                               :input-source-owned-p input-source-owned-p)
-      (%spawn-external-command resolved-cmd args environment
-                               :input input :output output
-                               :process-group :new
-                               :input-source-owned-p input-source-owned-p)))
+(progn
+  (defvar *machine-input-wait-hook* nil)
+  (defvar *machine-input-observers* nil)
+
+  (defun %spawn-machine-supervised (supervisor resolved-cmd args environment
+                                    input output error input-source-owned-p)
+    (multiple-value-bind (master slave name) (open-pty)
+      (let ((read-fd nil) (write-fd nil) (process nil) (complete nil))
+        (unwind-protect
+             (progn
+               (multiple-value-setq (read-fd write-fd) (%spawn-pipe))
+               (multiple-value-bind (spawned transferred)
+                   (sb-sys:without-interrupts
+                     (multiple-value-bind (child transferred-input)
+                         (%spawn-posix-process
+                          supervisor
+                          (append (list name (write-to-string write-fd) resolved-cmd) args)
+                          environment :input input :output output :error error
+                          :process-group :inherit :preserve-fds (list write-fd)
+                          :input-source-owned-p input-source-owned-p)
+                       (setf (native-process-machine-supervisor-p child) t)
+                       (values child transferred-input)))
+                 (setf process spawned)
+                 (sb-posix:close write-fd)
+                 (setf write-fd nil)
+                 (sb-posix:close slave)
+                 (setf slave nil)
+                 (let ((hook *machine-input-wait-hook*)
+                       (control read-fd)
+                       (pty master))
+                   (let ((thread
+                           (sb-thread:make-thread
+                            (lambda ()
+                              (unwind-protect
+                                   (when (and (eql (%pty-read-ready-byte control) 82)
+                                              (eql (%pty-read-ready-byte control) 73))
+                                     (funcall hook))
+                                (ignore-errors (sb-posix:close control))
+                                (ignore-errors (sb-posix:close pty))))
+                            :name "nshell machine PTY observer")))
+                     (sb-ext:atomic-push thread (car *machine-input-observers*))))
+                 (setf read-fd nil master nil complete t)
+                 (values process transferred)))
+          (unless complete
+            (when process
+              (ignore-errors (%terminate-process process))
+              (ignore-errors (process-close process)))
+            (when read-fd (ignore-errors (sb-posix:close read-fd)))
+            (when write-fd (ignore-errors (sb-posix:close write-fd)))
+            (when master (ignore-errors (sb-posix:close master)))
+            (when slave (ignore-errors (sb-posix:close slave))))))))
+
+  (defun %spawn-in-own-process-group (resolved-cmd args environment input output
+                                      &key (error nil error-supplied-p)
+                                           input-source-owned-p)
+    (let ((supervisor (and *machine-input-wait-hook*
+                           (current-environment-value "NSHELL_PTY_MACHINE_SUPERVISOR"))))
+      (if (and supervisor (plusp (length supervisor)))
+          (%spawn-machine-supervised
+           supervisor resolved-cmd args environment input output
+           (if error-supplied-p error
+               (if *redirected-stderr* *error-output* :output))
+           input-source-owned-p)
+          (if error-supplied-p
+              (%spawn-external-command resolved-cmd args environment
+                                       :input input :output output :error error
+                                       :process-group :new
+                                       :input-source-owned-p input-source-owned-p)
+              (%spawn-external-command resolved-cmd args environment
+                                       :input input :output output
+                                       :process-group :new
+                                       :input-source-owned-p input-source-owned-p))))))
 (defun run-shell-command (command arguments environment)
   "Run COMMAND through /bin/sh with its argument vector and stdio preserved."
   (check-type command string)

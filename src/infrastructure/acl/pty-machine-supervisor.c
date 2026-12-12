@@ -5,6 +5,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
@@ -34,7 +35,7 @@ int main(int argc, char **argv)
         return 127;
     errno = 0;
     parsed = strtol(argv[2], &end, 10);
-    if (errno || *end || end == argv[2] || parsed < 3 || parsed > 1024)
+    if (errno || *end || end == argv[2] || parsed < 3 || parsed > INT_MAX)
         return 127;
     control_fd = (int)parsed;
     if (setsid() < 0)
@@ -46,6 +47,9 @@ int main(int argc, char **argv)
     sigemptyset(&action.sa_mask);
     if (sigaction(SIGTERM, &action, NULL) < 0)
         return 127;
+    action.sa_handler = SIG_IGN;
+    if (sigaction(SIGPIPE, &action, NULL) < 0)
+        return 127;
     sigemptyset(&blocked);
     sigaddset(&blocked, SIGTERM);
     if (sigprocmask(SIG_BLOCK, &blocked, &previous) < 0)
@@ -56,6 +60,7 @@ int main(int argc, char **argv)
     if (child == 0) {
         action.sa_handler = SIG_DFL;
         sigaction(SIGTERM, &action, NULL);
+        sigaction(SIGPIPE, &action, NULL);
         sigprocmask(SIG_SETMASK, &previous, NULL);
         close(control_fd);
         close(tty_fd);

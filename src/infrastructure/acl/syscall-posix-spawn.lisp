@@ -105,6 +105,7 @@
             (:constructor %make-native-process (pid pgid)))
   pid
   pgid
+  (machine-supervisor-p nil)
   (%status :running)
   (%exit-code nil)
   input

@@ -82,6 +82,8 @@ SBCL thread otherwise sees only global values.")
   ;; alternate screen.
   (wake (sb-thread:make-semaphore))
   (alternate-screen-p nil)
+  (input-wait-p nil)
+  (input-observers (list nil))
   (user-code-p nil)
   ;; (COMMAND NAME-SPAN) of the last command that was not found, NAME-SPAN
   ;; the TEXT-SPAN of its name or NIL.
@@ -150,6 +152,11 @@ RUN-DELIVERING-CAPTURED-OUTPUT)."
       (bind 'nshell.application::*execution-gate-refusal* (json-run-gate-refusal run))
       (bind 'nshell.application::*full-screen-program-guard* (%full-screen-program-guard run))
       (bind 'nshell.infrastructure.acl:*process-output-watch* (%alternate-screen-watch run))
+      (bind 'nshell.infrastructure.acl::*machine-input-observers* (json-run-input-observers run))
+      (bind 'nshell.infrastructure.acl::*machine-input-wait-hook*
+            (lambda ()
+              (setf (json-run-input-wait-p run) t)
+              (sb-thread:signal-semaphore (json-run-wake run))))
       (when approval
         ;; As after Enter on an AI proposal: with :SAFE the gate runs what
         ;; classifies :safe where it runs and refuses the rest, since no one
@@ -212,7 +219,7 @@ Return true when the worker has exited."
     (nshell.infrastructure.acl:stop-process-groups
      (set-difference (nshell.infrastructure.acl:registered-processes) before
                      :test #'eq)
-     :groups (car log))
+     :groups (car log) :grace-seconds 2)
     (sleep *json-drain-seconds*)
     (sb-thread:signal-semaphore release)
     (let ((exited-p (%finish-worker worker)))
@@ -230,7 +237,7 @@ Return true when the worker has exited."
         (reap (run-processes))
         ;; What is left: a process spawned before the interrupt took effect.
         (let ((late (run-processes)))
-          (nshell.infrastructure.acl:stop-process-groups late :groups (car log))
+          (nshell.infrastructure.acl:stop-process-groups late :groups (car log) :grace-seconds 2)
           (reap late))
         exited-p))))
 
@@ -252,10 +259,13 @@ Return true when the worker has exited."
                                  input (%observe run)
                                  :script-args script-args :errexit-p errexit-p
                                  :reset-state-p reset-state-p))))
+                   (dolist (observer (car (json-run-input-observers run)))
+                     (sb-thread:join-thread observer :default nil))
                    (sb-thread:signal-semaphore (json-run-wake run))))
                :name "nshell json command")))
         (let ((woken-p (sb-thread:wait-on-semaphore (json-run-wake run) :timeout timeout)))
-          (if (or (not woken-p) (json-run-alternate-screen-p run))
+          (if (or (not woken-p) (json-run-alternate-screen-p run)
+                  (json-run-input-wait-p run))
               (setf (json-run-timed-out-p run) (not woken-p)
                     (json-run-worker-alive-p run)
                     (not (%park-and-stop worker tag before (json-run-group-log run))))
@@ -389,6 +399,8 @@ did."
       ((json-run-timed-out-p run)
        (values "E_TIMEOUT" nil (format nil "the run exceeded its ~A s deadline"
                                        (%seconds-text timeout))))
+      ((json-run-input-wait-p run)
+       (values "E_WAITING_FOR_INPUT" nil "a child requested terminal input"))
       ((json-run-alternate-screen-p run)
        (values "E_INTERACTIVE_PROGRAM" nil
                "a program switched the terminal to its alternate screen; the run was stopped"))

@@ -734,7 +734,7 @@ b\")))
 
 (:probe "quote-list" :input nil :v08 (:expect (:exit 0 :stdout ("(a b)") :stdout-final-newline t) :warning nil :owners ("S2") :basis ("language/L1-lexical.md:27")))
 
-(:probe "redir-3" :input nil :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 13) :stdout () :stdout-final-newline nil) :warning nil :owners ("S4") :basis ("language/L4-values-and-positions.md:13")))
+(:probe "redir-3" :input nil :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 13) :stdout () :stdout-final-newline nil) :warning nil :owners () :basis ("language/L4-values-and-positions.md:13")))
 
 (:probe "value-pipe"
  :input nil
@@ -755,7 +755,7 @@ b\")))
                "language/L3-command-forms.md:13" "language/L6-execution-and-errors.md:9"
                "execution-plan.md:340" "tasks/P2-language-and-cuts.md:42")))
 
-(:probe "cl-last" :input nil :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 8) :stdout () :stdout-final-newline nil) :warning (:code "W_RESOLUTION_ORDER" :rewrite nil) :owners ("S4") :basis ("language/L7-diff-and-migration.md:29")))
+(:probe "cl-last" :input nil :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 8) :stdout () :stdout-final-newline nil) :warning (:code "W_RESOLUTION_ORDER" :rewrite nil) :owners () :basis ("language/L7-diff-and-migration.md:29")))
 
 (:probe "dollar-paren-sexp-word"
  :input nil

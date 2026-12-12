@@ -121,7 +121,7 @@ process's own stdout, calling REGISTER on any stream opened here."
                        (groups *process-group-log*)
                        (control read-fd)
                        (pty master)
-                       (terminal-output *standard-output*))
+                       (terminal-output (make-string-output-stream)))
                    (unless (eql (%pty-read-ready-byte control) 83)
                      (error (quote machine-supervisor-startup-error)
                             :reason "supervisor exited before terminal setup"))
@@ -129,15 +129,26 @@ process's own stdout, calling REGISTER on any stream opened here."
                      (let ((reader
                              (sb-thread:make-thread
                               (lambda ()
-                                (let ((stream (sb-sys:make-fd-stream
-                                               pty :input t :auto-close t)))
-                                  (unwind-protect
-                                       (loop for character =
-                                             (handler-case (read-char stream nil nil)
-                                               (stream-error () nil))
-                                             while character
-                                             do (write-char character terminal-output))
-                                    (close stream))))
+                                (sb-sys:without-interrupts
+                                  (let ((stream (sb-sys:make-fd-stream pty :input t :auto-close t)))
+                                    (unwind-protect
+                                         (sb-sys:with-local-interrupts
+                                           (loop with deadline = nil
+                                                 do (when (and (null deadline)
+                                                               (native-process-machine-supervisor-finished-p process))
+                                                      (setf deadline (+ (get-internal-real-time)
+                                                                        (round (* 0.1 internal-time-units-per-second)))))
+                                                    (when (and deadline (>= (get-internal-real-time) deadline))
+                                                      (return))
+                                                    (let ((character (handler-case (read-char-no-hang stream nil :eof)
+                                                                       (stream-error () :eof))))
+                                                      (cond ((eq character :eof) (return))
+                                                            (character (write-char character terminal-output))
+                                                            ((native-process-machine-supervisor-finished-p process)
+                                                             (return))
+                                                            (t (sb-sys:wait-until-fd-usable pty :input 0.02))))))
+                                      (close stream))))
+                                (get-output-stream-string terminal-output))
                               :name "nshell machine PTY output")))
                        (sb-ext:atomic-push reader (car *machine-input-observers*)))
                      (let ((thread (sb-thread:make-thread (lambda ()

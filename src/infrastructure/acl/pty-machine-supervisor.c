@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
 #include <sys/types.h>
@@ -54,6 +55,15 @@ int main(int argc, char **argv)
     sigaddset(&blocked, SIGTERM);
     if (sigprocmask(SIG_BLOCK, &blocked, &previous) < 0)
         return 127;
+    {
+        const char marker = 'S';
+        ssize_t written;
+        do {
+            written = write(control_fd, &marker, 1);
+        } while (written < 0 && errno == EINTR);
+        if (written != 1)
+            return 127;
+    }
     child = fork();
     if (child < 0)
         return 127;
@@ -76,12 +86,13 @@ int main(int argc, char **argv)
         return 127;
     }
     {
-        const char marker = 'R';
+        char marker[32];
+        int length = snprintf(marker, sizeof marker, "G%ld\nR", (long)child);
         ssize_t written;
         do {
-            written = write(control_fd, &marker, 1);
+            written = write(control_fd, marker, (size_t)length);
         } while (written < 0 && errno == EINTR);
-        if (written != 1) {
+        if (written != length) {
             kill(-child, SIGKILL);
             waitpid(child, NULL, 0);
             return 127;

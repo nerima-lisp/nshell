@@ -112,6 +112,25 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
            (let ((envelope (json-command input)))
              (expect (json-at envelope "status") :to-equal 0)
              (expect (json-at envelope "stdout" "text") :to-equal "")))))))
+  (it "falls back when the machine supervisor cannot start"
+    (with-noninteractive-test-state ()
+      (dolist (supervisor (list "/nonexistent/nshell-supervisor"
+                                (or (nshell.infrastructure.acl::%resolve-external-command "false")
+                                    (error "false executable is unavailable"))))
+        (%noninteractive-call-with-environment
+         (list (cons "NSHELL_PTY_MACHINE_SUPERVISOR" supervisor))
+         (lambda ()
+           (let ((saved nshell.infrastructure.acl::*machine-supervisor-last-diagnostic*))
+             (unwind-protect
+                  (progn
+                    (setf nshell.infrastructure.acl::*machine-supervisor-last-diagnostic* nil)
+                    (let ((envelope (json-command "sh -c 'printf fallback'")))
+                      (expect (json-at envelope "status") :to-equal 0)
+                      (expect (json-at envelope "stdout" "text") :to-equal "fallback")
+                      (expect (json-at envelope "stderr" "text") :to-equal "")
+                      (expect (stringp nshell.infrastructure.acl::*machine-supervisor-last-diagnostic*)
+                              :to-be-truthy)))
+               (setf nshell.infrastructure.acl::*machine-supervisor-last-diagnostic* saved))))))))
 
   ;; Retained: Checks precedence of a real input file over detached stdin.
   (it "keeps an explicit input redirection under --json"

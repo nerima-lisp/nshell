@@ -84,10 +84,17 @@ process's own stdout, calling REGISTER on any stream opened here."
 (progn
   (defvar *machine-input-wait-hook* nil)
   (defvar *machine-input-observers* nil)
+  (defvar *machine-supervisor-last-diagnostic* nil)
+  (define-condition machine-supervisor-startup-error (error)
+    ((reason :initarg :reason :reader machine-supervisor-startup-reason)))
 
   (defun %spawn-machine-supervised (supervisor resolved-cmd args environment
                                     input output error input-source-owned-p)
-    (multiple-value-bind (master slave name) (open-pty)
+    (multiple-value-bind (master slave name)
+        (handler-case (open-pty)
+          (error (condition)
+            (error (quote machine-supervisor-startup-error)
+                   :reason (princ-to-string condition))))
       (let ((read-fd nil) (write-fd nil) (process nil) (complete nil))
         (unwind-protect
              (progn
@@ -109,15 +116,28 @@ process's own stdout, calling REGISTER on any stream opened here."
                  (sb-posix:close slave)
                  (setf slave nil)
                  (let ((hook *machine-input-wait-hook*)
+                       (groups *process-group-log*)
                        (control read-fd)
                        (pty master))
+                   (unless (eql (%pty-read-ready-byte control) 83)
+                     (error (quote machine-supervisor-startup-error)
+                            :reason "supervisor exited before terminal setup"))
                    (let ((thread
                            (sb-thread:make-thread
                             (lambda ()
                               (unwind-protect
-                                   (when (and (eql (%pty-read-ready-byte control) 82)
-                                              (eql (%pty-read-ready-byte control) 73))
-                                     (funcall hook))
+                                   (when (eql (%pty-read-ready-byte control) 71)
+                                     (let ((group
+                                             (loop with value = 0
+                                                   for byte = (%pty-read-ready-byte control)
+                                                   while (and (integerp byte) (<= 48 byte 57))
+                                                   do (setf value (+ (* value 10) (- byte 48)))
+                                                   finally (return (and (eql byte 10) value)))))
+                                       (when (and groups group (plusp group))
+                                         (sb-ext:atomic-push group (car groups)))
+                                       (when (and (eql (%pty-read-ready-byte control) 82)
+                                                  (eql (%pty-read-ready-byte control) 73))
+                                         (funcall hook))))
                                 (ignore-errors (sb-posix:close control))
                                 (ignore-errors (sb-posix:close pty))))
                             :name "nshell machine PTY observer")))
@@ -138,21 +158,32 @@ process's own stdout, calling REGISTER on any stream opened here."
                                            input-source-owned-p)
     (let ((supervisor (and *machine-input-wait-hook*
                            (current-environment-value "NSHELL_PTY_MACHINE_SUPERVISOR"))))
-      (if (and supervisor (plusp (length supervisor)))
-          (%spawn-machine-supervised
-           supervisor resolved-cmd args environment input output
-           (if error-supplied-p error
-               (if *redirected-stderr* *error-output* :output))
-           input-source-owned-p)
-          (if error-supplied-p
-              (%spawn-external-command resolved-cmd args environment
-                                       :input input :output output :error error
-                                       :process-group :new
-                                       :input-source-owned-p input-source-owned-p)
-              (%spawn-external-command resolved-cmd args environment
-                                       :input input :output output
-                                       :process-group :new
-                                       :input-source-owned-p input-source-owned-p))))))
+      (flet ((ordinary ()
+               (if error-supplied-p
+                   (%spawn-external-command resolved-cmd args environment
+                                            :input input :output output :error error
+                                            :process-group :new
+                                            :input-source-owned-p input-source-owned-p)
+                   (%spawn-external-command resolved-cmd args environment
+                                            :input input :output output
+                                            :process-group :new
+                                            :input-source-owned-p input-source-owned-p))))
+        (if (and supervisor (plusp (length supervisor)))
+            (handler-case
+                (progn
+                  (unless (executable-file-p supervisor)
+                    (error (quote machine-supervisor-startup-error)
+                           :reason "supervisor executable is unavailable"))
+                  (%spawn-machine-supervised
+                   supervisor resolved-cmd args environment input output
+                   (if error-supplied-p error
+                       (if *redirected-stderr* *error-output* :output))
+                   input-source-owned-p))
+              (machine-supervisor-startup-error (condition)
+                (setf *machine-supervisor-last-diagnostic*
+                      (machine-supervisor-startup-reason condition))
+                (ordinary)))
+            (ordinary))))))
 (defun run-shell-command (command arguments environment)
   "Run COMMAND through /bin/sh with its argument vector and stdio preserved."
   (check-type command string)

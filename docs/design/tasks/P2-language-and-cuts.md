@@ -6,35 +6,35 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 
 ## P2-1 読み取り (L1)
 
-- [ ] Lisp の部分の記号を大文字に揃える。コマンドの語は書いたまま。REPL の値の表示は `*print-case* :downcase`
+- [x] Lisp の部分の記号を大文字に揃える。コマンドの語は書いたまま。REPL の値の表示は `*print-case* :downcase`
 - [ ] 字句の読み方は名前の分類に依存させない。`|…|`・`#`・`,` は Lisp の部分でも語頭でだけ特別な意味を持つ
 - [ ] 語の途中の `,` `|` `#` は文字 (`(echo a,b)` と `(echo a|b)` は v0.8 では旧挙動のまま警告し、v0.9.0 で切り替える。L7.1)。`$` は英字・_・{ が続くときだけ変数
-- [ ] 文字列のエスケープ \n \t \r \e \0 \\ \" \u{…}
-- [ ] Lisp の部分の `<` `>` を比較関数として読む (`(function <)`・`#'<`)
-- [ ] 完結した S式は 1 行に複数並べてよい。E_PARSE にするのは、S式の後ろに bare-line が続く場合 (`(echo hi) | tr a-z A-Z` など) と、bare-line のコマンド名の位置の ( (次の行) だけ
+- [x] 文字列のエスケープ \n \t \r \e \0 \\ \" \u{…}
+- [x] Lisp の部分の `<` `>` を比較関数として読む (`(function <)`・`#'<`)
+- [x] 完結した S式は 1 行に複数並べてよい。E_PARSE にするのは、S式の後ろに bare-line が続く場合 (`(echo hi) | tr a-z A-Z` など) と、bare-line のコマンド名の位置の ( (次の行) だけ
 - [x] bare-line のコマンド名の位置 (行頭、`;` `&` `&&` `||` `|` `|&` の後ろ、先頭の `NAME=値` の後ろ) の `(` は実行前に E_PARSE とし、S式で書いた形を提示する (`echo a; (echo b)` → `(echo a) (echo b)`)。引数の位置の置換 (`echo (date)`) は変えない。L7.1
-- [ ] スクリプトは全体を読んでから実行 (L6.1)
+- [x] スクリプトは全体を読んでから実行 (L6.1)
 - [ ] エラーは 1 回だけ、原因の開始位置つきで出す (L6.2)。新しい見た目の表示は P3-3
 
 ## P2-2 名前解決 (L2)
 
 - [ ] 2.1 の 9 段の順序を実装し、PATH を見るのは最後の段だけにする
-- [ ] 衝突表をデータとして持つ。コマンド側は `sort find sleep time open`。`join` と `split` は CL にないので表に入れない
-- [ ] explain に規則番号を出す
-- [ ] 意味が変わる入力には v0.8 の間だけ警告。`,(find …)` が E_VALUE_POSITION に変わる件は v0.8 では警告にとどめる
+- [x] 衝突表をデータとして持つ。コマンド側は `sort find sleep time open`。`join` と `split` は CL にないので表に入れない
+- [x] explain に規則番号を出す
+- [x] 意味が変わる入力には v0.8 の間だけ警告。`,(find …)` が E_VALUE_POSITION に変わる件は v0.8 では警告にとどめる
 
 ## P2-3 コマンド形式と値 (L3・L4)
 
 - [ ] 引数の書き方の表 (L3.1) と値の変換表 (L3.2)。`(FORM)` 置換と `$(…)`。defun の既知の不具合 2 つ (どちらも v0.7.0 からある) もここで直す。BUG-6: defun をパイプラインの段にすると、本体で動かした外部コマンドの出力が消える (`eval '(defun f () (sh -c "echo x"))'; f | cat` が何も出力しない)。このため F3 は、`t/e2e/test-machine-json-golden.lisp` の it "keeps a function stage's output from before its exec in order" の本体から exec の前の `sh -c 'echo x'` を外し、期待する出力から `X` の行を外した。BUG-6 を直したら、defun の本体の exec の前に `(sh -c "echo x")` を戻し、期待する出力を `A`・`X`・`B`・`after` の 4 行に戻す。BUG-7: `$(…)` の中のパイプラインでは defun が見つからず、`$(f | cat)` が `f: command not found` になる (`$(f)` は動く)。このため F3 は、同じファイルの it "keeps a function stage's output from before its exec in a command substitution" (`echo $(f | cat); echo after` が `a b` と `after` を出す) を削除した。BUG-7 を直したら、f を defun で定義してこの it を戻す
 - [x] `:kw` をコマンドの引数にしたときは、v0.8 から `":kw"` として渡し、警告を出す
-- [ ] リダイレクトの対象に `,EXPR`、`2>&1` などの複製。L3.4 の表にない `>|`・`<&`・`0<`・`1>` も残す
+- [x] リダイレクトの対象に `,EXPR`、`2>&1` などの複製。L3.4 の表にない `>|`・`<&`・`0<`・`1>` も残す
 - [x] `(& FORM)`・`with-env`
 - [ ] 位置の規則 (L4.1): 値の位置のコマンドは E_VALUE_POSITION。`and`/`or`/`not` は常に条件として評価
-- [ ] CL のマクロの中では、暗黙の本体を文の位置、引数を値の位置として扱う。コードウォーカーか lowering で実装する
-- [ ] capture / capture-lines / capture-json / status / run / glob / files / str
-- [ ] 一致しない glob は、v0.8 では警告を出して語のまま渡す (次のバージョンで E_NO_MATCH)。変えるのはコマンド引数の展開だけで、補完が使う `expand-glob` には触れない
-- [ ] `$name` を Lisp の部分でも使えるように (L4.3)。Lisp の束縛なら大文字にして照合し、シェル変数と環境変数は書いたまま照合する。`$status` は整数
-- [ ] 値を返す builtin (L4.4): jobs history dirs functions abbr type complete pwd
+- [x] CL のマクロの中では、暗黙の本体を文の位置、引数を値の位置として扱う。コードウォーカーか lowering で実装する
+- [x] capture / capture-lines / capture-json / status / run / glob / files / str
+- [x] 一致しない glob は、v0.8 では警告を出して語のまま渡す (次のバージョンで E_NO_MATCH)。変えるのはコマンド引数の展開だけで、補完が使う `expand-glob` には触れない
+- [x] `$name` を Lisp の部分でも使えるように (L4.3)。Lisp の束縛なら大文字にして照合し、シェル変数と環境変数は書いたまま照合する。`$status` は整数
+- [x] 値を返す builtin (L4.4): jobs history dirs functions abbr type complete pwd
 - [x] defcmd (define-shell-function は別名)
 - [x] L2 2.2 の予約名は、新しく入る defcmd では v0.8 から E_PARSE。既存の書き方 (defun・define-shell-function・alias・abbr) では v0.8 は警告する
 - [ ] L2 2.2 の予約名の再定義を `nshell migrate` で知らせ、次のバージョンで E_PARSE にする
@@ -54,7 +54,7 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 ## P2-5 移行
 
 - [ ] L7.2 の警告をすべて出す。警告には書き換え案を含める。`--json` では応答の `warnings[]` に入れる
-- [ ] 同じ箇所への警告は 1 セッションに 1 回だけ出す
+- [x] 同じ箇所への警告は 1 セッションに 1 回だけ出す
 - [ ] `nshell migrate FILE`: 該当箇所と書き換え案の一覧 (書き換えはしない)。予約語 `migrate` を登録する
 
 受け入れ条件 (P2-1〜P2-5 共通): `t/spec/` の v0.8 の期待値 (`it`) がすべて通り、次のバージョンの期待値は `it-fails` のまま残る。それ以外の golden は変わらない (変わったものは理由を PR に書く)。

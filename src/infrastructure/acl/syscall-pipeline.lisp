@@ -40,7 +40,7 @@
                           (null pgid) (null preserve-fds))
                      (%spawn-in-own-process-group
                       resolved-cmd args environment input output
-                      :error error-output
+                      :error error-output :machine-supervisor-p t
                       :input-source-owned-p input-source-owned-p)
                      (%spawn-external-command
                       (if skip-start-barrier-p resolved-cmd "/bin/sh")

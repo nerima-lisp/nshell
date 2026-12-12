@@ -197,7 +197,11 @@
                      (when signalable-p
                        (ignore-errors (kill-process pid signal)))))))
         (terminate sb-unix:sigterm)
-        (%wait-process-exit-with-timeout proc 0.5)
+        (%wait-process-exit-with-timeout
+         proc (if (and (native-process-p proc)
+                       (native-process-machine-supervisor-p proc))
+                  2.1
+                  0.5))
         (terminate sb-unix:sigkill)
         (%wait-process-exit-with-timeout proc 0.5)
         (unless (process-alive-p proc)
@@ -392,4 +396,14 @@ cannot block on a thread that is suspended in their wait."
       (when (targets)
         (send sb-unix:sigterm)
         (sleep grace-seconds)
+        (let ((deadline (+ (get-internal-real-time)
+                           (round (* (max 0 (- 2.1 grace-seconds))
+                                     internal-time-units-per-second)))))
+          (loop while (and (< (get-internal-real-time) deadline)
+                           (some (lambda (process)
+                                   (and (native-process-p process)
+                                        (native-process-machine-supervisor-p process)
+                                        (not (native-process-machine-supervisor-finished-p process))))
+                                 processes))
+                do (sleep 0.01)))
         (send sb-unix:sigkill)))))

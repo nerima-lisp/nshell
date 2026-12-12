@@ -12,15 +12,34 @@
 #include <sys/ioctl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static volatile sig_atomic_t child_group;
+static volatile sig_atomic_t terminating;
+static volatile sig_atomic_t killed;
 
 static void stop_child(int signal_number)
 {
-    (void)signal_number;
-    if (child_group > 0)
-        kill(-child_group, SIGKILL);
+    if (signal_number == SIGTERM) {
+        terminating = 1;
+        if (child_group > 0)
+            kill(-child_group, SIGTERM);
+        alarm(2);
+    } else {
+        if (child_group > 0)
+            kill(-child_group, SIGKILL);
+        killed = 1;
+    }
+}
+
+static void wait_for_group(void)
+{
+    const struct timespec interval = {0, 20000000};
+    while (terminating && !killed && child_group > 0 &&
+           kill(-child_group, 0) == 0)
+        nanosleep(&interval, NULL);
+    alarm(0);
 }
 
 int main(int argc, char **argv)
@@ -46,7 +65,8 @@ int main(int argc, char **argv)
         return 127;
     action.sa_handler = stop_child;
     sigemptyset(&action.sa_mask);
-    if (sigaction(SIGTERM, &action, NULL) < 0)
+    if (sigaction(SIGTERM, &action, NULL) < 0 ||
+        sigaction(SIGALRM, &action, NULL) < 0)
         return 127;
     action.sa_handler = SIG_IGN;
     if (sigaction(SIGPIPE, &action, NULL) < 0)
@@ -120,8 +140,10 @@ int main(int argc, char **argv)
             }
             kill(-child, SIGCONT);
         } else if (WIFEXITED(status)) {
+            wait_for_group();
             return WEXITSTATUS(status);
         } else if (WIFSIGNALED(status)) {
+            wait_for_group();
             return 128 + WTERMSIG(status);
         }
     }

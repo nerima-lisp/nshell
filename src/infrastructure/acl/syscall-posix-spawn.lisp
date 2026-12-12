@@ -106,6 +106,7 @@
   pid
   pgid
   (machine-supervisor-p nil)
+  (machine-supervisor-finished-p nil)
   (%status :running)
   (%exit-code nil)
   input
@@ -331,10 +332,15 @@ record.")
       (error "Process output copier did not reach EOF")))
   process)
 
-(defun %spawn-check-result (operation result)
-  (unless (zerop result)
-    (error "~a failed (errno ~d)" operation result))
-  result)
+(progn
+  (define-condition posix-spawn-failure (simple-error) ())
+  (defun %spawn-check-result (operation result)
+    (unless (zerop result)
+      (if (string= operation "posix_spawn")
+          (error (quote posix-spawn-failure) :format-control "~a failed (errno ~d)"
+                 :format-arguments (list operation result))
+          (error "~a failed (errno ~d)" operation result)))
+    result))
 
 (defun %spawn-set-close-on-exec (fd)
   (let ((flags (sb-posix:fcntl fd +spawn-f-getfd+)))

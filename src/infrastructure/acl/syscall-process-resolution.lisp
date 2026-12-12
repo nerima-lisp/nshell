@@ -102,12 +102,14 @@ process's own stdout, calling REGISTER on any stream opened here."
                (multiple-value-bind (spawned transferred)
                    (sb-sys:without-interrupts
                      (multiple-value-bind (child transferred-input)
-                         (%spawn-posix-process
-                          supervisor
-                          (append (list name (write-to-string write-fd) resolved-cmd) args)
+                         (handler-case
+                             (%spawn-posix-process supervisor (append (list name (write-to-string write-fd) resolved-cmd) args)
                           environment :input input :output output :error error
                           :process-group :inherit :preserve-fds (list write-fd)
                           :input-source-owned-p input-source-owned-p)
+                           (posix-spawn-failure (condition)
+                             (error (quote machine-supervisor-startup-error)
+                                    :reason (princ-to-string condition))))
                        (setf (native-process-machine-supervisor-p child) t)
                        (values child transferred-input)))
                  (setf process spawned)
@@ -118,13 +120,27 @@ process's own stdout, calling REGISTER on any stream opened here."
                  (let ((hook *machine-input-wait-hook*)
                        (groups *process-group-log*)
                        (control read-fd)
-                       (pty master))
+                       (pty master)
+                       (terminal-output *standard-output*))
                    (unless (eql (%pty-read-ready-byte control) 83)
                      (error (quote machine-supervisor-startup-error)
                             :reason "supervisor exited before terminal setup"))
-                   (let ((thread
-                           (sb-thread:make-thread
-                            (lambda ()
+                   (progn
+                     (let ((reader
+                             (sb-thread:make-thread
+                              (lambda ()
+                                (let ((stream (sb-sys:make-fd-stream
+                                               pty :input t :auto-close t)))
+                                  (unwind-protect
+                                       (loop for character =
+                                             (handler-case (read-char stream nil nil)
+                                               (stream-error () nil))
+                                             while character
+                                             do (write-char character terminal-output))
+                                    (close stream))))
+                              :name "nshell machine PTY output")))
+                       (sb-ext:atomic-push reader (car *machine-input-observers*)))
+                     (let ((thread (sb-thread:make-thread (lambda ()
                               (unwind-protect
                                    (when (eql (%pty-read-ready-byte control) 71)
                                      (let ((group
@@ -138,10 +154,10 @@ process's own stdout, calling REGISTER on any stream opened here."
                                        (when (and (eql (%pty-read-ready-byte control) 82)
                                                   (eql (%pty-read-ready-byte control) 73))
                                          (funcall hook))))
-                                (ignore-errors (sb-posix:close control))
-                                (ignore-errors (sb-posix:close pty))))
-                            :name "nshell machine PTY observer")))
-                     (sb-ext:atomic-push thread (car *machine-input-observers*))))
+                                (progn
+                                  (setf (native-process-machine-supervisor-finished-p process) t)
+                                  (ignore-errors (sb-posix:close control)))))
+                            :name "nshell machine PTY observer"))) (sb-ext:atomic-push thread (car *machine-input-observers*)))))
                  (setf read-fd nil master nil complete t)
                  (values process transferred)))
           (unless complete
@@ -155,8 +171,8 @@ process's own stdout, calling REGISTER on any stream opened here."
 
   (defun %spawn-in-own-process-group (resolved-cmd args environment input output
                                       &key (error nil error-supplied-p)
-                                           input-source-owned-p)
-    (let ((supervisor (and *machine-input-wait-hook*
+                                           input-source-owned-p machine-supervisor-p)
+    (let ((supervisor (and machine-supervisor-p *machine-input-wait-hook*
                            (current-environment-value "NSHELL_PTY_MACHINE_SUPERVISOR"))))
       (flet ((ordinary ()
                (if error-supplied-p

@@ -191,6 +191,31 @@ envelope with duration_ms set to 0 and state.cwd to $WORK."
               (expect (json-at envelope "error" "code") :to-equal "E_WAITING_FOR_INPUT")
               (expect (json-at envelope "stdout" "text") :to-equal "before")
               (expect (json-at envelope "duration_ms") :to-be-less-than 10000))))
+        (skip "NSHELL_TEST_PTY is not enabled")))
+(it "includes output written to the controlling terminal"
+    (if (string= (or (host-kit:getenv "NSHELL_TEST_PTY") "") "1")
+        (skip-when-pty-unavailable "machine input detection needs a PTY"
+          (host-kit:with-temporary-directory (work)
+            (let* ((root (asdf:system-source-directory :nshell))
+                   (arguments (append (list "--noinform")
+                                      (%asdf-bootstrap-forms (namestring root))
+                                      (list "--eval"
+                                            (%nshell-main-form
+                                             (list "--json" "--private" "--timeout" "10"
+                                                   "--command" "sh -c 'printf \"Password: \" >/dev/tty; read x </dev/tty'")))))
+                   (result (host-kit:run-program
+                            (current-sbcl-executable) arguments
+                            :directory work
+                            :environment
+                            (cons (format nil "NSHELL_PTY_MACHINE_SUPERVISOR=~A"
+                                          (or (host-kit:getenv "NSHELL_PTY_MACHINE_SUPERVISOR")
+                                              (error "PTY machine supervisor is unavailable")))
+                                  (%e2e-child-environment))
+                            :timeout 120))
+                   (envelope (json-kit:parse (host-kit:process-result-stdout result))))
+              (expect (json-at envelope "error" "code") :to-equal "E_WAITING_FOR_INPUT")
+              (expect (json-at envelope "stdout" "text") :to-equal "Password: ")
+              (expect (json-at envelope "duration_ms") :to-be-less-than 10000))))
         (skip "NSHELL_TEST_PTY is not enabled"))))
   (it "matches proposal/02's --json pipeline example"
     (expect (%json-golden-normalize (%json-golden-run-pipeline-example))

@@ -952,7 +952,7 @@ EOF
                "execution-plan.md:340"
                "tasks/P2-language-and-cuts.md:42")))
 
-(:probe "num-arg" :input nil :v08 (:expect (:exit 0 :stdout ("1.50 007 1/2 #x10 1e3") :stdout-final-newline t) :warning nil :owners ("S2") :basis ("language/L1-lexical.md:46")))
+(:probe "num-arg" :input nil :v08 (:expect (:exit 0 :stdout ("1.50 007 1/2 #x10 1e3") :stdout-final-newline t) :warning nil :owners () :basis ("language/L1-lexical.md:46")))
 
 (:probe "dollar-undefined" :input nil :v08 (:expect (:exit 0 :stdout ("<  >") :stdout-final-newline t) :warning (:code "W_LIST_SPLICE" :rewrite nil) :owners ("S6") :basis ("language/L3-command-forms.md:14")))
 

@@ -70,6 +70,18 @@ int main(int argc, char **argv)
         waitpid(child, NULL, 0);
         return 127;
     }
+    {
+        const char marker = 'R';
+        ssize_t written;
+        do {
+            written = write(control_fd, &marker, 1);
+        } while (written < 0 && errno == EINTR);
+        if (written != 1) {
+            kill(-child, SIGKILL);
+            waitpid(child, NULL, 0);
+            return 127;
+        }
+    }
     if (sigprocmask(SIG_SETMASK, &previous, NULL) < 0) {
         kill(-child, SIGKILL);
         waitpid(child, NULL, 0);

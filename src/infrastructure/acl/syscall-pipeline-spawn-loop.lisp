@@ -20,14 +20,17 @@
                  do (let ((proc nil))
                       (handler-case
                           (multiple-value-bind (process updated-streams)
-                              (%spawn-pipeline-stage
-                               cmd-node stage-redirects prev-pipe next-pipe redirect-streams
-                               :default-input default-input
-                               :default-output default-output
-                               :preserve-fds preserve-fds
-                               :pgid pgid
-                               :stage-environment (nth index stage-environments)
-                               :skip-start-barrier-p skip-start-barrier-p)
+                              (let ((*machine-input-wait-hook*
+                                      (and (= count 1) skip-start-barrier-p
+                                           *machine-input-wait-hook*)))
+                                (%spawn-pipeline-stage
+                                 cmd-node stage-redirects prev-pipe next-pipe redirect-streams
+                                 :default-input default-input
+                                 :default-output default-output
+                                 :preserve-fds preserve-fds
+                                 :pgid pgid
+                                 :stage-environment (nth index stage-environments)
+                                 :skip-start-barrier-p skip-start-barrier-p))
                             (setf redirect-streams updated-streams
                                   proc process))
                         (error (err)

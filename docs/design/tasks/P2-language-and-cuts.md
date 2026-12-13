@@ -68,7 +68,7 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 
 ## P2-6 削除
 
-- [ ] contracts 層 (src/application/contracts, src/presentation/contracts) を unit テストに吸収して削除
+- [x] contracts 層の本番実装を対応する application・presentation 層に移し、置き換え済みのスタブを削除する
 - [x] NFR 計測・競合ベンチのスクリプトのうち、P0-7 の計測で置き換えたものだけを削除する。fuzz の入力 (`scripts/measure-nfr-07-09.py` の `lisp_fuzz_source`) は P5-3 のために残す
 - [x] fish 形式のビルトイン 10 個 (and or not break continue function count contains seq math)、prevd / nextd、pipeline-graph
 - [x] slurp / barf、マウス、Ctrl-X 再実行、Alt-C / Alt-L / Alt-U / Alt-T の既定割り当て
@@ -92,6 +92,8 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
     両方とも flake の入力としては残す。cl-process-kit が cl-boundary-kit を、cl-regex-kit/benchmark が cl-dataflow-kit を要求し、`scripts/test-dependencies.lisp` の `cl-cli/test/shell-verification` と `cl-regex-kit/test` がそれらを読むため、開発シェルの `NSHELL_DEPENDENCY_SOURCE_REGISTRY` にだけ入れた。nshell のイメージにも `LICENSES/` にも入らない
 
 ### P2-6b の設計書とのずれ
+
+contracts 層は unit テストに吸収する予定だったが、reader の実行や履歴展開など本番で呼ばれる実装を含んでいた。そのため本番実装を各層の通常のファイルに移し、実装に置き換えられたスタブを削除した。
 
 [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) の判定と、実際の置き換え先には次の差がある。シナリオとテストの対応は `t/scenarios/coverage.md` に示す。
 

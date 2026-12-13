@@ -1,4 +1,5 @@
 (in-package #:nshell.domain.expansion)
+(defvar *expand-posix-special-variables-p* t)
 
 (defun expand-variables (input env)
   "Expand $VAR and ${VAR} occurrences in INPUT using ENV. Also expands the
@@ -22,12 +23,12 @@ literal, matching fish. Undefined variables expand to the empty string."
                          out)
                         (setf i end))
                       (write-char ch out))))
-               ((char= (char input (1+ i)) #\?)
+               ((and *expand-posix-special-variables-p* (char= (char input (1+ i)) #\?))
                 (write-string
                  (%encode-fragment-data (or (nshell.domain.environment:env-get env "?") "0"))
                  out)
                 (incf i))
-               ((char= (char input (1+ i)) #\!)
+               ((and *expand-posix-special-variables-p* (char= (char input (1+ i)) #\!))
                 (write-string
                  (%encode-fragment-data (or (nshell.domain.environment:env-get env "!") ""))
                  out)

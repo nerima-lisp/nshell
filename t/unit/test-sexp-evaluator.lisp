@@ -614,7 +614,7 @@ CL EVAL in NSHELL.USER.")
                       (nshell.application:evaluate-reader-result-in-context
                        context (first (nshell.domain.parsing:read-submission
                                        "(echo $T $NIL x)" :reader-context :sexp))))))
-        (expect (format nil "x~%") :to-equal output))
+        (expect (format nil "  x~%") :to-equal output))
       (setf env (nshell.domain.environment:env-set env "T" "foo" t)
             env (nshell.domain.environment:env-set env "NIL" "bar" nil)
             (nshell.application:shell-context-environment context) env)
@@ -642,7 +642,29 @@ CL EVAL in NSHELL.USER.")
                          (nshell.application:evaluate-reader-result-in-context
                           context (first (nshell.domain.parsing:read-submission (first case) :reader-context (second case)))))))
           (expect (format nil "two~%") :to-equal output)
-          (expect (get-output-stream-string warnings) :to-equal ""))))))
+          (expect (get-output-stream-string warnings) :to-equal "")))))
+  (it "limits lexical argv to the current function"
+    (let ((context (make-test-shell-context))
+          (nshell.domain.expansion:*positional-args* (list "script")))
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission source :reader-context :sexp)))))
+        (expect (format nil "b~%") :to-equal
+                (capture-standard-output (evaluate "(let ((argv (list \"a\" \"b\"))) (echo $argv[2]))")))
+        (evaluate "(defun s105-inner () (echo $argv[1]))")
+        (evaluate "(defun s105-outer (argv) (s105-inner))")
+        (expect (format nil "script~%") :to-equal
+                (capture-standard-output (evaluate "(s105-outer \"argument\")"))))))
+  (it "keeps a nil lexical binding distinct from an undefined variable"
+    (let* ((context (make-test-shell-context))
+           (warnings (make-string-output-stream))
+           (*error-output* warnings)
+           (output (capture-standard-output
+                    (nshell.application:evaluate-reader-result-in-context
+                     context (first (nshell.domain.parsing:read-submission
+                                     "(let ((x nil)) (echo a $x b))" :reader-context :sexp))))))
+      (expect (format nil "a b~%") :to-equal output)
+      (expect "" :to-equal (get-output-stream-string warnings)))))
 
 (describe "l4-variable-scopes"
   (it "uses lexical, local and global bindings in order and preserves name case"
@@ -1381,7 +1403,7 @@ CL EVAL in NSHELL.USER.")
       (%sexp-evaluator-test-define-function-holds-p variable argument)))
   ;; Retained: escaped versus positional argv and cycle detection through a
   ;; case-distinct originless symbol are fixed reader/defun boundaries.
-  (it "keeps-escaped-argv-distinct-from-positional-argv"
+  (it "does not bind positional argv from escaped function parameters"
     (let* ((context (make-test-shell-context))
            (function-name
              (intern "L02-EVALUATOR-ESCAPED-ARGV"
@@ -1398,7 +1420,7 @@ CL EVAL in NSHELL.USER.")
                   context
                   "(L02-EVALUATOR-ESCAPED-ARGV
                     '(\"first\" \"second\") \"other\")")
-               (expect '(("first" "second") "other") :to-equal value)
+               (expect nil :to-equal value)
                (expect 0 :to-equal status)))
         (when (fboundp function-name) (fmakunbound function-name)))))
   (it "does-not-classify-case-distinct-originless-shell-function-symbol"

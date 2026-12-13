@@ -1086,9 +1086,9 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
 
   ;; L6 6.3: at top level a missing command sets $status 127 and the script
   ;; continues without signalling COMMAND-FAILED, so the clause never runs.
-  ;; The shell still signals it there; the S3 probes errexit-like and
-  ;; handler-upper own the change.
-  (it-fails "O07 top-level handler-case does not run its clause for a missing command and exits 127 (S3)"
+  ;;
+  ;;
+  (it "O07 top-level handler-case does not run its clause for a missing command and exits 127 (S3)"
     (with-temporary-output-file (path :prefix "nshell-o07-top")
       (%write-script-file
        path (format nil "(handler-case (^o07-command-that-does-not-exist) (COMMAND-FAILED () (echo O07_HANDLER_OK)))~%"))

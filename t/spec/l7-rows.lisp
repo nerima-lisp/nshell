@@ -543,7 +543,7 @@ b\")))
  ;; reviewer-verified shape (exit, code once, position).
  :v08 (:expect (:exit 1 :error "E_ARG_TYPE" :position (1 8) :contains (",@(cl:sort"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L2-resolution.md:11" "language/L3-command-forms.md:17"
                "language/L3-command-forms.md:35" "language/L6-execution-and-errors.md:51"
                "language/L6-execution-and-errors.md:65" "language/L7-diff-and-migration.md:27"
@@ -557,7 +557,7 @@ b\")))
  ;; (1 8) = the ( of (mapcar. ",@(mapcar" = L6.4 fix applied; inferred.
  :v08 (:expect (:exit 1 :error "E_ARG_TYPE" :position (1 8) :contains (",@(mapcar"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L2-resolution.md:16" "language/L3-command-forms.md:17"
                "language/L3-command-forms.md:35" "language/L6-execution-and-errors.md:51"
                "language/L6-execution-and-errors.md:65" "language/L6-execution-and-errors.md:25"
@@ -576,7 +576,7 @@ b\")))
  ;; inferred, drop it if only exit/code/position are wanted.
  :v08 (:expect (:exit 1 :error "E_ARG_TYPE" :position (1 18) :contains (",@(list"))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L3-command-forms.md:17" "language/L3-command-forms.md:35"
                "language/L6-execution-and-errors.md:51" "language/L6-execution-and-errors.md:65"
                "language/L6-execution-and-errors.md:9" "language/L6-execution-and-errors.md:25"
@@ -594,7 +594,7 @@ b\")))
  ;; names the cl:sort rewrite as an error fix (L2.3 lists it only as "もう一方を使うには").
  :v08 (:expect (:exit 1 :error "E_ARG_TYPE" :position (1 20))
        :warning nil
-       :owners ("S2" "S3" "S4")
+       :owners ()
        :basis ("language/L2-resolution.md:15" "language/L2-resolution.md:49"
                "language/L1-lexical.md:34" "language/L1-lexical.md:38"
                "language/L2-resolution.md:64" "language/L2-resolution.md:27"
@@ -681,7 +681,7 @@ b\")))
  ;; evaluation fails; inferred (the alternative reading is (2 8), the ( of (type-of xs)).
  :v08 (:expect (:exit 1 :error "E_LISP_ERROR" :position (2 17))
        :warning nil
-       :owners ("S3" "S4")
+       :owners ()
        :basis ("language/L2-resolution.md:14" "language/L1-lexical.md:47"
                "language/L4-values-and-positions.md:33" "language/L4-values-and-positions.md:35"
                "language/L2-resolution.md:16" "language/L6-execution-and-errors.md:39"
@@ -730,9 +730,9 @@ b\")))
                "tasks/P2-language-and-cuts.md:28")))
 
 ;; ---- r4b-diag: probes with no writable v0.8 expectation ----
-(:probe "quote-arg" :input nil :v08 (:expect (:exit 0 :stdout ("x (a b)") :stdout-final-newline t) :warning nil :owners ("S2") :basis ("language/L1-lexical.md:27")))
+(:probe "quote-arg" :input nil :v08 (:expect (:exit 0 :stdout ("x (a b)") :stdout-final-newline t) :warning nil :owners () :basis ("language/L1-lexical.md:27")))
 
-(:probe "quote-list" :input nil :v08 (:expect (:exit 0 :stdout ("(a b)") :stdout-final-newline t) :warning nil :owners ("S2") :basis ("language/L1-lexical.md:27")))
+(:probe "quote-list" :input nil :v08 (:expect (:exit 0 :stdout ("(a b)") :stdout-final-newline t) :warning nil :owners () :basis ("language/L1-lexical.md:27")))
 
 (:probe "redir-3" :input nil :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 13) :stdout () :stdout-final-newline nil) :warning nil :owners () :basis ("language/L4-values-and-positions.md:13")))
 
@@ -811,7 +811,7 @@ b\")))
  :input nil
  :v08 (:expect (:exit 0 :stdout ("s=1 q=$?" "s=0") :stdout-final-newline t)
        :warning (:code "W_NO_MATCH" :rewrite "\"q=$?\"")
-       :owners ("S2" "S6")
+       :owners ()
        :basis ("language/L1-lexical.md:33"
                "language/L1-lexical.md:35"
                "language/L3-command-forms.md:40"
@@ -853,7 +853,7 @@ b\")))
  :v08 (:expect (:exit 2 :error "E_UNSUPPORTED_SYNTAX" :position (1 1)
                 :contains ("(if (true)") :absent ("POSIX-IF"))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L5-bare-line.md:34"
                "language/L5-bare-line.md:38"
                "language/L5-bare-line.md:54"
@@ -937,7 +937,7 @@ EOF
  :input nil
  :v08 (:expect (:exit 1 :error "E_ARG_TYPE" :position (1 8))
        :warning nil
-       :owners ("S3" "S4" "S5")
+       :owners ()
        :basis ("language/L4-values-and-positions.md:94"
                "language/L4-values-and-positions.md:100"
                "language/L2-resolution.md:30"
@@ -954,7 +954,7 @@ EOF
 
 (:probe "num-arg" :input nil :v08 (:expect (:exit 0 :stdout ("1.50 007 1/2 #x10 1e3") :stdout-final-newline t) :warning nil :owners () :basis ("language/L1-lexical.md:46")))
 
-(:probe "dollar-undefined" :input nil :v08 (:expect (:exit 0 :stdout ("<  >") :stdout-final-newline t) :warning (:code "W_LIST_SPLICE" :rewrite nil) :owners ("S6") :basis ("language/L3-command-forms.md:14")))
+(:probe "dollar-undefined" :input nil :v08 (:expect (:exit 0 :stdout ("<  >") :stdout-final-newline t) :warning (:code "W_LIST_SPLICE" :rewrite nil) :owners () :basis ("language/L3-command-forms.md:14")))
 
 (:probe "pipe-mixed-1"
  :input nil
@@ -1070,7 +1070,7 @@ EOF
  ;; command, echo (L6:9).
  :v08 (:expect (:exit 0 :stdout ("after-false") :stdout-final-newline t)
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L6-execution-and-errors.md:37" "language/L6-execution-and-errors.md:43"
                "language/L6-execution-and-errors.md:9" "language/L4-values-and-positions.md:7"
                "language/L2-resolution.md:9" "language/L2-resolution.md:26"
@@ -1088,14 +1088,14 @@ EOF
  ;; command-failed name the same symbol (L1:47), which this input no longer exercises.
  :v08 (:expect (:exit 1 :stdout ("before-handler") :stdout-final-newline t)
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L6-execution-and-errors.md:37" "language/L6-execution-and-errors.md:43"
                "language/L6-execution-and-errors.md:9" "language/L2-resolution.md:9"
                "language/L2-resolution.md:28" "language/L1-lexical.md:47")))
 
-(:probe "argv-index-fn" :input nil :v08 (:expect (:exit 0 :stdout ("") :stdout-final-newline t) :warning nil :owners ("S4") :basis ("language/L4-values-and-positions.md:35")))
+(:probe "argv-index-fn" :input nil :v08 (:expect (:exit 0 :stdout ("") :stdout-final-newline t) :warning nil :owners () :basis ("language/L4-values-and-positions.md:35")))
 
-(:probe "set-list-bare" :input nil :v08 (:expect (:exit 127 :stdout ("[a b c]") :stdout-final-newline t :contains ("count")) :warning (:code "W_LIST_SPLICE" :rewrite nil) :owners ("S4") :basis ("language/L7-diff-and-migration.md:58"))))))
+(:probe "set-list-bare" :input nil :v08 (:expect (:exit 127 :stdout ("[a b c]") :stdout-final-newline t :contains ("count")) :warning (:code "W_LIST_SPLICE" :rewrite nil) :owners () :basis ("language/L7-diff-and-migration.md:58"))))))
 
 ;;; Probes whose run must not write a crash log. An owner marks a known crash.
 (defparameter *crash-probes*

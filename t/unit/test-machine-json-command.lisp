@@ -710,6 +710,16 @@ identity for positive rationals, so the model needs no clamping."
       (let ((envelope (json-command source)))
         (expect (list source 2 "E_PARSE") :to-equal
                 (list source (json-at envelope "status") (json-at envelope "error" "code"))))))
+  (it "reports a list argument error with a splice fix"
+    (let ((envelope (json-command "(echo ,(list 1 2))")))
+      (expect 1 :to-equal (json-at envelope "status"))
+      (expect "E_ARG_TYPE" :to-equal (json-at envelope "error" "code"))
+      (expect 8 :to-equal (json-at envelope "error" "span" "column"))
+      (expect "(echo ,@(list 1 2))" :to-equal (json-at envelope "error" "fixes" 0 "input")))
+    (let ((envelope (json-command "(sort (list 3 1 2) (function <))")))
+      (expect "E_ARG_TYPE" :to-equal (json-at envelope "error" "code"))
+      (expect 20 :to-equal (json-at envelope "error" "span" "column"))
+      (expect (json-at envelope "error" "fixes") :to-be-null)))
   (it "evaluates mid-word punctuation inside a Lisp operand"
     (dolist (word (list "a,b" "a|b" "a#b"))
       (dolist (source (list (format nil "(echo ,(let ((~a 3)) ~a))" word word)

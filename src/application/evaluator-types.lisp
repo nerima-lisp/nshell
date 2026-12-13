@@ -34,6 +34,11 @@
   (:default-initargs :error-code "E_VALUE_POSITION")
   (:report (lambda (condition stream)
              (princ (sexp-evaluation-syntax-error-cause condition) stream))))
+(define-condition command-argument-source-error (sexp-evaluation-syntax-error)
+    ((rewrite :initarg :rewrite :initform nil :reader command-argument-source-error-rewrite))
+  (:default-initargs :error-code "E_ARG_TYPE")
+  (:report (lambda (condition stream)
+             (princ (sexp-evaluation-syntax-error-cause condition) stream))))
 
 (define-value-struct evaluated-command-stage
     ((command-node nil)

@@ -159,7 +159,7 @@
  :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 10)
                 :contains ("(& (sleep 1))") :absent ("after-bg"))
        :warning nil
-       :owners ("S2" "S3")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:20" "language/L3-command-forms.md:75" "language/L6-execution-and-errors.md:5"
                "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27" "language/L6-execution-and-errors.md:29"
                "language/L6-execution-and-errors.md:40" "language/L6-execution-and-errors.md:64"

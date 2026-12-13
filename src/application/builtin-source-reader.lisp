@@ -200,7 +200,7 @@ collector."
            (classify-sexp-head context head-source))))))
 
 (progn
-  (defun %source-command-word-starts (context result offset definitions)
+  (defun %source-command-word-starts (context result offset definitions &optional visitor)
     (let ((starts (make-hash-table)))
       (labels ((classify (head)
                  (multiple-value-bind (name escaped-p package-name forced-p)
@@ -224,11 +224,10 @@ collector."
                           (origin (and (symbolp head) (%reader-symbol-origin result head)))
                           (prefix (getf origin :reader-prefix-kind))
                           (head-source (and (symbolp head) (%form-head-source form result))))
-                     (cond
-                       (prefix
-                        (unless (member prefix '(:quote :function) :test #'eq)
-                          (visit (second form))))
-                       ((null head-source) (visit-list form))
+                     (progn
+                       (when visitor (funcall visitor form))
+                       (cond (prefix (unless (member prefix '(:quote :function) :test #'eq)
+                          (visit (second form)))) ((null head-source) (visit-list form))
                        (t
                         (multiple-value-bind (classification name) (classify head-source)
                           (cond
@@ -274,30 +273,47 @@ collector."
                                  (visit-lambda-list (second binding))
                                  (visit-list (cddr binding))))
                              (visit-list (cddr form)))
-                            (t (visit-list (rest form)))))))))))
+                            (t (visit-list (rest form))))))))))))
         (visit (nshell.domain.parsing:reader-result-form result)))
       starts))
-  (defun %source-check-reader-result (context source source-path source-map result multiple-p
-                                           &optional definitions)
-    (let* ((span (nshell.domain.parsing:reader-result-source-span result))
+  (defun %source-check-reader-result (context source source-path source-map result multiple-p &optional definitions)
+  (let* ((span (nshell.domain.parsing:reader-result-source-span result))
          (start (if multiple-p (first span) 0))
          (end (if multiple-p (second span) (length source)))
          (text (if multiple-p (subseq source start end) source))
          (map (if multiple-p
-                  (if source-map
-                      (subseq source-map start end)
+                  (if source-map (subseq source-map start end)
                       (coerce (loop for i from start below end collect (list i (1+ i))) (quote vector)))
                   source-map))
-         (scan-result (%source-reader-scan-result context text definitions)))
-    (progn
-      (setf (gethash :warning-scan
-                     (nshell.domain.parsing:reader-result-migration-cache result))
-            (cons scan-result start))
-      (when (find #\| text) (let ((bar-error (nshell.domain.parsing:scan-result-mid-word-bar-error scan-result :source-path source-path :source-map map :allowed-starts (%source-command-word-starts context result start definitions))))
-        (when bar-error (error bar-error)))))
+         (scan-result (%source-reader-scan-result context text definitions))
+         (starts (and (or (find #\| text) (find #\& text))
+                      (%source-command-word-starts context result start definitions))))
+    (setf (gethash :warning-scan (nshell.domain.parsing:reader-result-migration-cache result))
+          (cons scan-result start))
+    (when (find #\| text)
+      (let ((bar-error (nshell.domain.parsing:scan-result-mid-word-bar-error
+                        scan-result :source-path source-path :source-map map :allowed-starts starts)))
+        (when bar-error (error bar-error))))
     (unless (eq (nshell.domain.parsing:scan-result-status scan-result) :complete)
-      (error (nshell.domain.parsing:scan-result-reader-error
-              scan-result :source-path source-path :source-map map))))))
+      (error (nshell.domain.parsing:scan-result-reader-error scan-result :source-path source-path :source-map map)))
+    (loop for tail on (remove-if (lambda (token) (eq (nshell.domain.parsing:scan-token-kind token) :whitespace))
+                                 (nshell.domain.parsing:scan-result-tokens scan-result))
+          for token = (first tail)
+          for next = (second tail)
+          for token-span = (nshell.domain.parsing:scan-token-span token)
+          when (and next (eq (nshell.domain.parsing:scan-token-kind token) :argument)
+                    (string= (nshell.domain.parsing:scan-token-text token) "&")
+                    (gethash (first token-span) starts)
+                    (eq (nshell.domain.parsing:scan-token-kind next) :delimiter-close))
+            do (let* ((close-span (nshell.domain.parsing:scan-token-span next))
+                      (pair (find close-span (nshell.domain.parsing:scan-result-delimiter-pairs scan-result)
+                                  :key (function nshell.domain.parsing:delimiter-pair-close-span) :test (function equal)))
+                      (open-span (and pair (nshell.domain.parsing:delimiter-pair-open-span pair))))
+                 (when open-span
+                   (error (quote nshell.domain.parsing:sexp-reader-error)
+                          :source-span token-span :source-path source-path :source-map map
+                          :cause (format nil "use (& ~a))" (string-right-trim (list #\Space #\Tab #\Newline)
+                                                       (subseq text (first open-span) (first token-span)))))))))))
 
 (defun %source-record-static-definition (result definitions)
   (labels ((record (name kind &optional escaped-p)
@@ -479,7 +495,7 @@ collector."
               (return)))
           (values (get-output-stream-string output) code))))))
 
-(defun %source-lines-with-reader (context lines &optional source-path)
+(defun %source-lines-with-reader (context lines &optional source-path visitor)
   (labels ((source-map-for-line (line offset)
              (coerce
               (loop for position from offset below (+ offset (length line))
@@ -627,14 +643,26 @@ collector."
                              (let ((results (nshell.domain.parsing:read-submission
                                              text :reader-context :auto :source-path source-path
                                              :source-map source-map)))
-                               (dolist (result results)
-                                 (%source-check-reader-result context text source-path source-map
-                                                              result (not (null (rest results))) definitions)
-                                 (%source-record-static-definition result definitions))))))))))
+                               (let ((accepted nil))
+                                 (dolist (result results)
+                                   (handler-case
+                                       (%source-check-reader-result context text source-path source-map result (not (null (rest results))) definitions)
+                                     (nshell.domain.parsing:sexp-reader-error (condition)
+                                       (when (and visitor accepted)
+                                         (let* ((end (first (nshell.domain.parsing:reader-result-source-span result)))
+                                                (prefix (subseq text 0 end))
+                                                (prefix-map (subseq source-map 0 end)))
+                                           (funcall visitor prefix prefix-map (nreverse accepted))))
+                                       (error condition)))
+                                   (%source-record-static-definition result definitions)
+                                   (push result accepted))
+                                 (when visitor (funcall visitor text source-map results)))))))))))
     (let* ((source-length (length (format nil "~{~a~^~%~}" lines)))
            (code 0)
            (remaining (source-line-entries lines)))
-      (reject-unsupported-syntax remaining source-length)
+      (progn
+        (reject-unsupported-syntax remaining source-length)
+        (when visitor (return-from %source-lines-with-reader (values "" 0))))
       (with-output-collector (output)
         (loop while remaining
               for entry = (pop remaining)

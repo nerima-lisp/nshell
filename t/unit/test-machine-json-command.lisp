@@ -138,13 +138,24 @@ JSON OBJECT; NIL when a member is missing."
            (warning (aref (gethash "warnings" envelope) 0)))
       (expect 0 :to-equal (gethash "status" envelope))
       (expect (format nil ":foo foo~%") :to-equal (json-at envelope "stdout" "text"))
-      (expect "W_KEYWORD_ARGUMENT" :to-equal (gethash "code" warning))))
-  (it "warns while retaining list argument expansion"
-    (let* ((envelope (json-command "(set xs a b c) (^printf \"[%s]\" $xs)"))
+      (progn
+        (expect "W_KEYWORD_ARGUMENT" :to-equal (gethash "code" warning))
+        (expect (search "\":foo\"" (json-at warning "fixes" 0 "input")) :to-be-truthy))))
+  (progn
+  (it "warns while retaining list argument expansion" (let* ((envelope (json-command "(set xs a b c) (^printf \"[%s]\" $xs)"))
            (warning (aref (gethash "warnings" envelope) 0)))
       (expect 0 :to-equal (gethash "status" envelope))
       (expect "[a b c]" :to-equal (json-at envelope "stdout" "text"))
-      (expect "W_LIST_SPLICE" :to-equal (gethash "code" warning))))
+      (progn
+        (expect "W_LIST_SPLICE" :to-equal (gethash "code" warning))
+        (expect (search "format nil" (json-at warning "fixes" 0 "input")) :to-be-truthy))))
+  (it "warns and suggests a rewrite for an undefined variable"
+    (let* ((envelope (json-command "(echo $nshell_missing_s104_73819)"))
+           (warning (aref (gethash "warnings" envelope) 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_LIST_SPLICE" :to-equal (gethash "code" warning))
+      (expect (search "format nil" (json-at warning "fixes" 0 "input")) :to-be-truthy))))
   (it "warns for an unmatched glob and quotes its rewrite"
     (let* ((envelope (json-command "(echo *.nshell-no-match-test)"))
            (warning (aref (gethash "warnings" envelope) 0)))
@@ -199,7 +210,15 @@ JSON OBJECT; NIL when a member is missing."
            (warnings (gethash "warnings" envelope)))
       (expect (format nil "a,b {a,b}c~%") :to-equal
               (json-at envelope "stdout" "text"))
-      (expect 0 :to-equal (length warnings)))))
+      (expect 0 :to-equal (length warnings))))
+  (it "does not warn for a literal variable passed to a child shell"
+  (dolist (input (list "FOO=bar sh -c \"echo foo=\\$FOO\""
+                       (format nil "FOO=bar sh -c ~Cecho foo=$FOO~C" (code-char 39) (code-char 39))))
+    (let* ((envelope (json-command input))
+           (warnings (coerce (gethash "warnings" envelope) (quote list))))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "foo=bar~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect (find "W_LIST_SPLICE" warnings :key (lambda (warning) (gethash "code" warning)) :test (function string=)) :to-be-null)))))
 
 (defun json-effects (envelope)
   "Return the effects of decoded ENVELOPE as (KIND PATH) lists."

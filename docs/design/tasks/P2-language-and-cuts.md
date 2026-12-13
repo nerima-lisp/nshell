@@ -74,14 +74,14 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 - [x] NFR 計測・競合ベンチのスクリプトのうち、P0-7 の計測で置き換えたものだけを削除する。fuzz の入力 (`scripts/measure-nfr-07-09.py` の `lisp_fuzz_source`) は P5-3 のために残す
 - [x] fish 形式のビルトイン 10 個 (and or not break continue function count contains seq math)、prevd / nextd、pipeline-graph
 - [x] slurp / barf、マウス、Ctrl-X 再実行、Alt-C / Alt-L / Alt-U / Alt-T の既定割り当て
-- [ ] シナリオコーパスを、30〜40 本を目安に (基準に当たる 41 本) 絞る。batch のものは golden へ移し、それ以外は 1 本ずつ削除の理由を記録する。CI が ID を指定している P12・L02・T06・J05・Q03・Q07・Q08 は残す。1 本ずつの判定は [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) に従う。Q05 の NFS VM 専用ジョブと試行は、2026-11-15 の別々の試行で delayed glob の 3 回目と baseline glob の 1 回目が失敗し、nshell の変更ごとに CI が不安定になっていたため前倒しで外した (`e0c76568`)。git のプローブ待ちで入力が止まらないことを確かめるシナリオは、前倒しで外したものに含まれない。このシナリオは P2-6b で `t/e2e/test-signals.lisp` のテストに置き換えた。
-  - [ ] [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) で [削除 (先にテストを足す)] にしたシナリオは、一覧の「削除の前に」に書いたテストを足し、そのテストと同じコミットで消す。系統ごとに次の小項目で進める
-    進捗: reducer・描画、履歴、AI の対象は置き換え済み。e2e と補完には未置き換えのシナリオが残る。対応先は `t/scenarios/coverage.md` を参照する。
+- [x] シナリオコーパスを、30〜40 本を目安に (基準に当たる 41 本) 絞る。batch のものは golden へ移し、それ以外は 1 本ずつ削除の理由を記録する。CI が ID を指定している P12・L02・T06・J05・Q03・Q07・Q08 は残す。1 本ずつの判定は [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) に従う。Q05 の NFS VM 専用ジョブと試行は、2026-11-15 の別々の試行で delayed glob の 3 回目と baseline glob の 1 回目が失敗し、nshell の変更ごとに CI が不安定になっていたため前倒しで外した (`e0c76568`)。git のプローブ待ちで入力が止まらないことを確かめるシナリオは、前倒しで外したものに含まれない。このシナリオは P2-6b で `t/e2e/test-signals.lisp` のテストに置き換えた。
+  - [x] [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) で [削除 (先にテストを足す)] にしたシナリオは、一覧の「削除の前に」に書いたテストを足し、そのテストと同じコミットで消す。系統ごとに次の小項目で進める
+    置き換え先と削除理由は `t/scenarios/coverage.md` を参照する。
   - [x] `--command` とスクリプトの e2e (4 本): A06-login-environment、C17-approx-large-binary-and-invalid-utf8-output、K08-macro-expansion-error-location、O07-conditional-and-handler-case。この系統のほかのシナリオは置き換え済みである (対応は `t/scenarios/coverage.md` を参照)。golden へ移す K06・P07・P10・Q01 のスクリプトの入口を確かめる e2e も、この小項目で足す
     4 本と、C06・O01・O17・P05、K06・P07・P10・Q01 のスクリプトの入口は `t/e2e/test-smoke-script.lisp` の e2e で確かめる。O07 のトップレベルの handler-case は、節が走らず終了コード 127 になることを通常の `it` で確かめる。K08 は L6 6.3 のとおりマクロ展開中のエラーを E_LISP_ERROR・終了コード 1・位置は呼び出し側とし (条件は `command-macro-expansion-error`)、スクリプトの終了コードは条件のエラーコードから L6 6.5 の表で決める。予約名の defcmd (E_PARSE) の終了コードは 1 から 2 になった。
   - [x] reducer と描画 (67 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)。paste のシナリオは、残す F08-large-bracketed-paste のシナリオに `screen.contains` を足してから消した
   - [x] 履歴 (27 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)
-  - [ ] 補完 (6 本): J02-filename-insertion-pty、J03-cd-and-cdpath、J04-home-and-variable-path、J07-ssh-hostname、J17-approx-unknown-command-learning-responsiveness、J18-approx-completion-candidate-preview。この系統のほかのシナリオは置き換え済みである (対応は `t/scenarios/coverage.md` を参照)
+  - [x] 補完 (6 本): J02-filename-insertion-pty、J03-cd-and-cdpath、J04-home-and-variable-path、J07-ssh-hostname、J17-approx-unknown-command-learning-responsiveness、J18-approx-completion-candidate-preview。この系統のほかのシナリオは置き換え済みである (対応は `t/scenarios/coverage.md` を参照)
   - [x] ジョブ (6 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)。テストを書く前に、PTY なしでジョブ制御が動くかを確かめる。`%run-terminal-command` で止めた子がジョブとして記録され、`fg`・`bg` で再開できることを、端末を持たないプロセスで 1 回流して確かめる (`src/application/manage-job.lisp` の 33〜52 行は端末の受け渡しを `ignore-errors` で包んでいる)。動かなければ、その系統のシナリオは消さずに残す本数の見直しに戻す
   - [x] AI (8 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)
   - [x] 静的な照合と flake (2 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)。2 本の確認を `t/unit/test-static-checks.lisp` に移し、`flake.nix` の 817〜829 行の `sourceInclude` (チェック用のソース) に `./flake.nix` と `./docs/src/getting-started.md` を足した。この 2 つを読み比べる確認なので、足さないと CI のサンドボックスでファイルが見つからない。もう一方の確認を読んでいる `scripts/test-run-scenarios.py` の 213 行も直した
@@ -98,6 +98,8 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 contracts 層は unit テストに吸収する予定だったが、reader の実行や履歴展開など本番で呼ばれる実装を含んでいた。そのため本番実装を各層の通常のファイルに移し、実装に置き換えられたスタブを削除した。
 
 [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) の判定と、実際の置き換え先には次の差がある。シナリオとテストの対応は `t/scenarios/coverage.md` に示す。
+
+- J17 と J18 の置き換え試験は `t/unit/test-repl-rendering.lisp` に置いた。J17 は assistant 境界を初期化し、J18 は実際の作業ディレクトリを一時ディレクトリに切り替えて元に戻す。
 
 - 語単位の前進移動は実 PTY の e2e を指定しているが、置き換え先は `t/unit/test-input-state-navigation.lisp` の reducer テストである。Emacs の transpose は設計と実装のどちらも実 PTY の e2e である。
 - Ctrl-C の直後に次のコマンドを実行する確認は unit を指定しているが、置き換え先は `t/e2e/test-smoke.lisp` の実 PTY である。

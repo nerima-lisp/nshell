@@ -418,4 +418,56 @@
                     (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
             (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :ctrl-c))
             (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :ctrl-c))
-            (is-input-state nshell.presentation::*input-state* :buffer "" :last-candidates nil)))))))
+            (is-input-state nshell.presentation::*input-state* :buffer "" :last-candidates nil))))))
+  (it "completes spaced and Unicode filenames in consecutive commands"
+    (with-repl-test-state
+      (with-test-filesystem (:directory-files (lambda (directory)
+                                               (declare (ignore directory))
+                                               (list #p"space name.txt" #p"café.txt")))
+        (let ((nshell.presentation::*repl-filesystem* *completion-test-filesystem*))
+          (with-repl-input-state (:buffer "cat space" :cursor-pos 9)
+            (capture-process-output-event :complete)
+            (expect "cat space\\ name.txt" :to-equal
+                    (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))
+          (let ((input "cat space\\ name.txt; cat café"))
+            (with-repl-input-state (:buffer input :cursor-pos (length input))
+              (capture-process-output-event :complete)
+              (expect "cat space\\ name.txt; cat café.txt" :to-equal
+                      (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))))))))
+  (it "clears unknown command completion without starting the assistant"
+  (with-repl-completion-help-fetcher
+      (fetch-count "Usage: should-not-run"
+       :command-available-p (lambda (command) (declare (ignore command)) nil))
+    (let ((nshell.feature.assistant:*assistant-boundaries*
+            (nshell.feature.assistant:make-assistant-boundary-context
+             (nshell.feature.assistant:make-assistant-sidecar-boundary)))
+          (input "scenario-unknown-tool "))
+      (with-repl-input-state (:buffer input :cursor-pos (length input))
+        (capture-process-output-event :complete)
+        (setf nshell.presentation::*input-state*
+              (reduce-once-state nshell.presentation::*input-state* :ctrl-c))
+        (let ((output (capture-process-output-event :redraw)))
+          (expect (search (esc-sequence "[2K") output) :to-be-truthy)
+          (expect 0 :to-equal nshell.presentation::*completion-rendered-lines*)
+          (expect "" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+          (expect 0 :to-equal fetch-count)
+          (expect :not-started :to-equal (getf (nshell.feature.assistant:assistant-model-status) :state)))))))
+  (it "previews registered file completion and clears it on ctrl-c"
+  (host-kit:with-temporary-directory (directory)
+    (host-kit:write-file-string "J18_FILE_PREVIEW_CONTENT" (merge-pathnames "preview-file.txt" directory))
+    (let ((saved (uiop:getcwd)))
+      (unwind-protect
+           (progn
+             (uiop:chdir directory)
+             (with-repl-test-state
+               (nshell.domain.completion:kb-add-command nshell.presentation::*kb* "preview-tool" :subcommands (list "preview-file.txt"))
+               (with-repl-input-state (:buffer "preview-tool p" :cursor-pos 14)
+                 (with-fixed-terminal-size (24 80)
+                   (let ((output (capture-process-output-event :complete)))
+                     (expect (search "preview-file.txt" output) :to-be-truthy)
+                     (expect (search "J18_FILE_PREVIEW_CONTENT" output) :to-be-truthy))
+                   (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :ctrl-c))
+                   (let ((output (capture-process-output-event :redraw)))
+                     (expect 0 :to-equal nshell.presentation::*completion-rendered-lines*)
+                     (expect (search (esc-sequence "[2K") output) :to-be-truthy))))))
+        (uiop:chdir saved))))))

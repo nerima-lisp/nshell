@@ -54,7 +54,7 @@
 | 機能 — 現状 | 判定 | 方針 |
 |---|---|---|
 | ロールとスタイル指定 — 色・--bold --dim --italics --underline --reverse --background | [残す] | そのまま。 |
-| プリセット 10 種 — nshell ansi mono dracula nord gruvbox solarized ×2 catppuccin tokyo-night | [残す] | データだけなので保守コストが小さい。 |
+| プリセット 10 種 — nshell ansi mono dracula nord gruvbox solarized ×2 catppuccin tokyo-night | [変更] | テーマは dracula に固定する。 |
 | 色数の自動調整と NO_COLOR — 16 / 256 / truecolor | [残す] | そのまま。 |
 
 ### 端末

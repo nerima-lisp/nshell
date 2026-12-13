@@ -29,7 +29,7 @@
 | 文字の挿入・Backspace・Delete — 上限 64 KiB | [残す] | そのまま。 |
 | 行頭・行末 — Ctrl-A / Home、Ctrl-E / End (行末で候補を受け入れ) | [残す] | そのまま。 |
 | 文字・単語の移動 — Ctrl-B / ←、Alt-B / Alt-← / Ctrl-← | [残す] | そのまま。 |
-| 候補の受け入れ — Ctrl-F / → で全体、Alt-F / Alt-→ / Ctrl-→ で 1 単語 | [残す] | fish と同じ。維持。 |
+| 候補の受け入れ — Ctrl-F / → で全体、Alt-F / Alt-→ / Ctrl-→ で 1 単語 | [変更] | insert の Ctrl-F は 1 文字進む。候補の受け入れは Ctrl-N を使う。 |
 | 複数行入力 — 継続行、↑↓ で行移動 | [残す] | そのまま。 |
 | bracketed paste | [残す] | そのまま。 |
 
@@ -39,8 +39,8 @@
 |---|---|---|
 | kill — Ctrl-K、Ctrl-U、Ctrl-W / Alt-Backspace、Alt-D | [残す] | そのまま。 |
 | yank — Ctrl-Y、Alt-Y で巡回 | [残す] | そのまま。 |
-| undo / redo — Ctrl-_ / Alt-R | [残す] | そのまま。 |
-| 文字の入れ替え — Ctrl-T | [残す] | そのまま。 |
+| undo / redo — Ctrl-_ / Alt-R | [変更] | Ctrl-_ は外部エディタに割り当てる。 |
+| 文字の入れ替え — Ctrl-T | [変更] | fzf が PATH にあるとき Ctrl-T はファイル挿入に使う。 |
 | 単語の入れ替え・大文字小文字（Alt-T、Alt-C / Alt-L / Alt-U） | [既定割り当てを外す] | 操作は残し、既定の割り当てだけを外す。空いた Alt-T はファイルのあいまい挿入に使う (U8)。 |
 
 ### 履歴と補完

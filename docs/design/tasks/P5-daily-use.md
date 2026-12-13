@@ -2,11 +2,13 @@
 
 規模: 大。参照: proposal/08、ux/U4・U8。P5 以降のリリースは v0.9.x。
 
+direnv・zoxide・fzf・nix-index・yazi・kitty との連携は、対応するコマンドが PATH にあるとき常に有効にする。
+
 ## P5-1 データを失わない
 
 - [ ] 履歴の破損回復: 読めない行は飛ばし、壊れた元のファイルを `<file>.corrupt-<n>` へ退避する
-- [ ] 履歴の件数上限は 10 万件で、`set` で変えられる。超えた古い分は `<file>.1` へ移す (消さない)
-- [ ] schema_version と自動移行。schema_version を持たせるのは、nshell が生成する状態 (履歴・trust DB・出力ストア) だけ
+- [ ] 履歴の件数上限は 10 万件。超えた古い分は `<file>.1` へ移し、既存の退避ファイルは番号を繰り下げて残す
+- [ ] schema_version と自動移行。schema_version を持たせるのは、nshell が生成する状態 (履歴・出力ストア) だけ
 
 ## P5-2 どこでも動く
 
@@ -23,34 +25,13 @@
 
 ## P5-4 迷わない
 
-- [ ] nshell init / nshell import (bash・zsh・fish の履歴と alias → abbr)。予約語 `init`・`import` を登録する
-- [ ] F1 / Alt-H のヘルプパネル、help keys
+- [ ] nshell import で fish の履歴だけを取り込む。予約語 `import` を登録する
 - [ ] nshell doctor (proposal/06 G の規則)。予約語 `doctor` を登録する。プロバイダの点検は P4-2 の `provider-check` を使う
-- [ ] 日本語のメッセージ (LANG=ja)。メッセージ ID をキーにしたデータ表で持ち、P0-3 の英語と日本語の説明を流用する
 
 ## P5-5 場所に合わせる・使い回す
 
-- [ ] プロジェクト設定 `.nshell.lisp` と `nshell trust` (予約語 `trust` を登録する)。trust のハッシュは cl-crypto-kit の SHA-256 を使う。安全モード (`nshell.application:*safe-mode-p*`、P0-5) では読まない
 - [ ] Nix との連携。提案だけを行い、`nix develop` を自分で実行しない
 - [ ] 出力ストア `(out)`・`(view)`・`clip`・Alt-T のファイル挿入。`(view)` は P3-5 のレコードの表の部品を使うページャとして作る
-- [ ] bash からの書き換え
-- [ ] 色覚に配慮したテーマ (ui :plain をスクリーンリーダーで確かめるのは人の作業なので、ここには含めない)
-
-## P5-6 配布
-
-- [ ] SBOM と GitHub の artifact attestation
-- [ ] SBOM は CycloneDX 形式で、固定した nixpkgs の sbomnix で作る
-- [ ] attestation の action は SHA で固定し、`id-token` と `attestations` の書き込み権限を与える
-
-## P5-7 ユーザー規則の制限
-
-- [ ] rules.pl を読み込む (P1-5 の別の rulebase に入れ、結果は confirm までに抑える)。安全モード (`nshell.application:*safe-mode-p*`、P0-5) では読まない
-- [ ] rules.pl から外部コマンドは呼べない。外部述語 (foreign predicate) は許可リストのものだけ
-- [ ] 推論数と時間の上限をかける
-
-## P5-8 初回起動の 1 行ヒント
-
-- [ ] 初回起動のときに 1 行のヒントを出す
 
 ## P5-9 AI 応答の整形と端末の機能
 

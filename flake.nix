@@ -485,7 +485,7 @@
         ctx:
         ctx.pkgs.stdenv.mkDerivation {
           pname = "nshell-pty-bootstrap";
-          version = ctx.cl.fromAsdSystem "${./nshell.asd}";
+          version = ctx.version;
           dontUnpack = true;
           buildPhase = ''
             runHook preBuild
@@ -503,7 +503,7 @@
         ctx:
         ctx.pkgs.stdenv.mkDerivation {
           pname = "nshell-pty-machine-supervisor";
-          version = ctx.cl.fromAsdSystem "${./nshell.asd}";
+          version = ctx.version;
           dontUnpack = true;
           buildPhase = ''
             runHook preBuild

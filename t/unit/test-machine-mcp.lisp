@@ -7,9 +7,21 @@
 ;;; test-machine-envelope.lisp; the cache home helper comes from
 ;;; test-machine-json-command.lisp.
 
-(defparameter +mcp-test-tool-names+
-  '("initialize" "run" "explain" "complete" "state" "history" "help" "query"
+(progn
+  (defparameter +mcp-test-tool-names+ '("initialize" "run" "explain" "complete" "state" "history" "help" "query"
     "read_output" "policy" "list_sessions" "read_state"))
+  (describe "MCP explain migration warnings"
+    (it "does not report list warnings for scalar variables"
+      (with-json-cache-home (root)
+        (declare (ignore root))
+        (let* ((messages (%mcp-exchange
+                          (%mcp-initialize)
+                          (%mcp-call 2 "explain" "{\"input\":\"(echo $HOME)\"}")))
+               (warnings (coerce (json-at (%mcp-envelope messages 2) "warnings") 'list)))
+          (expect (find "W_LIST_SPLICE" warnings
+                        :key (lambda (warning) (gethash "code" warning))
+                        :test #'string=)
+                  :to-be-null))))))
 
 (defun %mcp-json (value)
   (json-kit:stringify value))

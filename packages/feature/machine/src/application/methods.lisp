@@ -62,16 +62,23 @@ resolves it to a builtin, a function, or an alias."
          :path (and (eq kind :command)
                     (%external-path context (%command-ast context reader-result) resolve)))))))
 (defun %explain-warnings (context reader-results source &optional (definitions (make-hash-table :test (function equal))) potential-p)
-  (let ((warnings nil) (walk-bare-sequence-p nil))
-    (labels ((note-list-warning (token bare-p)
+  (let ((warnings nil) (walk-bare-sequence-p nil)
+      (seen-value-spans (make-hash-table :test #'equal)))
+  (labels ((note-list-warning (token bare-p)
                (let* ((token-span (nshell.domain.parsing:scan-token-span token))
                       (start (first token-span))
                       (start (if (and (plusp start) (char= (char source (1- start)) #\$)) (1- start) start))
                       (span (list start (second token-span)))
                       (word (subseq source start (second token-span)))
                       (names (nshell.domain.expansion:variable-reference-names word)))
-                 (when names
-                   (let* ((name (first names))
+                 (when (and names
+           (or potential-p
+               (let ((environment (nshell.application:shell-context-environment context)))
+                 (and environment
+                      (nshell.domain.environment:env-defined-p environment (first names))
+                      (let ((values (nshell.domain.environment:env-get-values environment (first names))))
+                        (or (null values) (cdr values)))))))
+  (let* ((name (first names))
                           (plain (string= word (concatenate (quote string) "$" name)))
                           (rewrite (if plain
                                        (format nil "~a(if (listp $~a) (format nil \"~~{~~a~~^ ~~}\" $~a) $~a)"
@@ -100,9 +107,10 @@ resolves it to a builtin, a function, or an alias."
                                 (and parsed
                                      (nshell.application:reader-result-head-source
                                       (first parsed)))))))
-                   (when
-                       (nshell.application:value-position-find-collision-p context head)
-                     (push
+                   (when (and (nshell.application:value-position-find-collision-p context head)
+           (not (gethash operand seen-value-spans)))
+  (setf (gethash operand seen-value-spans) t)
+  (push
                       (migration-envelope-warning "W_VALUE_POSITION"
                                                   source
                                                   span
@@ -156,7 +164,8 @@ resolves it to a builtin, a function, or an alias."
                 (nshell.application:classify-sexp-head-v09 context head)
               (when
                   (and (eq classification :host-form)
-                       (string= rule "2.1-8 cl")
+                       (and (string= rule "2.1-8 cl")
+     (nshell.application::%command-path-candidate-p context head))
                        (or potential-p (eq :command (nshell.application:reader-result-form-kind context result))))
                 (push
                  (migration-envelope-warning "W_RESOLUTION_ORDER"
@@ -230,7 +239,8 @@ resolves it to a builtin, a function, or an alias."
                          (when head
                            (multiple-value-bind (classification rule)
                                (nshell.application:classify-sexp-head-v09 context head)
-                             (when (and (eq classification :host-form) (string= rule "2.1-8 cl")
+                             (when (and (eq classification :host-form) (and (string= rule "2.1-8 cl")
+     (nshell.application::%command-path-candidate-p context head))
                                         (or potential-p (eq (nshell.application:classify-sexp-head context head) :command-island)))
                                (push (migration-envelope-warning "W_RESOLUTION_ORDER" source span
                                                                  (concatenate (quote string) "^" head))

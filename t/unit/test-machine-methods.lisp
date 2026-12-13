@@ -15,8 +15,23 @@ schema accepts it."
     (expect (machine-envelope-failures parsed) :to-be-null)
     parsed))
 
-(defun %machine-list (vector-or-nil)
+(progn
+  (defun %machine-list (vector-or-nil)
   (coerce (or vector-or-nil #()) 'list))
+  (defun %call-with-migration-identity-path (thunk)
+    (host-kit:with-temporary-directory (directory)
+      (let* ((file (merge-pathnames "identity" directory))
+             (entries (nshell.infrastructure.acl:current-environment-entries))
+             (path (format nil "PATH=~a:~a" (namestring directory) (or (uiop:getenv "PATH") ""))))
+        (with-open-file (out file :direction :output :if-exists :supersede)
+          (write-string "#!/bin/sh" out))
+        (sb-posix:chmod file #o755)
+        (with-temporary-functions
+            (('nshell.infrastructure.acl:current-environment-entries
+              (lambda () (cons path (remove-if (lambda (entry) (and (>= (length entry) 5)
+                                                                   (string= "PATH=" entry :end2 5)))
+                                               entries)))))
+          (funcall thunk))))))
 
 (defun %machine-form-summaries (parsed)
   (mapcar (lambda (form)
@@ -39,12 +54,72 @@ schema accepts it."
            (warnings (gethash "warnings" parsed)))
       (expect (find "W_REDEFINITION" warnings :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy)
       (expect (find "W_NAME_CONFLICT" warnings :key (lambda (warning) (gethash "code" warning)) :test (function equal)) :to-be-truthy))))
-(describe "explain structured migration warnings"
-  (it "reports a value-position warning without running the input"
+(progn
+  (describe "explain structured migration warnings" (it "reports a value-position warning without running the input"
     (let* ((parsed (%machine-parsed (%machine-explain "(echo ,(find 2 (list 1 2 3)))")))
            (warning (aref (gethash "warnings" parsed) 0)))
       (expect "W_VALUE_POSITION" :to-equal (gethash "code" warning))
       (expect (search "cl:find" (gethash "input" (aref (gethash "fixes" warning) 0))) :to-be-truthy))))
+  (describe "migration acceptance regressions"
+    (it "explain omits list warnings for scalar and unknown variables"
+      (dolist (text '("(echo $HOME)" "(set x 1) (echo $x)"))
+        (let* ((parsed (%machine-parsed
+                        (nshell.feature.machine:explain-input
+                         (nshell.feature.machine:make-machine-context) text)))
+               (warnings (%machine-list (gethash "warnings" parsed))))
+          (expect (find "W_LIST_SPLICE" warnings
+                        :key (lambda (warning) (gethash "code" warning))
+                        :test #'string=)
+                  :to-be-null))))
+    (it "reports one value-position warning for a nested form"
+      (host-kit:with-temporary-directory (directory)
+        (let ((file (merge-pathnames "value.nsh" directory)))
+          (with-open-file (out file :direction :output :if-exists :supersede)
+            (write-string "(echo ,(find 1 (list 1)))" out))
+          (destructuring-bind (status output) (%machine-cli-run (list "migrate" (namestring file)))
+            (expect status :to-equal 0)
+            (expect (loop with needle = "W_VALUE_POSITION"
+                          for start = (search needle output) then (search needle output :start2 (+ start (length needle)))
+                          while start count start)
+                    :to-equal 1)))))
+    (it "retains earlier findings when a later line cannot be read"
+    (host-kit:with-temporary-directory (directory)
+        (let ((file (merge-pathnames "error.nsh" directory)))
+          (dolist (bad '("(sleep 1 &)" "if true; then echo x; fi"))
+            (with-open-file (out file :direction :output :if-exists :supersede)
+              (format out "(set xs a b c)~%(echo a $nope b)~%~a~%" bad))
+            (let ((*error-output* (make-string-output-stream)))
+              (destructuring-bind (status output) (%machine-cli-run (list "migrate" (namestring file)))
+                (expect status :to-equal 2)
+                (expect (search "W_LIST_SPLICE" output) :to-be-truthy)
+                (expect (search "migrate:" (get-output-stream-string *error-output*)) :to-be-truthy))))))
+    (host-kit:with-temporary-directory (directory)
+      (let ((file (merge-pathnames "same-line.nsh" directory)))
+        (with-open-file (out file :direction :output :if-exists :supersede)
+          (write-string "(echo a $nope b) (sleep 1 &)" out))
+        (let ((*error-output* (make-string-output-stream)))
+          (destructuring-bind (status output) (%machine-cli-run (list "migrate" (namestring file)))
+            (expect status :to-equal 2)
+            (expect (search "W_LIST_SPLICE" output) :to-be-truthy))))))
+    (it "reports unreadable input as a normal error"
+      (host-kit:with-temporary-directory (directory)
+        (let ((file (merge-pathnames "invalid.nsh" directory)))
+          (with-open-file (out file :direction :output :if-exists :supersede :element-type '(unsigned-byte 8))
+            (write-byte 255 out))
+          (dolist (path (list file directory))
+            (let ((*error-output* (make-string-output-stream)))
+              (destructuring-bind (status output) (%machine-cli-run (list "migrate" (namestring path)))
+                (declare (ignore output))
+                (expect status :to-equal 1)
+                (expect (search "migrate:" (get-output-stream-string *error-output*)) :to-be-truthy)))))))
+    (it "does not suggest an external command when no such command exists"
+      (host-kit:with-temporary-directory (directory)
+        (let ((file (merge-pathnames "resolution.nsh" directory)))
+          (with-open-file (out file :direction :output :if-exists :supersede)
+            (write-string "(+ 1 2)" out))
+          (destructuring-bind (status output) (%machine-cli-run (list "migrate" (namestring file)))
+            (expect status :to-equal 0)
+            (expect (search "W_RESOLUTION_ORDER" output) :to-be-null)))))))
 (describe "machine L2 rules"
   (it "reports collision and package rules"
     (dolist (case '(("(sort data.txt)" "command" "2.1-7 collision")
@@ -457,7 +532,9 @@ of the same input differ only in how long they took."
           (expect (probe-file marker) :to-be-null)
           (expect source :to-equal (uiop:read-file-string file))))))
   (progn
-  (it "reports migration warnings across the script" (host-kit:with-temporary-directory (directory)
+  (it "reports migration warnings across the script"
+    (%call-with-migration-identity-path
+     (lambda () (host-kit:with-temporary-directory (directory)
       (let ((file (merge-pathnames "input.nsh" directory)))
         (dolist (case (list (list "(echo :foo)" "W_KEYWORD_ARGUMENT")
                             (list "(echo ${xs})" "W_LIST_SPLICE")
@@ -483,7 +560,7 @@ of the same input differ only in how long they took."
             (progn
               (expect (list (first case) 0 t) :to-equal
                       (list (first case) status (not (null (search (second case) output)))))
-              (when (third case) (expect (search (third case) output) :to-be-null))))))))
+              (when (third case) (expect (search (third case) output) :to-be-null))))))))))
   (progn
   (it "distinguishes paired bars from quoted words and preserves input" (host-kit:with-temporary-directory (directory)
       (let ((file (merge-pathnames "input.nsh" directory)))
@@ -495,7 +572,8 @@ of the same input differ only in how long they took."
           (expect (search "abc" output) :to-be-truthy)))))
   (progn
   (it "separates state-dependent candidates from definite warnings"
-    (host-kit:with-temporary-directory (directory)
+    (%call-with-migration-identity-path
+     (lambda () (host-kit:with-temporary-directory (directory)
       (let ((file (merge-pathnames "candidates.nsh" directory)))
         (with-open-file (out file :direction :output :if-exists :supersede)
           (write-string (format nil "(echo README* $xs :foo)~%echo README*~%(identity 1)~%") out))
@@ -505,7 +583,7 @@ of the same input differ only in how long they took."
                  (expect (search ":2:6: [candidate] W_NO_MATCH" output) :to-be-truthy))
           (progn (expect (search "[candidate] W_LIST_SPLICE" output) :to-be-truthy)
                  (expect (search ":3:1: [candidate] W_RESOLUTION_ORDER" output) :to-be-truthy))
-          (expect (search "[warning] W_KEYWORD_ARGUMENT" output) :to-be-truthy)))))
+          (expect (search "[warning] W_KEYWORD_ARGUMENT" output) :to-be-truthy)))))))
   (progn
   (it "does not report definitions in quoted data or binding names"
     (host-kit:with-temporary-directory (directory)

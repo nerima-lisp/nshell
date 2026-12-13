@@ -830,6 +830,7 @@
         ./docs/src/getting-started.md
         ./docs/src/reference/builtins.md
         ./docs/src/reference/error-codes.md
+        ./scripts/perf/baseline
         ./docs/design/conformance/language-probes-v0.7.0.json
         ./docs/design/language
         ./docs/design/inventory

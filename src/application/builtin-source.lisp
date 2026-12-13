@@ -11,8 +11,14 @@
           (error condition))
         (nshell.application:command-macro-expansion-error (condition)
           (error condition))
+        (nshell.application:lisp-evaluation-error (condition)
+          (error condition))
         (error (condition)
-          (values (format nil "source: ~a: ~a~%" (first args) condition) 1)))
+          (if (and *evaluation-error-origins*
+                   (let ((origin (gethash condition *evaluation-error-origins*)))
+                     (or (consp origin) (eq origin :user))))
+              (error condition)
+              (values (format nil "source: ~a: ~a~%" (first args) condition) 1))))
       (%builtin-usage "source" "source file")))
 
 (defun %source-line-parse-error-result (result)

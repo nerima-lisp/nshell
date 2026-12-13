@@ -30,12 +30,10 @@
       (t (princ-to-string form))))
 
   (defun %sexp-evaluator-test-command-form->ast
-    (source form form-span-map head-classifier &key symbol-origins)
+    (source form form-span-map head-classifier &key symbol-origins migration-cache)
   (declare (ignorable symbol-origins))
   (if *sexp-evaluator-test-use-real-command-form->ast-p*
-      (funcall *sexp-evaluator-test-real-command-form->ast*
-               source form form-span-map head-classifier
-               :symbol-origins symbol-origins)
+      (funcall *sexp-evaluator-test-real-command-form->ast* source form form-span-map head-classifier :symbol-origins symbol-origins :migration-cache migration-cache)
       (let* ((name (symbol-name (first form)))
              (classification (funcall head-classifier name))
              (arguments

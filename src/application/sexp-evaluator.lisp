@@ -430,7 +430,7 @@ macro, as the symbol INTERN would create does not."
         (cond
           ((string= code "W_STATUS_AS_VALUE")
            (format *error-output* "~&~a: command status used as a value; use ~a~%" code rewrite))
-          ((member code '("W_KEYWORD_ARGUMENT" "W_LIST_SPLICE" "W_NO_MATCH" "W_DEFUN_WORD_ARGS" "W_BARE_LINE_UNQUOTE") :test #'string=)
+          ((member code '("W_KEYWORD_ARGUMENT" "W_LIST_SPLICE" "W_NO_MATCH" "W_DEFUN_WORD_ARGS" "W_BARE_LINE_UNQUOTE" "W_MID_WORD_SPECIAL" "W_BRACE_EXPANSION") :test #'string=)
            (format *error-output* "~&~a: behavior will change~@[; use ~a~]~%" code rewrite))
           (t (format *error-output* "~&~a: name resolution will change; use ~a~%" code rewrite)))))))
 
@@ -690,12 +690,9 @@ name: an unknown name resolves to an uninterned symbol instead."
     (setf (gethash form form-span-map)
           (%source-form-span form reader-result))
     (nshell.domain.parsing:command-form->ast
-     (nshell.domain.parsing:reader-result-source reader-result)
-     form
-     form-span-map
-     (lambda (head-source) (classify-sexp-head context head-source))
-     :symbol-origins
-     (nshell.domain.parsing:reader-result-symbol-origins reader-result))))
+     (nshell.domain.parsing:reader-result-source reader-result) form form-span-map (lambda (head-source) (classify-sexp-head context head-source))
+     :symbol-origins (nshell.domain.parsing:reader-result-symbol-origins reader-result)
+     :migration-cache (nshell.domain.parsing:reader-result-migration-cache reader-result))))
 
 (defun %proper-list-p (value)
   (loop with slow = value
@@ -1024,10 +1021,79 @@ name: an unknown name resolves to an uninterned symbol instead."
 
 (defun %evaluate-command-arguments
     (context command-node reader-result lexical-environment)
-  (loop for argument in
-        (nshell.domain.parsing:command-node-argument-forms command-node)
-        append (%evaluate-command-argument
-                context argument reader-result lexical-environment)))
+  (let* ((arguments (nshell.domain.parsing:command-node-argument-forms command-node))
+         (source (and reader-result (nshell.domain.parsing:reader-result-source reader-result))))
+    (when (and +use-v08-resolution+ source
+               (let ((cache (nshell.domain.parsing:reader-result-migration-cache reader-result)))
+                 (multiple-value-bind (found present-p) (gethash :has-special cache)
+                   (if present-p found
+                       (setf (gethash :has-special cache)
+                             (or (find #\, source) (find #\| source))))))
+               (consp (nshell.domain.parsing:reader-result-form reader-result)))
+      (let* ((cache (nshell.domain.parsing:reader-result-migration-cache reader-result))
+             (key (list :warnings (nshell.domain.parsing:ast-node-span command-node))))
+        (multiple-value-bind (warnings cached-p) (gethash key cache)
+          (unless cached-p
+            (let* ((scan-info
+                     (or (gethash :warning-scan cache)
+                         (cons (nshell.domain.parsing:scan-input
+                                source :reader-context :auto
+                                :head-classifier (lambda (head) (classify-sexp-head context head)))
+                               0)))
+                   (scan (car scan-info))
+                   (scan-offset (cdr scan-info)))
+              (dolist (token (nshell.domain.parsing:scan-result-tokens scan))
+                (let* ((token-span (mapcar (lambda (position) (+ scan-offset position))
+                                           (nshell.domain.parsing:scan-token-span token)))
+                       (token-start (first token-span))
+                       (dollar-p (and (plusp token-start) (find (char source (1- token-start)) (list #\$ #\,))))
+                       (start (if dollar-p (1- token-start) token-start))
+                       (argument
+                         (find-if
+                          (lambda (item)
+                            (let ((span (typecase item
+                                          (nshell.domain.parsing:command-arg
+                                           (and (null (nshell.domain.parsing:command-arg-quote-style item))
+                                                (nshell.domain.parsing:command-arg-source-span item)))
+                                          (nshell.domain.parsing:command-value-form
+                                           (nshell.domain.parsing:command-value-form-source-span item)))))
+                              (and span (= start (first span)))))
+                          arguments)))
+                  (when (and argument
+                             (or dollar-p
+                                 (and (eq (nshell.domain.parsing:scan-token-kind token) :argument)
+                                      (eq (nshell.domain.parsing:scan-token-reader-context token) :command-island))))
+                    (let* ((span (list start (second token-span)))
+                           (text (subseq source start (second token-span)))
+                           (escaped-p nil) (comma-p nil) (bar-count 0)
+                           (rewrite
+                             (with-output-to-string (output)
+                               (loop for character across text
+                                     for index from 0
+                                     do (cond
+                                          (escaped-p (setf escaped-p nil))
+                                          ((char= character #\\) (setf escaped-p t))
+                                          ((and (> index 0) (char= character #\,))
+                                           (write-char #\Space output)
+                                           (setf comma-p t))
+                                          ((and (> index 0) (char= character #\|))
+                                           (incf bar-count)))
+                                        (write-char character output)))))
+                      (when (or comma-p (>= bar-count 2))
+                        (push (list span
+                                    (if (and comma-p (nshell.domain.expansion:brace-expansion-p text))
+                                        "W_BRACE_EXPANSION" "W_MID_WORD_SPECIAL")
+                                    (if comma-p rewrite
+                                        (format nil "~s" (remove #\| text))))
+                              warnings)))))))
+            (setf warnings (nreverse warnings)
+                  (gethash key cache) warnings))
+          (dolist (warning warnings)
+            (%warn-resolution-change context reader-result
+                                     (first warning) (second warning) (third warning))))))
+    (loop for argument in arguments
+          append (%evaluate-command-argument
+                  context argument reader-result lexical-environment))))
 
 (define-condition redirect-target-error (sexp-evaluation-syntax-error) ()
   (:report (lambda (condition stream)
@@ -1435,8 +1501,14 @@ name: an unknown name resolves to an uninterned symbol instead."
      (%eval-form context (car forms) reader-result lexical-environment :stream)
      (%eval-body context (cdr forms) reader-result lexical-environment position))))
 
-(defun %special-form-syntax-error (operator)
-  (error "Malformed evaluator form ~S" operator))
+(progn
+  (define-condition malformed-evaluator-form (error)
+    ((operator :initarg :operator :reader malformed-evaluator-form-operator))
+    (:report (lambda (condition stream)
+               (format stream "Malformed evaluator form ~S"
+                       (malformed-evaluator-form-operator condition)))))
+  (defun %special-form-syntax-error (operator)
+    (error 'malformed-evaluator-form :operator operator)))
 
 (defun %check-special-form-arity (operator form minimum &optional maximum)
   (let ((count (length (cdr form))))
@@ -2331,7 +2403,40 @@ reports what evaluation would do."
     ((string= head "str") (%eval-str-form context form reader-result lexical-environment))
     (t (%signal-unimplemented-wp-interface (if (string= head "out") "P4" "P5") operator))))
 
+(defvar *evaluation-error-origins* nil)
+
 (defun %eval-form
+    (context form reader-result lexical-environment position
+     &optional (supplied-classification nil classification-supplied-p))
+  (flet ((evaluate ()
+           (if classification-supplied-p
+               (%eval-form-impl context form reader-result lexical-environment
+                                position supplied-classification)
+               (%eval-form-impl context form reader-result lexical-environment position))))
+    (if *evaluation-error-origins*
+        (handler-bind ((error
+                         (lambda (condition)
+                           (let ((origin (gethash condition *evaluation-error-origins*)))
+                             (unless origin
+                               (let* ((crash (nshell.infrastructure.persistence:capture-crash condition))
+                                      (frame (find-if #'nshell.domain.crash:nshell-frame-name-p
+                                                      (nshell.infrastructure.persistence:crash-record-frame-names crash))))
+                                 (setf origin (if (and (not (typep condition 'storage-condition))
+                                                       (or (typep condition 'malformed-evaluator-form) (eq frame '%eval-host-function-call)))
+                                                  :user :internal)
+                                       (gethash condition *evaluation-error-origins*) origin)))
+                             (when (eq origin :user)
+                               (let ((span (or (%source-form-span form reader-result)
+                                               (and (symbolp form)
+                                                    (%origin-field (%reader-symbol-origin reader-result form)
+                                                                   :source-span)))))
+                                 (when span
+                                   (setf (gethash condition *evaluation-error-origins*)
+                                         (cons reader-result span)))))))))
+          (evaluate))
+        (evaluate))))
+
+(defun %eval-form-impl
     (context form reader-result lexical-environment position
      &optional (supplied-classification nil classification-supplied-p))
   (let* ((raw-operator (and (consp form) (first form)))
@@ -2513,6 +2618,24 @@ reports what evaluation would do."
                (%eval-form context form reader-result nil position
                            classification)))
          (values value *current-evaluation-status*))))))
+
+(defun evaluate-reader-result-with-diagnostics (context reader-result)
+  (if *evaluation-error-origins*
+      (evaluate-reader-result-in-context context reader-result)
+      (let ((*evaluation-error-origins* (make-hash-table :test (function eq))))
+        (handler-bind
+            ((error (lambda (condition)
+                      (let ((origin (gethash condition *evaluation-error-origins*)))
+                        (when (and (consp origin)
+                                   (not (typep condition (quote nshell.domain.error-codes:nshell-error-code-mixin)))
+                                   (not (typep condition (quote command-failed))))
+                          (error (quote lisp-evaluation-error)
+                                 :source-span (nshell.domain.parsing:source-map-span
+                                               (nshell.domain.parsing:reader-result-source-map (car origin))
+                                               (cdr origin))
+                                 :source-path (nshell.domain.parsing:reader-result-source-path (car origin))
+                                 :cause condition))))))
+          (evaluate-reader-result-in-context context reader-result)))))
 
 (defun %reader-result-branch (context reader-result &key (intern nil))
   "Return the branch evaluate-reader-result-in-context takes for

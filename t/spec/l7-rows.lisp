@@ -13,7 +13,7 @@
  :input-basis ("language/L7-diff-and-migration.md:9")
  :v08 (:expect :v07
        :warning (:code "W_MID_WORD_SPECIAL" :rewrite nil)
-       :owners ("S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:9" "language/L7-diff-and-migration.md:46"
                "language/L7-diff-and-migration.md:56" "proposal/02-machine-interface.md:141"
                "execution-plan.md:482" "execution-plan.md:341"))
@@ -29,7 +29,7 @@
  :input-basis ("language/L7-diff-and-migration.md:10")
  :v08 (:expect :v07
        :warning (:code "W_BRACE_EXPANSION" :rewrite nil)
-       :owners ("S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:10" "language/L7-diff-and-migration.md:46"
                "language/L7-diff-and-migration.md:57" "proposal/02-machine-interface.md:142"
                "execution-plan.md:482" "execution-plan.md:341"))
@@ -45,7 +45,7 @@
  :input-basis ("language/L7-diff-and-migration.md:11")
  :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 8) :contains ("\"a|b\""))
        :warning nil
-       :owners ("S3" "S6")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:11" "language/L7-diff-and-migration.md:56" "language/L1-lexical.md:32" "language/L6-execution-and-errors.md:5" "language/L6-execution-and-errors.md:25" "language/L6-execution-and-errors.md:27" "language/L6-execution-and-errors.md:29" "language/L6-execution-and-errors.md:40" "language/L6-execution-and-errors.md:64" "execution-plan.md:76" "execution-plan.md:338" "execution-plan.md:341" "execution-plan.md:482" "tasks/P2-language-and-cuts.md:54"))
  :v09 (:expect (:exit 0 :stdout ("a|b") :stdout-final-newline t)
        :input nil
@@ -472,7 +472,7 @@ end
  :v08 (:expect (:exit 1 :error "E_LISP_ERROR" :position (1 8)
                 :absent ("after-lisp-error"))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L7-diff-and-migration.md:39" "language/L6-execution-and-errors.md:21" "language/L6-execution-and-errors.md:25"
                "language/L6-execution-and-errors.md:27" "language/L6-execution-and-errors.md:29"
                "language/L6-execution-and-errors.md:39" "language/L6-execution-and-errors.md:55"
@@ -664,7 +664,7 @@ b\")))
  ;; once/position/code change.
  :v08 (:expect (:exit 1 :error "E_LISP_ERROR" :position (1 10))
        :warning nil
-       :owners ("S3")
+       :owners ()
        :basis ("language/L2-resolution.md:64" "language/L2-resolution.md:16"
                "language/L1-lexical.md:36" "language/L3-command-forms.md:19"
                "language/L3-command-forms.md:63" "language/L6-execution-and-errors.md:39"

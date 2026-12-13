@@ -44,7 +44,7 @@
   (or (%depth-scan-whitespace-p character)
       (find character '(#\( #\)))
       (and (eq context :host-form)
-           (find character '(#\; #\" #\' #\` #\, #\# #\|)))
+           (find character '(#\; #\" #\' #\`)))
       (and (eq context :command-island)
            (char= character #\"))))
 

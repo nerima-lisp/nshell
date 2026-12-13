@@ -37,6 +37,8 @@ permitted to know both the domain and infrastructure.")
             #:command-argument-type-error-source-span
             #:command-macro-expansion-error
             #:sexp-evaluation-syntax-error
+            #:lisp-evaluation-error #:lisp-evaluation-error-source-span
+            #:lisp-evaluation-error-source-path #:lisp-evaluation-error-cause
             #:command-macro-expansion-error-source-span
             #:sexp-evaluation-syntax-error-source-span
             #:command-macro-expansion-error-source-path
@@ -55,7 +57,7 @@ permitted to know both the domain and infrastructure.")
             #:evaluated-command-stage-binding
             #:evaluated-command-stage-arguments
             #:evaluated-command-stage-redirect-target-values
-            #:classify-sexp-head #:evaluate-reader-result-in-context
+            #:classify-sexp-head #:evaluate-reader-result-in-context #:evaluate-reader-result-with-diagnostics
             #:evaluate-command-stage-in-context
             #:shell-function-binding #:shell-function-binding-p
             #:make-shell-function-binding #:shell-function-binding-callable

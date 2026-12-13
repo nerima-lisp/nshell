@@ -21,6 +21,15 @@
    (cause :initarg :cause :reader sexp-evaluation-syntax-error-cause))
   (:default-initargs :error-code "E_PARSE"))
 
+(define-condition lisp-evaluation-error
+    (error nshell.domain.error-codes:nshell-error-code-mixin)
+  ((source-span :initarg :source-span :reader lisp-evaluation-error-source-span)
+   (source-path :initarg :source-path :reader lisp-evaluation-error-source-path)
+   (cause :initarg :cause :reader lisp-evaluation-error-cause))
+  (:default-initargs :error-code "E_LISP_ERROR")
+  (:report (lambda (condition stream)
+             (princ (lisp-evaluation-error-cause condition) stream))))
+
 (define-condition value-position-error (sexp-evaluation-syntax-error) ()
   (:default-initargs :error-code "E_VALUE_POSITION")
   (:report (lambda (condition stream)

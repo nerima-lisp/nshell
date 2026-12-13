@@ -158,7 +158,48 @@ JSON OBJECT; NIL when a member is missing."
       (expect 0 :to-equal (gethash "status" envelope))
       (expect (format nil "got=~%") :to-equal (json-at envelope "stdout" "text"))
       (expect "W_DEFUN_WORD_ARGS" :to-equal (gethash "code" warning))
-      (expect (search "defcmd" (json-at warning "fixes" 0 "input")) :to-be-truthy))))
+      (expect (search "defcmd" (json-at warning "fixes" 0 "input")) :to-be-truthy)))
+  (it "warns for legacy comma and brace words without changing output"
+    (dolist (case (list (list "(echo a,b)" "a " "W_MID_WORD_SPECIAL" "(echo a ,b)")
+                        (list "(echo a,b,c)" "a  " "W_MID_WORD_SPECIAL" "(echo a ,b ,c)")
+                        (list "(echo {a,b}c)" "{a " "W_BRACE_EXPANSION" "(echo {a ,b}c)")))
+      (let* ((envelope (json-command (first case)))
+             (warnings (gethash "warnings" envelope))
+             (warning (find (third case) warnings
+                            :key (lambda (entry) (gethash "code" entry))
+                            :test #'equal)))
+        (expect 0 :to-equal (gethash "status" envelope))
+        (expect (format nil "~a~%" (second case)) :to-equal
+                (json-at envelope "stdout" "text"))
+        (expect warning :to-be-truthy)
+        (expect (fourth case) :to-equal (json-at warning "fixes" 0 "input"))))
+    (dolist (case (list (list "(set x 1) (set y 2) (echo $x,$y)" "1 2")
+(list "(set x 1) (echo ${x},y)" "1 ")
+(list "(echo a|b|c)" "abc")
+(list "(set x 1) (set y 2) (echo $x,$y,$x)" "1 2 1")
+(list "(set x 1) (set y 2) (echo $x,$y,c)" "1 2 ")
+(list "(set x 1) (set y 2) (echo a,$x,$y)" "a 1 2")
+(list "(set x 1) (set y 2) (echo ,x,y)" "1 2")
+(list "(set x 1) (set y 2) (echo ,x,y,x)" "1 2 1")
+(list "(set x 1) (set y 2) (echo ,x,$y)" "1 2")
+(list "(set x 1) (set y 2) (echo $x,$y | cat)" "1 2 | cat")
+(list "(set x 1) (set y 2) (echo a,b | cat)" "a  | cat")
+(list "(set x 1) (set y 2) (echo a | b,c)" "a | b ")))
+      (let* ((envelope (json-command (first case)))
+             (warnings (gethash "warnings" envelope)))
+        (expect 0 :to-equal (json-at envelope "status"))
+        (expect (format nil "~a~%" (second case)) :to-equal
+                (json-at envelope "stdout" "text"))
+        (expect (find "W_MID_WORD_SPECIAL" warnings
+                      :key (lambda (entry) (gethash "code" entry))
+                      :test #'equal)
+                :to-be-truthy))))
+  (it "does not warn for quoted comma and brace words"
+    (let* ((envelope (json-command "(echo \"a,b\" \"{a,b}c\")"))
+           (warnings (gethash "warnings" envelope)))
+      (expect (format nil "a,b {a,b}c~%") :to-equal
+              (json-at envelope "stdout" "text"))
+      (expect 0 :to-equal (length warnings)))))
 
 (defun json-effects (envelope)
   "Return the effects of decoded ENVELOPE as (KIND PATH) lists."
@@ -628,7 +669,55 @@ identity for positive rationals, so the model needs no clamping."
                       ("") ("echo a; echo b") ("seq 1 10000") ("seq 1 10000" :private t)
                       ("(| (echo x) (cat))") ("rm -r ." :environment-agent-p t)
                       ("sh -c 'sleep 5'" :timeout 0.2)))
-        (apply #'json-command case)))))
+        (apply #'json-command case))))
+  (it "reports a Lisp operand error with its source span"
+    (let ((envelope (json-command "(echo ,(car 1))")))
+      (expect 1 :to-equal (json-at envelope "status"))
+      (expect "E_LISP_ERROR" :to-equal (json-at envelope "error" "code"))
+      (expect 8 :to-equal (json-at envelope "error" "span" "column")))
+    (dolist (source (list "(echo ,(if))" "(echo ,(let ((x 1 2)) x))"))
+      (let ((envelope (json-command source)))
+        (expect 1 :to-equal (json-at envelope "status"))
+        (expect "E_LISP_ERROR" :to-equal (json-at envelope "error" "code"))
+        (expect 8 :to-equal (json-at envelope "error" "span" "column")))))
+  (it "suggests quoting a mid-word bar in a JSON error"
+    (let ((envelope (json-command "(echo a|b)")))
+      (expect 2 :to-equal (json-at envelope "status"))
+      (expect "E_PARSE" :to-equal (json-at envelope "error" "code"))
+      (expect 8 :to-equal (json-at envelope "error" "span" "column"))
+      (expect "(echo \"a|b\")" :to-equal (json-at envelope "error" "fixes" 0 "input"))
+      (expect 0 :to-equal (length (or (gethash "warnings" envelope) #()))))
+    (dolist (source (list "(echo ,a|b)" "(echo x ,a|b)" "(echo a ,b|c)" "(echo ,@a|b)" "(echo $a|b)"))
+      (let ((envelope (json-command source)))
+        (expect (list source 2 "E_PARSE") :to-equal
+                (list source (json-at envelope "status") (json-at envelope "error" "code"))))))
+  (it "evaluates mid-word punctuation inside a Lisp operand"
+    (dolist (word (list "a,b" "a|b" "a#b"))
+      (dolist (source (list (format nil "(echo ,(let ((~a 3)) ~a))" word word)
+                            (format nil "(echo (let ((~a 3)) ~a))" word word)
+                            (format nil "(echo ,(let ((~a 3)) (let ((x ~a)) x)))" word word)))
+        (let ((envelope (json-command source)))
+          (expect (list source 0 nil nil) :to-equal
+                  (list source (json-at envelope "status")
+                        (json-at envelope "error" "code")
+                        (json-at envelope "error" "message")))
+          (expect (format nil "3~%") :to-equal (json-at envelope "stdout" "text")))))
+    (let ((envelope (json-command "(defun f (x a|b) (echo ,x))")))
+      (expect 0 :to-equal (json-at envelope "status"))
+      (expect nil :to-equal (json-at envelope "error" "code")))
+    (dolist (source (list "(flet ((f (x a|b) x)) (f 1 2))"
+                          "(labels ((f (x a|b) x)) (f 1 2))"
+                          "(multiple-value-bind (x a|b) (values 1 2) x)"))
+      (let ((envelope (json-command source)))
+        (expect (list source 0 nil) :to-equal
+                (list source (json-at envelope "status")
+                      (json-at envelope "error" "code")))))
+    (dolist (source (list "(let ((a|b 1)) (dotimes (x a|b) x))"
+                          "(let ((a|b (list 1))) (dolist (x a|b) x))"))
+      (let ((envelope (json-command source)))
+        (expect (list source 0 nil) :to-equal
+                (list source (json-at envelope "status")
+                      (json-at envelope "error" "code")))))))
 
 (describe "machine json command line"
   (it "parses --json and --timeout before --command"

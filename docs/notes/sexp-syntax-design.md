@@ -1758,6 +1758,8 @@ Unescaped names use uppercase canonical keys, so `MyFn` and `myfn` refer to the 
 
 ### Cross-WP interface skeletons
 
+The skeleton and ownership sections below record paths from the original work plan. The contract files have since been removed or moved.
+
 WP-L00b supplies compileable skeletons in owner-specific files for L02-L08, E04-E06, and C06, plus the shared condition and signal helper in `src/application/contracts/wp-interface-errors.lisp`. Each L00b-owned stub signals `wp-interface-not-implemented(owner-wp interface)` with its owner and interface names. A contract file holds only its owner's declarations and initial stub. The owner may replace the stub there or move the definition to an implementation file in its ownership row, removing the stub in the same change. Each owner appends only its own source entries to `nshell.asd` at the positions required by the serial load order; do not edit another owner's entries.
 L01 owns `read-submission`, `scan-input`, `command-form->ast`, and their reader/scanner types. L01 places its own declarations and skeletons in its first commit. L00b does not create or edit L01-owned files. The condition accessors are `wp-interface-not-implemented-owner-wp` and
 `wp-interface-not-implemented-interface`.

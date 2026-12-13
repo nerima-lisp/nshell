@@ -41,12 +41,10 @@ Warp や最近の TUI のように、コマンドと出力を「ブロック」�
 
 ```
 ╭ command palette · Alt-P
-│ › theme█
-│  ▸ theme use nord           switch theme
-│    theme use tokyo-night    switch theme
-│    theme show               current roles
-│    bind: toggle-sudo        Alt-S
-╰ commands · history · abbr · keys · settings
+│ › history█
+│  ▸ history                  show history
+│    history --failed         show failures
+╰ commands · history · abbr · keys
 ```
 
 *AI の回答: Markdown と差分を整形して表示*
@@ -70,11 +68,11 @@ Warp や最近の TUI のように、コマンドと出力を「ブロック」�
 | OSC 133 ブロック境界 | 常に出す (害がない) | — |
 | 同期描画 (DEC 2026) | DECRQM | 差分描画のみ |
 | 画像 (kitty / iTerm2 / Sixel) | 端末の応答 | Unicode のブロック文字 ▁▂▃▅▇ |
-| Nerd Font の記号 | 設定で明示 | 標準 Unicode の記号 |
+| 記号 | 標準 Unicode | — |
 
 起動時の判定は環境変数だけで行う。「端末の応答」と DECRQM による問い合わせは、その機能が必要になったときか doctor で行い、TERM=dumb・--json・TTY でないときは問い合わせない。
 
-ui :rich (既定) / :classic (ブロックとステータスラインなし) / :plain (色と罫線なし、スクリーンリーダー向け) で切り替え。切り替えは builtin の ui で行う (`(ui :rich)`)。--json・--serve・パイプの出力には一切影響しない。
+表示は端末の能力に応じた 1 つの形にする。--json・--serve・パイプの出力には一切影響しない。
 
 ブロック表示
 
@@ -132,7 +130,7 @@ kitty・iTerm2・Sixel
 
 ## リッチにしても守ること
 
-- 情報が増えるのは意味があるときだけ。成功した短いコマンドは 1 行の見出しで終わる。ui :classic は U1 の transient prompt と右プロンプト。
+- 情報が増えるのは意味があるときだけ。成功した短いコマンドは 1 行の見出しで終わる。
 - 装飾は端末の文字と記号だけで作る。ウェブ画面や独自のウィンドウは持たない (tmux・ssh・Emacs でも同じ見た目)。
 - 表やステータスラインはcl-tty-kitの上にnshellで作り、文字幅の表を1つに保つ。
 - スクロールバックをそのまま残す。全画面を占有するのは (view) とパレットだけで、Esc で元に戻る。

@@ -63,7 +63,7 @@
 
 ## P0-5 --safe
 
-- [x] `nshell --safe`: init.lisp・conf.d・`.nshell.lisp`・rules.pl・AI・functions の自動読み込み・NSHELL_PROMPT を読まずに起動する。履歴は読む
+- [x] `nshell --safe`: init.lisp・conf.d・AI・functions の自動読み込み・NSHELL_PROMPT を読まずに起動する。履歴は読む
 - [x] `NSHELL_SAFE=1` でも同じになる。`--config` との併用は使い方のエラー
 - [x] プロンプトに安全モードの印。利用者の書式の外に、固定で `[safe] ` と出す
 

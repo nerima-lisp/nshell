@@ -50,7 +50,7 @@ AI プロバイダは Claude Code (既定)・Codex・Ollama から選ぶ (09)
 
 bare-line の制御構文・fish 形式のビルトイン 10 個・計測と契約の層を外す (01・L5)
 
-既定テーマは dracula。表示は ui :rich / :classic / :plain から選べる (U1・U9)
+テーマは dracula。表示は端末の能力に応じた 1 つの形にする (U1・U9)
 
 テレメトリなし。v1.0 は日常使いの合格基準 7 項目で判定 (08)
 

@@ -46,7 +46,6 @@ nshell の起動方法と、ユーザーが設定できるものすべて。
 | ~/.nshellrc の無視通知 — 1 行の notice | [削除候補] | v0.8 で通知ごと削除。 |
 | シェルフック — :PREEXEC :POSTEXEC :PROMPT :CD :COMMAND-NOT-FOUND | [簡素化] | 5 種は維持。登録は nshell.application:register-shell-hook ではなく nshell.user の add-hook で書けるようにする。 |
 | 関数の自動読み込み — functions/NAME.nsh | [残す] | そのまま。 |
-| rules.pl — なし | [追加] | ユーザー規則 (診断・提案・追加の confirm) を Prolog で書く (06)。 |
 | グリーティング — NSHELL_GREETING (空で無効) | [簡素化] | init.lisp の設定へ移し、既定は無表示に。 |
 
 ### 環境変数 (18 個)

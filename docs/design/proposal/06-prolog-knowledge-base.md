@@ -25,7 +25,6 @@
 
 - 事実: command / flag / effect / produces …
 - 規則: classify / diagnose / next_stage …
-- ユーザー規則: ~/.config/nshell/rules.pl
 - 外部状態は foreign predicate で遅延取得
 
 ›
@@ -43,7 +42,7 @@
 
 追加
 
-いまの静的解析 (safety.lisp 約500行) を規則に置き換える。証明に使った規則がそのまま「理由」になり、explain・--json・MCP の承認画面に出せる。利用者は rules.pl で自分の規則を足せる。
+いまの静的解析 (safety.lisp 約500行) を規則に置き換える。証明に使った規則がそのまま「理由」になり、explain・--json・MCP の承認画面に出せる。
 
 以下は規則の概略。safe 用の許可仕様は `packages/feature/kb/src/domain/classify-rules.lisp` の `+safe-command-specs+` に置く。照合は `packages/feature/kb/src/domain/predicates.lisp` で行い、結果を `spec_match` の事実として規則に渡す。
 
@@ -209,7 +208,7 @@ suggest('git push') :-
 - git やファイルなど外部の状態は foreign predicate で必要なときだけ取り、タイムアウトをかける。
 - call_with_depth_limit と既存の資源上限で暴走を止める。
 - プレビューとあいまい検索は非同期で動かし、取り消せるようにする。
-- ユーザー規則は組み込み規則と別の rulebase で評価し、結果を confirm までに抑える。安全判定は緩められず、block は組み込み規則だけが出せる。rules.pl を読むのは P5 (ユーザー規則の制限と同時) で、P1 では仕組みとテスト用の注入だけを作る。
+- block は組み込み規則だけが出せる。テスト用の規則注入は別の rulebase で評価し、結果を confirm までに抑える。
 
 ## 導入順
 

@@ -67,7 +67,7 @@
 | string / printf — 約970行 | [簡素化] | Lisp 関数 (string-*, format) を正とし、builtin は薄い互換ラッパにする。 |
 | dirs / pushd / popd / prevd / nextd — 約150行 | [簡素化] | cd - と pushd / popd / dirs のみ。prevd / nextd を外す。 |
 | pipeline-graph (DOT / Mermaid) — + cl-dataflow-kit | [削除候補] | 必要なら explain --json の AST から外部で描ける。 |
-| theme / prompt — builtin + 設定 | [簡素化] | init.lisp の設定に集約。theme は list / use / show、prompt は show / preview だけコマンドで残す。 |
+| theme / prompt — builtin + 設定 | [簡素化] | テーマは dracula に固定する。prompt は show / preview だけコマンドで残す。 |
 | jobs / fg / bg / wait / disown / kill / bind | [残す] | 対話シェルに必須。 |
 | fish 形式のビルトイン — and or not break continue function count contains seq math | [削除候補] | S式と外部コマンドで代替できる。全 55 個の判定は「全機能棚卸し」ページの I4 を参照。 |
 

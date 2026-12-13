@@ -453,7 +453,7 @@
   ;; commit d17596f2 ("report script syntax and argument type errors without
   ;; crash logs") replaced SBCL's TYPE-ERROR text for a bad command argument
   ;; with the COMMAND-ARGUMENT-TYPE-ERROR report
-  ;; (src/application/contracts/l06-value-conversion.lisp:13). The value must
+  ;; (src/application/value-conversion-errors.lisp:3). The value must
   ;; stay the same when v0.7.0 recorded it; only the "was signalled." form,
   ;; which recorded no value, leaves it unchecked.
   (or (string= expected actual)

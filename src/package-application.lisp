@@ -36,7 +36,7 @@ permitted to know both the domain and infrastructure.")
             #:command-argument-type-error-value
             #:command-argument-type-error-source-span
             #:command-macro-expansion-error
-            #:sexp-evaluation-syntax-error
+            #:sexp-evaluation-syntax-error #:command-argument-source-error #:command-argument-source-error-rewrite
             #:lisp-evaluation-error #:lisp-evaluation-error-source-span
             #:lisp-evaluation-error-source-path #:lisp-evaluation-error-cause
             #:command-macro-expansion-error-source-span

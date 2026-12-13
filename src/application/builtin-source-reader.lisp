@@ -1,7 +1,7 @@
 (in-package #:nshell.application)
 (defvar *current-source-reader-source-path* nil)
-(defun %source-evaluate-reader-result (context reader-result form-type)
-  (let ((*interactive-top-level-p* (eq form-type :command-island))
+(defun %source-evaluate-reader-result (context reader-result)
+  (let ((*interactive-top-level-p* t)
         (*source-print-lisp-values-p* nil)
         (*current-source-reader-source-path*
          (nshell.domain.parsing:reader-result-source-path reader-result)))
@@ -454,8 +454,25 @@ collector."
                         :definition))))
               (multiple-value-bind (value result-code)
                   (handler-case
-                      (%source-evaluate-reader-result
-                       context reader-result form-type)
+                      (%source-evaluate-reader-result context reader-result)
+                    (command-argument-type-error (condition)
+                      (if (null (command-argument-type-error-source-span condition)) (error condition) (let* ((span (command-argument-type-error-source-span condition))
+                             (start (first span))
+                             (end (second span))
+                             (splice-p (and (listp (command-argument-type-error-value condition)) start end
+                                            (< (1+ start) end) (<= end (length source))
+                                            (char= (char source start) #\,)
+                                            (char/= (char source (1+ start)) #\@)))
+                             (operand-span (if splice-p (list (1+ start) end) span))
+                             (rewrite (and splice-p
+                                           (format nil ",@~a" (subseq source (1+ start) end)))))
+                        (error (make-condition (quote command-argument-source-error)
+                                               :source-span (source-span-in-file operand-span)
+                                               :source-path source-path
+                                               :rewrite rewrite
+                                               :cause (make-condition (quote simple-error)
+                                                                      :format-control (if rewrite "~a; use ~a" "~a")
+                                                                      :format-arguments (if rewrite (list condition rewrite) (list condition))))))))
                     (sexp-evaluation-syntax-error (condition)
                       (error
                        (make-condition

@@ -25,11 +25,11 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 
 ## P2-3 コマンド形式と値 (L3・L4)
 
-- [ ] 引数の書き方の表 (L3.1) と値の変換表 (L3.2)。`(FORM)` 置換と `$(…)`。defun の既知の不具合 2 つ (どちらも v0.7.0 からある) もここで直す。BUG-6: defun をパイプラインの段にすると、本体で動かした外部コマンドの出力が消える (`eval '(defun f () (sh -c "echo x"))'; f | cat` が何も出力しない)。このため F3 は、`t/e2e/test-machine-json-golden.lisp` の it "keeps a function stage's output from before its exec in order" の本体から exec の前の `sh -c 'echo x'` を外し、期待する出力から `X` の行を外した。BUG-6 を直したら、defun の本体の exec の前に `(sh -c "echo x")` を戻し、期待する出力を `A`・`X`・`B`・`after` の 4 行に戻す。BUG-7: `$(…)` の中のパイプラインでは defun が見つからず、`$(f | cat)` が `f: command not found` になる (`$(f)` は動く)。このため F3 は、同じファイルの it "keeps a function stage's output from before its exec in a command substitution" (`echo $(f | cat); echo after` が `a b` と `after` を出す) を削除した。BUG-7 を直したら、f を defun で定義してこの it を戻す
+- [x] 引数の書き方の表 (L3.1) と値の変換表 (L3.2)、`(FORM)` 置換と `$(…)`。通常時とコマンド置換内で defun を段にしたパイプラインについて、exec 前の出力とその順序を `t/e2e/test-machine-json-golden.lisp` の 2 件で確認する
 - [x] `:kw` をコマンドの引数にしたときは、v0.8 から `":kw"` として渡し、警告を出す
 - [x] リダイレクトの対象に `,EXPR`、`2>&1` などの複製。L3.4 の表にない `>|`・`<&`・`0<`・`1>` も残す
 - [x] `(& FORM)`・`with-env`
-- [ ] 位置の規則 (L4.1): 値の位置のコマンドは E_VALUE_POSITION。`and`/`or`/`not` は常に条件として評価
+- [x] 位置の規則 (L4.1): 値の位置のコマンドは E_VALUE_POSITION。`and`/`or`/`not` は常に条件として評価
 - [x] CL のマクロの中では、暗黙の本体を文の位置、引数を値の位置として扱う。コードウォーカーか lowering で実装する
 - [x] capture / capture-lines / capture-json / status / run / glob / files / str
 - [x] 一致しない glob は、v0.8 では警告を出して語のまま渡す (次のバージョンで E_NO_MATCH)。変えるのはコマンド引数の展開だけで、補完が使う `expand-glob` には触れない
@@ -78,7 +78,7 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
   - [ ] [P1-7c-scenario-corpus.md](P1-7c-scenario-corpus.md) で [削除 (先にテストを足す)] にしたシナリオは、一覧の「削除の前に」に書いたテストを足し、そのテストと同じコミットで消す。系統ごとに次の小項目で進める
     進捗: reducer・描画、履歴、AI の対象は置き換え済み。e2e と補完には未置き換えのシナリオが残る。対応先は `t/scenarios/coverage.md` を参照する。
   - [x] `--command` とスクリプトの e2e (4 本): A06-login-environment、C17-approx-large-binary-and-invalid-utf8-output、K08-macro-expansion-error-location、O07-conditional-and-handler-case。この系統のほかのシナリオは置き換え済みである (対応は `t/scenarios/coverage.md` を参照)。golden へ移す K06・P07・P10・Q01 のスクリプトの入口を確かめる e2e も、この小項目で足す
-    4 本と、C06・O01・O17・P05、K06・P07・P10・Q01 のスクリプトの入口は `t/e2e/test-smoke-script.lisp` の e2e で確かめる。O07 のトップレベルの handler-case (節が走らず終了コード 127) は設計どおりの期待値を `it-fails` で書いてあり、S3 (probe errexit-like・handler-upper) の実装で通常の `it` に戻す。K08 は L6 6.3 のとおりマクロ展開中のエラーを E_LISP_ERROR・終了コード 1・位置は呼び出し側とし (条件は `command-macro-expansion-error`)、スクリプトの終了コードは条件のエラーコードから L6 6.5 の表で決める。予約名の defcmd (E_PARSE) の終了コードは 1 から 2 になった。
+    4 本と、C06・O01・O17・P05、K06・P07・P10・Q01 のスクリプトの入口は `t/e2e/test-smoke-script.lisp` の e2e で確かめる。O07 のトップレベルの handler-case は、節が走らず終了コード 127 になることを通常の `it` で確かめる。K08 は L6 6.3 のとおりマクロ展開中のエラーを E_LISP_ERROR・終了コード 1・位置は呼び出し側とし (条件は `command-macro-expansion-error`)、スクリプトの終了コードは条件のエラーコードから L6 6.5 の表で決める。予約名の defcmd (E_PARSE) の終了コードは 1 から 2 になった。
   - [x] reducer と描画 (67 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)。paste のシナリオは、残す F08-large-bracketed-paste のシナリオに `screen.contains` を足してから消した
   - [x] 履歴 (27 本): この系統で P1-7c が削除の対象にしたシナリオは削除し、置き換えテストに移した (対応は `t/scenarios/coverage.md` を参照)
   - [ ] 補完 (6 本): J02-filename-insertion-pty、J03-cd-and-cdpath、J04-home-and-variable-path、J07-ssh-hostname、J17-approx-unknown-command-learning-responsiveness、J18-approx-completion-candidate-preview。この系統のほかのシナリオは置き換え済みである (対応は `t/scenarios/coverage.md` を参照)

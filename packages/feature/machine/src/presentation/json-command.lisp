@@ -448,7 +448,7 @@ did."
        (values code nil "the input could not be parsed"))
       ((and code (string/= code "E_COMMAND_FAILED"))
        (let* ((span (cond
-                      ((and (member code '("E_REDIRECT_TARGET" "E_VALUE_POSITION") :test #'string=)
+                      ((and (member code '("E_REDIRECT_TARGET" "E_VALUE_POSITION" "E_ARG_TYPE") :test #'string=)
                             (typep condition 'nshell.application:sexp-evaluation-syntax-error)
                             (null (nshell.application:sexp-evaluation-syntax-error-source-path condition)))
                        (nshell.application:sexp-evaluation-syntax-error-source-span condition))
@@ -458,7 +458,13 @@ did."
               (start (first span))
               (end (second span)))
          (values code nil (or (%condition-line condition) message)
-                 (and start end (%input-span input start (- end start))))))
+                 (and start end (%input-span input start (- end start)))
+                 (when (and (typep condition (quote nshell.application:command-argument-source-error))
+                            (nshell.application:command-argument-source-error-rewrite condition)
+                            start end (< 0 start end) (<= end (length input)))
+                   (list (make-envelope-fix
+                          :input (concatenate (quote string) (subseq input 0 start) "@" (subseq input start))
+                          :why "splice the list into separate arguments"))))))
       ((and condition (not code))
        (values (if (json-run-user-code-p run) "E_LISP_ERROR" "E_INTERNAL")
                nil

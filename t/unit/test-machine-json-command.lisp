@@ -142,18 +142,28 @@ JSON OBJECT; NIL when a member is missing."
         (expect "W_KEYWORD_ARGUMENT" :to-equal (gethash "code" warning))
         (expect (search "\":foo\"" (json-at warning "fixes" 0 "input")) :to-be-truthy))))
   (progn
-  (it "warns while retaining list argument expansion" (let* ((envelope (json-command "(set xs a b c) (^printf \"[%s]\" $xs)"))
+  (it "warns while retaining list argument expansion"
+    (let* ((envelope (json-command "(set xs a b c) (^printf \"[%s]\" $xs)"))
            (warning (aref (gethash "warnings" envelope) 0)))
       (expect 0 :to-equal (gethash "status" envelope))
       (expect "[a b c]" :to-equal (json-at envelope "stdout" "text"))
       (progn
         (expect "W_LIST_SPLICE" :to-equal (gethash "code" warning))
-        (expect (search "format nil" (json-at warning "fixes" 0 "input")) :to-be-truthy))))
+        (expect (search "format nil" (json-at warning "fixes" 0 "input")) :to-be-truthy))
+      (expect 1 :to-equal (length (gethash "warnings" envelope)))))
   (it "warns and suggests a rewrite for an undefined variable"
     (let* ((envelope (json-command "(echo $nshell_missing_s104_73819)"))
            (warning (aref (gethash "warnings" envelope) 0)))
       (expect 0 :to-equal (gethash "status" envelope))
       (expect (format nil "~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect "W_LIST_SPLICE" :to-equal (gethash "code" warning))
+      (expect (search "format nil" (json-at warning "fixes" 0 "input")) :to-be-truthy))
+    (let* ((envelope (json-command "(echo a $nshell_missing_s104_73819 b)"))
+           (warnings (gethash "warnings" envelope))
+           (warning (aref warnings 0)))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect (format nil "a  b~%") :to-equal (json-at envelope "stdout" "text"))
+      (expect 1 :to-equal (length warnings))
       (expect "W_LIST_SPLICE" :to-equal (gethash "code" warning))
       (expect (search "format nil" (json-at warning "fixes" 0 "input")) :to-be-truthy))))
   (it "warns for an unmatched glob and quotes its rewrite"
@@ -710,6 +720,16 @@ identity for positive rationals, so the model needs no clamping."
       (let ((envelope (json-command source)))
         (expect (list source 2 "E_PARSE") :to-equal
                 (list source (json-at envelope "status") (json-at envelope "error" "code"))))))
+  (it "reports a list argument error with a splice fix"
+    (let ((envelope (json-command "(echo ,(list 1 2))")))
+      (expect 1 :to-equal (json-at envelope "status"))
+      (expect "E_ARG_TYPE" :to-equal (json-at envelope "error" "code"))
+      (expect 8 :to-equal (json-at envelope "error" "span" "column"))
+      (expect "(echo ,@(list 1 2))" :to-equal (json-at envelope "error" "fixes" 0 "input")))
+    (let ((envelope (json-command "(sort (list 3 1 2) (function <))")))
+      (expect "E_ARG_TYPE" :to-equal (json-at envelope "error" "code"))
+      (expect 20 :to-equal (json-at envelope "error" "span" "column"))
+      (expect (json-at envelope "error" "fixes") :to-be-null)))
   (it "evaluates mid-word punctuation inside a Lisp operand"
     (dolist (word (list "a,b" "a|b" "a#b"))
       (dolist (source (list (format nil "(echo ,(let ((~a 3)) ~a))" word word)

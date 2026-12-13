@@ -935,17 +935,6 @@
            (length (%depth-scan-state-length state))
            (start (%depth-scan-state-position state))
            (parent (first (%depth-scan-state-active-frames state)))
-           (binding-list-p
-             (and parent (eq (%depth-scan-frame-context parent) :host-form)
-                  (= (%depth-scan-frame-direct-count parent) 1)
-                  (let* ((event (first (%depth-scan-frame-events parent)))
-                         (head (fourth event)))
-                    (and head (member (scan-token-text head)
-                                      '("let" "let*" "cl:let" "cl:let*"
-                                        "common-lisp:let" "common-lisp:let*")
-                                      :test #'string-equal)))))
-           (force-host-p (or force-host-p binding-list-p
-                             (and parent (eq (%depth-scan-frame-kind parent) :bindings))))
            (open-token (%depth-scan-emit
                         :delimiter-open start (1+ start)
                         (if (member parent-context '(:bare-line :host-form :command-island))
@@ -962,8 +951,6 @@
       (push frame (%depth-scan-state-active-frames state))
       (push frame (%depth-scan-state-frames state))
       (%depth-scan-initialize-list frame)
-      (when binding-list-p
-        (setf (%depth-scan-frame-kind frame) :bindings))
       (loop while (< (%depth-scan-state-position state) length)
             for position = (%depth-scan-state-position state)
             for character = (char source position)

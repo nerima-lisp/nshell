@@ -42,7 +42,8 @@
     form-span-map
     source-path
     source-map
-    symbol-origins))
+    symbol-origins
+    (migration-cache (make-hash-table :test #'equal))))
 (defstruct (%sexp-reader-state (:constructor %make-sexp-reader-state))
   source
   source-path
@@ -90,8 +91,7 @@ unchanged when it cannot be mapped."
       (t
        (list (first (aref source-map start))
              (second (aref source-map (1- end))))))))
-(defun scan-result-reader-error (scan-result &key source-path source-map)
-  "Return the SEXP-READER-ERROR for SCAN-RESULT, a scan whose status is
+(defun scan-result-reader-error (scan-result &key source-path source-map) "Return the SEXP-READER-ERROR for SCAN-RESULT, a scan whose status is
 :INVALID or :INCOMPLETE, located at the span where the scanner stopped."
   (let ((invalid-p (eq (scan-result-status scan-result) :invalid)))
     (make-condition 'sexp-reader-error
@@ -119,11 +119,12 @@ unchanged when it cannot be mapped."
                           (write-char character output)))))
     (format nil "~S" value)))
 
-(defun scan-result-mid-word-bar-error (scan-result &key source-path source-map)
+(defun scan-result-mid-word-bar-error (scan-result &key source-path source-map allowed-starts)
   (loop for token in (scan-result-tokens scan-result)
         for text = (scan-token-text token)
-        when (and (eq (scan-token-reader-context token) :command-island)
-                  (eq (scan-token-kind token) :argument)
+        when (and (or (null allowed-starts)
+                    (gethash (first (scan-token-span token)) allowed-starts))
+                  (member (scan-token-kind token) '(:argument :host-form))
                   (plusp (length text))
                   (char/= (char text 0) #\|))
           do (let ((escaped-p nil) (open-position nil))
@@ -1649,7 +1650,7 @@ unchanged when it cannot be mapped."
                           nil force-external-p)))))))) (convert-form form span nil t))
 )
 (defun command-form->ast
-    (source form form-span-map head-classifier &key symbol-origins)
+    (source form form-span-map head-classifier &key symbol-origins migration-cache)
   (unless (stringp source)
     (error "Command source must be a string: ~S" source))
   (unless (functionp head-classifier)
@@ -1660,7 +1661,9 @@ unchanged when it cannot be mapped."
          (span (and (hash-table-p form-span-map)
                     (gethash form form-span-map)))
          (*sexp-reader-legacy-command-token-starts*
-           (when (and (consp span) (integerp (first span)) (integerp (second span))
+           (let ((cache (or migration-cache (make-hash-table :test #'equal))))
+             (or (gethash (list :legacy-starts span) cache)
+                 (setf (gethash (list :legacy-starts span) cache) (when (and (consp span) (integerp (first span)) (integerp (second span))
                       (<= 0 (first span) (second span) (length source))
                       (or (find #\, source) (find #\| source)))
              (let* ((starts (make-hash-table))
@@ -1686,7 +1689,7 @@ unchanged when it cannot be mapped."
                    (let* ((start (first (scan-token-span token)))
                           (parent (enclosing-open start)))
                      (when (and parent (member (scan-token-kind token)
-                                               '(:host-form :command-head :argument))
+                                               '(:host-form :command-head :argument :dollar-unquote))
                                 (or (= parent root)
                                     (and pipeline-p (eql (enclosing-open parent) root))))
                        (let ((escaped-p nil))
@@ -1699,7 +1702,7 @@ unchanged when it cannot be mapped."
                                     ((and (plusp offset) (char= character #\,))
                                      (setf (gethash (+ start offset) starts) t
                                            (gethash (+ start offset 1) starts) t)))))))))
-               starts))))
+               starts)))))))
     (unless (and (consp span)
                  (integerp (first span))
                  (integerp (second span))

@@ -172,7 +172,19 @@ JSON OBJECT; NIL when a member is missing."
         (expect (format nil "~a~%" (second case)) :to-equal
                 (json-at envelope "stdout" "text"))
         (expect warning :to-be-truthy)
-        (expect (fourth case) :to-equal (json-at warning "fixes" 0 "input")))))
+        (expect (fourth case) :to-equal (json-at warning "fixes" 0 "input"))))
+    (dolist (case (list (list "(set x 1) (set y 2) (echo $x,$y)" "1 2")
+                        (list "(set x 1) (echo ${x},y)" "1 ")
+                        (list "(echo a|b|c)" "abc")))
+      (let* ((envelope (json-command (first case)))
+             (warnings (gethash "warnings" envelope)))
+        (expect 0 :to-equal (json-at envelope "status"))
+        (expect (format nil "~a~%" (second case)) :to-equal
+                (json-at envelope "stdout" "text"))
+        (expect (find "W_MID_WORD_SPECIAL" warnings
+                      :key (lambda (entry) (gethash "code" entry))
+                      :test #'equal)
+                :to-be-truthy))))
   (it "does not warn for quoted comma and brace words"
     (let* ((envelope (json-command "(echo \"a,b\" \"{a,b}c\")"))
            (warnings (gethash "warnings" envelope)))
@@ -631,7 +643,12 @@ identity for positive rationals, so the model needs no clamping."
     (let ((envelope (json-command "(echo ,(car 1))")))
       (expect 1 :to-equal (json-at envelope "status"))
       (expect "E_LISP_ERROR" :to-equal (json-at envelope "error" "code"))
-      (expect 8 :to-equal (json-at envelope "error" "span" "column"))))
+      (expect 8 :to-equal (json-at envelope "error" "span" "column")))
+    (dolist (source (list "(echo ,(if))" "(echo ,(let ((x 1 2)) x))"))
+      (let ((envelope (json-command source)))
+        (expect 1 :to-equal (json-at envelope "status"))
+        (expect "E_LISP_ERROR" :to-equal (json-at envelope "error" "code"))
+        (expect 8 :to-equal (json-at envelope "error" "span" "column")))))
   (it "suggests quoting a mid-word bar in a JSON error"
     (let ((envelope (json-command "(echo a|b)")))
       (expect 2 :to-equal (json-at envelope "status"))
@@ -649,7 +666,23 @@ identity for positive rationals, so the model needs no clamping."
                   (list source (json-at envelope "status")
                         (json-at envelope "error" "code")
                         (json-at envelope "error" "message")))
-          (expect (format nil "3~%") :to-equal (json-at envelope "stdout" "text")))))))
+          (expect (format nil "3~%") :to-equal (json-at envelope "stdout" "text")))))
+    (let ((envelope (json-command "(defun f (x a|b) (echo ,x))")))
+      (expect 0 :to-equal (json-at envelope "status"))
+      (expect nil :to-equal (json-at envelope "error" "code")))
+    (dolist (source (list "(flet ((f (x a|b) x)) (f 1 2))"
+                          "(labels ((f (x a|b) x)) (f 1 2))"
+                          "(multiple-value-bind (x a|b) (values 1 2) x)"))
+      (let ((envelope (json-command source)))
+        (expect (list source 0 nil) :to-equal
+                (list source (json-at envelope "status")
+                      (json-at envelope "error" "code")))))
+    (dolist (source (list "(let ((a|b 1)) (dotimes (x a|b) x))"
+                          "(let ((a|b (list 1))) (dolist (x a|b) x))"))
+      (let ((envelope (json-command source)))
+        (expect (list source 0 nil) :to-equal
+                (list source (json-at envelope "status")
+                      (json-at envelope "error" "code")))))))
 
 (describe "machine json command line"
   (it "parses --json and --timeout before --command"

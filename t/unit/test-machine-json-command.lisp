@@ -443,6 +443,28 @@ identity for positive rationals, so the model needs no clamping."
                (expect (json-pid-alive-p pid) :to-be-truthy))
           (when pid
             (ignore-errors (sb-posix:kill pid sb-unix:sigkill)))))))
+  (it "returns when a background grandchild holds the terminal open"
+    (if (string= (or (host-kit:getenv "NSHELL_TEST_PTY") "") "1")
+        (skip-when-pty-unavailable "machine supervisor needs a PTY"
+          (host-kit:with-temporary-directory (directory)
+            (let* ((pid-file (format nil "~Apid" (sb-ext:native-namestring directory)))
+                   (sleep-file (format nil "~Asleep" (sb-ext:native-namestring directory)))
+                   (ready-file (format nil "~Aready" (sb-ext:native-namestring directory)))
+                   (input (format nil "sh -c '(exec 3<>/dev/tty; sleep 60 & echo $! > ~A; test -t 3 || exit 3; echo ready > ~A; wait) >/dev/null 2>&1 & echo $! > ~A; while [ ! -f ~A ]; do sleep 0.01; done; exit 0'"
+                                  sleep-file ready-file pid-file ready-file)))
+              (unwind-protect
+                   (multiple-value-bind (envelope status seconds) (json-command input :timeout 5)
+                     (expect status :to-equal 0)
+                     (expect (json-at envelope "ok") :to-equal t)
+                     (expect (probe-file ready-file) :to-be-truthy)
+                     (expect seconds :to-be-less-than 1)
+                     (expect (json-pid-alive-p (parse-integer (uiop:read-file-string pid-file) :junk-allowed t))
+                             :to-be-truthy))
+                (dolist (file (list pid-file sleep-file))
+                  (when (probe-file file)
+                    (ignore-errors (sb-posix:kill (parse-integer (uiop:read-file-string file) :junk-allowed t)
+                                                  sb-unix:sigkill))))))))
+        (skip "NSHELL_TEST_PTY is not enabled")))
 
   (it "rejects a deadline that is not a positive number of seconds"
     (dolist (timeout (list 0 -1 "5" nil))

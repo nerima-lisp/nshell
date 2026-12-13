@@ -36,23 +36,29 @@
             (complete nil))
         (unwind-protect
              (multiple-value-bind (process transferred-p)
-                 (%spawn-external-command
-                 (if skip-start-barrier-p resolved-cmd "/bin/sh")
-                 (if skip-start-barrier-p
-                     args
-                     (append
-                      (list "-c"
-                            "kill -STOP $$; exec \"$@\""
-                            "nshell-pipeline"
-                            resolved-cmd)
-                      args))
-                 environment
-                 :input input
-                 :output output
-                 :error error-output
-                 :process-group (or pgid :new)
-                 :preserve-fds preserve-fds
-                 :input-source-owned-p input-source-owned-p)
+                 (if (and *machine-input-wait-hook* skip-start-barrier-p
+                          (null pgid) (null preserve-fds))
+                     (%spawn-in-own-process-group
+                      resolved-cmd args environment input output
+                      :error error-output :machine-supervisor-p t
+                      :input-source-owned-p input-source-owned-p)
+                     (%spawn-external-command
+                      (if skip-start-barrier-p resolved-cmd "/bin/sh")
+                      (if skip-start-barrier-p
+                          args
+                          (append
+                           (list "-c"
+                                 "kill -STOP $$; exec \"$@\""
+                                 "nshell-pipeline"
+                                 resolved-cmd)
+                           args))
+                      environment
+                      :input input
+                      :output output
+                      :error error-output
+                      :process-group (or pgid :new)
+                      :preserve-fds preserve-fds
+                      :input-source-owned-p input-source-owned-p))
                (setf proc process
                      input-source-transferred-p transferred-p)
                (unless skip-start-barrier-p

@@ -105,6 +105,8 @@
             (:constructor %make-native-process (pid pgid)))
   pid
   pgid
+  (machine-supervisor-p nil)
+  (machine-supervisor-finished-p nil)
   (%status :running)
   (%exit-code nil)
   input
@@ -330,10 +332,15 @@ record.")
       (error "Process output copier did not reach EOF")))
   process)
 
-(defun %spawn-check-result (operation result)
-  (unless (zerop result)
-    (error "~a failed (errno ~d)" operation result))
-  result)
+(progn
+  (define-condition posix-spawn-failure (simple-error) ())
+  (defun %spawn-check-result (operation result)
+    (unless (zerop result)
+      (if (string= operation "posix_spawn")
+          (error (quote posix-spawn-failure) :format-control "~a failed (errno ~d)"
+                 :format-arguments (list operation result))
+          (error "~a failed (errno ~d)" operation result)))
+    result))
 
 (defun %spawn-set-close-on-exec (fd)
   (let ((flags (sb-posix:fcntl fd +spawn-f-getfd+)))
@@ -594,6 +601,10 @@ afterwards. Every copy of a child's output starts here, so the watcher
   nil)
 
 (defun %spawn-add-file-actions (actions mappings preserve-fds)
+  #+linux
+  (dolist (fd preserve-fds)
+    (%spawn-check-result "posix_spawn_file_actions_adddup2"
+                         (%posix-spawn-file-actions-adddup2 actions fd fd)))
   (dolist (mapping mappings)
     (%spawn-check-result
      "posix_spawn_file_actions_adddup2"

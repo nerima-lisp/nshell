@@ -499,11 +499,35 @@
           '';
         };
 
+      ptyMachineSupervisorFor =
+        ctx:
+        ctx.pkgs.stdenv.mkDerivation {
+          pname = "nshell-pty-machine-supervisor";
+          version = ctx.cl.fromAsdSystem "${./nshell.asd}";
+          dontUnpack = true;
+          buildPhase = ''
+            runHook preBuild
+            $CC -std=c11 -O2 -Wall -Wextra -Werror ${./src/infrastructure/acl/pty-machine-supervisor.c} -o nshell-pty-machine-supervisor
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            install -Dm755 nshell-pty-machine-supervisor "$out/bin/nshell-pty-machine-supervisor"
+            runHook postInstall
+          '';
+        };
+
+      ptyMachineSupervisorPathFor =
+        ctx: "${ptyMachineSupervisorFor ctx}/bin/nshell-pty-machine-supervisor";
+
       ptyBootstrapPathFor = ctx: "${ptyBootstrapFor ctx}/bin/nshell-pty-bootstrap";
 
       ptyBootstrapEnvironmentFor =
         ctx:
-        ctx.pkgs.lib.optionalAttrs ctx.pkgs.stdenv.hostPlatform.isDarwin {
+        {
+          NSHELL_PTY_MACHINE_SUPERVISOR = ptyMachineSupervisorPathFor ctx;
+        }
+        // ctx.pkgs.lib.optionalAttrs ctx.pkgs.stdenv.hostPlatform.isDarwin {
           NSHELL_PTY_BOOTSTRAP = ptyBootstrapPathFor ctx;
         };
 
@@ -526,6 +550,7 @@
           buildCommand = previous.buildCommand + ''
             wrapProgram "$out/bin/nshell" --inherit-argv0 \
               --run ${deliveryRun} \
+              --set NSHELL_PTY_MACHINE_SUPERVISOR ${ptyMachineSupervisorPathFor ctx} \
               ${ctx.pkgs.lib.optionalString ctx.pkgs.stdenv.hostPlatform.isDarwin "--set NSHELL_PTY_BOOTSTRAP ${ptyBootstrapPathFor ctx}"}
             mkdir -p "$out/share/man/man1" "$out/LICENSES"
             cp ${./README.md} "$out/README.md"
@@ -943,6 +968,7 @@
             ];
             text = ''
               ${ctx.pkgs.lib.optionalString ctx.pkgs.stdenv.hostPlatform.isDarwin "export NSHELL_PTY_BOOTSTRAP=${ptyBootstrapPathFor ctx}"}
+              export NSHELL_PTY_MACHINE_SUPERVISOR=${ptyMachineSupervisorPathFor ctx}
               exec ${ctx.generated.apps.test.program} "$@"
             '';
           };

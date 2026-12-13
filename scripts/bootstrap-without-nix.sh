@@ -140,6 +140,10 @@ for patch_file in "${patch_files[@]}"; do
 done
 
 helper_dir="$test_root/helpers"
+cc -std=c11 -O2 -Wall -Wextra -Werror \
+  "$repo_root/src/infrastructure/acl/pty-machine-supervisor.c" \
+  -o "$helper_dir/nshell-pty-machine-supervisor"
+export NSHELL_PTY_MACHINE_SUPERVISOR="$helper_dir/nshell-pty-machine-supervisor"
 # nshell does not call cl-process-kit:spawn-native, so its optional trampoline is not needed.
 case "$(uname -s)" in
   Darwin)

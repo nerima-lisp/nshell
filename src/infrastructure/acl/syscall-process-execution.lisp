@@ -31,10 +31,11 @@ drained under the normal foreground timeout policy."
         (unless resolved-cmd
           (%report-external-command-not-found cmd)
           (return-from run-external-exec 127))
-        (let ((proc (%spawn-in-own-process-group
-                     resolved-cmd args environment
-                     *standard-input* (%external-output-target *standard-output*)
-                     :error (%external-output-target *error-output*))))
+        (let ((proc (let ((*machine-input-wait-hook* nil))
+                      (%spawn-in-own-process-group
+                       resolved-cmd args environment
+                       *standard-input* (%external-output-target *standard-output*)
+                       :error (%external-output-target *error-output*)))))
           (if proc
               (let* ((pid (process-pid proc))
                      (pgid (and (integerp pid) (plusp pid) pid))

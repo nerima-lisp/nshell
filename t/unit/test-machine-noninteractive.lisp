@@ -112,6 +112,71 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
            (let ((envelope (json-command input)))
              (expect (json-at envelope "status") :to-equal 0)
              (expect (json-at envelope "stdout" "text") :to-equal "")))))))
+  (it "falls back when the machine supervisor cannot start"
+    (with-noninteractive-test-state ()
+      (host-kit:with-temporary-directory (directory)
+        (let ((invalid (merge-pathnames "invalid-supervisor" directory)))
+          (with-open-file (out invalid :direction :output :if-does-not-exist :create)
+            (write-line "not an executable format" out))
+          (sb-posix:chmod invalid #o755)
+          (dolist (supervisor (list "/nonexistent/nshell-supervisor"
+                                    (or (nshell.infrastructure.acl::%resolve-external-command "false")
+                                        (error "false executable is unavailable"))
+                                    (namestring invalid)))
+            (%noninteractive-call-with-environment
+             (list (cons "NSHELL_PTY_MACHINE_SUPERVISOR" supervisor))
+             (lambda ()
+               (let ((saved nshell.infrastructure.acl::*machine-supervisor-last-diagnostic*))
+                 (unwind-protect
+                      (progn
+                        (setf nshell.infrastructure.acl::*machine-supervisor-last-diagnostic* nil)
+                        (let ((envelope (json-command "sh -c 'printf fallback'")))
+                          (expect (json-at envelope "status") :to-equal 0)
+                          (expect (json-at envelope "stdout" "text") :to-equal "fallback")
+                          (expect (json-at envelope "stderr" "text") :to-equal "")
+                          (expect (stringp nshell.infrastructure.acl::*machine-supervisor-last-diagnostic*)
+                                  :to-be-truthy)))
+                   (setf nshell.infrastructure.acl::*machine-supervisor-last-diagnostic* saved))))))))))
+  (it "lets timed out children handle SIGTERM"
+    (if (string= (or (host-kit:getenv "NSHELL_TEST_PTY") "") "1")
+        (skip-when-pty-unavailable "machine supervisor needs a PTY"
+          (with-noninteractive-test-state ()
+            (host-kit:with-temporary-directory (directory)
+              (let ((supervisor (or (host-kit:getenv "NSHELL_PTY_MACHINE_SUPERVISOR")
+                                    (error "supervisor is unavailable"))))
+                (dolist (case (list (list nil "ordinary" "0.2")
+                                    (list supervisor "supervised" "0.2")
+                                    (list supervisor "long-cleanup" "1.2")))
+                  (destructuring-bind (path name delay) case
+                    (let* ((file (merge-pathnames name directory))
+                           (command (format nil "sh -c 'trap \"sleep ~A; echo cleaned >~A; exit 0\" TERM; while :; do sleep 0.05; done'"
+                                            delay (namestring file))))
+                      (%noninteractive-call-with-environment
+                       (list (cons "NSHELL_PTY_MACHINE_SUPERVISOR" path))
+                       (lambda ()
+                         (let ((envelope (json-command command :timeout 2)))
+                           (expect (json-at envelope "error" "code") :to-equal "E_TIMEOUT")
+                           (expect (probe-file file) :to-be-truthy)
+                           (expect (uiop:read-file-string file) :to-equal (format nil "cleaned~%"))))))))))))
+        (skip "NSHELL_TEST_PTY is not enabled")))
+  (it "does not supervise command substitutions or sidecars"
+    (with-noninteractive-test-state ()
+      (let ((envelope (json-command "echo $(sh -c 'read x </dev/tty')" :timeout 20)))
+        (expect (equal (json-at envelope "error" "code") "E_WAITING_FOR_INPUT")
+                :to-be-null))
+      (let ((nshell.infrastructure.acl::*machine-input-wait-hook* (lambda () (error "unexpected input hook"))))
+        (multiple-value-bind (handle status)
+            (nshell.infrastructure.acl:spawn-sidecar "sh" (list "-c" "printf sidecar")
+                                                     :input nil :output :stream :error :output)
+          (expect status :to-equal :started)
+          (unwind-protect
+               (progn
+                 (expect (nshell.infrastructure.acl::native-process-machine-supervisor-p
+                          (nshell.infrastructure.acl::sidecar-handle-process handle))
+                         :to-be-null)
+                 (expect (read-line (nshell.infrastructure.acl::sidecar-handle-output handle) nil)
+                         :to-equal "sidecar"))
+            (nshell.infrastructure.acl:stop-sidecar handle))))))
 
   ;; Retained: Checks precedence of a real input file over detached stdin.
   (it "keeps an explicit input redirection under --json"

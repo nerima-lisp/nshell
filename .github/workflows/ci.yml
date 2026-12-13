@@ -23,7 +23,8 @@ jobs:
   check:
     name: nix flake check
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # On a cache miss, nix flake check (sandboxed coverage) can exceed 30 minutes.
+    timeout-minutes: 60
     steps:
       # persist-credentials: false — this job runs untrusted PR code via
       # `nix flake check`, and never needs the token, so don't leave it in

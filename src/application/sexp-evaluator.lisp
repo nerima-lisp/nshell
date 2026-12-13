@@ -1009,8 +1009,14 @@ name: an unknown name resolves to an uninterned symbol instead."
                                                         (not (and (< end (length text))
                                                                   (char= (char text end) #\[)
                                                                   (position #\] text :start (1+ end))))))))))
-                           (nshell.domain.expansion:variable-reference-names
-                            (nshell.domain.parsing:command-arg-value argument))))
+      (loop for fragment in (%source-arg-fragments argument)
+            unless (eq (nshell.domain.parsing:command-fragment-quote-style fragment) :single)
+              append (let ((nshell.domain.expansion::*fragment-escape-context*
+                             (nshell.domain.expansion::%make-fragment-escape-context)))
+                       (nshell.domain.expansion:variable-reference-names
+                        (%protect-command-fragment-escapes
+                         (nshell.domain.parsing:command-fragment-value fragment)
+                         (nshell.domain.parsing:command-fragment-escaped-positions fragment)))))))
             (%warn-resolution-change context reader-result
                                      (nshell.domain.parsing:command-arg-source-span argument)
                                      "W_LIST_SPLICE"

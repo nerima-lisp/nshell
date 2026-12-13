@@ -47,7 +47,7 @@ jobs:
       # Builds every check declared for this runner's native system.
       - name: Check flake
         run: |
-          ( while sleep 30; do echo "== $(date -u +%T)"; df -h / /nix; free -m; done ) &
+          ( while sleep 10; do echo "== $(date -u +%T)"; free -m | sed -n 2p; ps -eo rss,etimes,args --sort=-rss | head -6 | cut -c1-200; done ) &
           monitor=$!
           trap 'kill "$monitor" 2>/dev/null || true' EXIT
           nix flake check --print-build-logs --max-jobs 1

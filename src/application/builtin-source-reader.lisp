@@ -1,7 +1,6 @@
 (in-package #:nshell.application)
 (defvar *current-source-reader-source-path* nil)
-(defun %source-evaluate-reader-result (context reader-result form-type)
-  (declare (ignore form-type))
+(defun %source-evaluate-reader-result (context reader-result)
   (let ((*interactive-top-level-p* t)
         (*source-print-lisp-values-p* nil)
         (*current-source-reader-source-path*
@@ -455,7 +454,7 @@ collector."
                         :definition))))
               (multiple-value-bind (value result-code)
                   (handler-case
-                      (%source-evaluate-reader-result context reader-result form-type)
+                      (%source-evaluate-reader-result context reader-result)
                     (command-argument-type-error (condition)
                       (if (null (command-argument-type-error-source-span condition)) (error condition) (let* ((span (command-argument-type-error-source-span condition))
                              (start (first span))

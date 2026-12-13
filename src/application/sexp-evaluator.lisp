@@ -959,7 +959,8 @@ name: an unknown name resolves to an uninterned symbol instead."
                              (when (or (null *list-warning-external-command*)
                                        (%command-path-candidate-p context
                                         (nshell.domain.parsing:command-node-command *list-warning-external-command*)))
-                               (%warn-resolution-change context reader-result span "W_LIST_SPLICE" nil)))
+                               (%warn-resolution-change context reader-result span "W_LIST_SPLICE"
+                                                        (%migration-list-rewrite reader-result span))))
                            (when undefined-p (setf value ""))))))
                    (mapcar (lambda (item)
                              (nshell.domain.parsing:make-evaluated-command-arg item span nil nil))

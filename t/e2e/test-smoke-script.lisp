@@ -1086,8 +1086,7 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
 
   ;; L6 6.3: at top level a missing command sets $status 127 and the script
   ;; continues without signalling COMMAND-FAILED, so the clause never runs.
-  ;;
-  ;;
+
   (it "O07 top-level handler-case does not run its clause for a missing command and exits 127 (S3)"
     (with-temporary-output-file (path :prefix "nshell-o07-top")
       (%write-script-file

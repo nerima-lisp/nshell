@@ -175,8 +175,7 @@ With `CI=1`, an unavailable PTY is a test failure instead of a skip.
 
 ## Things that are easy to get wrong
 
-- Lisp symbols in host forms are currently read case-preserving (`:test` ≠ `:TEST`).
-  The v0.8 spec changes this (L1/L2); until then write uppercase keywords in Lisp code.
+- Lisp symbols in host forms are read in uppercase (`:test` = `:TEST`); escaped symbols preserve case (L1/L2).
 - In S-expressions, head resolution currently checks PATH before Common Lisp,
   so `(sort …)`, `(last …)` may run external programs. L2 fixes the order.
 - `-c` is delegated to `/bin/sh` on purpose (editors call `$SHELL -c`). Keep it.

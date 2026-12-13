@@ -61,11 +61,26 @@ resolves it to a builtin, a function, or an alias."
                    rule)
          :path (and (eq kind :command)
                     (%external-path context (%command-ast context reader-result) resolve)))))))
-(defun %explain-warnings (context reader-results source)
-  (let ((warnings nil)
-        (definitions (make-hash-table :test (function equal))))
-    (labels ((value-warning (value)
-               (when
+(defun %explain-warnings (context reader-results source &optional (definitions (make-hash-table :test (function equal))) potential-p)
+  (let ((warnings nil) (walk-bare-sequence-p nil))
+    (labels ((note-list-warning (token bare-p)
+               (let* ((token-span (nshell.domain.parsing:scan-token-span token))
+                      (start (first token-span))
+                      (start (if (and (plusp start) (char= (char source (1- start)) #\$)) (1- start) start))
+                      (span (list start (second token-span)))
+                      (word (subseq source start (second token-span)))
+                      (names (nshell.domain.expansion:variable-reference-names word)))
+                 (when names
+                   (let* ((name (first names))
+                          (plain (string= word (concatenate (quote string) "$" name)))
+                          (rewrite (if plain
+                                       (format nil "~a(if (listp $~a) (format nil \"~~{~~a~~^ ~~}\" $~a) $~a)"
+                                               (if bare-p "" ",") name name name)
+                                       "join variable values explicitly into one argument"))
+                          (warning (migration-envelope-warning "W_LIST_SPLICE" source span rewrite)))
+                     (setf (envelope-warning-message warning) (format nil "behavior may change; use ~a" rewrite))
+                     (push warning warnings)))))
+             (value-warning (value) (when
                    (and (nshell.domain.parsing:command-value-form-p value)
                         (eq :value
                             (nshell.domain.parsing:command-value-form-kind value)))
@@ -93,9 +108,17 @@ resolves it to a builtin, a function, or an alias."
                                                   span
                                                   "(cl:find ...)")
                       warnings)))))
-             (walk (node)
-               (cond
+             (walk (node) (cond
                  ((nshell.domain.parsing:command-node-p node)
+                  (when walk-bare-sequence-p
+                    (multiple-value-bind (name kind)
+                        (nshell.application:reader-result-user-definition
+                         (nshell.domain.parsing:make-reader-result :form node))
+                      (when (and name (member kind (list :alias :abbreviation :shell-function))
+                                 (nshell.application:reserved-definition-name-p name))
+                        (push (migration-envelope-warning
+                               "W_REDEFINITION" source (nshell.domain.parsing:ast-node-span node)
+                               (format nil "a different name from ~a" name)) warnings))))
                   (mapc (function value-warning)
                         (nshell.domain.parsing:command-node-argument-forms node)))
                  ((nshell.domain.parsing:pipeline-node-p node)
@@ -105,6 +128,8 @@ resolves it to a builtin, a function, or an alias."
                   (mapc (function walk)
                         (nshell.domain.parsing:sequence-node-commands node))))))
       (dolist (result reader-results)
+        (setf walk-bare-sequence-p (nshell.domain.parsing:sequence-node-p
+                                    (nshell.domain.parsing:reader-result-form result)))
         (multiple-value-bind (name kind)
             (nshell.application:reader-result-user-definition result)
           (when name
@@ -122,7 +147,7 @@ resolves it to a builtin, a function, or an alias."
               (when
                   (and (member kind '(:function :alias :abbreviation :shell-function))
                        (nshell.application:reserved-definition-name-p name))
-                (push (migration-envelope-warning "W_REDEFINITION" source span nil)
+                (push (migration-envelope-warning "W_REDEFINITION" source span (format nil "a different name from ~a" name))
                       warnings))
               (setf (gethash key definitions) (cons kind (remove kind old))))))
         (let ((head (nshell.application:reader-result-head-source result)))
@@ -132,8 +157,7 @@ resolves it to a builtin, a function, or an alias."
               (when
                   (and (eq classification :host-form)
                        (string= rule "2.1-8 cl")
-                       (eq :command
-                           (nshell.application:reader-result-form-kind context result)))
+                       (or potential-p (eq :command (nshell.application:reader-result-form-kind context result))))
                 (push
                  (migration-envelope-warning "W_RESOLUTION_ORDER"
                                              source
@@ -141,8 +165,158 @@ resolves it to a builtin, a function, or an alias."
                                               result)
                                              (concatenate 'string "^" head))
                  warnings)))))
-        (walk (%command-ast context result)))
-      (nreverse warnings))))
+        (progn
+          (let* ((form (nshell.domain.parsing:reader-result-form result))
+                 (head (nshell.application:reader-result-head-source result))
+                 (origins (nshell.domain.parsing:reader-result-symbol-origins result)))
+            (when (and head (member :function (gethash (string-upcase head) definitions))
+                       (consp form)
+                       (some (lambda (argument)
+                               (and (symbolp argument) (not (keywordp argument))
+                                    (gethash argument origins)))
+                             (rest form)))
+              (push (migration-envelope-warning
+                     "W_DEFUN_WORD_ARGS" source
+                     (nshell.domain.parsing:reader-result-source-span result) "defcmd")
+                    warnings)))
+          (progn
+            (labels ((head-name (form)
+                       (when (and (consp form) (symbolp (first form)))
+                         (or (getf (gethash (first form)
+                                            (nshell.domain.parsing:reader-result-symbol-origins result))
+                                   :source-name)
+                             (symbol-name (first form)))))
+                     (visit (form)
+                       (when (consp form)
+                         (let ((head (head-name form)))
+                           (unless (and head (member head (list "quote" "function") :test (function string-equal)))
+                             (when (and head (string-equal head "="))
+                               (dolist (argument (rest form))
+                                 (let* ((argument-head (head-name argument))
+                                        (span (and (consp argument)
+                                                   (gethash argument (nshell.domain.parsing:reader-result-form-span-map result)))))
+                                   (when (and span argument-head
+                                              (eq (nshell.application:classify-sexp-head context argument-head)
+                                                  :command-island))
+                                     (push (migration-envelope-warning
+                                            "W_STATUS_AS_VALUE" source span
+                                            (format nil "(status ~a)" (subseq source (first span) (second span))))
+                                           warnings)))))
+                             (dolist (child (rest form)) (visit child)))))))
+              (visit (nshell.domain.parsing:reader-result-form result)))
+            (progn
+              (nshell.application::%source-command-word-starts
+               context result 0 nil
+               (lambda (form)
+                 (unless (eq form (nshell.domain.parsing:reader-result-form result))
+                   (let* ((origins (nshell.domain.parsing:reader-result-symbol-origins result))
+                          (span (gethash form (nshell.domain.parsing:reader-result-form-span-map result)))
+                          (nested (nshell.domain.parsing:make-reader-result
+                                   :form form :source source :source-span span
+                                   :form-span-map (nshell.domain.parsing:reader-result-form-span-map result)
+                                   :symbol-origins origins)))
+                     (when span
+                       (multiple-value-bind (name kind) (nshell.application:reader-result-user-definition nested)
+                         (when name
+                           (when (and (member kind (list :function :alias :abbreviation :shell-function))
+                                      (nshell.application:reserved-definition-name-p name))
+                             (push (migration-envelope-warning "W_REDEFINITION" source span
+                                                               (format nil "a different name from ~a" name))
+                                   warnings))
+                           (let* ((key (string-upcase name)) (old (gethash key definitions)))
+                             (setf (gethash key definitions) (cons kind (remove kind old))))))
+                       (walk (%command-ast context nested))
+                       (let ((head (nshell.application::%form-head-source form result)))
+                         (when head
+                           (multiple-value-bind (classification rule)
+                               (nshell.application:classify-sexp-head-v09 context head)
+                             (when (and (eq classification :host-form) (string= rule "2.1-8 cl")
+                                        (or potential-p (eq (nshell.application:classify-sexp-head context head) :command-island)))
+                               (push (migration-envelope-warning "W_RESOLUTION_ORDER" source span
+                                                                 (concatenate (quote string) "^" head))
+                                     warnings))))
+                         (when (and head (member :function (gethash (string-upcase head) definitions))
+                                    (some (lambda (argument)
+                                            (and (symbolp argument) (not (keywordp argument))
+                                                 (gethash argument origins)))
+                                          (rest form)))
+                           (push (migration-envelope-warning "W_DEFUN_WORD_ARGS" source span "defcmd")
+                                 warnings))))))))
+              (walk (%command-ast context result))))))
+      (progn
+        (dolist (token (nshell.domain.parsing:scan-result-tokens
+                        (nshell.domain.parsing:scan-input
+                         source :reader-context :auto
+                         :head-classifier (lambda (head)
+                                            (nshell.application:classify-sexp-head context head)))))
+          (progn
+            (progn
+            (when (and (eq (nshell.domain.parsing:scan-token-kind token) :argument)
+                       (eq (nshell.domain.parsing:scan-token-reader-context token) :bare-line))
+              (let* ((word (nshell.domain.parsing:scan-token-text token))
+                     (span (nshell.domain.parsing:scan-token-span token)))
+                (when (and potential-p (nshell.domain.expansion:glob-pattern-p word)
+                           (or (zerop (first span))
+                               (char/= (char source (1- (first span))) #\$)))
+                  (push (migration-envelope-warning "W_NO_MATCH" source span (prin1-to-string word))
+                        warnings))
+                (note-list-warning token t)))
+            (when (and (eq (nshell.domain.parsing:scan-token-kind token) :argument)
+                       (eq (nshell.domain.parsing:scan-token-reader-context token) :bare-line)
+                       (plusp (length (nshell.domain.parsing:scan-token-text token)))
+                       (char= (char (nshell.domain.parsing:scan-token-text token) 0) #\,)) (let* ((span (nshell.domain.parsing:scan-token-span token))
+                     (start (or (and (position #\Newline source :end (first span) :from-end t)
+                                     (1+ (position #\Newline source :end (first span) :from-end t))) 0))
+                     (end (or (position #\Newline source :start (second span)) (length source)))
+                     (rewrite (format nil "(~a)" (subseq source start end))))
+                (push (migration-envelope-warning "W_BARE_LINE_UNQUOTE" source span rewrite) warnings))))
+            (when (and (eq (nshell.domain.parsing:scan-token-kind token) :argument)
+                       (eq (nshell.domain.parsing:scan-token-reader-context token) :command-island)) (let* ((span (nshell.domain.parsing:scan-token-span token))
+                   (word (nshell.domain.parsing:scan-token-text token))
+                   (escaped-p nil)
+                   (comma-p nil)
+                   (rewrite (with-output-to-string (out)
+                              (loop for character across word for index from 0
+                                    do (cond (escaped-p (setf escaped-p nil))
+                                             ((char= character #\\) (setf escaped-p t))
+                                             ((and (plusp index) (char= character #\,))
+                                              (setf comma-p t)
+                                              (write-char #\Space out)))
+                                       (write-char character out)))))
+              (progn
+              (progn
+                (when (and (nshell.domain.expansion:glob-pattern-p word)
+                           (not (and (plusp (first span))
+                                     (char= (char source (1- (first span))) #\$)
+                                     (let* ((text (concatenate (quote string) "$" word))
+                                            (reference (nshell.domain.expansion::%variable-reference-syntax-at text 0 (length text))))
+                                       (and reference
+                                            (nshell.domain.expansion::%variable-reference-indexed-p reference)
+                                            (= (nshell.domain.expansion::%variable-reference-next-index reference) (length text))))))
+                           (or potential-p (null (nshell.domain.expansion::%glob-matching-paths
+                                      word (nshell.application:shell-context-filesystem context)))))
+                  (push (migration-envelope-warning "W_NO_MATCH" source span
+                                                    (prin1-to-string word)) warnings))
+                (note-list-warning token nil)
+                (when (and (plusp (length word)) (char= (char word 0) #\:)) (push (migration-envelope-warning "W_KEYWORD_ARGUMENT" source span
+                                                  (prin1-to-string word)) warnings)))
+              (progn
+                (let ((escaped nil) (bars 0))
+                  (let ((value (with-output-to-string (out)
+                                 (loop for character across word
+                                       do (cond (escaped (write-char character out) (setf escaped nil))
+                                                ((char= character #\\) (setf escaped t))
+                                                ((char= character #\|) (incf bars))
+                                                (t (write-char character out)))))))
+                    (when (and (>= bars 2) (evenp bars))
+                      (push (migration-envelope-warning "W_MID_WORD_SPECIAL" source span
+                                                        (prin1-to-string value)) warnings))))
+                (when comma-p (push (migration-envelope-warning
+                       (if (nshell.domain.expansion:brace-expansion-p word)
+                           "W_BRACE_EXPANSION" "W_MID_WORD_SPECIAL")
+                       source span rewrite)
+                      warnings))))))))
+        (nreverse warnings)))))
 
 (defun reader-results-effects (context reader-results)
   "Return the ENVELOPE-EFFECTs of the commands READER-RESULTS run in CONTEXT,

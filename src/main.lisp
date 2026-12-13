@@ -347,6 +347,48 @@ line of JSON and run nothing.  The exit status is the envelope's status."
  "explain"
  "Classify INPUT and print its explain envelope as JSON; run nothing."
  '%run-explain)
+  (defun %run-migrate (arguments)
+    (if (/= (length arguments) 1)
+        (%print-startup-option-error "migrate takes exactly one FILE argument")
+        (handler-case
+            (let* ((path (first arguments))
+                   (source (uiop:read-file-string path))
+                   (context (nshell.feature.machine:make-machine-context))
+                   (definitions (make-hash-table :test (function equal)))
+                   (findings nil))
+              (with-input-from-string (stream source)
+                (nshell.application::%source-lines-with-reader
+                 context (nshell.application:collect-source-lines stream) path
+                 (lambda (text source-map results)
+                   (dolist (warning (nshell.feature.machine::%explain-warnings context results text definitions t))
+                     (let* ((span (nshell.feature.machine:envelope-warning-span warning))
+                            (line (nshell.feature.machine:envelope-span-line span))
+                            (column (nshell.feature.machine:envelope-span-column span))
+                            (local (loop with offset = 0 repeat (1- line)
+                                         do (setf offset (1+ (position #\Newline text :start offset)))
+                                         finally (return (+ offset (1- column)))))
+                            (position (first (nshell.domain.parsing:source-map-span
+                                              source-map (list local (min (length text) (1+ local)))))))
+                       (push (cons position warning) findings))))))
+              (dolist (finding (stable-sort findings (function <) :key (function car)))
+                (let* ((position (car finding))
+                       (warning (cdr finding))
+                       (line (1+ (count #\Newline source :end position)))
+                       (previous (position #\Newline source :end position :from-end t))
+                       (column (- position (if previous previous -1))))
+                  (format t "~a:~d:~d: [~a] ~a: ~a~%" path line column
+                          (if (member (nshell.feature.machine:envelope-warning-code warning)
+                                      (list "W_LIST_SPLICE" "W_NO_MATCH" "W_RESOLUTION_ORDER") :test (function string=))
+                              "candidate" "warning")
+                          (nshell.feature.machine:envelope-warning-code warning)
+                          (nshell.feature.machine:envelope-warning-message warning))))
+              0)
+          (nshell.domain.parsing:sexp-reader-error (error)
+            (format *error-output* "migrate: ~a~%" error) 2)
+          (file-error (error)
+            (format *error-output* "migrate: ~a~%" error) 1))))
+  (nshell.feature.command-line:register-subcommand
+   "migrate" "List migration warnings in FILE without running it." (quote %run-migrate))
 
 (defparameter *main-exit-function*
   (lambda (&key unix-status)

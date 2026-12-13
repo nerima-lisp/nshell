@@ -62,7 +62,10 @@ initialize announces it.")
                               (subseq source (second node-span))))))
             ((and (string= code "W_STATUS_AS_VALUE") source start end rewrite)
              (concatenate 'string (subseq source 0 start) rewrite (subseq source end)))
-            ((and (member code '("W_NO_MATCH" "W_MID_WORD_SPECIAL" "W_BRACE_EXPANSION") :test #'string=) source start end rewrite)
+            ((and (or (member code (quote ("W_NO_MATCH" "W_MID_WORD_SPECIAL" "W_BRACE_EXPANSION" "W_KEYWORD_ARGUMENT")) :test #'string=)
+                     (and (string= code "W_LIST_SPLICE") rewrite
+                          (plusp (length rewrite)) (find (char rewrite 0) ",(")))
+                  source start end rewrite)
              (concatenate 'string (subseq source 0 start) rewrite (subseq source end)))
             ((string= code "W_DEFUN_WORD_ARGS") rewrite)
             (find-position
@@ -77,7 +80,7 @@ initialize announces it.")
              (format nil "behavior will change~@[; use ~a~]" rewrite))
             ((string= code "W_NAME_CONFLICT")
              "conflicting user definitions; the later definition wins")
-            ((string= code "W_REDEFINITION") "a reserved name is redefined")
+            ((string= code "W_REDEFINITION") (format nil "a reserved name is redefined~@[; use ~a~]" rewrite))
             (t (format nil "name resolution will change; use ~a" rewrite)))))
     (make-envelope-warning :code
                            code

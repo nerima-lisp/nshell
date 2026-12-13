@@ -200,7 +200,7 @@ collector."
            (classify-sexp-head context head-source))))))
 
 (progn
-  (defun %source-command-word-starts (context result offset definitions)
+  (defun %source-command-word-starts (context result offset definitions &optional visitor)
     (let ((starts (make-hash-table)))
       (labels ((classify (head)
                  (multiple-value-bind (name escaped-p package-name forced-p)
@@ -224,11 +224,10 @@ collector."
                           (origin (and (symbolp head) (%reader-symbol-origin result head)))
                           (prefix (getf origin :reader-prefix-kind))
                           (head-source (and (symbolp head) (%form-head-source form result))))
-                     (cond
-                       (prefix
-                        (unless (member prefix '(:quote :function) :test #'eq)
-                          (visit (second form))))
-                       ((null head-source) (visit-list form))
+                     (progn
+                       (when visitor (funcall visitor form))
+                       (cond (prefix (unless (member prefix '(:quote :function) :test #'eq)
+                          (visit (second form)))) ((null head-source) (visit-list form))
                        (t
                         (multiple-value-bind (classification name) (classify head-source)
                           (cond
@@ -274,7 +273,7 @@ collector."
                                  (visit-lambda-list (second binding))
                                  (visit-list (cddr binding))))
                              (visit-list (cddr form)))
-                            (t (visit-list (rest form)))))))))))
+                            (t (visit-list (rest form))))))))))))
         (visit (nshell.domain.parsing:reader-result-form result)))
       starts))
   (defun %source-check-reader-result (context source source-path source-map result multiple-p
@@ -479,7 +478,7 @@ collector."
               (return)))
           (values (get-output-stream-string output) code))))))
 
-(defun %source-lines-with-reader (context lines &optional source-path)
+(defun %source-lines-with-reader (context lines &optional source-path visitor)
   (labels ((source-map-for-line (line offset)
              (coerce
               (loop for position from offset below (+ offset (length line))
@@ -627,14 +626,17 @@ collector."
                              (let ((results (nshell.domain.parsing:read-submission
                                              text :reader-context :auto :source-path source-path
                                              :source-map source-map)))
+                               (progn
                                (dolist (result results)
-                                 (%source-check-reader-result context text source-path source-map
-                                                              result (not (null (rest results))) definitions)
-                                 (%source-record-static-definition result definitions))))))))))
+                                 (%source-check-reader-result context text source-path source-map result (not (null (rest results))) definitions)
+                                 (%source-record-static-definition result definitions))
+                               (when visitor (funcall visitor text source-map results)))))))))))
     (let* ((source-length (length (format nil "~{~a~^~%~}" lines)))
            (code 0)
            (remaining (source-line-entries lines)))
-      (reject-unsupported-syntax remaining source-length)
+      (progn
+        (reject-unsupported-syntax remaining source-length)
+        (when visitor (return-from %source-lines-with-reader (values "" 0))))
       (with-output-collector (output)
         (loop while remaining
               for entry = (pop remaining)

@@ -37,7 +37,7 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 - [x] 値を返す builtin (L4.4): jobs history dirs functions abbr type complete pwd
 - [x] defcmd (define-shell-function は別名)
 - [x] L2 2.2 の予約名は、新しく入る defcmd では v0.8 から E_PARSE。既存の書き方 (defun・define-shell-function・alias・abbr) では v0.8 は警告する
-- [ ] L2 2.2 の予約名の再定義を `nshell migrate` で知らせ、次のバージョンで E_PARSE にする
+- [x] L2 2.2 の予約名の再定義を `nshell migrate` で知らせる。次のバージョンの E_PARSE は v0.9.0 の節で行う
 - [x] ある名前が defun と defcmd または alias の両方で定義されたら、後の定義を採って警告する。abbr はスクリプトでは展開しない
 - [x] `out` `view` `clip` `?-` は、P4・P5 で実装するまで E_NOT_IMPLEMENTED を返す
 - [x] レコードと JSON の規則 (L4.6)、where の比較演算子 (L4.7)
@@ -53,15 +53,17 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 
 ## P2-5 移行
 
-- [ ] L7.2 の警告をすべて出す。警告には書き換え案を含める。`--json` では応答の `warnings[]` に入れる
+`nshell migrate` はスクリプトを実行せずに読み、実行時の変数値やファイルの状態に依存する箇所を移行候補として表示する。候補と確定した警告は出力で区別する。
+
+- [x] L7.2 の警告をすべて出す。警告には書き換え案を含める。`--json` では応答の `warnings[]` に入れる
 - [x] 同じ箇所への警告は 1 セッションに 1 回だけ出す
-- [ ] `nshell migrate FILE`: 該当箇所と書き換え案の一覧 (書き換えはしない)。予約語 `migrate` を登録する
+- [x] `nshell migrate FILE`: 該当箇所と書き換え案の一覧 (書き換えはしない)。予約語 `migrate` を登録する
 
 受け入れ条件 (P2-1〜P2-5 共通): `t/spec/` の v0.8 の期待値 (`it`) がすべて通り、次のバージョンの期待値は `it-fails` のまま残る。それ以外の golden は変わらない (変わったものは理由を PR に書く)。
 
 ## v0.9.0 の切り替え
 
-- [ ] L7.2 の警告対象を各行の v0.9.0 の挙動に切り替える
+- [ ] L7.2 の警告対象を各行の v0.9.0 の挙動に切り替える。予約名の再定義は E_PARSE にする
 - [ ] 未定義の `$xs` は引数なしにし、`(last (list 1 2))` は CL の `last` を呼ぶ
 - [ ] P2-2 の名前解決で PATH を見るのは最後の段だけにする
 - [ ] v0.8 分類器 `+use-v08-resolution+` を削除する

@@ -23,7 +23,7 @@ jobs:
   check:
     name: nix flake check
     runs-on: ubuntu-latest
-    # On a cache miss, nix flake check (sandboxed coverage) can exceed 30 minutes.
+    # The runner was lost while building several SBCL derivations in parallel, so build one at a time; serial builds can exceed 30 minutes.
     timeout-minutes: 60
     steps:
       # persist-credentials: false — this job runs untrusted PR code via
@@ -40,7 +40,7 @@ jobs:
 
       # Builds every check declared for this runner's native system.
       - name: Check flake
-        run: nix flake check --print-build-logs
+        run: nix flake check --print-build-logs --max-jobs 1
 
       # Catches stray conflict markers and whitespace errors that compile fine.
       - name: Check diff hygiene

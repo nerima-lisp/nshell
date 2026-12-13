@@ -1668,7 +1668,7 @@ unchanged when it cannot be mapped."
                       (or (find #\, source) (find #\| source)))
              (let* ((starts (make-hash-table))
                     (scan (scan-input source :reader-context :auto
-                                      :head-classifier (lambda (head) (declare (ignore head)) :host-form)))
+                                      :head-classifier (lambda (head) (declare (ignore head)) :command-island)))
                     (pairs (scan-result-delimiter-pairs scan))
                     (head (and (consp form) (symbolp (first form))
                                (or (and (hash-table-p symbol-origins)
@@ -1688,20 +1688,8 @@ unchanged when it cannot be mapped."
                  (dolist (token (scan-result-tokens scan))
                    (let* ((start (first (scan-token-span token)))
                           (parent (enclosing-open start)))
-                     (when (and parent (member (scan-token-kind token)
-                                               '(:host-form :command-head :argument :dollar-unquote))
-                                (or (= parent root)
-                                    (and pipeline-p (eql (enclosing-open parent) root))))
-                       (let ((escaped-p nil))
-                         (setf (gethash start starts) t)
-                         (loop for character across (scan-token-text token)
-                               for offset from 0
-                               do (cond
-                                    (escaped-p (setf escaped-p nil))
-                                    ((char= character #\\) (setf escaped-p t))
-                                    ((and (plusp offset) (char= character #\,))
-                                     (setf (gethash (+ start offset) starts) t
-                                           (gethash (+ start offset 1) starts) t)))))))))
+                     (when (and parent (member (scan-token-kind token) (quote (:host-form :command-head :argument :dollar-unquote :comma-unquote))) (or (= parent root)
+                                    (and pipeline-p (eql (enclosing-open parent) root)))) (loop for position from start below (second (scan-token-span token)) do (setf (gethash position starts) t))))))
                starts)))))))
     (unless (and (consp span)
                  (integerp (first span))

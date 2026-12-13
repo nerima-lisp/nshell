@@ -1046,7 +1046,7 @@ name: an unknown name resolves to an uninterned symbol instead."
                 (let* ((token-span (mapcar (lambda (position) (+ scan-offset position))
                                            (nshell.domain.parsing:scan-token-span token)))
                        (token-start (first token-span))
-                       (dollar-p (and (plusp token-start) (char= (char source (1- token-start)) #\$)))
+                       (dollar-p (and (plusp token-start) (find (char source (1- token-start)) (list #\$ #\,))))
                        (start (if dollar-p (1- token-start) token-start))
                        (argument
                          (find-if

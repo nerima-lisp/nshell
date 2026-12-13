@@ -30,6 +30,12 @@
                  (nshell.application:sexp-evaluation-syntax-error-source-span condition)
                  (nshell.application:sexp-evaluation-syntax-error-cause condition)
                  nil))
+               ((typep condition 'nshell.application:lisp-evaluation-error)
+                (values
+                 (nshell.application:lisp-evaluation-error-source-path condition)
+                 (nshell.application:lisp-evaluation-error-source-span condition)
+                 (nshell.application:lisp-evaluation-error-cause condition)
+                 nil))
                ((typep condition 'nshell.application:command-macro-expansion-error)
                 (values
                  (nshell.application:command-macro-expansion-error-source-path condition)
@@ -80,16 +86,20 @@
                  (t (princ-to-string path))))
              (message (cause-text cause)))
         (let ((code (if (typep condition '(or nshell.application:sexp-evaluation-syntax-error
-                                              nshell.application:command-macro-expansion-error))
+                                              nshell.application:command-macro-expansion-error
+                                              nshell.application:lisp-evaluation-error))
                         (nshell.domain.error-codes:condition-error-code condition)
                         "E_PARSE")))
-          (format nil "nshell: ~a:~d:~d: ~a [~d,~d): ~a: ~a"
-                  (single-line path-text) line column
-                  (cond ((typep condition 'nshell.application:command-macro-expansion-error)
-                         "macro expansion error")
-                        ((string= code "E_PARSE") "syntax error")
-                        (t "error"))
-                  start end code (single-line message)))))))
+          (if (typep condition 'nshell.application:lisp-evaluation-error)
+              (format nil "nshell error: ~a (~a:~d:~d: ~a)"
+                      (single-line message) (single-line path-text) line column code)
+              (format nil "nshell: ~a:~d:~d: ~a [~d,~d): ~a: ~a"
+                      (single-line path-text) line column
+                      (cond ((typep condition 'nshell.application:command-macro-expansion-error)
+                             "macro expansion error")
+                            ((string= code "E_PARSE") "syntax error")
+                            (t "error"))
+                      start end code (single-line message))))))))
 (defun %read-repl-source-text (path)
   (with-open-file (stream path :direction :input)
     (format nil "~{~a~^~%~}"
@@ -101,6 +111,8 @@
              (nshell.domain.parsing:sexp-reader-error-source-path condition))
             (nshell.application:sexp-evaluation-syntax-error
              (nshell.application:sexp-evaluation-syntax-error-source-path condition))
+            (nshell.application:lisp-evaluation-error
+             (nshell.application:lisp-evaluation-error-source-path condition))
             (nshell.application:command-macro-expansion-error
              (nshell.application:command-macro-expansion-error-source-path condition))
             (t nil))))

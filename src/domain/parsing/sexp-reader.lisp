@@ -31,6 +31,10 @@
                               (list (first span) (second span)))
                          (if cause (princ-to-string cause) "unknown cause")))))
     (:default-initargs :error-code "E_PARSE"))
+
+  (define-condition mid-word-bar-error (sexp-reader-error)
+    ((word-span :initarg :word-span :reader mid-word-bar-error-word-span)
+     (rewrite :initarg :rewrite :reader mid-word-bar-error-rewrite)))
   (defstruct reader-result
     form
     source
@@ -47,7 +51,12 @@
   (form-spans (make-hash-table :test #'eq))
   (symbol-origins (make-hash-table :test #'eq))
   (list-elements (make-hash-table :test #'eq)))
-(progn (defvar *sexp-reader-state* nil) (defvar *sexp-reader-bare-value-p* nil) (defvar *sexp-reader-escaped-top-level-p* nil)
+(progn
+  (defvar *sexp-reader-state* nil)
+  (defvar *sexp-reader-legacy-command-tokenization* nil)
+  (defvar *sexp-reader-legacy-command-token-starts* nil)
+  (defvar *sexp-reader-bare-value-p* nil)
+  (defvar *sexp-reader-escaped-top-level-p* nil)
   ;; True while reading text that runs as an S-expression submission (an alias
   ;; body or $( ) body starting with an open parenthesis) through the bare-line reader.
   (defvar *sexp-reader-bare-sexp-head-allowed-p* nil))
@@ -98,6 +107,45 @@ unchanged when it cannot be mapped."
                             (list (if invalid-p
                                       "Invalid syntax in this form."
                                       "Incomplete form at the end of the input."))))))
+
+(defun %mid-word-bar-rewrite (text)
+  (let ((value (with-output-to-string (output)
+                 (loop for position from 0 below (length text)
+                       for character = (char text position)
+                       do (when (and (char= character #\\)
+                                     (< (1+ position) (length text)))
+                            (incf position)
+                            (setf character (char text position)))
+                          (write-char character output)))))
+    (format nil "~S" value)))
+
+(defun scan-result-mid-word-bar-error (scan-result &key source-path source-map)
+  (loop for token in (scan-result-tokens scan-result)
+        for text = (scan-token-text token)
+        when (and (eq (scan-token-reader-context token) :command-island)
+                  (eq (scan-token-kind token) :argument)
+                  (plusp (length text))
+                  (char/= (char text 0) #\|))
+          do (let ((escaped-p nil) (open-position nil))
+               (loop for character across text
+                     for offset from 0
+                     do (cond
+                          (escaped-p (setf escaped-p nil))
+                          ((char= character #\\) (setf escaped-p t))
+                          ((char= character #\|)
+                           (setf open-position (if open-position nil offset)))))
+               (when (and open-position (plusp open-position))
+                 (let* ((span (scan-token-span token))
+                        (bar (+ (first span) open-position))
+                        (rewrite (%mid-word-bar-rewrite text)))
+                   (return
+                     (make-condition 'mid-word-bar-error
+                                     :source-span (list bar (1+ bar))
+                                     :source-path source-path :source-map source-map
+                                     :word-span span :rewrite rewrite
+                                     :cause (make-condition 'simple-error
+                                                            :format-control "Unterminated escaped symbol; use ~A."
+                                                            :format-arguments (list rewrite)))))))))
 (defun %sexp-reader-whitespace-p (character)
   (and character (find character '(#\Space #\Tab #\Newline #\Return #\Page))))
 (defun %sexp-reader-signal (cause source-path source-map span)
@@ -184,6 +232,10 @@ unchanged when it cannot be mapped."
 (defun %sexp-reader-read-token ()
   (let* ((source (%sexp-reader-state-source *sexp-reader-state*))
          (start (%sexp-reader-current-position))
+         (*sexp-reader-legacy-command-tokenization*
+           (and *sexp-reader-legacy-command-tokenization*
+                (or (null *sexp-reader-legacy-command-token-starts*)
+                    (gethash start *sexp-reader-legacy-command-token-starts*))))
          (first (%sexp-reader-peek))
          (next (%sexp-reader-peek 1))
          (after-next (%sexp-reader-peek 2))
@@ -194,7 +246,8 @@ unchanged when it cannot be mapped."
                     (and next
                          (= (char-code next) 38)
                          (%sexp-reader-token-delimiter-p after-next)))))
-         (barred-p nil))
+         (barred-p nil)
+         (bar-start nil))
     (when (and pipe-token-p (not *sexp-reader-escaped-top-level-p*))
       (let ((token (if (and next (= (char-code next) 38)) "|&" "|")))
         (%sexp-reader-advance (length token))
@@ -209,10 +262,21 @@ unchanged when it cannot be mapped."
           while character
           do (cond
                ((and (not barred-p)
-                     (%sexp-reader-token-delimiter-p character))
+                     (%sexp-reader-token-delimiter-p character)
+                     (not (and (not *sexp-reader-legacy-command-tokenization*)
+                               (char= character #\,)
+                               (> (%sexp-reader-current-position) start))))
                 (return))
-               ((= (char-code character) 124)
-                (setf barred-p (not barred-p))
+               ((and (not barred-p) (char= character #\#)
+                     (eql (%sexp-reader-peek 1) #\.))
+                (let ((dispatch-start (%sexp-reader-current-position)))
+                  (%sexp-reader-advance 2)
+                  (%sexp-reader-fail "Read-time evaluation is not permitted." dispatch-start)))
+               ((and (= (char-code character) 124)
+                     (or *sexp-reader-legacy-command-tokenization*
+                         barred-p (= (%sexp-reader-current-position) start)))
+                (setf barred-p (not barred-p)
+                      bar-start (and barred-p (%sexp-reader-current-position)))
                 (%sexp-reader-advance))
                ((= (char-code character) 92)
                 (%sexp-reader-advance)
@@ -221,7 +285,23 @@ unchanged when it cannot be mapped."
                 (%sexp-reader-advance))
                (t (%sexp-reader-advance))))
     (when barred-p
-      (%sexp-reader-fail "Unterminated escaped symbol." start))
+      (let* ((bar (and (> bar-start start) bar-start))
+             (end (and bar
+                       (or (position-if #'%sexp-reader-token-delimiter-p source
+                                        :start (1+ bar))
+                           (length source)))))
+        (if bar
+            (let ((rewrite (%mid-word-bar-rewrite (subseq source start end))))
+              (error 'mid-word-bar-error
+                     :source-span (list bar (1+ bar))
+                     :source-path (%sexp-reader-state-source-path *sexp-reader-state*)
+                     :source-map (%sexp-reader-state-source-map *sexp-reader-state*)
+                     :word-span (list start end)
+                     :rewrite rewrite
+                     :cause (make-condition 'simple-error
+                                            :format-control "Unterminated escaped symbol; use ~A."
+                                            :format-arguments (list rewrite))))
+            (%sexp-reader-fail "Unterminated escaped symbol." start))))
     (when (= start (%sexp-reader-current-position))
       (%sexp-reader-fail "Expected a symbol token." start))
     (values (%sexp-reader-source-slice start (%sexp-reader-current-position))
@@ -248,7 +328,9 @@ unchanged when it cannot be mapped."
                 (push (char token position) characters)
                 (push (char token position) canonical)
                 (incf position))
-               ((= code 124)
+               ((and (= code 124)
+                     (or *sexp-reader-legacy-command-tokenization*
+                         barred-p (zerop position)))
                 (setf barred-p (not barred-p)
                       escaped-p t)
                 (incf position))
@@ -264,7 +346,11 @@ unchanged when it cannot be mapped."
             (coerce (nreverse canonical) 'string))))
 (defun %sexp-reader-symbol-from-token (token span)
   (multiple-value-bind (name escaped-p colon-positions canonical)
-      (%sexp-reader-decode-symbol-token token)
+      (let ((*sexp-reader-legacy-command-tokenization*
+              (and *sexp-reader-legacy-command-tokenization*
+                   (or (null *sexp-reader-legacy-command-token-starts*)
+                       (gethash (first span) *sexp-reader-legacy-command-token-starts*)))))
+        (%sexp-reader-decode-symbol-token token))
     (let ((qualifier nil)
           (keyword-p nil))
       (cond
@@ -473,7 +559,8 @@ unchanged when it cannot be mapped."
     (when (null (%sexp-reader-peek))
       (%sexp-reader-fail "Reader prefix requires a following datum." start))
     (multiple-value-bind (operand operand-start end skipped-p)
-        (%sexp-reader-read-datum)
+        (let ((*sexp-reader-legacy-command-tokenization* nil))
+          (%sexp-reader-read-datum))
       (when skipped-p
         (%sexp-reader-fail "Reader prefix cannot precede an excluded datum."
                            start))
@@ -651,7 +738,11 @@ unchanged when it cannot be mapped."
     (%sexp-reader-fail "Reader prefix requires a following datum."
                        source-start))
   (multiple-value-bind (operand operand-start end skipped-p)
-      (%sexp-reader-read-datum)
+      (let ((*sexp-reader-legacy-command-tokenization*
+              (and *sexp-reader-legacy-command-tokenization*
+                   *sexp-reader-legacy-command-token-starts*
+                   (gethash source-start *sexp-reader-legacy-command-token-starts*))))
+        (%sexp-reader-read-datum))
     (when skipped-p
       (%sexp-reader-fail "Reader prefix cannot precede an excluded datum."
                          source-start))
@@ -1565,8 +1656,50 @@ unchanged when it cannot be mapped."
     (error "Command head classifier must be a function: ~S" head-classifier))
   (let* ((state (%make-sexp-reader-state :source source))
          (*sexp-reader-state* state)
+         (*sexp-reader-legacy-command-tokenization* t)
          (span (and (hash-table-p form-span-map)
-                    (gethash form form-span-map))))
+                    (gethash form form-span-map)))
+         (*sexp-reader-legacy-command-token-starts*
+           (when (and (consp span) (integerp (first span)) (integerp (second span))
+                      (<= 0 (first span) (second span) (length source))
+                      (or (find #\, source) (find #\| source)))
+             (let* ((starts (make-hash-table))
+                    (scan (scan-input source :reader-context :auto
+                                      :head-classifier (lambda (head) (declare (ignore head)) :host-form)))
+                    (pairs (scan-result-delimiter-pairs scan))
+                    (head (and (consp form) (symbolp (first form))
+                               (or (and (hash-table-p symbol-origins)
+                                        (getf (gethash (first form) symbol-origins) :source-name))
+                                   (symbol-name (first form)))))
+                    (pipeline-p (member head '("|" "|&") :test #'string=))
+                    (root (first span)))
+               (labels ((enclosing-open (position)
+                          (loop with result = nil
+                                for pair in pairs
+                                for open = (first (delimiter-pair-open-span pair))
+                                for close = (first (delimiter-pair-close-span pair))
+                                when (and (< open position close)
+                                          (or (null result) (> open result)))
+                                  do (setf result open)
+                                finally (return result))))
+                 (dolist (token (scan-result-tokens scan))
+                   (let* ((start (first (scan-token-span token)))
+                          (parent (enclosing-open start)))
+                     (when (and parent (member (scan-token-kind token)
+                                               '(:host-form :command-head :argument))
+                                (or (= parent root)
+                                    (and pipeline-p (eql (enclosing-open parent) root))))
+                       (let ((escaped-p nil))
+                         (setf (gethash start starts) t)
+                         (loop for character across (scan-token-text token)
+                               for offset from 0
+                               do (cond
+                                    (escaped-p (setf escaped-p nil))
+                                    ((char= character #\\) (setf escaped-p t))
+                                    ((and (plusp offset) (char= character #\,))
+                                     (setf (gethash (+ start offset) starts) t
+                                           (gethash (+ start offset 1) starts) t)))))))))
+               starts))))
     (unless (and (consp span)
                  (integerp (first span))
                  (integerp (second span))

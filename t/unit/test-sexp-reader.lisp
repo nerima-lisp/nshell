@@ -45,7 +45,39 @@
             (nshell.domain.parsing:scan-result-status
              (nshell.domain.parsing:scan-input
               "(echo hi) | tr a-z A-Z" :reader-context :sexp
-              :head-classifier (lambda (head) (declare (ignore head)) :command-island))))))
+              :head-classifier (lambda (head) (declare (ignore head)) :command-island)))))
+  (it "scans-midword-hash-independent-of-head-classification"
+    (dolist (kind (list :host-form :command-island))
+      (let* ((scan (nshell.domain.parsing:scan-input
+                    "(name a#b)" :reader-context :sexp
+                    :head-classifier (lambda (head) (declare (ignore head)) kind)))
+             (texts (mapcar (function nshell.domain.parsing:scan-token-text)
+                            (nshell.domain.parsing:scan-result-tokens scan))))
+        (expect :complete :to-be (nshell.domain.parsing:scan-result-status scan))
+        (expect (member "a#b" texts :test (function string=)) :to-be-truthy))))
+  (it "reads mid-word punctuation in Lisp symbols"
+    (dolist (source (list "(let ((a,b 3)) a,b)" "(let ((a|b 3)) a|b)" "(let ((a#b 3)) a#b)"))
+      (let ((result (first (nshell.domain.parsing:read-submission source))))
+        (expect 3 :to-equal
+                (nshell.application:evaluate-reader-result-in-context
+                 (make-test-shell-context) result)))))
+  (it "scans mid-word punctuation independent of head classification"
+    (dolist (kind (list :host-form :command-island))
+      (dolist (word (list "a,b" "a|b" "a#b"))
+        (let* ((source (format nil "(name ~a)" word))
+               (scan (nshell.domain.parsing:scan-input
+                      source :reader-context :sexp
+                      :head-classifier (lambda (head) (declare (ignore head)) kind)))
+               (texts (mapcar #'nshell.domain.parsing:scan-token-text
+                              (nshell.domain.parsing:scan-result-tokens scan))))
+          (expect :complete :to-be (nshell.domain.parsing:scan-result-status scan))
+          (expect (member word texts :test #'string=) :to-be-truthy)))))
+  (it "rejects read-time dispatch in the middle of a word"
+    (expect (handler-case
+                (progn (nshell.domain.parsing:read-submission "(identity a#.b)") nil)
+              (nshell.domain.parsing:sexp-reader-error (condition) condition))
+            :to-be-truthy)
+    (expect (nshell.domain.parsing:read-submission "(identity \"a#.b\")") :to-be-truthy)))
 
 (defvar *sexp-reader-test-side-effect*
   nil)

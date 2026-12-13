@@ -5,7 +5,7 @@
         (*source-print-lisp-values-p* nil)
         (*current-source-reader-source-path*
          (nshell.domain.parsing:reader-result-source-path reader-result)))
-    (evaluate-reader-result-in-context context reader-result)))
+    (evaluate-reader-result-with-diagnostics context reader-result)))
 
 (defun %append-source-here-document-line (text line)
   (concatenate 'string
@@ -211,6 +211,9 @@ collector."
                       (coerce (loop for i from start below end collect (list i (1+ i))) (quote vector)))
                   source-map))
          (scan-result (%source-reader-scan-result context text definitions)))
+    (let ((bar-error (nshell.domain.parsing:scan-result-mid-word-bar-error
+                      scan-result :source-path source-path :source-map map)))
+      (when bar-error (error bar-error)))
     (unless (eq (nshell.domain.parsing:scan-result-status scan-result) :complete)
       (error (nshell.domain.parsing:scan-result-reader-error
               scan-result :source-path source-path :source-map map)))))

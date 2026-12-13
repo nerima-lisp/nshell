@@ -89,6 +89,7 @@ nshell's own output has no color. The interactive shell never reads it.")
                              condition (format nil "~{~a~^~%~}" lines)))
                     (values nil 2))
                   ((or nshell.application:sexp-evaluation-syntax-error
+                       nshell.application:lisp-evaluation-error
                        nshell.application:command-macro-expansion-error)
                       (condition)
                     (%observe-batch-outcome :source-error condition)
@@ -190,6 +191,7 @@ the code has no fixed status."
 diagnostics of the script, not crashes, so no crash log is written for them."
   '(or nshell.domain.parsing:sexp-reader-error
        nshell.application:sexp-evaluation-syntax-error
+       nshell.application:lisp-evaluation-error
        nshell.application:command-macro-expansion-error))
 
 (defun run-repl-script (path &optional script-args)
@@ -225,6 +227,8 @@ script as $argv. Returns the exit status of the last command."
     (nshell.domain.parsing:sexp-reader-error (condition)
       (%report-repl-script-source-diagnostic condition path))
     (nshell.application:sexp-evaluation-syntax-error (condition)
+      (%report-repl-script-source-diagnostic condition path))
+    (nshell.application:lisp-evaluation-error (condition)
       (%report-repl-script-source-diagnostic condition path))
     (nshell.application:command-macro-expansion-error (condition)
       (%report-repl-script-source-diagnostic condition path)))

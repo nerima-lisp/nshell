@@ -33,7 +33,7 @@
                  do (multiple-value-bind (value result-status)
                         (call-with-command-failure-restarts
                          (lambda ()
-                           (nshell.application:evaluate-reader-result-in-context
+                           (nshell.application:evaluate-reader-result-with-diagnostics
                             context reader-result)))
                       (when (and value
                                  (eq :lisp (nshell.application:reader-result-form-kind

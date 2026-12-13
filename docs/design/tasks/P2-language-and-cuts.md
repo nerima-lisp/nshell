@@ -59,6 +59,13 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 
 受け入れ条件 (P2-1〜P2-5 共通): `t/spec/` の v0.8 の期待値 (`it`) がすべて通り、次のバージョンの期待値は `it-fails` のまま残る。それ以外の golden は変わらない (変わったものは理由を PR に書く)。
 
+## v0.9.0 の切り替え
+
+- [ ] L7.2 の警告対象を各行の v0.9.0 の挙動に切り替える
+- [ ] 未定義の `$xs` は引数なしにし、`(last (list 1 2))` は CL の `last` を呼ぶ
+- [ ] P2-2 の名前解決で PATH を見るのは最後の段だけにする
+- [ ] v0.8 分類器 `+use-v08-resolution+` を削除する
+
 ## P2-6 削除
 
 - [ ] contracts 層 (src/application/contracts, src/presentation/contracts) を unit テストに吸収して削除

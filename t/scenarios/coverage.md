@@ -4,8 +4,8 @@
 
 | UC | シナリオ JSON | 手動手順 |
 |---|---|---|
-| A01 | `t/scenarios/A01/approx-terminal-launch.json` | — |
-| A02 | `t/scenarios/A02/approx-tmux-pane-start.json` | — |
+| A01 | — | — |
+| A02 | — | — |
 | A03 | — | `t/scenarios/A03/manual.md` |
 | A04 | `t/scenarios/A04/login-path-handoff.json` | `t/scenarios/A04/manual.md` |
 | A05 | `t/scenarios/A04/login-path-handoff.json` | `t/scenarios/A05/manual.md` |
@@ -20,21 +20,21 @@
 | B08 | — | `t/scenarios/B08/manual.md` |
 | B09 | `t/scenarios/B09/pty-command-uses-nshell-builtins.json` | — |
 | B10 | `t/scenarios/B10/login-command-environment.json` | `t/scenarios/B10/manual.md` |
-| D01 | `t/scenarios/D01/approx-editor-tty.json` | — |
-| D02 | `t/scenarios/D02/approx-pager-tty.json` | — |
-| D03 | `t/scenarios/D03/approx-monitor-tty.json` | — |
-| D04 | `t/scenarios/D04/approx-remote-tty.json` | — |
-| D05 | `t/scenarios/D05/approx-fzf-tty.json` | — |
+| D01 | — | — |
+| D02 | — | — |
+| D03 | — | — |
+| D04 | — | — |
+| D05 | — | — |
 | D06 | `t/scenarios/D06/approx-editor-child-tty.json` | — |
-| D07 | `t/scenarios/D07/approx-password-tty.json` | — |
-| D08 | `t/scenarios/D08/approx-repl-tty.json` | — |
+| D07 | — | — |
+| D08 | — | — |
 | D09 | `t/scenarios/D09/tmux-attach-session.json` | `t/scenarios/D09/manual.md` |
-| D10 | `t/scenarios/D10/approx-container-tty.json` | — |
+| D10 | — | — |
 | D11 | `t/scenarios/D11/approx-cooked-mode-after-crash.json` | — |
 | E01 | `t/scenarios/E01/ctrl-z-stops-redirected-foreground-job.json` | — |
 | E02 | `t/scenarios/E02/T3-fg-resumes-stopped-descendant.json` | — |
 | E08 | `t/scenarios/E08/ctrl-c-interrupts-whole-pipeline.json` | — |
-| F01 | `t/scenarios/F01/approx-cooked-mode-after-crash.json`<br>`t/scenarios/F01/foreground-child-restores-terminal-output.json` | — |
+| F01 | `t/scenarios/F01/foreground-child-restores-terminal-output.json` | — |
 | F02 | `t/scenarios/F02/WP-R08-resize-redraw.json` | `t/scenarios/F02/manual.md` |
 | F03 | `t/scenarios/F03/WP-R01-sigterm-exit-status.json` | `t/scenarios/F03/manual.md` |
 | F04 | `t/scenarios/F04/ctrl-quit-stops-cat-and-shell-recovers.json` | `t/scenarios/F04/manual.md` |
@@ -42,7 +42,7 @@
 | F06 | `t/scenarios/F06/approx-osc-7-cwd.json` | — |
 | F07 | `t/scenarios/F07/approx-osc-133-prompt.json`<br>`t/scenarios/F07/approx-osc-133-ctrl-c-recovery.json` | — |
 | F08 | `t/scenarios/F08/approx-large-bracketed-paste.json` | — |
-| F09 | `t/scenarios/F09/approx-mouse-report-default-off.json` | `t/scenarios/F09/manual.md` |
+| F09 | — | `t/scenarios/F09/manual.md` |
 | F11 | `t/scenarios/F11/truecolor-sgr.json` | `t/scenarios/F11/manual.md` |
 | F12 | `t/scenarios/F12/approx-term-dumb-command-line.json` | `t/scenarios/F12/manual.md` |
 | F13 | `t/scenarios/F13/startup-cursor-report-is-consumed.json` | `t/scenarios/F13/manual.md` |
@@ -56,11 +56,11 @@
 | G14 | — | `t/scenarios/G14/manual.md` |
 | H05 | — | `t/scenarios/H05/manual.md` |
 | I04 | `t/scenarios/I04/multiline-history-suggestion.json` | — |
-| J02 | `t/scenarios/J02/filename-insertion-pty.json` | — |
+| J02 | — | — |
 | J05 | `t/scenarios/J05/option-name-and-description.json` | — |
 | J13 | `t/scenarios/J13/completion-pager.json` | — |
-| J17 | `t/scenarios/J17/approx-unknown-command-learning-responsiveness.json` | — |
-| J18 | `t/scenarios/J18/approx-completion-candidate-preview.json` | — |
+| J17 | — | — |
+| J18 | — | — |
 | L02 | `t/scenarios/L02/git-prompt-responsiveness.json` | `t/scenarios/L02/manual.md` |
 | M04 | — | `t/scenarios/M04/manual.md` |
 | M06 | `t/scenarios/M06/shell-continues-after-current-directory-is-removed.json` | — |
@@ -80,8 +80,8 @@
 | T04 | — | `t/scenarios/T04/manual.md` |
 | T06 | `t/scenarios/T06/copied-release-bundle-pty-smoke.json` | `t/scenarios/T06/manual.md` |
 | U01 | — | `t/scenarios/U01/manual.md` |
-| U02 | `t/scenarios/U02/approx-U02-osc-133-markers.json` | — |
-| Total | 57 | 47 |
+| U02 | — | — |
+| Total | 41 | 47 |
 
 ## 置き換えたシナリオ
 
@@ -213,3 +213,25 @@ P2-6b のジョブ系統の直前 `8849ac66` から L04 の置き換え `a9f2291
 | `P07-theme-selection` | `t/e2e/test-smoke-script.lisp`<br>「shows the selected theme after theme use」 |
 | `P10-completion-definition` | `t/e2e/test-smoke-script.lisp`<br>「offers an option registered with complete -c to complete -C」 |
 | `Q01-no-debug-dump` | `t/e2e/test-smoke-script.lisp`<br>「reports a stray close paren as a parse error without a debug dump」 |
+
+
+## S1-07 で削除したシナリオ
+
+| シナリオ ID | 削除の理由 |
+|---|---|
+| `A01-terminal-launch` | 実 PTY で外部コマンドの入出力と終了を `t/e2e/test-job-control.lisp` が検証する。 |
+| `A02-tmux-pane-start` | tmux 固有の assertion はなく、同じ入出力と終了を `t/e2e/test-job-control.lisp` が検証する。 |
+| `D01-approx-editor-tty` | 実 PTY で前景コマンドの端末入出力と終了を `t/e2e/test-job-control.lisp` が検証する。 |
+| `D02-approx-pager-tty` | 実 PTY で前景コマンドの端末入出力と終了を `t/e2e/test-job-control.lisp` が検証する。 |
+| `D03-approx-monitor-tty` | 実 PTY で前景コマンドの端末入出力と終了を `t/e2e/test-job-control.lisp` が検証する。 |
+| `D04-approx-remote-tty` | 実 PTY で前景コマンドの端末入出力と終了を `t/e2e/test-job-control.lisp` が検証する。 |
+| `D05-approx-fzf-tty` | 実 PTY で前景コマンドの端末入出力と終了を `t/e2e/test-job-control.lisp` が検証する。 |
+| `D07-approx-password-tty` | 実 PTY で前景コマンドの端末入出力と終了を `t/e2e/test-job-control.lisp` が検証する。 |
+| `D08-approx-repl-tty` | 実 PTY で前景コマンドの端末入出力と終了を `t/e2e/test-job-control.lisp` が検証する。 |
+| `D10-approx-container-tty` | 実 PTY で前景コマンドの端末入出力と終了を `t/e2e/test-job-control.lisp` が検証する。 |
+| `F01-approx-cooked-mode-after-crash` | 同じ手順と期待値を `t/scenarios/D11/approx-cooked-mode-after-crash.json` が検証する。 |
+| `F09-approx-mouse-report-default-off` | F4 でマウス機能を削除したため、既定でオフにする検証は不要になった。 |
+| `J17-approx-unknown-command-learning-responsiveness` | 補完の取消しと assistant が起動しないことを `t/unit/test-repl-rendering.lisp` が検証する。 |
+| `J18-approx-completion-candidate-preview` | 登録した候補のプレビューと取消しを `t/unit/test-repl-rendering.lisp` が検証する。 |
+| `U02-osc-133-markers` | 同じ OSC 133 の順序と終了を `t/scenarios/F07/approx-osc-133-prompt.json` が検証する。 |
+| `J02-filename-insertion-pty` | 空白と Unicode のファイル名の挿入を `t/unit/test-repl-rendering.lisp` が検証する。 |

@@ -2,20 +2,6 @@
   "version": 1,
   "scenarios": [
     {
-      "id": "A01-terminal-launch",
-      "uc": [
-        "A01"
-      ],
-      "path": "A01/approx-terminal-launch.json"
-    },
-    {
-      "id": "A02-tmux-pane-start",
-      "uc": [
-        "A02"
-      ],
-      "path": "A02/approx-tmux-pane-start.json"
-    },
-    {
       "id": "A04-A05-login-path-handoff",
       "uc": [
         "A04",
@@ -45,67 +31,11 @@
       "path": "B10/login-command-environment.json"
     },
     {
-      "id": "D01-approx-editor-tty",
-      "uc": [
-        "D01"
-      ],
-      "path": "D01/approx-editor-tty.json"
-    },
-    {
-      "id": "D02-approx-pager-tty",
-      "uc": [
-        "D02"
-      ],
-      "path": "D02/approx-pager-tty.json"
-    },
-    {
-      "id": "D03-approx-monitor-tty",
-      "uc": [
-        "D03"
-      ],
-      "path": "D03/approx-monitor-tty.json"
-    },
-    {
-      "id": "D04-approx-remote-tty",
-      "uc": [
-        "D04"
-      ],
-      "path": "D04/approx-remote-tty.json"
-    },
-    {
-      "id": "D05-approx-fzf-tty",
-      "uc": [
-        "D05"
-      ],
-      "path": "D05/approx-fzf-tty.json"
-    },
-    {
       "id": "D06-approx-editor-child-tty",
       "uc": [
         "D06"
       ],
       "path": "D06/approx-editor-child-tty.json"
-    },
-    {
-      "id": "D07-approx-password-tty",
-      "uc": [
-        "D07"
-      ],
-      "path": "D07/approx-password-tty.json"
-    },
-    {
-      "id": "D08-approx-repl-tty",
-      "uc": [
-        "D08"
-      ],
-      "path": "D08/approx-repl-tty.json"
-    },
-    {
-      "id": "D10-approx-container-tty",
-      "uc": [
-        "D10"
-      ],
-      "path": "D10/approx-container-tty.json"
     },
     {
       "id": "D11-approx-cooked-mode-after-crash",
@@ -134,13 +64,6 @@
         "E08"
       ],
       "path": "E08/ctrl-c-interrupts-whole-pipeline.json"
-    },
-    {
-      "id": "F01-approx-cooked-mode-after-crash",
-      "uc": [
-        "F01"
-      ],
-      "path": "F01/approx-cooked-mode-after-crash.json"
     },
     {
       "id": "F02-wp-r08-resize-redraw",
@@ -192,13 +115,6 @@
       "path": "F08/approx-large-bracketed-paste.json"
     },
     {
-      "id": "F09-approx-mouse-report-default-off",
-      "uc": [
-        "F09"
-      ],
-      "path": "F09/approx-mouse-report-default-off.json"
-    },
-    {
       "id": "F12-approx-term-dumb-command-line",
       "uc": [
         "F12"
@@ -234,20 +150,6 @@
       "path": "J13/completion-pager.json"
     },
     {
-      "id": "J17-approx-unknown-command-learning-responsiveness",
-      "uc": [
-        "J17"
-      ],
-      "path": "J17/approx-unknown-command-learning-responsiveness.json"
-    },
-    {
-      "id": "J18-approx-completion-candidate-preview",
-      "uc": [
-        "J18"
-      ],
-      "path": "J18/approx-completion-candidate-preview.json"
-    },
-    {
       "id": "M06-shell-continues-after-current-directory-is-removed",
       "uc": [
         "M06"
@@ -260,13 +162,6 @@
         "Q06"
       ],
       "path": "Q06/approx-Q06-read-only-home-session.json"
-    },
-    {
-      "id": "U02-osc-133-markers",
-      "uc": [
-        "U02"
-      ],
-      "path": "U02/approx-U02-osc-133-markers.json"
     },
     {
       "id": "G02-insert-command-cursor-shape",
@@ -288,13 +183,6 @@
         "G10"
       ],
       "path": "G10/external-editor.json"
-    },
-    {
-      "id": "J02-filename-insertion-pty",
-      "uc": [
-        "J02"
-      ],
-      "path": "J02/filename-insertion-pty.json"
     },
     {
       "id": "F01-foreground-child-restores-terminal-output",

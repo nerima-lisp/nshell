@@ -8,30 +8,6 @@
 
 本文の表で [残す] としたシナリオは原則ここに載せていませんが、見直しで [残す] に変えた B09・B10・D06・E08 は、対応するテストがない assertion を示すために載せています。残す理由は本文の表にあります。
 
-### A01-terminal-launch
-
-`t/scenarios/A01/approx-terminal-launch.json` [削除]
-
-シナリオの入口: 実 PTY の対話 REPL (キー入力 → 行エディタ → 送信 → 実行 → 端末への出力、exit/Ctrl-D で終了)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "A01_TERMINAL_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 実 PTY の対話 REPL に外部コマンドの行を打ち、その出力が端末出力に届くことを確かめる (terminal.txt の外部 cat の出力と同じ種類の値) |
-| `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 同じテストが最後に exit を書き、%assert-pty-child-exit で終了コード 0 を確かめる |
-| `steps[2].contains` | "A01_TERMINAL_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが外部コマンドの出力を待ってから exit に進む |
-
-### A02-tmux-pane-start
-
-`t/scenarios/A02/approx-tmux-pane-start.json` [削除]
-
-シナリオの入口: 実 PTY の対話 REPL (キー入力 → 行エディタ → 送信 → 実行 → 端末への出力、exit/Ctrl-D で終了)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "A02_PANE_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 実 PTY の対話 REPL に外部コマンドの行を打ち、その出力が端末出力に届くことを確かめる (pane.txt の外部 cat の出力と同じ種類の値) |
-| `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 同じテストが最後に exit を書き、%assert-pty-child-exit で終了コード 0 を確かめる |
-| `steps[2].contains` | "A02_PANE_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが外部コマンドの出力を待ってから exit に進む |
-
 ### A06-login-environment
 
 `t/scenarios/A06/login-environment.json` [削除 (先にテストを足す)]
@@ -389,76 +365,6 @@
 | `expected.stdout.contains[1]` | "C17_BINARY" | なし | printf の \000 と \377 は、`t/unit/test-builtins-core.lisp` の「printf-emits-octal-escapes-as-single-octets」がオクテット列に直して比べ、stdout のバイト列は `t/e2e/test-smoke-script.lisp` の「e2e-printf-octal-escapes-real-run」が起動した nshell の stdout で確かめる。1 万行の出力との組み合わせは確かめていない |
 | `expected.exit_code` | 0 | なし | この --command 全体 (外部パイプラインのあとに printf) が 0 で終わることを確かめるテストはない。`t/e2e/test-smoke-script.lisp` の --command 系は別の入力 |
 
-### D01-approx-editor-tty
-
-`t/scenarios/D01/approx-editor-tty.json` [削除]
-
-シナリオの入口: 実 PTY の対話 REPL (キー入力 → 行エディタ → 送信 → 実行 → 端末への出力、exit/Ctrl-D で終了)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "D01_EDITOR_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 実 PTY に打った前景の sh -c が tty に "tty-read-ready>" を書き、端末出力に届くことを確かめる (READY と同じ種類の値) |
-| `expected.stream.contains[1]` | "D01_EDITOR_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | PTY に 1 行書くと sh の read が返り、"tty-input:<accepted-input>" と "tty-stderr-ok" が端末出力に届くことを確かめる (RETURNED と同じ種類の値) |
-| `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 前景コマンドの後に exit を書き、%assert-pty-child-exit で終了コード 0 を確かめる |
-| `steps[2].contains` | "D01_EDITOR_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが "tty-read-ready>" を待ってから入力を書く |
-| `steps[5].contains` | "D01_EDITOR_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが "tty-stderr-ok" まで読んでから exit を書く |
-
-### D02-approx-pager-tty
-
-`t/scenarios/D02/approx-pager-tty.json` [削除]
-
-シナリオの入口: 実 PTY の対話 REPL (キー入力 → 行エディタ → 送信 → 実行 → 端末への出力、exit/Ctrl-D で終了)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "D02_PAGER_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 実 PTY に打った前景の sh -c が tty に "tty-read-ready>" を書き、端末出力に届くことを確かめる (READY と同じ種類の値) |
-| `expected.stream.contains[1]` | "D02_PAGER_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | PTY に 1 行書くと sh の read が返り、"tty-input:<accepted-input>" と "tty-stderr-ok" が端末出力に届くことを確かめる (RETURNED と同じ種類の値) |
-| `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 前景コマンドの後に exit を書き、%assert-pty-child-exit で終了コード 0 を確かめる |
-| `steps[2].contains` | "D02_PAGER_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが "tty-read-ready>" を待ってから入力を書く |
-| `steps[5].contains` | "D02_PAGER_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが "tty-stderr-ok" まで読んでから exit を書く |
-
-### D03-approx-monitor-tty
-
-`t/scenarios/D03/approx-monitor-tty.json` [削除]
-
-シナリオの入口: 実 PTY の対話 REPL (キー入力 → 行エディタ → 送信 → 実行 → 端末への出力、exit/Ctrl-D で終了)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "D03_MONITOR_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 実 PTY に打った前景の sh -c が tty に "tty-read-ready>" を書き、端末出力に届くことを確かめる (READY と同じ種類の値) |
-| `expected.stream.contains[1]` | "D03_MONITOR_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | PTY に 1 行書くと sh の read が返り、"tty-input:<accepted-input>" と "tty-stderr-ok" が端末出力に届くことを確かめる (RETURNED と同じ種類の値) |
-| `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 前景コマンドの後に exit を書き、%assert-pty-child-exit で終了コード 0 を確かめる |
-| `steps[2].contains` | "D03_MONITOR_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが "tty-read-ready>" を待ってから入力を書く |
-| `steps[5].contains` | "D03_MONITOR_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが "tty-stderr-ok" まで読んでから exit を書く |
-
-### D04-approx-remote-tty
-
-`t/scenarios/D04/approx-remote-tty.json` [削除]
-
-シナリオの入口: 実 PTY の対話 REPL (キー入力 → 行エディタ → 送信 → 実行 → 端末への出力、exit/Ctrl-D で終了)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "D04_REMOTE_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 実 PTY に打った前景の sh -c が tty に "tty-read-ready>" を書き、端末出力に届くことを確かめる (READY と同じ種類の値) |
-| `expected.stream.contains[1]` | "D04_REMOTE_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | PTY に 1 行書くと sh の read が返り、"tty-input:<accepted-input>" と "tty-stderr-ok" が端末出力に届くことを確かめる (RETURNED と同じ種類の値) |
-| `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 前景コマンドの後に exit を書き、%assert-pty-child-exit で終了コード 0 を確かめる |
-| `steps[2].contains` | "D04_REMOTE_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが "tty-read-ready>" を待ってから入力を書く |
-| `steps[5].contains` | "D04_REMOTE_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが "tty-stderr-ok" まで読んでから exit を書く |
-
-### D05-approx-fzf-tty
-
-`t/scenarios/D05/approx-fzf-tty.json` [削除]
-
-シナリオの入口: 実 PTY の対話 REPL (キー入力 → 行エディタ → 送信 → 実行 → 端末への出力、exit/Ctrl-D で終了)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "D05_FZF_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 実 PTY に打った前景の sh -c が tty に "tty-read-ready>" を書き、端末出力に届くことを確かめる (READY と同じ種類の値) |
-| `expected.stream.contains[1]` | "D05_FZF_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | PTY に 1 行書くと sh の read が返り、"tty-input:<accepted-input>" と "tty-stderr-ok" が端末出力に届くことを確かめる (RETURNED と同じ種類の値) |
-| `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | 前景コマンドの後に exit を書き、%assert-pty-child-exit で終了コード 0 を確かめる |
-| `steps[2].contains` | "D05_FZF_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが "tty-read-ready>" を待ってから入力を書く |
-| `steps[5].contains` | "D05_FZF_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY で nshell main を対話起動し、行を PTY に書いて出力を読む (%call-with-job-pty → %e2e-pty-spawn) | はい | シナリオ自身の印を待つ同期。同じテストが "tty-stderr-ok" まで読んでから exit を書く |
-
 ### D06-approx-editor-child-tty
 
 `t/scenarios/D06/approx-editor-child-tty.json` [残す]
@@ -471,48 +377,6 @@
 | `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | exit を打った後に %assert-pty-child-exit (`t/e2e/test-smoke.lisp:266`) で子の終了コード 0 を expect している。 |
 | `steps[2].contains` | "D06_GIT_EDITOR_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 同期待ち: tty-read-ready> を待ってから入力を書く同じ同期を expect している。 |
 | `steps[5].contains` | "D06_EDITOR_SAVED" | なし | 孫の read が返ったことを待つ同期。孫の tty 読み込みを試すテストがないので対応しない。 |
-
-### D07-approx-password-tty
-
-`t/scenarios/D07/approx-password-tty.json` [削除]
-
-シナリオの入口: 実 PTY 上の対話 REPL (キー入力 → 行エディタ → Enter で実行 → 端末への出力)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "D07_PASSWORD_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | 前景の sh が tty-read-ready> を出して tty を read するコマンドを PTY に打ち、その出力を確かめている (D07_PASSWORD_READY の代わりのマーカー)。 |
-| `expected.stream.contains[1]` | "D07_PASSWORD_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | PTY に accepted-input と改行を書くと read が返り、その後の tty-input:<accepted-input> が届くことを確かめている (D07_PASSWORD_RETURNED の代わり)。 |
-| `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | exit を打った後に %assert-pty-child-exit (`t/e2e/test-smoke.lisp:266`) で子の終了コード 0 を確かめている。 |
-| `steps[2].contains` | "D07_PASSWORD_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | tty-read-ready> を待ってから入力を書く同じ同期手順で、その出力を確かめている。 |
-| `steps[5].contains` | "D07_PASSWORD_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | read の後の tty-input:<…> と tty-stderr-ok まで読み、届くことを確かめている。 |
-
-### D08-approx-repl-tty
-
-`t/scenarios/D08/approx-repl-tty.json` [削除]
-
-シナリオの入口: 実 PTY 上の対話 REPL (キー入力 → 行エディタ → Enter で実行 → 端末への出力)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "D08_REPL_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | 前景の sh が tty-read-ready> を出して tty を read するコマンドを PTY に打ち、その出力を確かめている (D08_REPL_READY の代わりのマーカー)。 |
-| `expected.stream.contains[1]` | "D08_REPL_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | PTY に accepted-input と改行を書くと read が返り、その後の tty-input:<accepted-input> が届くことを確かめている (D08_REPL_RETURNED の代わり)。 |
-| `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | exit を打った後に %assert-pty-child-exit (`t/e2e/test-smoke.lisp:266`) で子の終了コード 0 を確かめている。 |
-| `steps[2].contains` | "D08_REPL_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | tty-read-ready> を待ってから入力を書く同じ同期手順で、その出力を確かめている。 |
-| `steps[5].contains` | "D08_REPL_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | read の後の tty-input:<…> と tty-stderr-ok まで読み、届くことを確かめている。 |
-
-### D10-approx-container-tty
-
-`t/scenarios/D10/approx-container-tty.json` [削除]
-
-シナリオの入口: 実 PTY 上の対話 REPL (キー入力 → 行エディタ → Enter で実行 → 端末への出力)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "D10_CONTAINER_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | 前景の sh が tty-read-ready> を出して tty を read するコマンドを PTY に打ち、その出力を確かめている (D10_CONTAINER_READY の代わりのマーカー)。 |
-| `expected.stream.contains[1]` | "D10_CONTAINER_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | PTY に accepted-input と改行を書くと read が返り、その後の tty-input:<accepted-input> が届くことを確かめている (D10_CONTAINER_RETURNED の代わり)。 |
-| `expected.exit_code` | 0 | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | exit を打った後に %assert-pty-child-exit (`t/e2e/test-smoke.lisp:266`) で子の終了コード 0 を確かめている。 |
-| `steps[2].contains` | "D10_CONTAINER_READY" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | tty-read-ready> を待ってから入力を書く同じ同期手順で、その出力を確かめている。 |
-| `steps[5].contains` | "D10_CONTAINER_RETURNED" | `t/e2e/test-job-control.lisp:149` it "e2e-external-command-tty-input-and-live-output" | 実 PTY 上で起動した対話 nshell (%e2e-pty-spawn、キーのバイトを PTY に書いて出力を読む) | はい | read の後の tty-input:<…> と tty-stderr-ok まで読み、届くことを確かめている。 |
 
 ### E03-kill-percent-one
 
@@ -684,23 +548,6 @@
 | `steps[2].contains` | "E08_PIPELINE_STARTED_8" | `t/e2e/test-smoke.lisp:683` it "e2e-main-interactive-pty-foreground-pipeline-ignores-external-command-timeout" | 同期待ち: パイプラインの出力が届くのを待つ同じ同期を expect している。 |
 | `steps[6].contains` | "E08_PIPELINE_STOPPED" | なし | Ctrl-C 後の次のコマンドの出力を待つ同期。上の contains[1] と同じ理由で対応するテストがない。 |
 
-### F01-approx-cooked-mode-after-crash
-
-`t/scenarios/F01/approx-cooked-mode-after-crash.json` [削除]
-
-シナリオの入口: 実 PTY 上の対話 REPL (キー入力 → 行エディタ → Enter で実行 → 端末への出力)
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "F01_COOKED_READY" | `t/scenarios/D11/approx-cooked-mode-after-crash.json:35` [残す] の "D11-approx-cooked-mode-after-crash" expected.stream.contains[0] | 残すシナリオ (実 PTY 上の対話 REPL、シナリオランナー) | はい | D11 は同じ crash-terminal.sh と cat after-crash.txt の手順で D11_COOKED_READY を stream に求める。 |
-| `expected.stream.contains[1]` | "F01_CANON_OK" | `t/scenarios/D11/approx-cooked-mode-after-crash.json:36` [残す] の "D11-approx-cooked-mode-after-crash" expected.stream.contains[1] | 残すシナリオ (実 PTY 上の対話 REPL、シナリオランナー) | はい | D11 は同じ stty -a \| grep icanon の検査で D11_CANON_OK を求める。 |
-| `expected.stream.contains[2]` | "F01_ISIG_OK" | `t/scenarios/D11/approx-cooked-mode-after-crash.json:37` [残す] の "D11-approx-cooked-mode-after-crash" expected.stream.contains[2] | 残すシナリオ (実 PTY 上の対話 REPL、シナリオランナー) | はい | D11 は同じ isig の検査で D11_ISIG_OK を求める。 |
-| `expected.stream.contains[3]` | "F01_ECHO_OK" | `t/scenarios/D11/approx-cooked-mode-after-crash.json:38` [残す] の "D11-approx-cooked-mode-after-crash" expected.stream.contains[3] | 残すシナリオ (実 PTY 上の対話 REPL、シナリオランナー) | はい | D11 は同じ echo の検査で D11_ECHO_OK を求める。 |
-| `expected.stream.contains[4]` | "F01_CHECK_DONE" | `t/scenarios/D11/approx-cooked-mode-after-crash.json:39` [残す] の "D11-approx-cooked-mode-after-crash" expected.stream.contains[4] | 残すシナリオ (実 PTY 上の対話 REPL、シナリオランナー) | はい | D11 は同じ検査の終わりの D11_CHECK_DONE を求める。 |
-| `expected.exit_code` | 0 | `t/scenarios/D11/approx-cooked-mode-after-crash.json:42` [残す] の "D11-approx-cooked-mode-after-crash" expected.exit_code | 残すシナリオ (実 PTY 上の対話 REPL、シナリオランナー) | はい | D11 も終了コード 0 を求める。 |
-| `steps[4].contains` | "F01_COOKED_READY" | `t/scenarios/D11/approx-cooked-mode-after-crash.json:63` [残す] の "D11-approx-cooked-mode-after-crash" steps[4].contains | 残すシナリオ (実 PTY 上の対話 REPL、シナリオランナー) | はい | D11 は同じ位置で D11_COOKED_READY を待つ。 |
-| `steps[7].contains` | "F01_CHECK_DONE" | `t/scenarios/D11/approx-cooked-mode-after-crash.json:81` [残す] の "D11-approx-cooked-mode-after-crash" steps[8].contains | 残すシナリオ (実 PTY 上の対話 REPL、シナリオランナー) | はい | D11 は wait_input を 1 つ挟むので steps[8] で D11_CHECK_DONE を待つ。 |
-
 ### J02-same-second-directory-cache-invalidation
 
 `t/scenarios/J02/J02-same-second-directory-cache-invalidation.json` [golden へ移す]
@@ -748,17 +595,6 @@
 
 この期待値は、aarch64-darwin でビルドした nshell に、golden の実行器と同じ作業ディレクトリ・環境・正規化で 3 回流し、`error.message` を除いた envelope 全体が 3 回とも一致したものです。Linux では流していません。
 
-### J02-filename-insertion-pty
-
-`t/scenarios/J02/filename-insertion-pty.json` [削除 (先にテストを足す)]
-
-| assertion | 値 | 確かめているテスト | 対応 |
-|---|---|---|---|
-| `expected.stream.contains[0]` | "J02_SPACE_INSERTION_OK" | `t/unit/test-filesystem-file-completion.lisp:102` it "filesystem-candidate-insertion-preserves-spaces-and-unicode" | "cat spa" の候補を apply-completion で挿入すると "cat space\\ name.txt" になることを確かめている。cat がこのファイルを読めることに当たる |
-| `expected.stream.contains[1]` | "J02_UNICODE_INSERTION_OK" | なし | ; の後の 2 つ目のコマンドで、前に空白をエスケープした語がある行に Unicode の候補を挿入するテストはない。102 は 1 つ目のコマンドの "cat 日" だけを使う |
-| `expected.exit_code` | 0 | なし | 2 つ目の挿入に対応するテストがないので、追加テストが最後まで通ることで代わりに確かめる |
-| `steps[5].contains` | "J02_UNICODE_INSERTION_OK" | なし | contains[1] と同じ目印を待つ手順で、対応するテストがない |
-
 ### J03-cd-and-cdpath
 
 `t/scenarios/J03/cd-and-cdpath.json` [削除 (先にテストを足す)]
@@ -792,31 +628,6 @@
 | `expected.stdout.contains[1]` | "scenario-known-host" | なし | contains[0] と同じ。.ssh/known_hosts を読む部分を通るテストがない |
 | `expected.stdout.excludes[0]` | "scenario-hashed" | `t/unit/test-completion-dynamic.lisp:176` it "parses-literal-ssh-hosts-and-skips-patterns-and-hashed-known-hosts" | ハッシュ済みの known_hosts 行 "\|1\|hashed-host" を含む入力の結果が、それを含まないリストに等しい。除外は解析の性質で、ファイルの読み込みに依らない |
 | `expected.exit_code` | 0 | `t/unit/test-builtin-shell-extras.lisp:255` it "complete-C-lists-completions-for-the-given-line-one-per-line" | complete -C を呼んで code 0 を確かめている |
-
-### J17-approx-unknown-command-learning-responsiveness
-
-`t/scenarios/J17/approx-unknown-command-learning-responsiveness.json` [削除 (先にテストを足す)]
-
-| assertion | 値 | 確かめているテスト | 対応 |
-|---|---|---|---|
-| `expected.stream.contains[0]` | "J17_SHELL_RESPONDED" | `t/unit/test-input-state-completion-session.lisp:166` it "completion-pager-reducer-ctrl-c-clears-input-before-next-command" | J17 と同じ "unknown-tool " のページャー状態で Ctrl-C、次のコマンドの貼り付け、Enter を順に reduce し、buffer の消去と :execute を確かめている |
-| `expected.exit_code` | 0 | `t/unit/test-input-state-completion-session.lisp:166` it "completion-pager-reducer-ctrl-c-clears-input-before-next-command" | (同期) 主動作の Ctrl-C から次のコマンドの :execute までを通している |
-| `steps[3].contains` | "AI 未起動" | なし | Ctrl-C の後のプロンプトで AI の状態が "AI 未起動" のまま描画されることを確かめるテストはない。test-prompt-rendering.lisp:75 は状態を差し替えて表示文字列を確かめ、test-completion-builtins.lisp:658 は help を取りに行かないことだけを確かめる |
-| `steps[4].excludes[0]` | "tool" | なし | 166 はページャーの状態が nil になることだけを確かめる。描画したページャーの行 ("tool") を Ctrl-C の後に消すことを確かめるテストがない |
-| `steps[7].contains` | "J17_SHELL_RESPONDED" | `t/unit/test-input-state-completion-session.lisp:166` it "completion-pager-reducer-ctrl-c-clears-input-before-next-command" | (同期) 次のコマンドの目印を待つ手順。166 が Ctrl-C から :execute までを通している |
-
-### J18-approx-completion-candidate-preview
-
-`t/scenarios/J18/approx-completion-candidate-preview.json` [削除 (先にテストを足す)]
-
-| assertion | 値 | 確かめているテスト | 対応 |
-|---|---|---|---|
-| `expected.stream.contains[0]` | "preview-file.txt" | なし | test-input-state-completion-rendering.lisp:269 は :kind :file の絶対パスの候補を手で渡す。complete -a で登録した相対名 "preview-file.txt" を Tab で候補にして描画するテストはない |
-| `expected.stream.contains[1]` | "J18_FILE_PREVIEW_CONTENT" | なし | contains[0] と同じ。complete -a の候補でファイルの中身 "J18_FILE_PREVIEW_CONTENT" のプレビューを描くテストがない |
-| `expected.exit_code` | 0 | なし | 主動作に対応するテストがないので、追加テストが最後まで通ることで代わりに確かめる |
-| `steps[4].contains` | "J18_2" | なし | 前準備の目印を待つ同期。主動作に対応するテストがないので追加テストで代える |
-| `steps[8].excludes[0]` | "J18_FILE_PREVIEW_CONTENT" | なし | test-repl-rendering.lisp:83 は clear-rendered-completions を直接呼ぶだけで、Ctrl-C の処理からプレビューを消す経路を通らない |
-| `steps[11].contains` | "J18_AFTER_2" | `t/unit/test-input-state-search-results.lisp:124` it "input-state-ctrl-c-clears-buffer" | (同期) 補完の候補を持つ状態で Ctrl-C を reduce し、buffer ""、候補の消去、:redraw を確かめている。次のコマンドが実行できる状態に戻ることに当たる |
 
 ### K06-sexp-and-command-island-evaluation
 
@@ -1076,18 +887,3 @@
 
 削除の前に: `t/e2e/test-smoke-script.lisp:43` の it "e2e-main-script-stops-after-parse-error" の隣に it を足す。with-temporary-output-file (path :prefix "nshell-q01-script") に、シナリオの invocation.text ")\n" をそのまま書く。`t/e2e/test-smoke-script.lisp:372` の it "e2e-main-script-errexit-option-and-shell-command-delegation" と同じく `t/support/runtime.lisp:37` の %e2e-child-environment を使い、HOME を新しい空の一時ディレクトリに、PATH を "PATH=/usr/bin:/bin" に、TERM を "TERM=dumb" に置き換えた環境を :environment に渡す（シナリオの environment.variables）。(%run-nshell-main (list path) :environment environment)（`t/e2e/test-smoke.lisp:60` の %run-nshell-main）の結果について、exit-code が 2 であること、stdout と stderr のどちらにも "#S("、"Backtrace"、"SB-DEBUG" が含まれない（search が nil）ことを確かめる。stderr が空でないことに依存しないよう、%assert-nshell-main-result（stderr "" を要求する）は使わない。文字列中の \n は改行で、Lisp では (format nil "...~%...") などで書く。
 
-### U02-osc-133-markers
-
-`t/scenarios/U02/approx-U02-osc-133-markers.json` [削除]
-
-シナリオの入口: 対話 REPL（scripts/run-scenarios.py が nshell を PTY で起動し、キー列を端末から送る → 行エディタ → Enter で提出 → 実行 → 端末への出力）。TERM=xterm-256color
-
-| assertion | 値 | 確かめているテスト | テストの入口 | 同じ入口 | 対応 |
-|---|---|---|---|---|---|
-| `expected.stream.contains[0]` | "U02_COMMAND_OK" | `t/scenarios/F07/approx-osc-133-prompt.json:2` scenario "F07-approx-osc-133-prompt" expected.stream.contains[0] | 残す PTY シナリオ（同じ `scripts/run-scenarios.py` が nshell を PTY で起動しキーを送る） | はい | F07 が同じ PTY・同じ TERM で echo "$VAR" を入力し、その出力が端末に届くことを確かめている。 |
-| `expected.stream.ordered_contains[0]` | "\u001b]133;A" | `t/scenarios/F07/approx-osc-133-prompt.json:2` scenario "F07-approx-osc-133-prompt" expected.stream.ordered_contains[0] | 残す PTY シナリオ（同じ `scripts/run-scenarios.py` が nshell を PTY で起動しキーを送る） | はい | F07 がプロンプトの前の ESC ]133;A を同じ順序の先頭で確かめている。 |
-| `expected.stream.ordered_contains[1]` | "\u001b]133;B" | `t/scenarios/F07/approx-osc-133-prompt.json:2` scenario "F07-approx-osc-133-prompt" expected.stream.ordered_contains[1] | 残す PTY シナリオ（同じ `scripts/run-scenarios.py` が nshell を PTY で起動しキーを送る） | はい | F07 が A の後の ESC ]133;B を確かめている。 |
-| `expected.stream.ordered_contains[2]` | "\u001b]133;C" | `t/scenarios/F07/approx-osc-133-prompt.json:2` scenario "F07-approx-osc-133-prompt" expected.stream.ordered_contains[2] | 残す PTY シナリオ（同じ `scripts/run-scenarios.py` が nshell を PTY で起動しキーを送る） | はい | F07 が B の後、出力の前の ESC ]133;C を確かめている。 |
-| `expected.stream.ordered_contains[3]` | "\u001b]133;D;0" | `t/scenarios/F07/approx-osc-133-prompt.json:2` scenario "F07-approx-osc-133-prompt" expected.stream.ordered_contains[5] | 残す PTY シナリオ（同じ `scripts/run-scenarios.py` が nshell を PTY で起動しキーを送る） | はい | F07 が出力の後の ESC ]133;D;0 を確かめている。 |
-| `expected.exit_code` | 0 | `t/scenarios/F07/approx-osc-133-prompt.json:2` scenario "F07-approx-osc-133-prompt" expected.exit_code | 残す PTY シナリオ（同じ `scripts/run-scenarios.py` が nshell を PTY で起動しキーを送る） | はい | F07 が exit と Enter で終了コード 0 を確かめている。 |
-| `steps[2].contains` | "U02_COMMAND_OK" | `t/scenarios/F07/approx-osc-133-prompt.json:2` scenario "F07-approx-osc-133-prompt" steps[4].contains | 残す PTY シナリオ（同じ `scripts/run-scenarios.py` が nshell を PTY で起動しキーを送る） | はい | F07 が同じ形で出力を待つ同期を行っている。 |

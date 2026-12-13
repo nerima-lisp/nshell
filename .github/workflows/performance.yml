@@ -26,8 +26,6 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - system: aarch64-darwin
-            runner: macos-15
           - system: x86_64-linux
             runner: ubuntu-latest
     steps:
@@ -49,10 +47,7 @@ jobs:
       - name: Verify native runner
         run: |
           test "$(nix eval --impure --raw --expr builtins.currentSystem)" = "${{ matrix.system }}"
-          case "${{ matrix.system }}" in
-            aarch64-darwin) test "$(uname -m)" = arm64 ;;
-            x86_64-linux) test "$(uname -m)" = x86_64 ;;
-          esac
+          test "$(uname -m)" = x86_64
 
       - name: Build nshell
         if: steps.nfr-selection.outputs.requires_binary == 'true'

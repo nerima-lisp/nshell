@@ -116,6 +116,20 @@
               (completion-texts
                (nshell.domain.completion:complete kb "(-> (dirs) where ")))))
 
+  (it "does not fall back to command names when the stage list is empty"
+    (with-seeded-completion-knowledge-base (kb)
+      ;; Without the pipeline, "wh" completes to the command which.
+      (expect t :to-be
+              (and (member "which"
+                           (completion-texts (nshell.domain.completion:complete kb "(wh"))
+                           :test #'string=)
+                   t))
+      (expect '() :to-equal
+              (completion-texts
+               (nshell.domain.completion:complete kb "(-> (dirs) (wh")))
+      (expect '() :to-equal (%repl-completion-texts "(-> (dirs) (wh"
+                                                    (length "(-> (dirs) (wh")))))
+
   (it "stays near the plain completion cost on a long single word"
     (with-empty-completion-knowledge-base (kb)
       (let* ((word (make-string 100000 :initial-element #\a))

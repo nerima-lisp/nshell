@@ -829,6 +829,7 @@
       # the examples from the two design documents and the t/golden cases.
       # Language conformance tests also read the v0.7 probe fixture, and
       # resolve every design `file:line` their rows cite when they load.
+      # The fish vi key table test reads t/unit/data/fish-vi-table.json.
       sourceInclude = [
         ./flake.nix
         ./docs/src/getting-started.org
@@ -841,6 +842,7 @@
         ./docs/design/proposal/08-robustness.org
         ./docs/design/tasks/P2-language-and-cuts.org
         ./t/golden
+        ./t/unit/data
         ./docs/design/conformance/envelope.schema.json
         ./docs/design/proposal/02-machine-interface.org
         ./docs/design/ux/U6-response-envelope.org

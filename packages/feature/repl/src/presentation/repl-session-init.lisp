@@ -250,7 +250,7 @@ skipped, while history still follows HISTORY-P."
           (nshell.feature.assistant:make-assistant-boundary-context
            (if nshell.application:*safe-mode-p*
                (%make-safe-mode-assistant-boundary)
-               (nshell.feature.assistant:make-assistant-sidecar-boundary)))
+               (nshell.feature.assistant:make-assistant-provider-boundary)))
         *completion-rendered-lines* 0
         *prompt-rendered-lines* 0
         *prompt-rendered-cursor-row* 0

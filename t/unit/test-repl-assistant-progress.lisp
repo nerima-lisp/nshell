@@ -45,8 +45,27 @@
                   (nshell.presentation:render-assistant-progress-panel
                    0
                    :current-time (* 2 internal-time-units-per-second)
-                   :terminal-width 60))))
+                   :terminal-width 60
+                   :notice nil))))
           (expect (search "thinking… 2s · ⌃C cancel" output)
                   :to-be-truthy)
           (expect 3 :to-equal
-                  nshell.presentation::*transient-panel-rendered-lines*))))))
+                  nshell.presentation::*transient-panel-rendered-lines*)))))
+
+  ;; The destination line sits above the status line until the provider has
+  ;; finished a turn in this session.
+  (it "shows-the-provider-destination-above-the-first-turn-only"
+    (with-repl-test-state
+      (with-fixed-terminal-size (12 60)
+        (let ((nshell.feature.assistant:*assistant-announced-providers* nil))
+          (let ((output (capture-standard-output
+                          (nshell.presentation:render-assistant-progress-panel
+                           0 :current-time 0 :terminal-width 60))))
+            (expect (search "AI: claude-code → Anthropic" output) :to-be-truthy)
+            (expect 4 :to-equal
+                    nshell.presentation::*transient-panel-rendered-lines*))
+          (push :claude-code nshell.feature.assistant:*assistant-announced-providers*)
+          (let ((output (capture-standard-output
+                          (nshell.presentation:render-assistant-progress-panel
+                           0 :current-time 0 :terminal-width 60))))
+            (expect nil :to-be (search "AI: claude-code" output))))))))

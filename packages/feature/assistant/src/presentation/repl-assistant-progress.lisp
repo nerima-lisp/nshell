@@ -28,7 +28,11 @@
              (nshell.feature.assistant:assistant-usage-short-text)))))
 
 (defun render-assistant-progress-panel
-    (started-at &key current-time (terminal-width (terminal-width)))
+    (started-at &key current-time (terminal-width (terminal-width))
+                  (notice (nshell.feature.assistant:assistant-provider-notice)))
+  "Render the waiting panel.  NOTICE, the provider's destination line, shows
+until the provider has finished one turn in this session."
   (render-transient-panel
-   (assistant-progress-lines started-at :current-time current-time)
+   (append (when notice (list notice))
+           (assistant-progress-lines started-at :current-time current-time))
    :terminal-width terminal-width))

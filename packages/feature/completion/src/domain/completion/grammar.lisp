@@ -17,8 +17,9 @@
 ;;; rejects, so the next-token check below hides exactly those flags.
 
 (defparameter *grammar-max-inferences* nshell.feature.kb:*classify-max-inferences*
-  "Inference budget of one argument-grammar check: the knowledge-base budget
-the safety rules use (P1-5), so both queries share one limit.")
+  "Inference budget of one argument-grammar query: the knowledge-base budget
+the safety rules use (P1-5).  The wall-clock deadline is
+NSHELL.FEATURE.KB:*CLASSIFY-DEADLINE-SECONDS* likewise.")
 
 (defparameter +command-argument-grammar-rules+
   '(;; Sentinels about :NONE, which names no command: they define the predicates
@@ -29,6 +30,18 @@ the safety rules use (P1-5), so both queries share one limit.")
     ((grammar-blocked ?cmd ?word ?seen)
      (exclusive-group ?cmd ?group) (member ?word ?group)
      (member ?selected ?seen) (member ?selected ?group))
+    ;; typed_flags(Cmd, Seen0, Words, Seen): the flags among the typed Words
+    ;; that the grammar accepts, newest first.  A flag its exclusive peer
+    ;; excludes is dropped, so one such word does not hide later candidates.
+    ((typed-flags ?cmd ?seen () ?seen))
+    ((typed-flags ?cmd ?seen (?word . ?rest) ?out)
+     (has-flag ?cmd ?word) (not (grammar-blocked ?cmd ?word ?seen))
+     (typed-flags ?cmd (?word . ?seen) ?rest ?out))
+    ((typed-flags ?cmd ?seen (?word . ?rest) ?out)
+     (has-flag ?cmd ?word) (grammar-blocked ?cmd ?word ?seen)
+     (typed-flags ?cmd ?seen ?rest ?out))
+    ((typed-flags ?cmd ?seen (?word . ?rest) ?out)
+     (not (has-flag ?cmd ?word)) (typed-flags ?cmd ?seen ?rest ?out))
     ((command-args ?cmd ?seen ?words ?words))
     ((command-args ?cmd ?seen (?word . ?rest) ?out)
      (has-flag ?cmd ?word) (not (grammar-blocked ?cmd ?word ?seen))
@@ -48,27 +61,28 @@ the safety rules use (P1-5), so both queries share one limit.")
         (subseq word 0 separator)
         word)))
 
-(defun %grammar-accepted-prefix (rulebase nonterminal words)
-  "The longest subsequence of WORDS the grammar accepts, read left to right.
-A word the grammar rejects (an option its exclusive peer excludes) is dropped,
-so one such word does not hide every later candidate."
-  (let ((accepted '()))
-    (dolist (word words (nreverse accepted))
-      (when (cl-prolog-kit:phrase-token-valid-p
-             rulebase nonterminal (reverse accepted) word
-             :max-inferences *grammar-max-inferences*)
-        (push word accepted)))))
+(defun %grammar-accepted-prefix (rulebase command words)
+  "The flags among WORDS the grammar accepts, oldest first, from one query."
+  (let ((solution (cl-prolog-kit:query-prolog-first
+                   rulebase (list 'typed-flags command '() words '?flags)
+                   :max-inferences *grammar-max-inferences*
+                   :deadline (cl-prolog-kit:prolog-deadline-after
+                              nshell.feature.kb:*classify-deadline-seconds*))))
+    (reverse (cl-prolog-kit:solution-binding '?flags solution))))
 
 (defun kb-grammar-filter-tokens (kb command typed-words candidates)
   "Return the strings of CANDIDATES that may follow TYPED-WORDS in COMMAND's
-argument grammar, in order."
-  (let ((rulebase (completion-rulebase kb))
-        (nonterminal (list 'command-args command '())))
+argument grammar, in order.  When the P1-5 inference budget or deadline runs
+out, return CANDIDATES unfiltered: an unfiltered list only offers a flag the
+grammar would have hidden, while an empty one hides every flag."
+  (let ((rulebase (completion-rulebase kb)))
     (handler-case
         (cl-prolog-kit:phrase-filter-candidates
-         rulebase nonterminal
+         rulebase (list 'command-args command '())
          (%grammar-accepted-prefix
-          rulebase nonterminal (mapcar #'%grammar-word typed-words))
+          rulebase command (mapcar #'%grammar-word typed-words))
          candidates
-         :max-inferences *grammar-max-inferences*)
-      (cl-prolog-kit:prolog-runtime-error () nil))))
+         :max-inferences *grammar-max-inferences*
+         :deadline (cl-prolog-kit:prolog-deadline-after
+                    nshell.feature.kb:*classify-deadline-seconds*))
+      (cl-prolog-kit:prolog-resource-error () candidates))))

@@ -537,7 +537,7 @@
     (:file "unit/test-completion-knowledge-base")
     (:file "unit/test-completion-path-reducer")
     (:file "unit/test-completion-knowledge-base-behavior")
-   (:file "unit/test-completion-grammar")
+    (:file "unit/test-completion-grammar")
     (:file "unit/test-completion-properties")
     (:file "unit/test-completion-context")
     (:file "unit/test-filesystem-file-completion")

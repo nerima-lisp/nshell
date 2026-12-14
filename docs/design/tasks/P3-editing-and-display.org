@@ -18,6 +18,7 @@
 * P3-2 補完を DCG と型で作り直す (proposal/06 D・E)
 - [X] 手書きカタログと生成 KB を DCG の文法定義に変換
 - [X] 補完の rulebase は P1-5 のものを共用する
+  - 共用するのは cl-prolog-kit の仕組みと、問い合わせの推論上限 (=*classify-max-inferences*=) および壁時計の期限 (=*classify-deadline-seconds*=) の値。classify の規則は補完の rulebase に混ぜない (述語が重ならない)。
 - [X] --help の解析結果も同じ形に。 =--help= の実行は今の許可リストとキャッシュのまま
 - [ ] 値パイプラインの型 (produces / transforms) と、型に合う次の段だけの補完
 - [ ] 既存の補完テストを全部通す。候補の順位が変わるものは理由を記録

@@ -128,7 +128,11 @@
           (%merge-candidates candidates (cdpath-candidates)))))))
 (defun complete-in-context (kb partial-input context &rest options)
   (multiple-value-bind (stages stage-position-p)
-      (value-pipeline-complete kb partial-input)
+      (let ((text (completion-context-value-pipeline-text
+                   (%unwrap-completion-context context))))
+        (if text
+            (value-pipeline-complete kb text)
+            (values nil nil)))
     (if stage-position-p
         stages
         (apply #'%complete-words-in-context kb partial-input context options))))

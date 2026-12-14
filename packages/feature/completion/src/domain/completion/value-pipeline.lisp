@@ -3,30 +3,33 @@
 ;;; Value pipeline types (proposal/06 D, language/L4 4.7).
 ;;;
 ;;; PRODUCES gives the type a builtin returns; TRANSFORMS gives the input and
-;;; output type of a pipeline stage.  Types are terms: (LIST T), (RECORD NAME),
-;;; and the atoms TEXT, STRING, NUMBER and ANY (a type the line does not
-;;; show).  A stage can follow a value when its input type unifies with the
+;;; output type of a pipeline stage, read from the stage implementations in
+;;; execute-pipeline.lisp and sexp-value-conversion.lisp.  Types are terms:
+;;; (LIST T), (RECORD NAME), and the atoms STRING, NUMBER and ANY (a type the
+;;; line does not show).  A record is a plist, a row of TSV a list of strings.  A stage can follow a value when its input type unifies with the
 ;;; value's type, so the candidates after (-> (jobs) are the stages whose
 ;;; input unifies with (LIST (RECORD JOB)).
 
 (defparameter +value-pipeline-type-facts+
   '((produces "jobs" (list (record job)))
     (produces "history" (list (record history)))
-    (produces "dirs" (list path))
+    (produces "dirs" (list string))
     (produces "type" (list (record type)))
     (produces "pwd" string)
-    (transforms "where" (list ?t) (list ?t))
+    (transforms "where" (list (record ?r)) (list (record ?r)))
     (transforms "select" (list (record ?r)) (list (record partial)))
     (transforms "sort-by" (list (record ?r)) (list (record ?r)))
     (transforms "take" (list ?t) (list ?t))
+    (transforms "take" string string)
     (transforms "first" (list ?t) ?t)
     (transforms "count" (list ?t) number)
-    (transforms "to-json" ?t text)
-    (transforms "to-lines" (list ?t) text)
-    (transforms "to-tsv" (list (record ?r)) text)
-    (transforms "from-json" text any)
-    (transforms "from-lines" text (list string))
-    (transforms "from-tsv" text (list (record row)))
+    (transforms "count" string number)
+    (transforms "to-json" ?t string)
+    (transforms "to-lines" (list string) string)
+    (transforms "to-tsv" (list (list string)) string)
+    (transforms "from-json" string any)
+    (transforms "from-lines" string (list string))
+    (transforms "from-tsv" string (list (list string)))
     (stage-describes "where" "filter rows by a condition")
     (stage-describes "select" "keep the named columns")
     (stage-describes "sort-by" "sort rows by a column")
@@ -57,16 +60,21 @@ followed by every stage.")
   (elements '())
   (token nil))
 
+(defun %pipeline-token-text (frame)
+  (let ((token (%pipeline-frame-token frame)))
+    (if token (coerce token 'simple-string) "")))
+
 (defun %pipeline-finish-token (frame)
   (when (%pipeline-frame-token frame)
-    (push (cons :atom (%pipeline-frame-token frame))
+    (push (cons :atom (%pipeline-token-text frame))
           (%pipeline-frame-elements frame))
     (setf (%pipeline-frame-token frame) nil)))
 
 (defun %pipeline-add-token-char (frame character)
-  (setf (%pipeline-frame-token frame)
-        (concatenate 'string (or (%pipeline-frame-token frame) "")
-                     (string character))))
+  (unless (%pipeline-frame-token frame)
+    (setf (%pipeline-frame-token frame)
+          (make-array 16 :element-type 'character :adjustable t :fill-pointer 0)))
+  (vector-push-extend character (%pipeline-frame-token frame)))
 
 (defun %pipeline-open-forms (text)
   "The forms still open at the end of TEXT, innermost first, each a
@@ -124,12 +132,12 @@ followed by every stage.")
   "When TEXT ends where a stage of a (-> ...) form starts or continues, return
 the elements after -> (the source, then the completed stages) and the typed
 prefix; otherwise NIL."
-  (let* ((stack (%pipeline-open-forms text))
+  (let* ((stack (and (search "->" text) (%pipeline-open-forms text)))
          (frame (first stack))
          (parent (second stack)))
     (when frame
       (let ((elements (reverse (%pipeline-frame-elements frame)))
-            (prefix (or (%pipeline-frame-token frame) "")))
+            (prefix (%pipeline-token-text frame)))
         (cond
           ((and elements (%pipeline-arrow-element-p (first elements))
                 (>= (length elements) 2))

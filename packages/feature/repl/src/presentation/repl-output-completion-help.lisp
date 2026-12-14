@@ -732,8 +732,10 @@
              (nshell.domain.completion:completion-context-command-position-p
               context))
            (completion-role-p
-             (member role '(:command-head :argument :redirect-target)
-                     :test #'eq))
+             (or (member role '(:command-head :argument :redirect-target)
+                         :test #'eq)
+                 (nshell.domain.completion:completion-context-value-pipeline-text
+                  context)))
            (completion-path
              (nshell.domain.environment:env-get (ensure-environment) "PATH"))
            (filesystem

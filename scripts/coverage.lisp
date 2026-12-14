@@ -206,7 +206,7 @@
          (index-path (merge-pathnames #P"cover-index.html" coverage-dir))
          (summary-path (merge-pathnames #P"coverage-summary.json" coverage-dir))
          (files-path (merge-pathnames #P"coverage-files.json" coverage-dir))
-         (source-root (uiop:native-namestring (truename (merge-pathnames #P"src/" root))))
+         (source-root (uiop:native-namestring root))
          (minimum (%coverage-threshold "NSHELL_COVERAGE_MIN" 85.0))
          (target (%coverage-threshold "NSHELL_COVERAGE_TARGET" 100.0))
          (tests-selected 0)

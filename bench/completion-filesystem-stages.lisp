@@ -12,7 +12,7 @@
            (truename (asdf:system-source-file (asdf:find-system "nshell"))))
          (expected-source (truename #P"./nshell.asd"))
          (component-source
-           (truename #P"./src/domain/completion/filesystem-file-completion.lisp"))
+           (truename #P"./packages/feature/completion/src/domain/completion/filesystem-file-completion.lisp"))
          (translated-output
            (asdf:apply-output-translations
             (compile-file-pathname component-source)))

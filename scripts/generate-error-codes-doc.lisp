@@ -14,7 +14,7 @@
                                    :defaults (or *load-truename* *load-pathname*))))
        (table (merge-pathnames "data/domain/error-codes-data.lisp" root))
        (output (merge-pathnames "docs/src/reference/error-codes.org" root)))
-  (load (merge-pathnames "src/domain/error-code-table.lisp" root))
+  (load (merge-pathnames "packages/core/runtime/src/domain/error-code-table.lisp" root))
   (let ((org (funcall (find-symbol "RENDER-ERROR-CODES-ORG"
                                    '#:nshell.domain.error-codes)
                       (funcall (find-symbol "READ-ERROR-CODE-TABLE"

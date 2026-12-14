@@ -38,7 +38,9 @@ jobs:
         id: nfr-selection
         env:
           NFR_SELECTION: ${{ inputs.nfr }}
-        run: python3 scripts/nfr_selection.py "$NFR_SELECTION" --github-output "$GITHUB_OUTPUT"
+        run: |
+          python3 scripts/test-measure-nfr-07-09.py
+          python3 scripts/nfr_selection.py "$NFR_SELECTION" --github-output "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/nix-setup
         with:

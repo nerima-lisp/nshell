@@ -414,7 +414,7 @@ def parse_added_source_lines(diff_text: str) -> dict[str, dict[int, str]]:
             continue
         if line.startswith("+") and not line.startswith("+++"):
             source_line = line[1:]
-            if current_path.startswith("src/") and current_path.endswith(".lisp"):
+            if current_path.startswith(("src/", "packages/")) and current_path.endswith(".lisp"):
                 if source_line.strip() and not source_line.lstrip().startswith(";"):
                     added.setdefault(current_path, {})[new_line] = source_line
             new_line += 1

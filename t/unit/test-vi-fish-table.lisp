@@ -1,0 +1,186 @@
+(in-package #:nshell/test)
+
+;;; Reference table of fish 4.9.3 vi key behaviour (t/unit/data/fish-vi-table.json).
+;;; Each row is "start state + key sequence -> buffer, cursor, mode" as recorded
+;;; from a real fish by scripts/fish-vi-table.sh. The reducer must agree with
+;;; every row unless the row is listed below with a reason.
+
+(defparameter +fish-vi-table-path+
+  (asdf:system-relative-pathname "nshell" "t/unit/data/fish-vi-table.json"))
+
+(defun fish-vi-table ()
+  (with-open-file (in +fish-vi-table-path+ :external-format :utf-8)
+    (let ((text (make-string (file-length in))))
+      (json-kit:parse (subseq text 0 (read-sequence text in))
+                      :object-type :alist :array-type :list))))
+
+(defun fish-vi-field (row name)
+  (cdr (assoc name row :test #'string=)))
+
+(defun fish-vi-key-event (token)
+  "Translate a tmux-style key TOKEN from the table into a key event."
+  (flet ((named (keyword) (input-key-event keyword)))
+    (cond
+      ((= (length token) 1) (input-key-event :char (char token 0)))
+      ((string= token "Escape") (named :escape))
+      ((string= token "Enter") (named :enter))
+      ((member token '("BSpace" "C-h") :test #'string=) (named :backspace))
+      ((string= token "DC") (named :delete))
+      ((member token '("Home" "End" "Left" "Right" "Up" "Down") :test #'string=)
+       (named (intern (string-upcase token) :keyword)))
+      ((and (> (length token) 2) (string= "C-" token :end2 2))
+       (named (intern (format nil "CTRL-~:@(~A~)" (subseq token 2)) :keyword)))
+      ((string= token "M-#") (named :alt-hash))
+      ((and (> (length token) 2) (string= "M-" token :end2 2))
+       (named (intern (format nil "ALT-~:@(~A~)" (subseq token 2)) :keyword)))
+      (t (error "unknown key token ~S in fish-vi-table.json" token)))))
+
+(defun fish-vi-state-mode (state)
+  "Return the fish mode name that corresponds to STATE's reducer mode."
+  (case (nshell.presentation:input-state-mode state)
+    (:insert "insert")
+    (:vi-visual "visual")
+    (:vi-replace "replace")
+    (:search "search")
+    (otherwise "default")))
+
+(defun fish-vi-run-row (row)
+  "Return the (BUFFER CURSOR MODE) the reducer reaches for ROW."
+  (let ((nshell.presentation::*vi-mode-enabled* t)
+        (state (input-state
+                :buffer (fish-vi-field row "buffer")
+                :cursor-pos (fish-vi-field row "cursor")
+                :mode (if (string= "normal" (fish-vi-field row "mode"))
+                          :vi-command
+                          :insert))))
+    (dolist (token (fish-vi-field row "keys"))
+      (setf state (reduce-once-state-for-event state (fish-vi-key-event token))))
+    (list (nshell.presentation:input-state-buffer state)
+          (nshell.presentation:input-state-cursor-pos state)
+          (fish-vi-state-mode state))))
+
+(defun reduce-once-state-for-event (state event)
+  (nth-value 0 (nshell.presentation:reduce-input-state state event)))
+
+(defun fish-vi-row-expected (row)
+  (list (fish-vi-field row "buffer_after")
+        (fish-vi-field row "cursor_after")
+        (fish-vi-field row "mode_after")))
+
+(defparameter +fish-vi-pending+
+  '(("word class: fish ends a word at punctuation and _"
+     "w-underscore" "w-punct" "w-sexp" "b-underscore" "e-count" "e-at-end-of-word" "e-punct" "dw-basic" "dw-count" "dw-on-space" "dw-punct" "db-basic" "cb-basic" "multi-e" "wide-dw")
+    ("bigword motions and backward word-end (W B E ge gE)"
+     "W-basic" "W-count" "B-basic" "B-from-mid" "E-basic" "E-second" "ge-basic" "ge-count" "gE-basic" "dW-basic" "dE-basic" "dge-basic" "dgE-basic" "diW" "daW")
+    ("line motions: $ and l at a line end, and j/k by line"
+     "dollar-multiline" "multi-l-eol" "multi-j" "multi-k" "multi-dj" "multi-dk")
+    ("% jumps to the matching bracket"
+     "percent-paren" "percent-inner" "percent-bracket" "v-percent")
+    ("operators with h, l and find motions"
+     "dh-basic" "dl-basic" "dl-last" "wide-dl" "d-t" "d-F" "d-T" "d-comma" "v-f-d")
+    ("cursor clamp after x, X, and the Home/End/BSpace/Delete keys in normal mode"
+     "x-last" "X-basic" "n-home" "n-end" "n-bspace" "n-delete" "n-ctrl-h")
+    ("linewise delete, yank and put; S and Y"
+     "S-basic" "multi-S" "Y-then-p" "yy-p" "multi-dd" "multi-yyp" "yw-p" "yb-P" "p-empty-register")
+    ("o, O and J"
+     "o-basic" "O-basic" "multi-o" "multi-O" "J-basic" "multi-J")
+    ("text objects ib, ab and i/a with an arbitrary character"
+     "dib-paren" "dab-paren" "dib-inner" "cib-paren" "dib-bracket" "di-comma" "da-comma" "ci-comma" "di-paren-char" "di-slash")
+    ("replace mode R and r followed by Enter"
+     "r-enter" "R-basic" "R-backspace" "R-escape" "R-past-end")
+    ("case toggling: ~, g~, gu, gU and the visual forms"
+     "tilde-basic" "tilde-end" "gtilde-w" "gu-w" "gU-w" "wide-tilde" "v-tilde" "v-gu" "v-gU")
+    ("Ctrl-A and Ctrl-X change the number under the cursor"
+     "ctrl-a" "ctrl-a-on-num" "ctrl-x" "ctrl-x-negative")
+    ("# comments the line and executes it, so it stays in the history; it uncomments without executing (07, same as fish)"
+     "hash-comment" "hash-uncomment" "multi-hash" "v-hash" "ins-alt-hash")
+    ("visual mode X, I, s and Ctrl-C"
+     "v-s" "v-X" "v-I" "v-ctrl-c")
+    ("insert-mode word keys use the fish word class"
+     "ins-alt-f" "ins-ctrl-right")
+)
+  "Rows the reducer does not match yet, grouped as (REASON ID...). A row that starts passing fails its test until it is removed here.")
+
+(defun fish-vi-nshell-row (id buffer cursor mode &optional pending)
+  "What nshell must reach for row ID where it differs from fish. PENDING marks
+a row nshell does not reach yet."
+  (list id (list buffer cursor mode) pending))
+
+(defparameter +fish-vi-divergent+
+  (flet ((row (&rest arguments) (apply #'fish-vi-nshell-row arguments)))
+    (list
+     (list "fish ignores the count here; nshell keeps the vim count"
+           (row "f-count" "abcabc" 5 "default")
+           (row "r-count" "xxxd" 2 "default" t)
+           (row "p-count" "baaa" 3 "default")
+           (row "ctrl-a-count" "a 17 b" 3 "default" t))
+     (list "nshell keeps the Emacs-style insert keys that fish leaves unbound"
+           (row "ins-ctrl-a" "abcdef" 0 "insert")
+           (row "ins-ctrl-e" "abcdef" 6 "insert")
+           (row "ins-ctrl-b" "abcdef" 2 "insert")
+           (row "ins-ctrl-t" "abdcef" 4 "insert")
+           (row "ins-ctrl-r" "abcdef" 3 "search"))
+     (list "nshell moves by grapheme cluster, fish by code point"
+           (row "combining-l" (format nil "e~Ca" (code-char #x301)) 2 "default")
+           (row "combining-x" "a" 0 "default"))
+     (list "^ and d^ go to the first non-blank character, as in vim; fish goes to column 0"
+           (row "caret-motion" "  abc def" 2 "default")
+           (row "dcaret" "  cdef" 2 "default" t))
+     (list "; after f searches from the next character, as in vim; fish stays on the match"
+           (row "semicolon-repeat" "a.b.c.d" 3 "default"))
+     (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
+           (row "yy-P" (format nil "abc~%abc") 0 "default")
+           (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))
+  "Rows where nshell deliberately differs from fish, grouped as (REASON ROW...),
+each ROW being (ID (BUFFER CURSOR MODE) PENDING).")
+
+(defun fish-vi-divergent-rows ()
+  (loop for group in +fish-vi-divergent+ append (rest group)))
+
+(defun fish-vi-listed-p (id groups)
+  (some (lambda (group) (member id (rest group) :test #'string=)) groups))
+
+(describe "fish-vi-table"
+  (it "records the fish version and commit it came from"
+    (let ((table (fish-vi-table)))
+      (expect (fish-vi-field table "fish_version") :to-equal "4.9.3")
+      (expect (length (fish-vi-field table "fish_commit")) :to-equal 40)))
+
+  (it "has an expectation for every row"
+    (dolist (row (fish-vi-field (fish-vi-table) "cases"))
+      (expect (fish-vi-field row "mode_after") :to-be-truthy)))
+
+  (it "lists only rows that exist in the table, each once"
+    (let ((ids (mapcar (lambda (row) (fish-vi-field row "id"))
+                       (fish-vi-field (fish-vi-table) "cases")))
+          (listed (append (loop for group in +fish-vi-pending+ append (rest group))
+                          (mapcar #'first (fish-vi-divergent-rows)))))
+      (dolist (id listed)
+        (expect (member id ids :test #'string=) :to-be-truthy))
+      (expect (length listed)
+              :to-equal (length (remove-duplicates listed :test #'string=)))))
+
+  (it "keeps every nshell expectation different from fish"
+    (dolist (entry (fish-vi-divergent-rows))
+      (let ((row (find (first entry) (fish-vi-field (fish-vi-table) "cases")
+                       :key (lambda (row) (fish-vi-field row "id"))
+                       :test #'string=)))
+        (expect (equal (second entry) (fish-vi-row-expected row)) :to-be nil))))
+
+  (dolist (row (fish-vi-field (fish-vi-table) "cases"))
+    (let* ((id (fish-vi-field row "id"))
+           (pending (fish-vi-listed-p id +fish-vi-pending+))
+           (divergent (find id (fish-vi-divergent-rows)
+                            :key #'first :test #'string=)))
+      (it (format nil "fish-vi-~A" id)
+        (let ((actual (fish-vi-run-row row)))
+          (cond
+            (divergent
+             ;; Compare with what nshell should do. A row nshell does not reach
+             ;; yet must still miss it; once it hits, drop the PENDING flag.
+             (if (third divergent)
+                 (expect (equal actual (second divergent)) :to-be nil)
+                 (expect actual :to-equal (second divergent))))
+            (pending
+             (expect (equal actual (fish-vi-row-expected row)) :to-be nil))
+            (t (expect actual :to-equal (fish-vi-row-expected row)))))))))

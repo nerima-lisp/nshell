@@ -2,7 +2,7 @@
 nshell groups shell policy, use cases, operating-system adapters, and the interactive interface into four layers:
 
 #+begin_example
-src/
+packages/core/runtime/src/
 ├── domain/          Pure shell logic: parsing, expansion, prompting, job control.
 └── application/     Evaluator, pipeline execution, and job management.
 #+end_example

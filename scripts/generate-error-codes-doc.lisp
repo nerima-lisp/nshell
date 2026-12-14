@@ -3,7 +3,7 @@
 ;;;; Usage:  sbcl --script scripts/generate-error-codes-doc.lisp
 ;;;;
 ;;;; Needs only SBCL: it reads data/domain/error-codes-data.lisp with READ and
-;;;; renders it with src/domain/error-code-table.lisp, which uses only CL. The
+;;;; renders it with packages/core/runtime/src/domain/error-code-table.lisp, which uses only CL. The
 ;;;; unit test error-codes-tests reads the table the same way and fails when
 ;;;; the committed page differs from what this script writes.
 

@@ -42,7 +42,7 @@ against VARIABLE-NAMES, an alist of (NAME . VALUE) shell bindings."
 ;;; merge/rebase/branch -d, and modified paths for add/restore/diff. The
 ;;; domain performs no process I/O -- *GIT-BRANCH-LISTER* and
 ;;; *GIT-MODIFIED-PATH-LISTER* are hooks the composition root
-;;; (src/presentation/repl-completion-seed.lisp) installs with the real git
+;;; (packages/feature/repl/src/presentation/repl-completion-seed.lisp) installs with the real git
 ;;; runner, mirroring NSHELL.DOMAIN.PROMPTING:*GIT-STATUS-RESOLVER*.
 
 (defvar *git-branch-lister* nil

@@ -8,7 +8,7 @@
 ;;; PTY-driven coverage for a directly-launched (non-`fg`) foreground external
 ;;; command: the process-group handoff and Ctrl-Z stop handling added to
 ;;; NSHELL.APPLICATION::%EXECUTE-EXTERNAL-PIPELINE-STAGE (see
-;;; src/application/execute-pipeline-stage-external.lisp). These spawn a
+;;; packages/core/runtime/src/application/execute-pipeline-stage-external.lisp). These spawn a
 ;;; second SBCL under a fresh PTY that loads :NSHELL itself and drives that
 ;;; function directly -- self-contained rather than reusing t/e2e/test-smoke.lisp's
 ;;; bootstrap helpers, because t/e2e/ loads after this file (see nshell.asd)

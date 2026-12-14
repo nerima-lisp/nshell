@@ -64,7 +64,8 @@ the envelope shows only by the missing path."
     (when (and (envelope-output-truncated output) (null (envelope-output-path output)))
       (format *error-output* "nshell --~A: the full output of run ~D could not be saved~%"
               (machine-session-server-name session) seq)
-      (finish-output *error-output*))))
+      (finish-output *error-output*)
+      (return))))
 
 (defun %machine-run (session arguments)
   (let ((input (%machine-argument arguments "input" :string t))

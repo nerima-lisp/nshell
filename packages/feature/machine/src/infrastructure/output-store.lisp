@@ -148,6 +148,30 @@ is created when it does not exist."
           (ignore-errors (sb-posix:close fd)))
         nil))))
 
+(defun output-session-truncate-tail (session name bytes)
+  "Remove the last BYTES octets of the existing file NAME in SESSION's
+directory, and return true, or NIL when NAME is not a plain file name, the
+session directory or file is not private to this user, the file is shorter, or
+the truncation fails.  Output that a later append may replace uses this."
+  (unless (%plain-file-name-p name)
+    (return-from output-session-truncate-tail nil))
+  (unless (%private-directory-p (output-session-directory session))
+    (return-from output-session-truncate-tail nil))
+  (let ((fd nil))
+    (unwind-protect
+         (handler-case
+             (progn
+               (setf fd (sb-posix:open
+                         (concatenate 'string (output-session-directory session) name)
+                         (logior sb-posix:o-wronly sb-posix:o-nofollow)))
+               (let ((size (sb-posix:stat-size (sb-posix:fstat fd))))
+                 (and (not (%private-descriptor-refusal fd sb-posix:s-ifreg))
+                      (<= bytes size)
+                      (progn (sb-posix:ftruncate fd (- size bytes)) t))))
+           (error () nil))
+      (when fd
+        (ignore-errors (sb-posix:close fd))))))
+
 (defun output-session-write (session name text)
   "Write TEXT as UTF-8 to a new file NAME in SESSION's directory with mode 0600
 and return its path, or NIL when NAME is not a plain file name, the file

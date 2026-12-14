@@ -8,7 +8,9 @@
 ;;;
 ;;; Cleaning (control characters, ANSI escapes, CR overwrite) works on whole
 ;;; lines, as for a foreground output, so later output is cleaned and appended
-;;; only up to its last newline; the unfinished line waits in TAIL for the rest.
+;;; only up to its last newline.  The unfinished line is cleaned and appended
+;;; too, so a job that ends without a newline still shows it; the next write
+;;; takes those PROVISIONAL octets back before it completes the line.
 
 (defclass background-output-sink (sb-gray:fundamental-character-output-stream)
   ((session :initarg :session :reader background-sink-session)
@@ -18,6 +20,7 @@
          :reader background-sink-lock)
    (pending :initform nil :accessor background-sink-pending)
    (tail :initform "" :accessor background-sink-tail)
+   (provisional :initform 0 :accessor background-sink-provisional)
    (finalized-p :initform nil :accessor background-sink-finalized-p)))
 
 (defun make-background-output-sink (session name &key (root (output-store-root)))
@@ -34,13 +37,24 @@ SESSION's output store.  SESSION may be NIL, when the output is discarded."
           (output-session-append reopened (background-sink-name sink) text))))))
 
 (defun %background-sink-append-lines (sink text)
-  "Append the cleaned complete lines of the held tail followed by TEXT, and
-hold the unfinished last line."
+  "Take back the provisional tail, append the cleaned complete lines of the
+held tail followed by TEXT, and append the cleaned unfinished last line as the
+new provisional tail."
+  (when (plusp (background-sink-provisional sink))
+    (output-session-truncate-tail (background-sink-session sink)
+                                  (background-sink-name sink)
+                                  (background-sink-provisional sink))
+    (setf (background-sink-provisional sink) 0))
   (let* ((text (concatenate 'string (background-sink-tail sink) text))
-         (cut (position #\Newline text :from-end t)))
-    (setf (background-sink-tail sink) (if cut (subseq text (1+ cut)) text))
+         (cut (position #\Newline text :from-end t))
+         (tail (if cut (subseq text (1+ cut)) text)))
+    (setf (background-sink-tail sink) tail)
     (when cut
-      (%background-sink-append sink (clean-output-text (subseq text 0 (1+ cut)))))))
+      (%background-sink-append sink (clean-output-text (subseq text 0 (1+ cut)))))
+    (let ((shown (clean-output-text tail)))
+      (when (and (plusp (length shown)) (%background-sink-append sink shown))
+        (setf (background-sink-provisional sink)
+              (length (nshell.util:utf-8-octets shown)))))))
 
 (defun %background-sink-write (sink text)
   (when (plusp (length text))

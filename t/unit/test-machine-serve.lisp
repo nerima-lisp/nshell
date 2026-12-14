@@ -354,4 +354,30 @@ input and output streams."
                          (when (equal tail expected) (return))
                          (sleep 0.05))
                 (expect tail :to-equal expected))))))))
-)
+
+  (it "shows an unfinished background line and completes it when the rest arrives"
+    (with-json-cache-home (root)
+      (declare (ignore root))
+      (with-serve-fifo (fifo)
+        (with-serve-session (input output)
+          (let* ((initialize (%serve-session-send
+                              input output (%serve-request 1 "initialize")))
+                 (session (json-at initialize "result" "value" "session" "id"))
+                 (run (%serve-session-send
+                       input output (%serve-run 2 (format nil "cat ~A &" fifo))))
+                 (writer (%serve-open-fifo-writer fifo)))
+            (expect (json-at run "result" "ok") :to-equal t)
+            (unwind-protect
+                 (progn
+                   (%serve-fifo-write writer (format nil "first~%par"))
+                   (expect (%serve-wait-for-output input output session 1 "stdout"
+                                                   (format nil "first~%par") 100)
+                           :to-equal (format nil "first~%par"))
+                   (%serve-fifo-write writer (format nil "tial~Cdone~%par" #\Return))
+                   (expect (%serve-wait-for-output input output session 1 "stdout"
+                                                   (format nil "first~%done~%par") 400)
+                           :to-equal (format nil "first~%done~%par")))
+              (close writer))
+            (expect (%serve-wait-for-output input output session 1 "stdout"
+                                            (format nil "first~%done~%par") 700)
+                    :to-equal (format nil "first~%done~%par"))))))))

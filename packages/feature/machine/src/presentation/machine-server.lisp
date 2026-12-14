@@ -142,7 +142,11 @@ the envelope shows only by the missing path."
                                :cwd cwd))
             ((string= name "help")
              (help-envelope :topic (%machine-argument arguments "topic" :string) :cwd cwd))
-            ((string= name "query") (query-envelope :cwd cwd))
+            ((string= name "query")
+             (query-envelope (nshell.presentation::%make-repl-shell-context)
+                             (%machine-argument arguments "query" :string t)
+                             :limit (%machine-argument arguments "limit" :integer)
+                             :cwd cwd))
             ((string= name "read_output")
              (read-output-envelope
               :id (%machine-argument arguments "id" :string t)

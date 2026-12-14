@@ -140,7 +140,7 @@ answered."
                                              '(3 4 5))
                                      :test #'equal)
                   :to-equal (list (json-at (envelope 3) "session")))
-          (expect (json-at (envelope 6) "error" "code") :to-equal "E_NOT_IMPLEMENTED")
+          (expect (json-at (envelope 6) "error" "code") :to-equal "E_PROTOCOL")
           (expect (json-at (reply 6) "result" "isError") :to-equal t)
           ;; After an accepted confirm run, a declined one does not run.
           (expect (json-at (envelope 7) "error" "code") :to-equal "E_NEEDS_APPROVAL")

@@ -174,6 +174,15 @@ S式に (?- …) を足し、履歴・ジョブ・ファイルなどの事実へ
 
 使うエンジン機能: findall・tabling (再帰的な問い合わせ)
 
+*** 実装で決めたこと (P4-5)
+- 事実は履歴・ジョブ・補完の知識ベースだけ。問い合わせのときに外の状態から作り、常駐させない。ファイルの事実はまだない。
+- 位置引数が正。 =history(Input, Cwd, Status, DurationMs)= 、 =job(Id, State, Pid, Command)= 、 =command-registered(Command)= 、 =subcommand-of(Command, Subcommand)= 、 =has-flag(Command, Flag)= 、 =option-value(Command, Option, Value)= 、 =describes(Command, Flag, Description)= 。上の例の =(history ?cmd :cwd ?dir)= のキーワードの書き方は、列名の表で位置引数に直す。知らないキーワードはエラー。
+- 項に書けるのは変数 (=?x= 、 =?_= は無名)・文字列・実数・素の記号 (小文字の文字列になる)。リストと nil は書けない。
+- 使える述語は =  /=  <  >  <=  >= =、 =prefix= 、 =suffix= 、 =contains= と、上の事実だけ。ほかは評価する前にエラーにする。 =shell= ・ =assert= ・ =retract= ・ =call= ・ =findall= ・tabling は呼べないので、 =(?- …)= は読み取り専用で、承認の分類は safe。
+- 答えはレコードの plist の一覧。 =?x= はキー =:x= になる。証明した順に並べ、まったく同じレコードは 1 つにする。束縛されない変数は nil。
+- 推論の上限と壁時計の期限は P1-5 の =*classify-max-inferences*= と =*classify-deadline-seconds*= を使う。超えたときは補完と逆に、途中までの答えは返さずにエラーにする。 =(?- …)= では E_QUERY_LIMIT の condition、MCP と --serve では同じコードの envelope。 =limit= は返すレコード数で、推論の上限とは別。
+- 推論は述語を 1 回呼ぶごとに数えるので、事実の行数ではなく、結合する目標の数で上限に届く。
+
 ** G. nshell doctor と次のコマンドの提案
 追加
 

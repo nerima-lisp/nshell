@@ -80,7 +80,7 @@ output lines, its exit code and its stderr."
               (expect (json-at (envelope 6) "error" "code")
                       :to-equal "E_NEEDS_APPROVAL")
               (expect (json-at (envelope 7) "error" "code")
-                      :to-equal "E_NOT_IMPLEMENTED")
+                      :to-equal "E_PROTOCOL")
               (let ((unknown (gethash "error" (message 8)))
                     (malformed (gethash "error" (find :null messages
                                                       :key (lambda (message)

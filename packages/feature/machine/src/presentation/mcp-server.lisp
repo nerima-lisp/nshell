@@ -26,21 +26,8 @@
   (elicitation-count 0)
   ;; The id of the tools/call being handled.
   (request-id nil)
-  ;; True once a run's worker outlived its deadline.
-  (poisoned-p nil)
-  (session-id nil)
-  ;; The output store session cut output is saved in, or NIL when the store
-  ;; could not be created safely.
-  (output-session nil)
-  (seq 0)
-  ;; (SEQ INPUT STATUS) of every run call, newest first.
-  (history '())
-  (last-status nil))
-
-(define-condition %mcp-invalid-arguments (error)
-  ((message :initarg :message :reader %mcp-invalid-arguments-message))
-  (:report (lambda (condition stream)
-             (write-string (%mcp-invalid-arguments-message condition) stream))))
+  ;; The shared session state and method dispatch.
+  (machine nil))
 
 ;;; Messages
 
@@ -133,126 +120,11 @@ approval."
 
 ;;; Tools
 
-(defun %mcp-argument (arguments name type &optional required-p)
-  "Return argument NAME of ARGUMENTS, checked to be of TYPE (:string,
-:integer or :number), or NIL when it is absent and not REQUIRED-P."
-  (let ((entry (mcp-field-entry arguments name)))
-    (cond ((null entry)
-           (when required-p
-             (error '%mcp-invalid-arguments
-                    :message (format nil "~A is required" name)))
-           nil)
-          ((ecase type
-             (:string (stringp (cdr entry)))
-             (:integer (integerp (cdr entry)))
-             (:number (realp (cdr entry))))
-           (cdr entry))
-          (t (error '%mcp-invalid-arguments
-                    :message (format nil "~A must be ~A" name
-                                     (ecase type
-                                       (:string "a string")
-                                       (:integer "an integer")
-                                       (:number "a number"))))))))
-
 (define-condition %mcp-request-cancelled (error) ())
-
-(defun %mcp-report-unsaved-output (seq envelope)
-  "Say on stderr when run SEQ cut an output the session could not save, which
-the envelope shows only by the missing path."
-  (dolist (output (list (envelope-stdout envelope) (envelope-stderr envelope)))
-    (when (and (envelope-output-truncated output) (null (envelope-output-path output)))
-      (format *error-output* "nshell --mcp: the full output of run ~D could not be saved~%"
-              seq)
-      (finish-output *error-output*)
-      (return))))
-
-(defun %mcp-run (server arguments)
-  (let ((input (%mcp-argument arguments "input" :string t))
-        (timeout (or (%mcp-argument arguments "timeout" :number)
-                     +json-default-timeout-seconds+)))
-    (unless (%valid-json-timeout-p timeout)
-      (error '%mcp-invalid-arguments :message "timeout must be a positive number of seconds"))
-    ;; exit in an earlier run ends that run only.
-    (setf nshell.presentation::*running* t)
-    (multiple-value-bind (verdict readable-p) (%classify-input input)
-      (let ((answer (and readable-p
-                         (eq (first verdict) :confirm)
-                         (%mcp-request-approval server input verdict))))
-        (when (eq answer :cancelled)
-          (error '%mcp-request-cancelled))
-        (let ((seq (incf (mcp-server-seq server))))
-          (multiple-value-bind (json status envelope worker-alive-p)
-              (run-json-command input :timeout timeout
-                                      :environment-agent-p t
-                                      ;; run-json-command classifies again and
-                                      ;; refuses a verdict other than this one.
-                                      :approved-verdict (and (eq answer :approved) verdict)
-                                      :reset-state-p nil
-                                      :session (mcp-server-session-id server)
-                                      :output-session (mcp-server-output-session server)
-                                      :seq seq)
-            (declare (ignore json))
-            (when worker-alive-p
-              (setf (mcp-server-poisoned-p server) t))
-            (when (mcp-server-output-session server)
-              (%mcp-report-unsaved-output seq envelope))
-            (push (list seq input status) (mcp-server-history server))
-            (setf (mcp-server-last-status server) status)
-            envelope))))))
 
 (defun %mcp-tool-envelope (server name arguments)
   "Return the envelope tool NAME answers with for ARGUMENTS, a parsed object."
-  (let ((cwd (%current-directory)))
-    (handler-case
-        (progn
-          (unless (mcp-object-p arguments)
-            (error '%mcp-invalid-arguments :message "arguments must be an object"))
-          (when (and (mcp-server-poisoned-p server)
-                     (member name '("run" "explain" "complete" "state") :test #'string=))
-            (return-from %mcp-tool-envelope
-              (method-error-envelope
-               "E_INTERNAL"
-               "a previous run could not be stopped at its deadline and may still change the shell state; start a new server"
-               cwd)))
-          (cond
-            ((string= name "initialize")
-             (initialize-envelope :cwd cwd :session-id (mcp-server-session-id server)))
-            ((string= name "run") (%mcp-run server arguments))
-            ((string= name "explain")
-             (explain-input (nshell.presentation::%make-repl-shell-context)
-                            (%mcp-argument arguments "input" :string t)
-                            :cwd cwd))
-            ((string= name "complete")
-             (complete-envelope (nshell.presentation::%make-repl-shell-context)
-                                (%mcp-argument arguments "input" :string t)
-                                :cursor (%mcp-argument arguments "cursor" :integer)
-                                :cwd cwd))
-            ((string= name "state")
-             (state-envelope :cwd cwd
-                             :session-id (mcp-server-session-id server)
-                             :seq (mcp-server-seq server)
-                             :last-status (mcp-server-last-status server)))
-            ((string= name "history")
-             (history-envelope (mcp-server-history server)
-                               :query (%mcp-argument arguments "query" :string)
-                               :limit (%mcp-argument arguments "limit" :integer)
-                               :cwd cwd))
-            ((string= name "help")
-             (help-envelope :topic (%mcp-argument arguments "topic" :string) :cwd cwd))
-            ((string= name "query") (query-envelope :cwd cwd))
-            ((string= name "read_output")
-             (read-output-envelope
-              :id (%mcp-argument arguments "id" :string t)
-              :seq (or (%mcp-argument arguments "seq" :integer) 1)
-              :stream (or (%mcp-argument arguments "stream" :string) "stdout")
-              :offset (or (%mcp-argument arguments "offset" :integer) 0)
-              :limit (or (%mcp-argument arguments "limit" :integer)
-                         +default-max-output-bytes+)
-              :cwd cwd))
-            ((string= name "policy") (policy-envelope :cwd cwd))))
-      (%mcp-invalid-arguments (condition)
-        (method-error-envelope "E_PROTOCOL" (%mcp-invalid-arguments-message condition)
-                               cwd)))))
+  (%machine-method-envelope (mcp-server-machine server) name arguments))
 
 (defun %mcp-tool-call (server request id)
   (let* ((params (mcp-field request "params"))
@@ -305,14 +177,6 @@ the envelope shows only by the missing path."
 
 ;;; Session
 
-(defun %fallback-session-id ()
-  "A session id for a server whose output store could not be created: cut
-output is then not saved, and read_output finds nothing under it."
-  (let ((state (make-random-state t))
-        (alphabet "abcdefghijklmnopqrstuvwxyz0123456789"))
-    (format nil "s_~{~C~}"
-            (loop repeat 6 collect (char alphabet (random (length alphabet) state))))))
-
 (defun run-mcp-server (&key (input *standard-input*) (output *standard-output*))
   "Serve the MCP tools on INPUT and OUTPUT until INPUT ends; return 0."
   (let ((server (%make-mcp-server input output))
@@ -329,10 +193,19 @@ output is then not saved, and read_output finds nothing under it."
         (*terminal-io* (make-two-way-stream (make-string-input-stream "") *error-output*)))
     (nshell.presentation::%initialize-batch-state)
     (let ((session (ignore-errors (open-output-session))))
-      (setf (mcp-server-output-session server) session
-            (mcp-server-session-id server) (if session
-                                               (output-session-id session)
-                                               (%fallback-session-id)))
+      (setf (mcp-server-machine server)
+            (%make-machine-session
+             :session-id (if session
+                             (output-session-id session)
+                             (%machine-fallback-session-id))
+             :output-session session
+             :server-name "mcp"
+             :approval-function
+             (lambda (input verdict)
+               (let ((answer (%mcp-request-approval server input verdict)))
+                 (when (eq answer :cancelled)
+                   (error '%mcp-request-cancelled))
+                 answer))))
       (unwind-protect
            (loop
              (multiple-value-bind (message error present-p) (%mcp-next-message server)

@@ -1,0 +1,159 @@
+(in-package #:nshell.feature.machine)
+
+;;; Session state and method dispatch shared by the machine servers (--mcp and
+;;; --serve).  Both speak different wire protocols over the same methods and
+;;; keep the same shell state, history, output store and seq numbering.
+
+(defstruct (machine-session
+             (:constructor %make-machine-session
+                 (&key session-id output-session (server-name "machine")
+                       approval-function)))
+  session-id
+  ;; The output store session cut output is saved in, or NIL when the store
+  ;; could not be created safely.
+  output-session
+  server-name
+  ;; Called with INPUT and its VERDICT when INPUT classifies :confirm; returns
+  ;; :approved or NIL.  NIL means no one can approve here.
+  approval-function
+  ;; True once a run's worker outlived its deadline.
+  (poisoned-p nil)
+  (seq 0)
+  ;; (SEQ INPUT STATUS) of every run call, newest first.
+  (history '())
+  (last-status nil))
+
+(define-condition %machine-invalid-arguments (error)
+  ((message :initarg :message :reader %machine-invalid-arguments-message))
+  (:report (lambda (condition stream)
+             (write-string (%machine-invalid-arguments-message condition) stream))))
+
+(defun %machine-argument (arguments name type &optional required-p)
+  "Return argument NAME of ARGUMENTS, checked to be of TYPE (:string,
+:integer or :number), or NIL when it is absent and not REQUIRED-P."
+  (let ((entry (mcp-field-entry arguments name)))
+    (cond ((null entry)
+           (when required-p
+             (error '%machine-invalid-arguments
+                    :message (format nil "~A is required" name)))
+           nil)
+          ((ecase type
+             (:string (stringp (cdr entry)))
+             (:integer (integerp (cdr entry)))
+             (:number (realp (cdr entry))))
+           (cdr entry))
+          (t (error '%machine-invalid-arguments
+                    :message (format nil "~A must be ~A" name
+                                     (ecase type
+                                       (:string "a string")
+                                       (:integer "an integer")
+                                       (:number "a number"))))))))
+
+(defun %machine-fallback-session-id ()
+  "A session id for a server whose output store could not be created: cut
+output is then not saved, and read_output finds nothing under it."
+  (let ((state (make-random-state t))
+        (alphabet "abcdefghijklmnopqrstuvwxyz0123456789"))
+    (format nil "s_~{~C~}"
+            (loop repeat 6 collect (char alphabet (random (length alphabet) state))))))
+
+(defun %machine-report-unsaved-output (session seq envelope)
+  "Say on stderr when run SEQ cut an output the session could not save, which
+the envelope shows only by the missing path."
+  (dolist (output (list (envelope-stdout envelope) (envelope-stderr envelope)))
+    (when (and (envelope-output-truncated output) (null (envelope-output-path output)))
+      (format *error-output* "nshell --~A: the full output of run ~D could not be saved~%"
+              (machine-session-server-name session) seq)
+      (finish-output *error-output*))))
+
+(defun %machine-run (session arguments)
+  (let ((input (%machine-argument arguments "input" :string t))
+        (timeout (or (%machine-argument arguments "timeout" :number)
+                     +json-default-timeout-seconds+))
+        (approval-function (machine-session-approval-function session)))
+    (unless (%valid-json-timeout-p timeout)
+      (error '%machine-invalid-arguments
+             :message "timeout must be a positive number of seconds"))
+    ;; exit in an earlier run ends that run only.
+    (setf nshell.presentation::*running* t)
+    (multiple-value-bind (verdict readable-p) (%classify-input input)
+      (let ((answer (and approval-function
+                         readable-p
+                         (eq (first verdict) :confirm)
+                         (funcall approval-function input verdict))))
+        (let ((seq (incf (machine-session-seq session))))
+          (multiple-value-bind (json status envelope worker-alive-p)
+              (run-json-command input :timeout timeout
+                                      :environment-agent-p t
+                                      ;; run-json-command classifies again and
+                                      ;; refuses a verdict other than this one.
+                                      :approved-verdict (and (eq answer :approved) verdict)
+                                      :reset-state-p nil
+                                      :session (machine-session-session-id session)
+                                      :output-session (machine-session-output-session session)
+                                      :seq seq)
+            (declare (ignore json))
+            (when worker-alive-p
+              (setf (machine-session-poisoned-p session) t))
+            (when (machine-session-output-session session)
+              (%machine-report-unsaved-output session seq envelope))
+            (push (list seq input status) (machine-session-history session))
+            (setf (machine-session-last-status session) status)
+            envelope))))))
+
+(defun %machine-method-envelope (session name arguments)
+  "Return the envelope method NAME answers with for ARGUMENTS, a parsed object."
+  (let ((cwd (%current-directory)))
+    (handler-case
+        (progn
+          (unless (mcp-object-p arguments)
+            (error '%machine-invalid-arguments :message "arguments must be an object"))
+          (when (and (machine-session-poisoned-p session)
+                     (member name '("run" "explain" "complete" "state") :test #'string=))
+            (return-from %machine-method-envelope
+              (method-error-envelope
+               "E_INTERNAL"
+               "a previous run could not be stopped at its deadline and may still change the shell state; start a new server"
+               cwd)))
+          (cond
+            ((string= name "initialize")
+             (initialize-envelope :cwd cwd
+                                  :session-id (machine-session-session-id session)))
+            ((string= name "run") (%machine-run session arguments))
+            ((string= name "explain")
+             (explain-input (nshell.presentation::%make-repl-shell-context)
+                            (%machine-argument arguments "input" :string t)
+                            :cwd cwd))
+            ((string= name "complete")
+             (complete-envelope (nshell.presentation::%make-repl-shell-context)
+                                (%machine-argument arguments "input" :string t)
+                                :cursor (%machine-argument arguments "cursor" :integer)
+                                :cwd cwd))
+            ((string= name "state")
+             (state-envelope :cwd cwd
+                             :session-id (machine-session-session-id session)
+                             :seq (machine-session-seq session)
+                             :last-status (machine-session-last-status session)))
+            ((string= name "history")
+             (history-envelope (machine-session-history session)
+                               :query (%machine-argument arguments "query" :string)
+                               :limit (%machine-argument arguments "limit" :integer)
+                               :cwd cwd))
+            ((string= name "help")
+             (help-envelope :topic (%machine-argument arguments "topic" :string) :cwd cwd))
+            ((string= name "query") (query-envelope :cwd cwd))
+            ((string= name "read_output")
+             (read-output-envelope
+              :id (%machine-argument arguments "id" :string t)
+              :seq (or (%machine-argument arguments "seq" :integer) 1)
+              :stream (or (%machine-argument arguments "stream" :string) "stdout")
+              :offset (or (%machine-argument arguments "offset" :integer) 0)
+              :limit (or (%machine-argument arguments "limit" :integer)
+                         +default-max-output-bytes+)
+              :cwd cwd))
+            ((string= name "policy") (policy-envelope :cwd cwd))
+            (t (method-error-envelope
+                "E_PROTOCOL" (format nil "unknown method ~A" name) cwd))))
+      (%machine-invalid-arguments (condition)
+        (method-error-envelope "E_PROTOCOL" (%machine-invalid-arguments-message condition)
+                               cwd)))))

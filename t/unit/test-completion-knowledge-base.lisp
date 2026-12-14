@@ -334,8 +334,6 @@
                  nshell.domain.completion::argument-word-sequence-latest
                  nshell.domain.completion::argument-words-without-value-prefix
                  nshell.domain.completion::previous-option-for-value-prefix
-                 nshell.domain.completion::option-token-matches-p
-                 nshell.domain.completion::kb-exclusive-option-blocked-p
                  nshell.domain.completion::available-kb-argument-names
                  nshell.domain.completion::argument-name-candidate
                  nshell.domain.completion::kb-argument-name-candidates))
@@ -347,8 +345,6 @@
                   nshell.domain.completion::%argument-word-sequence-words-before-latest
                   nshell.domain.completion::%argument-words-without-value-prefix
                   nshell.domain.completion::%previous-option-for-value-prefix
-                  nshell.domain.completion::%option-token-matches-p
-                  nshell.domain.completion::%kb-exclusive-option-blocked-p
                   nshell.domain.completion::%available-kb-argument-names
                   nshell.domain.completion::%argument-name-candidate
                   nshell.domain.completion::%kb-argument-name-candidates))))

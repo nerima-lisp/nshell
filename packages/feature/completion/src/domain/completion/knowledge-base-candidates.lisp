@@ -184,27 +184,13 @@
       (%separate-option-value-prefix-option separate-prefix)
       (%separate-option-value-prefix-value-prefix separate-prefix)))))
 
-(defun %option-token-matches-p (option token)
-  (or (string= option token)
-      (and (< (length option) (length token))
-           (%starts-with-p option token)
-           (char= (char token (length option)) #\=))))
-
-(defun %kb-exclusive-option-blocked-p (kb command option argument-words)
-  (some (lambda (group)
-          (and (member option group :test #'string=)
-               (some (lambda (selected-option)
-                       (some (lambda (word)
-                               (%option-token-matches-p selected-option word))
-                             argument-words))
-                     group)))
-        (kb-command-exclusive-options kb command)))
-
 (defun %available-kb-argument-names (kb command prefix argument-words)
-  (loop for name in (%unique-kb-argument-names kb command)
-        when (and (%candidate-match-stage prefix name)
-                  (not (%kb-exclusive-option-blocked-p kb command name argument-words)))
-          collect name))
+  (kb-grammar-filter-tokens
+   kb command
+   (%argument-words-without-value-prefix argument-words prefix)
+   (loop for name in (%unique-kb-argument-names kb command)
+         when (%candidate-match-stage prefix name)
+           collect name)))
 
 (defun %argument-name-candidate (name description)
   (make-candidate name

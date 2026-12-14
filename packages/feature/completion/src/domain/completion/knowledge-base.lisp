@@ -22,7 +22,7 @@
                                 :body '((subcommand-of ?cmd ?name))))
     (assert-rule! kb (make-rule :head '(completes ?cmd ?flag)
                                 :body '((has-flag ?cmd ?flag))))
-    kb))
+    (%assert-command-argument-grammar! kb)))
 
 (defun %kb-solution-values (kb goal variable)
   (mapcar (lambda (solution) (cl-prolog-kit:solution-binding variable solution))

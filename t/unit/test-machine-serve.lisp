@@ -91,6 +91,54 @@ input and output streams."
     (expect (stringp response) :to-be-truthy)
     (json-kit:parse response)))
 
+;;; Background output that arrives in pieces, through a FIFO a background `cat'
+;;; reads: the pieces reach the output sink as separate writes.
+
+(defun %serve-open-fifo-writer (path)
+  "Open the FIFO at PATH for writing once a reader has it open."
+  (loop repeat 200
+        do (handler-case
+               (return-from %serve-open-fifo-writer
+                 (%serve-fd-stream
+                  (sb-posix:open path (logior sb-posix:o-wronly sb-posix:o-nonblock))
+                  :output))
+             (sb-posix:syscall-error () (sleep 0.05))))
+  (error "no reader opened ~A" path))
+
+(defun %serve-fifo-write (stream text)
+  (write-string text stream)
+  (finish-output stream))
+
+(defun %serve-read-output-text (input output session seq stream-name id &key (offset 0))
+  "Return the text and total byte count of a read_output reply."
+  (let* ((reply (%serve-session-send
+                 input output
+                 (%serve-request
+                  id "read_output"
+                  (format nil "{\"id\":~A,\"seq\":~D,\"stream\":~A,\"offset\":~D}"
+                          (%serve-json session) seq (%serve-json stream-name) offset))))
+         (value (json-at reply "result" "value")))
+    (if (hash-table-p value)
+        (values (gethash "text" value) (gethash "bytes" value))
+        (values nil 0))))
+
+(defun %serve-wait-for-output (input output session seq stream-name expected id)
+  "Poll read_output until the saved text equals EXPECTED; return the last text."
+  (let ((text nil))
+    (loop for attempt below 200
+          do (setf text (%serve-read-output-text input output session seq stream-name
+                                                  (+ id attempt)))
+             (when (equal text expected) (return))
+             (sleep 0.05))
+    text))
+
+(defmacro with-serve-fifo ((path) &body body)
+  `(host-kit:with-temporary-directory (directory)
+     (let ((,path (format nil "~A/pipe"
+                          (string-right-trim "/" (sb-ext:native-namestring directory)))))
+       (sb-posix:mkfifo ,path #o600)
+       ,@body)))
+
 (describe "machine serve protocol"
   (it "answers every machine method and keeps request errors at top level"
     (with-json-cache-home (root)
@@ -226,4 +274,84 @@ input and output streams."
                            (return)))
                        (sleep 0.05))
               (expect text :to-be-truthy)
-              (expect (search "bg.txt" text) :to-be-truthy))))))))
+              (expect (search "bg.txt" text) :to-be-truthy)))))))
+  (it "cleans background output over the whole text, not per read fragment"
+    (with-json-cache-home (root)
+      (declare (ignore root))
+      (with-serve-fifo (fifo)
+        (with-serve-session (input output)
+          (let* ((initialize (%serve-session-send
+                              input output (%serve-request 1 "initialize")))
+                 (session (json-at initialize "result" "value" "session" "id"))
+                 (run (%serve-session-send
+                       input output (%serve-run 1 (format nil "cat ~A &" fifo))))
+                 (writer (%serve-open-fifo-writer fifo)))
+            (expect (json-at run "result" "ok") :to-equal t)
+            (unwind-protect
+                 (progn
+                   (%serve-fifo-write writer (format nil "abc~C" #\Return))
+                   (sleep 0.5)
+                   (%serve-fifo-write writer (format nil "def~C~C[3" #\Newline #\Escape))
+                   (sleep 0.5)
+                   (%serve-fifo-write writer (format nil "1mred~%")))
+              (close writer))
+            (expect (%serve-wait-for-output input output session 1 "stdout"
+                                            (format nil "def~%red~%") 100)
+                    :to-equal (format nil "def~%red~%")))))))
+
+  (it "saves background standard error to the run's stderr file"
+    (with-json-cache-home (root)
+      (declare (ignore root))
+      (host-kit:with-temporary-directory (directory)
+        (let ((missing (format nil "~A/missing-serve-file"
+                               (string-right-trim
+                                "/" (sb-ext:native-namestring directory)))))
+          (with-serve-session (input output)
+            (let* ((initialize (%serve-session-send
+                                input output (%serve-request 1 "initialize")))
+                   (session (json-at initialize "result" "value" "session" "id"))
+                   (run (%serve-session-send
+                         input output (%serve-run 2 (format nil "cat ~A &" missing))))
+                   (text nil))
+              (expect (json-at run "result" "stderr" "text") :to-equal "")
+              (loop for attempt below 200
+                    do (setf text (%serve-read-output-text input output session 1
+                                                           "stderr" (+ 100 attempt)))
+                       (when (search "missing-serve-file" (or text "")) (return))
+                       (sleep 0.05))
+              (expect (search "missing-serve-file" text) :to-be-truthy)))))))
+
+  (it "appends background output after a foreground output that was cut"
+    (with-json-cache-home (root)
+      (declare (ignore root))
+      (with-serve-fifo (fifo)
+        (let ((big (format nil "~A.big" fifo)))
+          (with-open-file (out big :direction :output :if-exists :supersede)
+            (loop for n from 1 to 5000 do (format out "row ~D~%" n)))
+          (with-serve-session (input output)
+            (let* ((initialize (%serve-session-send
+                                input output (%serve-request 1 "initialize")))
+                   (session (json-at initialize "result" "value" "session" "id"))
+                   (run (%serve-session-send
+                         input output
+                         (%serve-run 2 (format nil "cat ~A &~%cat ~A" fifo big))))
+                   (writer (%serve-open-fifo-writer fifo))
+                   (expected (format nil "row 5000~%mark~%")))
+              (expect (json-at run "result" "stdout" "truncated") :to-equal t)
+              (unwind-protect
+                   (%serve-fifo-write writer (format nil "late~Cmark~%" #\Return))
+                (close writer))
+              (let ((tail nil))
+                (loop for attempt below 200
+                      do (multiple-value-bind (text bytes)
+                             (%serve-read-output-text input output session 1 "stdout"
+                                                      (+ 100 (* 2 attempt)))
+                           (declare (ignore text))
+                           (setf tail (%serve-read-output-text
+                                       input output session 1 "stdout"
+                                       (+ 101 (* 2 attempt))
+                                       :offset (max 0 (- bytes (length expected))))))
+                         (when (equal tail expected) (return))
+                         (sleep 0.05))
+                (expect tail :to-equal expected))))))))
+)

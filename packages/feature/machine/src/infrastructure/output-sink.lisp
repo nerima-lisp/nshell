@@ -5,6 +5,10 @@
 ;;; that started the job finishes is held in memory; finalize writes it to the
 ;;; run's seq files after the foreground output is saved, and later output is
 ;;; appended there.  read_output then reads it like any other saved output.
+;;;
+;;; Cleaning (control characters, ANSI escapes, CR overwrite) works on whole
+;;; lines, as for a foreground output, so later output is cleaned and appended
+;;; only up to its last newline; the unfinished line waits in TAIL for the rest.
 
 (defclass background-output-sink (sb-gray:fundamental-character-output-stream)
   ((session :initarg :session :reader background-sink-session)
@@ -13,6 +17,7 @@
    (lock :initform (sb-thread:make-mutex :name "background output sink")
          :reader background-sink-lock)
    (pending :initform nil :accessor background-sink-pending)
+   (tail :initform "" :accessor background-sink-tail)
    (finalized-p :initform nil :accessor background-sink-finalized-p)))
 
 (defun make-background-output-sink (session name &key (root (output-store-root)))
@@ -28,11 +33,20 @@ SESSION's output store.  SESSION may be NIL, when the output is discarded."
         (when reopened
           (output-session-append reopened (background-sink-name sink) text))))))
 
+(defun %background-sink-append-lines (sink text)
+  "Append the cleaned complete lines of the held tail followed by TEXT, and
+hold the unfinished last line."
+  (let* ((text (concatenate 'string (background-sink-tail sink) text))
+         (cut (position #\Newline text :from-end t)))
+    (setf (background-sink-tail sink) (if cut (subseq text (1+ cut)) text))
+    (when cut
+      (%background-sink-append sink (clean-output-text (subseq text 0 (1+ cut)))))))
+
 (defun %background-sink-write (sink text)
   (when (plusp (length text))
     (sb-thread:with-mutex ((background-sink-lock sink))
       (if (background-sink-finalized-p sink)
-          (%background-sink-append sink (clean-output-text text))
+          (%background-sink-append-lines sink text)
           (push text (background-sink-pending sink))))))
 
 (defmethod sb-gray:stream-write-char ((stream background-output-sink) character)

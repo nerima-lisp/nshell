@@ -23,11 +23,13 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 - 表は =t/unit/data/fish-vi-table.json=、記録と照合は =scripts/fish-vi-table.sh record|check= (fish 4.9.3・tmux・jq が要る)。reducer 側の試験は =t/unit/test-vi-fish-table.lisp= で、まだ合わない行は理由つきの一覧 (=+fish-vi-pending+=) に、nshell が意図して変える行は =+fish-vi-divergent+= に載せる。一覧にある行が合うようになると試験が落ちるので、そのとき一覧から外す。
 - fish と意図して変える行は =+fish-vi-divergent+= に理由つきで載せる。理由は次のとおり。
   - =^= と =d^= は最初の非空白文字まで (vim と同じ)。fish は桁 0 へ行く。
-  - =#= は行を履歴に残す。fish は行を実行する。
   - =f= のあとの =;= は次の文字から探し直す (vim と同じ)。fish は一致した位置に留まる。これは fish のバグとみなす。
   - =yy= のあとの =P= はカーソル行の上に行を置く (vim と同じ)。fish は行末の文字で終わる。これは fish のバグとみなす。
   - =f= =r= =p= =Ctrl-A= の数の前置は vim のとおり効かせる。fish は無視する。
   - 結合文字の上の移動と削除は grapheme 単位。fish は code point 単位。
+  - =#= は fish と同じ結果 (コメント化して確定し、履歴に残る。もう一度で外れ、そのときは実行しない) なので divergent には載せず、実装まで pending に置く。
+  - divergent の行は nshell の期待値を持つ。実装済みの行はその値に一致し、未実装の行 (=PENDING=) は一致しない。一致するようになると試験が落ちるので、そのとき印を外す。
+- 履歴に依存する行 (=n-j= =n-k= =n-up= =bracket-history= =n-alt-up/down= =ins-alt-up/down=) は履歴が空の状態で記録したため、「何も起きない」ことだけを確かめる。
 - fish に無い nshell 独自のキー (=.=、=_=、=g^=、=g$= など) は、この表の対象にしない。
 - 日本語などの全角文字・結合文字の上での移動と削除もテストに含める (既存の grapheme 処理を流用)。
 - 既存の vi テスト (約 660 行) は残し、上の表に統合する。

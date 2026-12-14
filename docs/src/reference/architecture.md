@@ -5,18 +5,15 @@ interactive interface into four layers:
 
 ```
 src/
-├── domain/          Pure shell logic: parsing, expansion, completion,
-│                    history, prompting, job-control (no I/O).
-├── application/     Use cases: builtins, pipeline execution, job management.
-├── infrastructure/  OS adapters: syscalls, PTY, signals, terminal I/O,
-│                    persistence.
-└── presentation/    The REPL, line editor (input-state reducer), rendering,
-                     highlighting, autosuggestions, completion UI.
+├── domain/          Pure shell logic: parsing, expansion, prompting, job control.
+├── application/     Evaluator, pipeline execution, and job management.
+└── infrastructure/  OS adapters: syscalls, PTY, signals, terminal I/O, persistence.
 ```
 
-`src/` contains the shell runtime. Features under `packages/` keep their
+The runtime spans `src/` and `packages/`. Features under `packages/` keep their
 layers together; `<layer>` below means `domain`, `application`,
-`infrastructure`, or `presentation`:
+`infrastructure`, or `presentation`. The builtins, completion, history, REPL,
+and assistant features have moved into `packages/feature/`:
 
 ```
 packages/
@@ -48,7 +45,7 @@ The assistant is a vertical feature under
 `packages/feature/assistant/src/<layer>/`. Its application layer assembles
 context and tracks settings and usage, while the infrastructure layer isolates
 the model-sidecar boundary and audit state. The sidecar is an external
-assistant process; `src/infrastructure/assistant-sidecar-stream.lisp`
+assistant process; `packages/feature/assistant/src/infrastructure/assistant-sidecar-stream.lisp`
 manages its startup, requests, events, and shutdown. Domain checks classify proposed
 commands and redact sensitive payloads before the REPL approval gate allows a
 proposal to execute.

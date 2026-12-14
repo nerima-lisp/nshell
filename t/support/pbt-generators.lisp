@@ -365,7 +365,7 @@ negative.  Understands the \\\\ and \\\" escapes inside strings."
 (defparameter *pbt-chord-key-types*
   (mapcar #'car nshell.presentation::+default-input-dispatch-bindings+)
   "Every non-character key-event type the reducer binds by default, read from
-+DEFAULT-INPUT-DISPATCH-BINDINGS+ in src/presentation/input-state-dispatch-data.lisp
++DEFAULT-INPUT-DISPATCH-BINDINGS+ in packages/feature/repl/src/presentation/input-state-dispatch-data.lisp
 (that table holds neither :CHAR nor :PASTE).")
 
 (defparameter *pbt-key-characters*

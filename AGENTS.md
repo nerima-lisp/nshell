@@ -30,10 +30,10 @@ wrong, stop and ask instead of guessing.
 | Path | What |
 |---|---|
 | `src/domain/` | pure logic: parsing (sexp + bare-line), expansion, prompting |
-| `src/application/` | evaluator, builtins, pipeline execution, agent mode |
-| `src/infrastructure/` | terminal, persistence, process ACLs, assistant sidecar |
-| `src/presentation/` | REPL, line editor (`input-state-*`, pure reducer), rendering |
-| `packages/` | `core/kernel` and `feature/*` (assistant, command-line, completion, history, machine, kb) |
+| `src/application/` | evaluator and pipeline execution |
+| `src/infrastructure/` | terminal, persistence, process ACLs |
+| `packages/feature/repl/` | REPL, line editor (`input-state-*`, pure reducer), rendering |
+| `packages/` | `core/kernel` and `feature/*` (assistant, builtins, command-line, completion, history, machine, kb, repl) |
 | `data/` | declarative tables (builtin spec, key bindings, themes, completion catalogs) |
 | `t/` | `unit/`, `integration/`, `e2e/`, `perf/`, `scenarios/` (JSON), `weave/` |
 | `scripts/` | test runners, coverage, the `perf/` A/B performance gate, NFR-03/08/09 measurement scripts |

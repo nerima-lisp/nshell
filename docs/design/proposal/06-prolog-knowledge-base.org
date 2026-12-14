@@ -152,6 +152,8 @@ branch  --> [B], { git_branch(B) }.
 
 使うエンジン機能: DCG・foreign predicate (git ブランチ)
 
+実装 (P3-2): 1 つのコマンドの引数を =command-args(Cmd, Seen)= の DCG で書く (=packages/feature/completion/src/domain/completion/grammar.lisp=)。語彙は =kb-add-command= が積む =has-flag= と =exclusive-group= の事実で、手書きカタログ・生成 KB・ =--help= の解析結果は同じ入口を通るため、同じ文法で読まれる。文法が拒むのは、排他の相手がすでに入力にあるフラグだけ。オペランド・オプションの値・サブコマンドは読み飛ばす。次に来られる語は =phrase-filter-candidates= で絞る。推論の上限は P1-5 の =*classify-max-inferences*= と同じ値を使う。サブコマンドの解決は文法の外 (=kb-resolve-command-path=) に残している。
+
 ** F. 論理クエリをシェル言語に入れる
 追加
 

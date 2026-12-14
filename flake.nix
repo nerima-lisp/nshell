@@ -8,14 +8,20 @@
 
     # The org flake preset. Everything this file used to spell out by hand --
     # the `.asd` version extraction, `forAllSystems`, the treefmt eval wired to
-    # both `formatter` and `checks.formatting`, the mkdocs package plus its
+    # both `formatter` and `checks.formatting`, the orgsite package plus its
     # check, the run-tests.lisp gate, the `apps.default`/`apps.nshell` pair, and
     # the hand-written `save-lisp-and-die` that delivered the binary -- is one
     # `mkPackageFlake` call below. Pinned to a release TAG, never to the
     # branch: a bare `github:nerima-lisp/cl-nix-forge` follows that
     # repository's default branch and would change this build without warning.
     cl-nix-forge = {
-      url = "github:nerima-lisp/cl-nix-forge/v0.5.0";
+      url = "github:nerima-lisp/cl-nix-forge/v0.8.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.orgsite.follows = "orgsite";
+    };
+
+    orgsite = {
+      url = "github:nerima-lisp/orgsite/v0.1.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -31,7 +37,6 @@
     cl-prolog-kit = {
       url = "github:nerima-lisp/cl-prolog-kit/v1.7.0";
       inputs.nixpkgs.follows = "nixpkgs";
-      inputs.cl-nix-forge.follows = "cl-nix-forge";
       inputs.cl-weave.follows = "cl-weave";
       inputs.paredit-cli.follows = "paredit-cli";
       inputs.treefmt-nix.follows = "treefmt-nix";
@@ -40,7 +45,6 @@
     cl-ollama-kit = {
       url = "github:nerima-lisp/cl-ollama-kit/v3.0.1";
       inputs.nixpkgs.follows = "nixpkgs";
-      inputs.cl-nix-forge.follows = "cl-nix-forge";
       inputs.cl-weave.follows = "cl-weave";
       inputs.paredit-cli.follows = "paredit-cli";
       inputs.treefmt-nix.follows = "treefmt-nix";
@@ -62,7 +66,6 @@
     cl-weave = {
       url = "github:nerima-lisp/cl-weave/v1.3.0";
       inputs.nixpkgs.follows = "nixpkgs";
-      inputs.cl-nix-forge.follows = "cl-nix-forge";
       inputs.paredit-cli.follows = "paredit-cli";
       inputs.treefmt-nix.follows = "treefmt-nix";
     };
@@ -186,6 +189,7 @@
       self,
       nixpkgs,
       cl-nix-forge,
+      orgsite,
       cl-prolog-kit,
       cl-ollama-kit,
       cl-weave,
@@ -547,13 +551,16 @@
       deliveryFor =
         ctx:
         ctx.executable.overrideAttrs (previous: {
+          # mkExecutable adds makeWrapper only when it wraps native
+          # libraries; this delivery wraps unconditionally below.
+          nativeBuildInputs = (previous.nativeBuildInputs or [ ]) ++ [ ctx.pkgs.makeWrapper ];
           buildCommand = previous.buildCommand + ''
             wrapProgram "$out/bin/nshell" --inherit-argv0 \
               --run ${deliveryRun} \
               --set NSHELL_PTY_MACHINE_SUPERVISOR ${ptyMachineSupervisorPathFor ctx} \
               ${ctx.pkgs.lib.optionalString ctx.pkgs.stdenv.hostPlatform.isDarwin "--set NSHELL_PTY_BOOTSTRAP ${ptyBootstrapPathFor ctx}"}
             mkdir -p "$out/share/man/man1" "$out/LICENSES"
-            cp ${./README.md} "$out/README.md"
+            cp ${./README.org} "$out/README.org"
             cp ${./LICENSE} "$out/LICENSE"
             cp ${ctx.pkgs.sbcl}/share/doc/sbcl/COPYING "$out/LICENSES/SBCL-COPYING"
             cp ${ctx.pkgs.zstd.src}/LICENSE "$out/LICENSES/ZSTD-LICENSE"
@@ -613,12 +620,12 @@
       # library actually shipped) is a property this build establishes. A
       # later merge kept the checker and silently dropped the derivation
       # that satisfied it, which is what this restores; it was never
-      # exercised by CI even before that (docs/src/project/public-readiness.md
+      # exercised by CI even before that (docs/src/project/public-readiness.org
       # still records Linux release evidence as outstanding), so treat this
       # port as unverified until `build release binary` (ci.yml, ubuntu-latest
       # only) is green on it.
       #
-      # Linux only: cl-nix-forge's `mkExecutable` (v0.5.0,
+      # Linux only: cl-nix-forge's `mkExecutable` (v0.8.0,
       # lib/batteries/app.nix) falls back, for SBCL on Darwin, to a bare
       # non-executable `.core` plus a `sbcl --core` wrapper -- there is no
       # Mach-O `nshell` binary on that path to relocate the way the Linux
@@ -640,20 +647,13 @@
         if !pkgs.stdenv.hostPlatform.isLinux then
           delivery
         else
-          let
-            # `${ctx.executable}/bin/nshell.cl-nix-forge-unwrapped` -- not
-            # `ctx.package` -- is the dumped, `:compression nil` image:
-            # `ctx.package` is the plain ASDF system build, without the
-            # `program-op` dump `mkExecutable` performs internally before
-            # wrapping it. That internal build writes the image to
-            # `$out/<programPath>` and then `mv`s it to this exact
-            # `<pname>.cl-nix-forge-unwrapped` path before installing the
-            # wrapper in its place -- an internal naming convention, not a
-            # published contract, so this coupling breaks silently on a
-            # cl-nix-forge upgrade; re-read `mkExecutable` in app.nix if
-            # this derivation starts failing right after one.
-            builtImage = "${ctx.executable}/bin/nshell.cl-nix-forge-unwrapped";
-          in
+          # `ctx.executable`, not `ctx.package`, holds the dumped image;
+          # `ctx.package` is the plain ASDF system build. mkExecutable
+          # installs the raw image at `bin/nshell` when it has no native
+          # libraries to wrap, and at `bin/nshell.cl-nix-forge-unwrapped`
+          # behind its wrapper when it does. That naming is internal; pick
+          # whichever path this build produced so an upgrade cannot leave
+          # the release bundle copying a shell wrapper into libexec.
           pkgs.runCommand "nshell-${ctx.version}-release-${ctx.system}"
             {
               nativeBuildInputs = [
@@ -664,9 +664,13 @@
             }
             ''
               mkdir -p $out/bin $out/libexec $out/lib
-              cp -R ${delivery}/README.md ${delivery}/LICENSE ${delivery}/LICENSES ${delivery}/share $out/
+              cp -R ${delivery}/README.org ${delivery}/LICENSE ${delivery}/LICENSES ${delivery}/share $out/
               chmod -R u+w $out
-              cp ${builtImage} $out/libexec/nshell
+              image="${ctx.executable}/bin/nshell.cl-nix-forge-unwrapped"
+              if [ ! -e "$image" ]; then
+                image="${ctx.executable}/bin/nshell"
+              fi
+              cp "$image" $out/libexec/nshell
               chmod u+w $out/libexec/nshell
               # patchelf rewrites the ELF layout and discards SBCL's appended
               # core. Patch only PT_INTERP through a temporary patchelf copy,
@@ -827,19 +831,19 @@
       # resolve every design `file:line` their rows cite when they load.
       sourceInclude = [
         ./flake.nix
-        ./docs/src/getting-started.md
-        ./docs/src/reference/builtins.md
-        ./docs/src/reference/error-codes.md
+        ./docs/src/getting-started.org
+        ./docs/src/reference/builtins.org
+        ./docs/src/reference/error-codes.org
         ./scripts/perf/baseline
         ./docs/design/conformance/language-probes-v0.7.0.json
         ./docs/design/language
         ./docs/design/inventory
-        ./docs/design/proposal/08-robustness.md
-        ./docs/design/tasks/P2-language-and-cuts.md
+        ./docs/design/proposal/08-robustness.org
+        ./docs/design/tasks/P2-language-and-cuts.org
         ./t/golden
         ./docs/design/conformance/envelope.schema.json
-        ./docs/design/proposal/02-machine-interface.md
-        ./docs/design/ux/U6-response-envelope.md
+        ./docs/design/proposal/02-machine-interface.org
+        ./docs/design/ux/U6-response-envelope.org
       ];
 
       lispDependencies =
@@ -910,18 +914,19 @@
         programPath = "src/nshell";
       };
 
-      # docs/mkdocs.yml + docs/src/, built with `--strict` so a broken link or
-      # a page missing from the nav is a build failure. `checks.docs` comes
-      # with it. The fileset is spelled out rather than taking all of ./docs,
-      # because docs/notes/ is working material that mkdocs never reads: left
-      # in, it would enter the store and make an edit to a note rebuild the
-      # site.
+      # docs/orgsite.org + docs/src/, built by orgsite so a broken link or a
+      # page missing from the nav is a build failure. `checks.docs` comes with
+      # it. The fileset is spelled out rather than taking all of ./docs,
+      # because docs/design/ and docs/notes/ are working material that the
+      # site never reads: left in, they would enter the store and make an
+      # edit to a note rebuild the site.
       docs = {
         root = ./docs;
         fileset = lib.fileset.unions [
-          ./docs/mkdocs.yml
+          ./docs/orgsite.org
           ./docs/src
         ];
+        orgsite = orgsite;
       };
 
       # ONE treefmt evaluation drives `nix fmt` and the `checks.formatting`

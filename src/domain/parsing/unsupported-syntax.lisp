@@ -1,7 +1,7 @@
 (in-package #:nshell.domain.parsing)
 
 ;;; Rejection of the bare-line syntax listed in +UNSUPPORTED-BARE-LINE-SYNTAX+
-;;; (language/L5-bare-line.md 5.3). READ-SUBMISSION walks every bare-line AST
+;;; (language/L5-bare-line.org 5.3). READ-SUBMISSION walks every bare-line AST
 ;;; it reads, command substitutions included, and signals one
 ;;; UNSUPPORTED-SYNTAX-ERROR for the first rejected head, so no part of the
 ;;; input runs.

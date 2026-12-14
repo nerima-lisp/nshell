@@ -14,9 +14,9 @@ control, and AI assistance (`?` / `Ctrl-]`, `ai`, `agent`, `--mcp`).
 
 The v0.8 design is in `docs/design/` (Japanese). Read in this order:
 
-1. `docs/design/README.md` — index, status of decisions, how to use the docs
-2. `docs/design/00-overview.md` — goals, principles, key decisions
-3. `docs/design/proposal/05-roadmap-and-decisions.md` — phases P0–P6
+1. `docs/design/README.org` — index, status of decisions, how to use the docs
+2. `docs/design/00-overview.org` — goals, principles, key decisions
+3. `docs/design/proposal/05-roadmap-and-decisions.org` — phases P0–P6
 4. `docs/design/tasks/` — the work broken into tasks with acceptance criteria
 5. The spec chapters a task points to (`language/`, `ux/`, `proposal/`, `inventory/`)
 
@@ -37,7 +37,7 @@ wrong, stop and ask instead of guessing.
 | `data/` | declarative tables (builtin spec, key bindings, themes, completion catalogs) |
 | `t/` | `unit/`, `integration/`, `e2e/`, `perf/`, `scenarios/` (JSON), `weave/` |
 | `scripts/` | test runners, coverage, the `perf/` A/B performance gate, NFR-03/08/09 measurement scripts |
-| `docs/src/` | MkDocs user docs · `docs/design/` v0.8 design (not published) |
+| `docs/src/` | orgsite user docs · `docs/design/` v0.8 design (not published) |
 
 Layer rule: `domain` ← `infrastructure` ← `application` ← `presentation`.
 A layer may use the layers to its left, never the ones to its right. The static
@@ -165,7 +165,7 @@ With `CI=1`, an unavailable PTY is a test failure instead of a skip.
 - The line editor is a pure reducer over `input-state` values: test it with
   key-sequence → state assertions, no terminal needed.
 - Keep behaviour changes behind the migration rules in
-  `docs/design/language/L7-diff-and-migration.md`. L7 decides per row whether
+  `docs/design/language/L7-diff-and-migration.org`. L7 decides per row whether
   v0.8 switches to the new behaviour or keeps the old one with a warning and a
   suggested rewrite until v0.9.0.
 - Never run commands that write outside the repository or a temp directory.

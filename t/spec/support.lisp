@@ -550,7 +550,7 @@
 
 (defun %json-equal (expected actual)
   ;; Numbers compare by value, so 1, 1.0 and 1e0 are the same JSON number:
-  ;; L4-values-and-positions.md:73 and :94 map JSON numbers to numbers, not
+  ;; L4-values-and-positions.org:66 and :84 map JSON numbers to numbers, not
   ;; to a spelling. Everything else compares with EQUAL, which keeps "1" apart
   ;; from 1 and keeps array order and the object key set significant.
   (cond ((and (numberp expected) (numberp actual)) (= expected actual))

@@ -487,17 +487,17 @@
         names)))
   (defun static-check-builtin-document-names (&optional
                                               (root (static-check-project-root)))
-    (let* ((pathname (merge-pathnames "docs/src/reference/builtins.md" root))
+    (let* ((pathname (merge-pathnames "docs/src/reference/builtins.org" root))
            (text (uiop:read-file-string pathname))
-           (start (search "`agent`" text))
+           (start (search "=agent=" text))
            (end
-            (and start (search "## Notes on a few of them" text :start2 start))))
+            (and start (search "* Notes on a few of them" text :start2 start))))
       (unless (and start end)
         (error "Could not locate the builtin inventory in ~a." pathname))
       (loop with cursor = start
-            for opening = (position #\` text :start cursor)
+            for opening = (position #\= text :start cursor)
             while (and opening (< opening end))
-            for closing = (position #\` text :start (1+ opening))
+            for closing = (position #\= text :start (1+ opening))
             while (and closing (< closing end))
             collect (subseq text (1+ opening) closing)
             do (setf cursor (1+ closing)))))
@@ -722,14 +722,14 @@
                                                nil))))
           (it "matches documented platforms to the flake"
               (let ((flake (uiop:read-file-string (merge-pathnames "flake.nix" (static-check-project-root))))
-                    (doc (uiop:read-file-string (merge-pathnames "docs/src/getting-started.md" (static-check-project-root)))))
+                    (doc (uiop:read-file-string (merge-pathnames "docs/src/getting-started.org" (static-check-project-root)))))
                 (dolist (text '("systems = [" "\"x86_64-linux\"" "\"aarch64-darwin\""))
                   (expect (search text flake) :to-be-truthy))
-                (dolist (text '("Apple Silicon macOS (`aarch64-darwin`) and x86-64 Linux"
-                                "`x86_64-linux`" "It does not declare an Intel macOS target."))
+                (dolist (text '("Apple Silicon macOS (=aarch64-darwin=) and x86-64 Linux"
+                                "=x86_64-linux=" "It does not declare an Intel macOS target."))
                   (expect (search text doc) :to-be-truthy))))
           (it "documents registration as a login shell"
-              (let ((doc (uiop:read-file-string (merge-pathnames "docs/src/getting-started.md" (static-check-project-root)))))
+              (let ((doc (uiop:read-file-string (merge-pathnames "docs/src/getting-started.org" (static-check-project-root)))))
                 (dolist (text '("nshell_path=\"$(command -v nshell)\""
                                 "grep -Fxq \"$nshell_path\" /etc/shells"
                                 "sudo tee -a /etc/shells"

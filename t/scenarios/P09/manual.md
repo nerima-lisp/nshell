@@ -5,7 +5,7 @@
 1. Start nshell with a temporary home and an isolated configuration directory.
 2. Add one `register-shell-hook` call for each hook in the temporary `home/.config/nshell/init.lisp`. Have each callback print its name and arguments with `format`.
 3. Confirm the initial `:prompt` event. Run a successful command, change to another temporary directory with `cd`, and run a command that does not exist.
-4. Compare the trace with the signatures in `docs/src/guide/customization.md`. The order for a missing command is `:preexec`, `:command-not-found`, `:postexec`, then `:prompt`. For a successful directory change, `:cd` occurs between `:preexec` and `:postexec`.
+4. Compare the trace with the signatures in `docs/src/guide/customization.org`. The order for a missing command is `:preexec`, `:command-not-found`, `:postexec`, then `:prompt`. For a successful directory change, `:cd` occurs between `:preexec` and `:postexec`.
 5. Confirm that the shell returns to a usable prompt after each event.
 
 ## Pass condition

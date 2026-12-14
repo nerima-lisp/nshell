@@ -58,7 +58,7 @@ for my $case (@cases) {
     my ($name, $target, $error) = @$case;
     my $bundle = "$root/$name";
     make_path(map { "$bundle/$_" } qw(bin libexec lib LICENSES share/man/man1));
-    for my $relative ('README.md', 'LICENSE', 'share/man/man1/nshell.1', map { "LICENSES/$_" } @licenses) {
+    for my $relative ('README.org', 'LICENSE', 'share/man/man1/nshell.1', map { "LICENSES/$_" } @licenses) {
         next if $name =~ /^missing-/ && $relative eq $target;
         write_file("$bundle/$relative", $name =~ /^empty-/ && $relative eq $target ? '' : "fixture\n", 0644);
     }

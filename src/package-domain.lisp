@@ -248,7 +248,7 @@ generated reference page. Loaded before any condition that mixes it in.")
            #:nshell-error-code-mixin #:condition-error-code
            #:find-error-code
            #:error-code-name #:error-code-kind #:error-code-exit-code
-           #:read-error-code-table #:render-error-codes-markdown))
+           #:read-error-code-table #:render-error-codes-org))
 
 (defpackage #:nshell.domain.crash
   (:documentation

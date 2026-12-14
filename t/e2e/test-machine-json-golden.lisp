@@ -25,7 +25,7 @@
 (defun %json-golden-example (relative-path first-line &key whole-line-p)
   "Return the example JSON in RELATIVE-PATH that starts on the line starting
 with FIRST-LINE (equal to it when WHOLE-LINE-P), or on the line after it when
-that line is a shell command, and ends before the closing fence."
+that line is a shell command, and ends before the closing example marker."
   (let* ((lines (%json-golden-document relative-path))
          (start (position-if (lambda (line)
                                (if whole-line-p
@@ -37,7 +37,11 @@ that line is a shell command, and ends before the closing fence."
     (unless start
       (error "golden: ~A has no example line ~S" relative-path first-line))
     (let* ((from (if (char= #\{ (char (nth start lines) 0)) start (1+ start)))
-           (end (position "```" lines :start from :test #'string=)))
+           (end (position-if
+                 (lambda (line)
+                   (or (string= line "#+end_example")
+                       (string= line "#+end_src")))
+                 lines :start from)))
       (format nil "~{~A~^~%~}" (subseq lines from end)))))
 
 (defun %json-golden-normalize (value)
@@ -146,7 +150,7 @@ envelope with duration_ms set to 0 and state.cwd to $WORK."
 
 (defun %json-golden-pipeline-expected ()
   (let ((example (json-kit:parse
-                  (%json-golden-example "docs/design/proposal/02-machine-interface.md"
+                  (%json-golden-example "docs/design/proposal/02-machine-interface.org"
                                         "$ nshell --json --command '(| (git status --short)"))))
     (setf (gethash "duration_ms" example) 0
           (gethash "cwd" (gethash "state" example)) "$WORK")
@@ -237,7 +241,7 @@ envelope with duration_ms set to 0 and state.cwd to $WORK."
             (let* ((example (%json-golden-with-writer-members
                              (json-kit:parse
                               (%json-golden-example
-                               "docs/design/ux/U6-response-envelope.md"
+                               "docs/design/ux/U6-response-envelope.org"
                                "{\"nshell_api\": 1, \"ok\": true"))))
                    (output (gethash "stdout" envelope))
                    (session (gethash "session" envelope))
@@ -282,7 +286,7 @@ envelope with duration_ms set to 0 and state.cwd to $WORK."
     ;; as git.
     (host-kit:with-temporary-directory (work)
       (let ((example (json-kit:parse
-                      (%json-golden-example "docs/design/proposal/02-machine-interface.md"
+                      (%json-golden-example "docs/design/proposal/02-machine-interface.org"
                                             "{" :whole-line-p t)))
             (bin (%json-golden-bin-file work "git"
                                         (format nil "#!/bin/sh~%exit 0~%"))))

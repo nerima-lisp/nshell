@@ -26,13 +26,17 @@ read with READ and never evaluated."
                    (return entries))
             finally (error "No +ERROR-CODES+ DEFPARAMETER in ~A" pathname)))))
 
-(defun %markdown-cell (text)
+(defun %org-table-cell (text)
   (if text
       (with-output-to-string (out)
         (loop for char across text
-              do (when (char= char #\|)
-                   (write-char #\\ out))
-                 (write-char char out)))
+              do (cond
+                   ((char= char #\`)
+                    (write-char #\= out))
+                   ((char= char #\|)
+                    (write-string "\\vert{}" out))
+                   (t
+                    (write-char char out)))))
       "-"))
 
 (defun %exit-status-cell (exit-code)
@@ -40,32 +44,32 @@ read with READ and never evaluated."
       "child's exit status"
       (princ-to-string exit-code)))
 
-(defun render-error-codes-markdown (entries)
+(defun render-error-codes-org (entries)
   (with-output-to-string (out)
-    (format out "<!-- Generated from data/domain/error-codes-data.lisp by ~
-scripts/generate-error-codes-doc.lisp. Do not edit by hand. -->~%~
-# Error codes~%~%~
-nshell names each error and warning with a stable code. Errors start with~%~
-`E_` and each one has the exit status listed below. Warnings start with `W_`~%~
-and flag input that still runs but may not do what you meant; its behaviour~%~
-changes in a later release, and some of it becomes an error. Messages do not~%~
+    (format out "# Generated from data/domain/error-codes-data.lisp by ~
+scripts/generate-error-codes-doc.lisp. Do not edit by hand.~%~
+#+TITLE: Error codes~%~%~
+nshell names each error and warning with a stable code. Errors start with ~
+=E_= and each one has the exit status listed below. Warnings start with =W_= ~
+and flag input that still runs but may not do what you meant; its behaviour ~
+changes in a later release, and some of it becomes an error. Messages do not ~
 show these codes yet.~%~%~
-## Errors~%~%~
+* Errors~%~%~
 | Code | Exit status | Meaning | How to fix |~%~
-|---|---|---|---|~%")
+|------+-------------+---------+------------|~%")
     (dolist (entry entries)
       (when (eq (error-code-kind entry) :error)
-        (format out "| `~A` | ~A | ~A | ~A |~%"
+        (format out "| =~A= | ~A | ~A | ~A |~%"
                 (error-code-name entry)
                 (%exit-status-cell (error-code-exit-code entry))
-                (%markdown-cell (%error-code-summary-en entry))
-                (%markdown-cell (%error-code-fix-en entry)))))
-    (format out "~%## Warnings~%~%~
+                (%org-table-cell (%error-code-summary-en entry))
+                (%org-table-cell (%error-code-fix-en entry)))))
+    (format out "~%* Warnings~%~%~
 | Code | Meaning | How to fix |~%~
-|---|---|---|~%")
+|------+---------+--------------|~%")
     (dolist (entry entries)
       (when (eq (error-code-kind entry) :warning)
-        (format out "| `~A` | ~A | ~A |~%"
+        (format out "| =~A= | ~A | ~A |~%"
                 (error-code-name entry)
-                (%markdown-cell (%error-code-summary-en entry))
-                (%markdown-cell (%error-code-fix-en entry)))))))
+                (%org-table-cell (%error-code-summary-en entry))
+                (%org-table-cell (%error-code-fix-en entry)))))))

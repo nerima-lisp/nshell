@@ -2,7 +2,7 @@
 
 ;;; Bare-line syntax that v0.8 rejects with E_UNSUPPORTED_SYNTAX before any of
 ;;; the input runs, and the equivalent S-expression to show
-;;; (language/L5-bare-line.md 5.3, language/L7-diff-and-migration.md 7.2).
+;;; (language/L5-bare-line.org 5.3, language/L7-diff-and-migration.org 7.2).
 ;;;
 ;;; Each row is a plist. :HEAD is a command name the row rejects at the head of
 ;;; a bare-line command written unquoted and without ^. :REWRITE is the L5.3

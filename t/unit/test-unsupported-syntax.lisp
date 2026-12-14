@@ -2,7 +2,7 @@
 
 ;;; v0.8 rejects the bare-line builtins and, or, not, break, continue and
 ;;; function with E_UNSUPPORTED_SYNTAX before any of the input runs, showing
-;;; the equivalent S-expression (language/L5-bare-line.md 5.3, L7 7.2), and
+;;; the equivalent S-expression (language/L5-bare-line.org 5.3, L7 7.2), and
 ;;; removes count, contains, seq, math, prevd, nextd and pipeline-graph (P2-6).
 
 (defparameter +unsupported-syntax-cases+

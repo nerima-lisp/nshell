@@ -6,7 +6,7 @@ HOME and the XDG directories in a fresh temporary directory and
 NSHELL_AI_COMMAND=/nonexistent, so real history, config and AI providers are
 never touched.
 
-Metrics (see README.md for definitions):
+Metrics (see README.org for definitions):
   startup.*   B1 startup times, one process per sample
   key.*       B2 per-key latency, long-lived processes, 200 measured keys each
   tab.*       Tab completion latency

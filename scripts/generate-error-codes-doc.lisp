@@ -1,4 +1,4 @@
-;;;; Regenerate docs/src/reference/error-codes.md from the error-code table.
+;;;; Regenerate docs/src/reference/error-codes.org from the error-code table.
 ;;;;
 ;;;; Usage:  sbcl --script scripts/generate-error-codes-doc.lisp
 ;;;;
@@ -13,16 +13,16 @@
               "../" (make-pathname :name nil :type nil
                                    :defaults (or *load-truename* *load-pathname*))))
        (table (merge-pathnames "data/domain/error-codes-data.lisp" root))
-       (output (merge-pathnames "docs/src/reference/error-codes.md" root)))
+       (output (merge-pathnames "docs/src/reference/error-codes.org" root)))
   (load (merge-pathnames "src/domain/error-code-table.lisp" root))
-  (let ((markdown (funcall (find-symbol "RENDER-ERROR-CODES-MARKDOWN"
-                                        '#:nshell.domain.error-codes)
-                           (funcall (find-symbol "READ-ERROR-CODE-TABLE"
-                                                 '#:nshell.domain.error-codes)
-                                    table))))
+  (let ((org (funcall (find-symbol "RENDER-ERROR-CODES-ORG"
+                                   '#:nshell.domain.error-codes)
+                      (funcall (find-symbol "READ-ERROR-CODE-TABLE"
+                                            '#:nshell.domain.error-codes)
+                               table))))
     (with-open-file (stream output :direction :output
                                    :if-exists :supersede
                                    :if-does-not-exist :create
                                    :external-format :utf-8)
-      (write-string markdown stream))
-    (format t "~&Wrote docs/src/reference/error-codes.md~%")))
+      (write-string org stream))
+    (format t "~&Wrote docs/src/reference/error-codes.org~%")))

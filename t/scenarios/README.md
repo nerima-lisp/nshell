@@ -79,7 +79,7 @@ After those sessions, the mode records, with the real `git`, five warmups plus
 range for startup, empty Enter, key echo, command output, and the next prompt,
 and the output compares startup and empty Enter with the 150 ms and 60 ms
 targets on a line marked `(not gating)`. Performance is guarded by relative
-checks planned in task P0-7 (`docs/design/tasks/P0-foundation.md`).
+checks planned in task P0-7 (`docs/design/tasks/P0-foundation.org`).
 
 The `source` mode reads files under the repository root and checks their text.
 Each `source_checks` entry has a repository-relative `path` and at least one of

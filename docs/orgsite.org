@@ -1,0 +1,20 @@
+#+TITLE: nshell
+#+DESCRIPTION: Modern interactive shell in Common Lisp.
+#+SITE_URL: https://nerima-lisp.github.io/nshell/
+#+REPO_URL: https://github.com/nerima-lisp/nshell
+
+- [[file:src/index.org][Home]]
+- [[file:src/getting-started.org][Getting started]]
+- Guide
+  - [[file:src/guide/concepts.org][Core concepts]]
+  - [[file:src/guide/customization.org][Customization]]
+  - [[file:src/guide/recipes.org][Recipes]]
+- Reference
+  - [[file:src/reference/builtins.org][Built-in commands]]
+  - [[file:src/reference/error-codes.org][Error codes]]
+  - [[file:src/reference/architecture.org][Architecture]]
+- Project
+  - [[file:src/project/roadmap.org][Roadmap]]
+  - [[file:src/project/contributing.org][Contributing]]
+  - [[file:src/project/releasing.org][Releasing]]
+  - [[file:src/project/public-readiness.org][Release readiness]]

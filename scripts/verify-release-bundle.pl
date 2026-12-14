@@ -12,7 +12,7 @@ die "usage: $0 BUNDLE [--no-smoke]\n" unless defined $bundle && -d $bundle;
 my $smoke = !grep { $_ eq '--no-smoke' } @options;
 
 for my $relative (qw(
-    README.md
+    README.org
     LICENSE
     LICENSES/SBCL-COPYING
     LICENSES/ZSTD-LICENSE

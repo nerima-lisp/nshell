@@ -3,7 +3,7 @@
 ;;; `load`, an editor evaluating the buffer, flake.nix parsing :version — the
 ;;; file is read in whatever package happens to be current, and an unqualified
 ;;; `defsystem` then fails to read at all. Saying it makes the file
-;;; self-contained. See PACKAGE_STANDARD.md "asd の書き方".
+;;; self-contained. See PACKAGE_STANDARD.org "asd の書き方".
 (in-package #:asdf-user)
 
 ;;; Metadata keys follow the org's canonical order:
@@ -429,7 +429,7 @@
        :pathname "../data/domain/completion/generated-external-command-kb-data")
 )
   ;; The three build keys and the :perform below are exempt from the metadata
-  ;; order above -- PACKAGE_STANDARD.md names cl-weave's identical trio and
+  ;; order above -- PACKAGE_STANDARD.org names cl-weave's identical trio and
   ;; cl-tty-kit's :perform as "はどこに書いても構いません" -- and they sit here,
   ;; together, because they are one statement: how this system becomes a
   ;; binary. They are also the ONLY statement of it, so `nix build` and a plain

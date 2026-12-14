@@ -1,0 +1,12 @@
+#+TITLE: Roadmap
+For release gates and known limits, see [[file:public-readiness.org][Release readiness]].
+
+* Current surface
+The default branch uses S-expressions for its command language, with bare command lines as shorthand for ordinary commands. See [[file:../getting-started.org][Getting started]] for the current entry syntax and [[file:../guide/concepts.org][Core concepts]] for the language and pipeline model.
+
+*Command discovery:* expand the existing command catalog and selective help-text enrichment to additional commands and subcommands. See the [[file:../guide/concepts.org::*Completion is a knowledge base, not a table][completion model]].
+
+*Distribution:* evaluate nixpkgs and Homebrew packaging. Neither channel is published; a packaging target has not been selected. A prebuilt =x86_64-linux= bundle was published in the [[https://github.com/nerima-lisp/nshell/releases/tag/v0.6.4][v0.6.4 release]]. That release predates the current command language; see the [[file:../getting-started.org::*Run with Nix][installation instructions]] for the default branch.
+
+* Historical release evidence (v0.6.4)
+The [[https://github.com/nerima-lisp/nshell/actions/runs/38136077742][main Linux CI run]] and [[https://github.com/nerima-lisp/nshell/actions/runs/38136113875][v0.6.4 release run]] completed with success for the v0.6.4 commit =5969f455312025356905a0f8e2e104da317a0d6a=. These are historical results for that release, not verification of the current default branch. The published [[https://github.com/nerima-lisp/nshell/releases/tag/v0.6.4][v0.6.4 release]] contains the =x86_64-linux= bundle and SHA-256 checksum. Workflow success does not establish complete dependency assertion coverage, live AI provider behavior, or production readiness. The historical [[file:public-readiness.org::*Historical capability matrix (v0.6.2)][v0.6.2 capability matrix]] is separate from these current workflow results.

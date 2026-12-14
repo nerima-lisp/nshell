@@ -176,7 +176,7 @@ shrinks each line by dropping or shrinking its words."
 ;;; A form is a tree of: integers, strings, keywords, symbols interned in
 ;;; NSHELL/TEST, and proper lists (NIL is the empty list).  Source text is that
 ;;; tree printed the way an nshell user would type it: lower-case symbols,
-;;; strings with the \n \t \\ \" escapes of docs/design/language/L1-lexical.md.
+;;; strings with the \n \t \\ \" escapes of docs/design/language/L1-lexical.org.
 
 (defparameter *pbt-sexp-symbol-names*
   '("foo" "bar" "baz" "echo" "ls" "cd" "x" "y" "+" "-" "string-append" "list")

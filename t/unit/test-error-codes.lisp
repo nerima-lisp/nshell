@@ -93,17 +93,17 @@
             :to-equal nshell.domain.error-codes:+error-codes+))
 
   (it "error-code-reference-page-matches-the-table"
-    "docs/src/reference/error-codes.md is exactly what the generator renders."
+    "docs/src/reference/error-codes.org is exactly what the generator renders."
     (let* ((root (uiop:pathname-directory-pathname
                   (asdf:system-source-file (asdf:find-system "nshell"))))
            (committed
              (uiop:read-file-string
-              (merge-pathnames "docs/src/reference/error-codes.md" root)
+              (merge-pathnames "docs/src/reference/error-codes.org" root)
               :external-format :utf-8))
-           (rendered (nshell.domain.error-codes:render-error-codes-markdown
+           (rendered (nshell.domain.error-codes:render-error-codes-org
                       (nshell.domain.error-codes:read-error-code-table
                        (merge-pathnames "data/domain/error-codes-data.lisp" root)))))
       (expect (if (string= committed rendered)
                   :up-to-date
-                  "docs/src/reference/error-codes.md is stale: run sbcl --script scripts/generate-error-codes-doc.lisp")
+                  "docs/src/reference/error-codes.org is stale: run sbcl --script scripts/generate-error-codes-doc.lisp")
               :to-equal :up-to-date))))

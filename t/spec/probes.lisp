@@ -25,7 +25,7 @@
             do (error "~a: unknown key ~s" where key)))
 
   (defun %design-file (name)
-    ;; Bare chapter names (L7-diff-and-migration.md) live under their
+    ;; Bare chapter names (L7-diff-and-migration.org) live under their
     ;; directory; any other path is relative to docs/design/.
     (let ((directory (and (not (find #\/ name))
                           (cdr (assoc (char name 0)
@@ -135,7 +135,7 @@
     (let ((where (format nil "L7.1 row ~s" (getf row :row))))
       (%plist-keys-within row '(:row :probe :input :input-basis :v08 :v09) where)
       (unless (integerp (getf row :row))
-        (error "~a: :row must be the line number in L7-diff-and-migration.md" where))
+        (error "~a: :row must be the line number in L7-diff-and-migration.org" where))
       (unless (member (getf row :probe) ids :test #'equal)
         (error "~a: unknown probe id ~s" where (getf row :probe)))
       (%validate-input row where :require-basis t)

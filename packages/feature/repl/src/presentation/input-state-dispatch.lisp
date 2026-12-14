@@ -197,7 +197,7 @@ presentation package."
   (macrolet ((from (reduction)
                `(input-dispatch-transition-from-reduction ,reduction)))
     (case (input-dispatch-action-kind action)
-      (:insert-char (from (insert-char-with-abbreviation-expansion
+      (:insert-char (from (insert-char-with-auto-pair
                            state
                            (input-dispatch-action-value action))))
       (:paste (from (insert-paste-at-cursor

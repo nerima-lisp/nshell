@@ -1,0 +1,71 @@
+(in-package #:nshell/test)
+
+(defun auto-pair-type (text &key (buffer "") (cursor (length buffer)))
+  "Type TEXT one character at a time into a state holding BUFFER."
+  (let ((state (input-state :buffer buffer :cursor-pos cursor)))
+    (loop for character across text
+          do (setf state (reduce-once-state state :char character)))
+    state))
+
+(defun auto-pair-result (state)
+  (list (nshell.presentation:input-state-buffer state)
+        (nshell.presentation:input-state-cursor-pos state)))
+
+(describe "auto-pair"
+  (it "closes an opening parenthesis at the start of an s-expression"
+    (expect (auto-pair-result (auto-pair-type "("))
+            :to-equal '("()" 1)))
+
+  (it "pairs nested openers inside an s-expression"
+    (expect (auto-pair-result (auto-pair-type "(echo (list"))
+            :to-equal '("(echo (list))" 11)))
+
+  (it "steps over the closing parenthesis that was added"
+    (expect (auto-pair-result (auto-pair-type "(echo 1)"))
+            :to-equal '("(echo 1)" 8))
+    (expect (auto-pair-result (auto-pair-type "(a (b))"))
+            :to-equal '("(a (b))" 7)))
+
+  (it "types a closing parenthesis normally when nothing needs closing"
+    (expect (auto-pair-result (auto-pair-type ")" :buffer "(a" ))
+            :to-equal '("(a)" 3))
+    (expect (auto-pair-result (auto-pair-type ")" :buffer "(a (b)" :cursor 5))
+            :to-equal '("(a (b))" 6)))
+
+  (it "does not pair in a bare-line"
+    (expect (auto-pair-result (auto-pair-type "echo (a"))
+            :to-equal '("echo (a" 7))
+    (expect (auto-pair-result (auto-pair-type "("  :buffer "echo "))
+            :to-equal '("echo (" 6)))
+
+  (it "does not pair inside a string"
+    (expect (auto-pair-result (auto-pair-type "(echo \"a("))
+            :to-equal '("(echo \"a()" 9))
+    (expect (auto-pair-result (auto-pair-type ")" :buffer "(echo \"a()\")" :cursor 9))
+            :to-equal '("(echo \"a())\")" 10)))
+
+  (it "does not pair inside a comment or after a character prefix"
+    (expect (auto-pair-result (auto-pair-type "(a ; (b"))
+            :to-equal '("(a ; (b)" 7))
+    (expect (auto-pair-result (auto-pair-type "(a #\\("))
+            :to-equal '("(a #\\()" 6)))
+
+  (it "does not pair before a word"
+    (expect (auto-pair-result (auto-pair-type "(" :buffer "(a b" :cursor 3))
+            :to-equal '("(a (b" 4)))
+
+  (it "pairs before whitespace and before a closing parenthesis"
+    (expect (auto-pair-result (auto-pair-type "(" :buffer "(a )" :cursor 3))
+            :to-equal '("(a ())" 4))
+    (expect (auto-pair-result (auto-pair-type "(" :buffer "(a b" :cursor 2))
+            :to-equal '("(a() b" 3)))
+
+  (it "pairs on a later line of a multi-line s-expression"
+    (expect (auto-pair-result
+             (auto-pair-type "(x" :buffer (format nil "(a~%  ")))
+            :to-equal (list (format nil "(a~%  (x)") 7)))
+
+  (it "can be switched off"
+    (let ((nshell.presentation::*auto-pair-enabled* nil))
+      (expect (auto-pair-result (auto-pair-type "(a"))
+              :to-equal '("(a" 2)))))

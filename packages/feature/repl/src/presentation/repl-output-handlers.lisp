@@ -801,6 +801,9 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                  *prompt-hook-pending-p* t)
            (nshell.application:run-shell-hooks
             :postexec text recorded-exit-code duration-ms)
+           (unless *agent-session*
+             (emit-long-command-notification
+              text recorded-exit-code duration-ms))
            (if (and (= recorded-exit-code 127)
                     *command-not-found-command*
                     (not *agent-session*))

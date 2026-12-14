@@ -111,9 +111,9 @@ a row nshell does not reach yet."
     (list
      (list "fish ignores the count here; nshell keeps the vim count"
            (row "f-count" "abcabc" 5 "default")
-           (row "r-count" "xxxd" 0 "default")
+           (row "r-count" "xxxd" 2 "default" t)
            (row "p-count" "baaa" 3 "default")
-           (row "ctrl-a-count" "a 17 b" 4 "default" t))
+           (row "ctrl-a-count" "a 17 b" 3 "default" t))
      (list "nshell keeps the Emacs-style insert keys that fish leaves unbound"
            (row "ins-ctrl-a" "abcdef" 0 "insert")
            (row "ins-ctrl-e" "abcdef" 6 "insert")

@@ -87,7 +87,8 @@
                  (:file "domain/predicates")
                  (:file "domain/classify-rules")
                  (:file "domain/diagnose-rules")
-                 (:file "domain/evaluate")))
+                 (:file "domain/evaluate")
+                 (:file "domain/query")))
    (:module "feature-assistant"
     :pathname "../packages/feature/assistant/src"
     :serial t
@@ -297,6 +298,7 @@
    (:file "application/builtin-complete" :pathname "../packages/feature/builtins/src/application/builtin-complete")
    (:file "application/builtin-test" :pathname "../packages/feature/builtins/src/application/builtin-test")
    (:file "application/builtins" :pathname "../packages/feature/builtins/src/application/builtins")
+   (:file "application/logic-query" :pathname "../packages/core/runtime/src/application/logic-query")
    (:file "application/search-history" :pathname "../packages/feature/history/src/application/search-history")
    (:file "infrastructure/acl/syscall" :pathname "../packages/platform/src/infrastructure/acl/syscall")
    (:file "infrastructure/acl/syscall-constants" :pathname "../packages/platform/src/infrastructure/acl/syscall-constants")
@@ -504,6 +506,7 @@
    (:file "unit/test-package-by-feature")
    (:file "unit/test-assistant-safety")
    (:file "unit/test-kb-rules")
+   (:file "unit/test-kb-query")
    (:file "unit/test-safety-closed-world")
    (:file "unit/legacy-assistant-safety")
    (:file "unit/test-safety-rule-migration")
@@ -581,6 +584,7 @@
    (:file "unit/test-shell-hooks")
    (:file "unit/test-sexp-value-conversion")
    (:file "unit/test-sexp-evaluator")
+   (:file "unit/test-logic-query-shell")
    (:file "unit/test-command-failure")
    (:file "unit/test-execute-pipeline-process-substitution")
    (:file "unit/test-execute-reader-redirect")

@@ -2442,6 +2442,8 @@ reports what evaluation would do."
              bindings)
      (lambda () (%eval-form context (third form) reader-result lexical-environment position)))))
 
+(declaim (ftype function run-shell-query))
+
 (defun %eval-new-value-form (context form reader-result lexical-environment operator head position)
   (cond
     ((member head '("capture" "capture-lines" "capture-json" "status" "run") :test #'string=)
@@ -2453,6 +2455,7 @@ reports what evaluation would do."
     ((string= head "files")
      (%eval-files-form context form reader-result lexical-environment operator))
     ((string= head "str") (%eval-str-form context form reader-result lexical-environment))
+    ((string= head "?-") (run-shell-query context (rest form)))
     (t (%signal-unimplemented-wp-interface (if (string= head "out") "P4" "P5") operator))))
 
 (defvar *evaluation-error-origins* nil)

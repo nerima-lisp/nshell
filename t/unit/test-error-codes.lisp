@@ -22,7 +22,7 @@
             '(("E_PARSE" . 2) ("E_UNSUPPORTED_SYNTAX" . 2) ("E_PROTOCOL" . 2)
               ("E_ARG_TYPE" . 1) ("E_VALUE_POSITION" . 1) ("E_NO_MATCH" . 1)
               ("E_REDIRECT_TARGET" . 1) ("E_LISP_ERROR" . 1)
-              ("E_NOT_IMPLEMENTED" . 1)
+              ("E_NOT_IMPLEMENTED" . 1) ("E_QUERY_LIMIT" . 1)
               ("E_COMMAND_FAILED" . :child)
               ("E_COMMAND_NOT_FOUND" . 127) ("E_PERMISSION" . 126)
               ("E_TIMEOUT" . 124) ("E_INTERRUPTED" . 130)
@@ -46,11 +46,12 @@
               :to-be-null)))
 
   (it "error-code-table-lists-every-required-code"
-    "All 19 E_ codes and the 12 v0.8 W_ codes are defined, and nothing else."
+    "All 20 E_ codes and the 12 v0.8 W_ codes are defined, and nothing else."
     (let ((required
             '("E_PARSE" "E_UNSUPPORTED_SYNTAX" "E_PROTOCOL" "E_ARG_TYPE"
               "E_VALUE_POSITION" "E_NO_MATCH" "E_REDIRECT_TARGET" "E_LISP_ERROR"
-              "E_NOT_IMPLEMENTED" "E_COMMAND_FAILED" "E_COMMAND_NOT_FOUND"
+              "E_NOT_IMPLEMENTED" "E_QUERY_LIMIT" "E_COMMAND_FAILED"
+              "E_COMMAND_NOT_FOUND"
               "E_PERMISSION" "E_TIMEOUT" "E_INTERRUPTED" "E_NEEDS_APPROVAL"
               "E_BLOCKED_BY_POLICY" "E_WAITING_FOR_INPUT"
               "E_INTERACTIVE_PROGRAM" "E_INTERNAL"
@@ -58,7 +59,7 @@
               "W_MID_WORD_SPECIAL" "W_BRACE_EXPANSION" "W_LIST_SPLICE"
               "W_STATUS_AS_VALUE" "W_DEFUN_WORD_ARGS" "W_NO_MATCH"
               "W_REDEFINITION" "W_BARE_LINE_UNQUOTE" "W_NAME_CONFLICT")))
-      (expect (length required) :to-equal 31)
+      (expect (length required) :to-equal 32)
       (expect (mapcar #'nshell.domain.error-codes:error-code-name
                       nshell.domain.error-codes:+error-codes+)
               :to-equal required)))
@@ -73,6 +74,7 @@
                     (nshell.application::value-conversion-error "E_LISP_ERROR")
                     (nshell.application::wp-interface-not-implemented
                      "E_NOT_IMPLEMENTED")
+                    (nshell.application::query-limit-exceeded "E_QUERY_LIMIT")
                     (nshell.infrastructure.terminal::terminal-mode-operation-failed
                      "E_INTERNAL")))
       (destructuring-bind (type code) spec

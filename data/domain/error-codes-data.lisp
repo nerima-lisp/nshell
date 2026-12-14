@@ -48,10 +48,15 @@
      "Check the expression at the reported position and the Common Lisp message."
      "示した式の位置と CL のメッセージを確かめる")
     ("E_NOT_IMPLEMENTED" :error 1
-     "A form that is not implemented yet was called (out, view, clip, ?-)."
-     "まだ実装していない形式を呼んだ (out・view・clip・?-)"
+     "A form that is not implemented yet was called (out, view, clip)."
+     "まだ実装していない形式を呼んだ (out・view・clip)"
      "Wait for the implementation."
      "実装を待つ")
+    ("E_QUERY_LIMIT" :error 1
+     "A (?- …) query or a query method call exceeded its inference or wall-clock budget; no partial answer is returned."
+     "(?- …) の問い合わせか query メソッドが、推論の上限または壁時計の期限を超えた。途中までの答えは返さない"
+     "Add a goal that narrows the facts before the one that joins them, or ask for less."
+     "結合する目標の前に事実を絞る目標を足すか、問い合わせる範囲を小さくする")
     ("E_COMMAND_FAILED" :error :child
      "A command exited with a non-zero status."
      "コマンドが 0 以外の終了コードで終わった"

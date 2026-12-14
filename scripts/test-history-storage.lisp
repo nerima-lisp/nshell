@@ -27,7 +27,7 @@
 (nshell-configure-writable-asdf-output)
 (asdf:load-system "cl-history-kit")
 (defpackage #:nshell.infrastructure.persistence (:use #:cl) (:export #:load-history-file #:history-record-text))
-(load (merge-pathnames "../src/infrastructure/persistence/file-history.lisp"
+(load (merge-pathnames "../packages/feature/history/src/infrastructure/persistence/file-history.lisp"
                        *load-truename*))
 
 (let ((arguments (uiop:command-line-arguments)))

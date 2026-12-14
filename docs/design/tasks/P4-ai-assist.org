@@ -11,16 +11,16 @@
 - [X] バックグラウンドジョブの出力は read_output で返し、プロトコルの標準出力には出さない
 
 * P4-2 AI プロバイダ (proposal/09)
-- [ ] sidecar をプロバイダのアダプタに分ける: claude-code (既定)・codex・ollama
-- [ ] 3 つとも「ツールを使わせない」を起動時に確認する
+- [X] sidecar をプロバイダのアダプタに分ける: claude-code (既定)・codex・ollama
+- [X] 3 つとも「ツールを使わせない」を起動時に確認する
   - claude-code: マニフェストを確かめる
   - codex: 起動引数を確かめ、空の一時 cwd で起動し、MCP を設定で無効にする。item の種類が =agent_message= か =reasoning= 以外 (=command_execution= ・ =file_change= ・ =mcp_tool_call= ・ =collab_tool_call= ・ =web_search= ・ =todo_list=) ならその回を打ち切る。 =turn.failed= と =error= は失敗として扱う
   - ollama: =tools= を付けずに要求し、 =tool_calls= を含む応答を拒否する。起動時に =/api/version= と =/api/tags= を確かめる
-- [ ] codex で残るリスク (打ち切る前にファイルを読める) を、 =ai set provider codex= で切り替えたときと docs に表示する
-- [ ] Ollama には cl-ollama-kit v3 を使う (cl-http-kit 経由で動く)
-- [ ] =ai set provider= / =NSHELL_AI_PROVIDER= / init.lisp の =(ai-provider …)=
-- [ ] 送信先の表示、勝手に切り替えない
-- [ ] 点検用の =provider-check= 関数を出す。P5-4 の doctor がこれを使う
+- [X] codex で残るリスク (打ち切る前にファイルを読める) を、 =ai set provider codex= で切り替えたときと docs に表示する
+- [X] Ollama には cl-ollama-kit v3 を使う (cl-http-kit 経由で動く)
+- [X] =ai set provider= / =NSHELL_AI_PROVIDER= / init.lisp の =(ai-provider …)=
+- [X] 送信先の表示、勝手に切り替えない
+- [X] 点検用の =provider-check= 関数を出す。P5-4 の doctor がこれを使う
 
 受け入れ条件: 各アダプタに偽のプロバイダ (決まった JSON を返す実行ファイル・HTTP サーバ) を当てたテスト。実際のサービスにはつながない。偽の Ollama サーバを使う check には ~__darwinAllowLocalNetworking = true;~ を付ける。
 

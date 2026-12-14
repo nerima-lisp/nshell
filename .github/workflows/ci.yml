@@ -240,3 +240,27 @@ jobs:
           tar -xzf "$archive" -C "$extracted"
           perl scripts/verify-release-bundle.pl "$extracted"
           perl scripts/test-release-pty.pl "$extracted"
+
+  fish-vi-table:
+    # Drives a real fish through the key sequences in t/unit/data/fish-vi-table.json
+    # and compares the result with the recorded expectations. The nixpkgs revision
+    # is pinned because the flake's own nixpkgs ships fish 4.8.1, not 4.9.3.
+    name: fish vi table (fish 4.9.3, tmux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/nix-setup
+        with:
+          cachix-cache: ${{ vars.CACHIX_CACHE || 'takeokunn-nshell' }}
+          cachix-auth-token: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
+
+      - name: Compare the table with fish
+        env:
+          NIXPKGS: github:NixOS/nixpkgs/a349d4b3ce421fa2a68b233bf13609665ebf0884
+        run: |
+          nix shell "$NIXPKGS#fish" "$NIXPKGS#tmux" "$NIXPKGS#jq" \
+            --command bash scripts/fish-vi-table.sh check

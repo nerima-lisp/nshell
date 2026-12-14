@@ -213,3 +213,32 @@
   case. Duration limits use milliseconds and include the boundary. Entries
   without recorded durations match neither limit."
   (%interactive-history-search-matches history query cwd))
+
+(defun %directory-visit-weight (age)
+  (cond ((< age 3600) 8)
+        ((< age 86400) 4)
+        ((< age 604800) 2)
+        (t 1)))
+
+(defun history-directory-scores (history now)
+  "Rank the directories recorded in HISTORY as an alist (DIRECTORY . SCORE),
+highest score first. Each recorded command adds a weight that falls with its
+age against NOW (universal time), so often- and recently-used directories win.
+Records without a directory are ignored. Ties keep the first-seen order."
+  (let ((scores (make-hash-table :test #'equal))
+        (order nil))
+    (dolist (entry (reverse (history-kit:history-entries history)))
+      (let* ((record (nshell.infrastructure.persistence:history-record-for-entry
+                      history entry))
+             (cwd (nshell.infrastructure.persistence:history-record-cwd record))
+             (timestamp (nshell.infrastructure.persistence:history-record-timestamp
+                         record)))
+        (when (and (stringp cwd) (plusp (length cwd)))
+          (unless (nth-value 1 (gethash cwd scores))
+            (push cwd order))
+          (incf (gethash cwd scores 0)
+                (%directory-visit-weight
+                 (max 0 (- now (or timestamp 0))))))))
+    (stable-sort (mapcar (lambda (cwd) (cons cwd (gethash cwd scores)))
+                         (nreverse order))
+                 #'> :key #'cdr)))

@@ -1345,14 +1345,12 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
                   (%reader-gate-refusal context refusal 0)))
                ((= (length background-commands) 1)
                 (multiple-value-bind (processes results)
-                    (nshell.infrastructure.acl:spawn-pipeline-async
-                     background-commands)
+                    (%spawn-background-pipeline-async background-commands)
                   (setf stage-results (if processes (first processes) results))
                   (first processes)))
                (t
                 (multiple-value-bind (processes results)
-                    (nshell.infrastructure.acl:spawn-pipeline-async
-                     background-commands)
+                    (%spawn-background-pipeline-async background-commands)
                   (setf stage-results results)
                   processes)))))
       (unless processes

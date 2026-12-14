@@ -70,7 +70,9 @@ again here, with the same reader context."
     nshell.infrastructure.acl:*exported-environment*
     nshell.presentation:*noninteractive-batch-p*
     nshell.infrastructure.acl:*detach-child-standard-input*
-    nshell.infrastructure.terminal:*terminal-color-depth*)
+    nshell.infrastructure.terminal:*terminal-color-depth*
+    nshell.application::*background-job-output-stream*
+    nshell.application::*background-job-error-output-stream*)
   "Dynamic bindings of the calling thread that the worker thread keeps; a new
 SBCL thread otherwise sees only global values.")
 
@@ -590,11 +592,26 @@ run SEQ."
                       envelope))))
         (let* ((out (make-string-output-stream))
                (err (make-string-output-stream))
-               (run (%run-batch-with-deadline input timeout
-                                              (and environment-agent-p
-                                                   (if approved-p :confirm :safe))
-                                              errexit-p script-args out err
-                                              reset-state-p))
+               ;; A server session's background jobs write to this run's seq
+               ;; files after the foreground output is saved; --serve and --mcp
+               ;; must never inherit the protocol's standard output.
+               (background-stdout
+                 (and session
+                      (make-background-output-sink
+                       output-session (format nil "~D.txt" seq))))
+               (background-stderr
+                 (and session
+                      (make-background-output-sink
+                       output-session (format nil "~D.stderr.txt" seq))))
+               (run (let ((nshell.application::*background-job-output-stream*
+                            background-stdout)
+                          (nshell.application::*background-job-error-output-stream*
+                            background-stderr))
+                      (%run-batch-with-deadline input timeout
+                                                (and environment-agent-p
+                                                     (if approved-p :confirm :safe))
+                                                errexit-p script-args out err
+                                                reset-state-p)))
                ;; A worker that survived the deadline may still write them.
                (out-text (if (json-run-worker-alive-p run)
                              ""
@@ -610,23 +627,27 @@ run SEQ."
                                (envelope-output-truncated stderr))
                            (or (not session) output-session)
                            (%store-full-output stdout stderr out-text err-text
-                                               :session output-session :seq seq)))
-               (parts (list :duration-ms (%elapsed-ms start)
-                            :stdout stdout
-                            :stderr stderr
-                            :warnings (nreverse (car (json-run-warnings run)))
-                            :effects effects
-                            :safety (%envelope-safety-of verdict)
-                            :state (%state)
-                            :session (or session (and saved (output-session-id saved)))
-                            :seq (cond (session seq) (saved 1))))
-               (envelope
-                 (multiple-value-bind (code code-status message span fixes)
-                     (%failure run input status (clean-output-text err-text) timeout)
-                   (if code
-                       (apply #'error-envelope code :status code-status
-                                                    :message message :span span
-                                                    :fixes fixes parts)
-                       (apply #'result-envelope :status 0 parts)))))
-          (values (envelope-to-json envelope) (envelope-status envelope)
-                  envelope (json-run-worker-alive-p run)))))))
+                                               :session output-session :seq seq))))
+          (when background-stdout
+            (finalize-background-output-sink background-stdout))
+          (when background-stderr
+            (finalize-background-output-sink background-stderr))
+          (let* ((parts (list :duration-ms (%elapsed-ms start)
+                              :stdout stdout
+                              :stderr stderr
+                              :warnings (nreverse (car (json-run-warnings run)))
+                              :effects effects
+                              :safety (%envelope-safety-of verdict)
+                              :state (%state)
+                              :session (or session (and saved (output-session-id saved)))
+                              :seq (cond (session seq) (saved 1))))
+                 (envelope
+                   (multiple-value-bind (code code-status message span fixes)
+                       (%failure run input status (clean-output-text err-text) timeout)
+                     (if code
+                         (apply #'error-envelope code :status code-status
+                                                      :message message :span span
+                                                      :fixes fixes parts)
+                         (apply #'result-envelope :status 0 parts)))))
+            (values (envelope-to-json envelope) (envelope-status envelope)
+                    envelope (json-run-worker-alive-p run))))))))

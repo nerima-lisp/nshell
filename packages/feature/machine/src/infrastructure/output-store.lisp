@@ -107,6 +107,71 @@ each save, since pruning goes by age and an empty directory never ages less."
        (not (find (code-char 0) name))
        (not (member name '("." "..") :test #'string=))))
 
+(defun output-session-append (session name text)
+  "Append TEXT as UTF-8 to file NAME in SESSION's directory with mode 0600 and
+return its path, or NIL when NAME is not a plain file name, the session
+directory or file is not private to this user, or the write fails.  The file
+is created when it does not exist."
+  (unless (%plain-file-name-p name)
+    (return-from output-session-append nil))
+  (unless (%private-directory-p (output-session-directory session))
+    (return-from output-session-append nil))
+  (let ((path (concatenate 'string (output-session-directory session) name))
+        (fd nil))
+    (handler-case
+        (progn
+          (setf fd (sb-posix:open path
+                                  (logior sb-posix:o-wronly sb-posix:o-creat
+                                          sb-posix:o-append sb-posix:o-nofollow)
+                                  #o600))
+          (when (%private-descriptor-refusal fd sb-posix:s-ifreg)
+            (sb-posix:close fd)
+            (setf fd nil)
+            (return-from output-session-append nil))
+          (let ((stream (handler-case
+                            (progn
+                              (sb-posix:fchmod fd #o600)
+                              (sb-sys:make-fd-stream fd :output t
+                                                        :element-type '(unsigned-byte 8)
+                                                        :auto-close t))
+                          (error (condition)
+                            (sb-posix:close fd)
+                            (setf fd nil)
+                            (error condition)))))
+            (setf fd nil)
+            (with-open-stream (stream stream)
+              (write-sequence (nshell.util:utf-8-octets text) stream)
+              (finish-output stream)))
+          path)
+      (error ()
+        (when fd
+          (ignore-errors (sb-posix:close fd)))
+        nil))))
+
+(defun output-session-truncate-tail (session name bytes)
+  "Remove the last BYTES octets of the existing file NAME in SESSION's
+directory, and return true, or NIL when NAME is not a plain file name, the
+session directory or file is not private to this user, the file is shorter, or
+the truncation fails.  Output that a later append may replace uses this."
+  (unless (%plain-file-name-p name)
+    (return-from output-session-truncate-tail nil))
+  (unless (%private-directory-p (output-session-directory session))
+    (return-from output-session-truncate-tail nil))
+  (let ((fd nil))
+    (unwind-protect
+         (handler-case
+             (progn
+               (setf fd (sb-posix:open
+                         (concatenate 'string (output-session-directory session) name)
+                         (logior sb-posix:o-wronly sb-posix:o-nofollow)))
+               (let ((size (sb-posix:stat-size (sb-posix:fstat fd))))
+                 (and (not (%private-descriptor-refusal fd sb-posix:s-ifreg))
+                      (<= bytes size)
+                      (progn (sb-posix:ftruncate fd (- size bytes)) t))))
+           (error () nil))
+      (when fd
+        (ignore-errors (sb-posix:close fd))))))
+
 (defun output-session-write (session name text)
   "Write TEXT as UTF-8 to a new file NAME in SESSION's directory with mode 0600
 and return its path, or NIL when NAME is not a plain file name, the file

@@ -34,6 +34,7 @@
   (format stream "      --no-history   Disable history reads and writes; private mode still suppresses assistant state.~%")
   (format stream "      --private      Read history without saving this session's commands.~%")
   (format stream "      --mcp          Run the stdio MCP server.~%")
+  (format stream "      --serve        Run the JSON Lines machine server.~%")
   (format stream "  -h, --help         Show usage and exit.~%")
   (format stream "  -V, --version      Show version and exit.~%")
   (print-subcommands stream))

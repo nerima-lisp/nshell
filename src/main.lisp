@@ -26,6 +26,8 @@ result representation."
                         :description "Show version and exit.")
     (cl-cli:make-option :key :mcp :name "mcp" :kind :flag
                         :description "Run the stdio MCP server.")
+    (cl-cli:make-option :key :serve :name "serve" :kind :flag
+                        :description "Run the JSON Lines machine server.")
     (cl-cli:make-option :key :interactive :name "interactive" :short #\i :kind :flag
                         :description "Force the interactive line editor.")
     (cl-cli:make-option :key :errexit :name "errexit" :short #\e :kind :flag
@@ -221,6 +223,20 @@ optional decimal fraction, or NIL."
     (cond
       ((and timeout (not json-p))
        "--timeout requires --json")
+      ((and (cl-cli:option-value invocation :serve)
+            (cl-cli:option-value invocation :mcp))
+       "--serve cannot be combined with --mcp")
+      ((and (cl-cli:option-value invocation :serve) json-p)
+       "--serve cannot be combined with --json")
+      ((and (cl-cli:option-value invocation :serve)
+            (cl-cli:option-value invocation :shell-command))
+       "--serve cannot be combined with -c/--shell-command")
+      ((and (cl-cli:option-value invocation :serve)
+            (cl-cli:option-value invocation :interactive))
+       "--serve cannot be combined with --interactive")
+      ((and (cl-cli:option-value invocation :serve)
+            (cl-cli:option-value invocation :command))
+       "--serve cannot be combined with --command")
       ((not json-p) nil)
       ((cl-cli:option-value invocation :mcp)
        "--json cannot be combined with --mcp")
@@ -262,6 +278,8 @@ optional decimal fraction, or NIL."
      (%print-startup-option-error (%json-option-error invocation)))
     ((cl-cli:option-value invocation :mcp)
      (nshell.feature.machine:run-mcp-server))
+    ((cl-cli:option-value invocation :serve)
+     (nshell.feature.machine:run-serve-server))
     (t
      (multiple-value-bind (interactive-p no-config-p config-path no-history-p
                            private-p errexit-p safe-flag-p)

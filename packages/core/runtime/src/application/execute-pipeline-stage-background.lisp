@@ -64,7 +64,7 @@ Returns the job ID, or NIL when PIDs cannot be obtained."
               (command-line (nshell.domain.parsing:ast-node->command-line
                              clean-pipeline)))
          (multiple-value-bind (processes stage-results)
-             (nshell.infrastructure.acl:spawn-pipeline-async
+             (%spawn-background-pipeline-async
               clean-commands :redirects redirects)
            (when processes
              (%register-background-job context stage-results command-line))
@@ -100,7 +100,7 @@ Returns the job ID, or NIL when PIDs cannot be obtained."
               (command-line (nshell.domain.parsing:ast-node->command-line
                              clean-command))
               (process
-                (first (nshell.infrastructure.acl:spawn-pipeline-async
+                (first (%spawn-background-pipeline-async
                         (list clean-command) :redirects (list redirects)))))
          (when process
            (%register-background-job context process command-line))

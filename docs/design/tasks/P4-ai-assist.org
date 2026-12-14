@@ -2,12 +2,13 @@
 規模: 中。P3 と並行できる。 =packages/= の再編 (proposal/04 の配置) は P2 の後に行い、P4 はその後に始める。新しいコードは =packages/feature/machine/= に置く。
 
 * P4-1 --serve
-- [ ] stdio の JSON Lines。cd・変数・ジョブなどの状態を保つ
-- [ ] P1 のメソッドをすべて同じ実装で提供 (P1-6 のツールと同じ一覧を共有する)
-- [ ] 要求そのものを処理できない失敗 (要求の形が不正、未知のメソッド、E_PROTOCOL など) は、トップレベルの ={"id":…,"error":{"code":"E_…"}}= で返す
-- [ ] 実行したコマンドの失敗 (E_COMMAND_NOT_FOUND など) は、 =result= の envelope (=ok:false= ・ =status= ・ =error.code=) で返す
-- [ ] 要求は順に 1 つずつ処理する
-- [ ] バックグラウンドジョブの出力は read_output で返し、プロトコルの標準出力には出さない
+- [X] stdio の JSON Lines。変数・ジョブの状態を run をまたいで保つ
+- [ ] =cd= の持ち越し。確認が要る入力に =--serve= は承認手段を持たず =cd= は =E_NEEDS_APPROVAL= になるので、P4-4 で承認と合わせて満たす
+- [X] P1 のメソッドをすべて同じ実装で提供 (P1-6 のツールと同じ一覧を共有する)
+- [X] 要求そのものを処理できない失敗 (要求の形が不正、未知のメソッド、E_PROTOCOL など) は、トップレベルの ={"id":…,"error":{"code":"E_…"}}= で返す
+- [X] 実行したコマンドの失敗 (E_COMMAND_NOT_FOUND など) は、 =result= の envelope (=ok:false= ・ =status= ・ =error.code=) で返す
+- [X] 要求は順に 1 つずつ処理する
+- [X] バックグラウンドジョブの出力は read_output で返し、プロトコルの標準出力には出さない
 
 * P4-2 AI プロバイダ (proposal/09)
 - [ ] sidecar をプロバイダのアダプタに分ける: claude-code (既定)・codex・ollama

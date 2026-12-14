@@ -97,4 +97,5 @@ of ux/U6, its builders, and its JSON serialization.")
              #:+mcp-protocol-version+
              #:+mcp-supported-protocol-versions+
              #:mcp-tool-descriptors
-             #:run-mcp-server)))
+             #:run-mcp-server
+             #:run-serve-server)))

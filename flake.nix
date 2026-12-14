@@ -489,7 +489,7 @@
           dontUnpack = true;
           buildPhase = ''
             runHook preBuild
-            $CC -std=c11 -O2 -Wall -Wextra -Werror ${./src/infrastructure/acl/pty-exec-bootstrap.c} -o nshell-pty-bootstrap
+            $CC -std=c11 -O2 -Wall -Wextra -Werror ${./packages/platform/src/infrastructure/acl/pty-exec-bootstrap.c} -o nshell-pty-bootstrap
             runHook postBuild
           '';
           installPhase = ''
@@ -507,7 +507,7 @@
           dontUnpack = true;
           buildPhase = ''
             runHook preBuild
-            $CC -std=c11 -O2 -Wall -Wextra -Werror ${./src/infrastructure/acl/pty-machine-supervisor.c} -o nshell-pty-machine-supervisor
+            $CC -std=c11 -O2 -Wall -Wextra -Werror ${./packages/platform/src/infrastructure/acl/pty-machine-supervisor.c} -o nshell-pty-machine-supervisor
             runHook postBuild
           '';
           installPhase = ''

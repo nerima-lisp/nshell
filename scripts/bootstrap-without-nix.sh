@@ -141,7 +141,7 @@ done
 
 helper_dir="$test_root/helpers"
 cc -std=c11 -O2 -Wall -Wextra -Werror \
-  "$repo_root/src/infrastructure/acl/pty-machine-supervisor.c" \
+  "$repo_root/packages/platform/src/infrastructure/acl/pty-machine-supervisor.c" \
   -o "$helper_dir/nshell-pty-machine-supervisor"
 export NSHELL_PTY_MACHINE_SUPERVISOR="$helper_dir/nshell-pty-machine-supervisor"
 # nshell does not call cl-process-kit:spawn-native, so its optional trampoline is not needed.
@@ -151,7 +151,7 @@ case "$(uname -s)" in
       -o "$helper_dir/libcl_process_kit_pty.dylib"
     export CL_PROCESS_KIT_PTY_LIBRARY="$helper_dir/libcl_process_kit_pty.dylib"
     cc -std=c11 -O2 -Wall -Wextra -Werror \
-      "$repo_root/src/infrastructure/acl/pty-exec-bootstrap.c" \
+      "$repo_root/packages/platform/src/infrastructure/acl/pty-exec-bootstrap.c" \
       -o "$helper_dir/nshell-pty-bootstrap"
     export NSHELL_PTY_BOOTSTRAP="$helper_dir/nshell-pty-bootstrap"
     ;;

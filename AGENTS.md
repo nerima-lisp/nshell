@@ -31,7 +31,7 @@ wrong, stop and ask instead of guessing.
 |---|---|
 | `src/domain/` | pure logic: parsing (sexp + bare-line), expansion, prompting |
 | `src/application/` | evaluator and pipeline execution |
-| `src/infrastructure/` | terminal, persistence, process ACLs |
+| `packages/platform/` | terminal, persistence, signals, and process adapters |
 | `packages/feature/repl/` | REPL, line editor (`input-state-*`, pure reducer), rendering |
 | `packages/` | `core/kernel` and `feature/*` (assistant, builtins, command-line, completion, history, machine, kb, repl) |
 | `data/` | declarative tables (builtin spec, key bindings, themes, completion catalogs) |

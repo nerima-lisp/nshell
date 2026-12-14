@@ -29,8 +29,8 @@ wrong, stop and ask instead of guessing.
 
 | Path | What |
 |---|---|
-| `src/domain/` | pure logic: parsing (sexp + bare-line), expansion, prompting |
-| `src/application/` | evaluator and pipeline execution |
+| `packages/core/runtime/src/domain/` | pure logic: parsing (sexp + bare-line), expansion, prompting |
+| `packages/core/runtime/src/application/` | evaluator and pipeline execution |
 | `packages/platform/` | terminal, persistence, signals, and process adapters |
 | `packages/feature/repl/` | REPL, line editor (`input-state-*`, pure reducer), rendering |
 | `packages/` | `core/kernel` and `feature/*` (assistant, builtins, command-line, completion, history, machine, kb, repl) |

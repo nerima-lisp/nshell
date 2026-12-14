@@ -171,7 +171,7 @@ SBPL のプロファイルは =(version 1)= で始まり、規則を並べます
 ** nshell の実装に効く制約
 ここに挙げる制約は =sandbox-exec= に固有のものを除いて macOS と Linux の両方に掛かります。
 
-- 親が開いた fd は検査されないので、nshell が親でリダイレクトを開く実装では隔離を迂回できます。入力側は、シェルラッパーを使わない経路では親が =open= して子に渡します (=src/application/execute-pipeline-stage-external.lisp:52-60= の =%external-process-input-stream= 、呼び出しは同 125-126 行)。 =<= を含むパイプラインの経路も親が =open= します (=src/infrastructure/acl/syscall-pipeline-streams.lisp:80-129= の =%pipeline-stage-streams= 、 =open= は 92-94 行)。fd の複製を含むリダイレクトは、既存の sh ラッパーが子で開きます (=src/application/execute-pipeline-stage-external.lisp:41-50= と =90-119=)。PTY の起動は別の経路です (=src/infrastructure/acl/pty-spawn.lisp:267-276=)。出力側は、外部プロセスの完了後に親が開いて書きます (=src/application/execute-pipeline-stage-external-output.lisp:3-8= 。待機後の呼び出しは =src/application/execute-pipeline-stage-external-wait.lisp:73-96=)。そのためリダイレクトは、隔離が有効になった後に子で開く必要があります。
+- 親が開いた fd は検査されないので、nshell が親でリダイレクトを開く実装では隔離を迂回できます。入力側は、シェルラッパーを使わない経路では親が =open= して子に渡します (=packages/core/runtime/src/application/execute-pipeline-stage-external.lisp:52-60= の =%external-process-input-stream= 、呼び出しは同 125-126 行)。 =<= を含むパイプラインの経路も親が =open= します (=packages/platform/src/infrastructure/acl/syscall-pipeline-streams.lisp:80-129= の =%pipeline-stage-streams= 、 =open= は 92-94 行)。fd の複製を含むリダイレクトは、既存の sh ラッパーが子で開きます (=packages/core/runtime/src/application/execute-pipeline-stage-external.lisp:41-50= と =90-119=)。PTY の起動は別の経路です (=packages/platform/src/infrastructure/acl/pty-spawn.lisp:267-276=)。出力側は、外部プロセスの完了後に親が開いて書きます (=packages/core/runtime/src/application/execute-pipeline-stage-external-output.lisp:3-8= 。待機後の呼び出しは =packages/core/runtime/src/application/execute-pipeline-stage-external-wait.lisp:73-96=)。そのためリダイレクトは、隔離が有効になった後に子で開く必要があります。
 - builtin と Lisp フォームは nshell のプロセス内で動くので、Seatbelt の外側です。隔離が及ぶのは外部コマンドだけです。
 - =sandbox-exec= は非推奨です。man は =sandbox-exec -- execute within a sandbox (DEPRECATED)= と書き、アプリを隔離するなら App Sandbox に移るよう案内しています (資料)。それでも macOS 26.6.2 では動作し、実行時の警告は出ません (実機)。
 - 65 と 71 は =sandbox-exec= 自身の失敗を表しますが、子も同じ値で終われます。そのため終了コードだけでは区別できません。nshell は最初の実行の前にプロファイルを 1 回通して文法とコンパイルを確かめます。実行時に 65 か 71 が返ったときは、stderr の =sandbox-exec:= 接頭辞か、sandbox の適用後に目印を書くラッパーで子の終了と区別します。区別できないときは隔離なしで再実行しません。プロファイルを変えたときは検証をやり直します。
@@ -330,8 +330,8 @@ Linux の引数は =--ro-bind / /= 、 =--bind WS WS= 、 =--ro-bind WS/.git WS/
 :PROPERTIES:
 :CUSTOM_ID: sec-9
 :END:
-- 隔離は exec 単位です。外部コマンドの PTY を使わない起動は =%spawn-external-command= (=src/infrastructure/acl/syscall-process-resolution.lisp:46=) に集まるので、ここにポリシーを渡し、パイプラインの各段に適用します。
-- PTY の経路は別です (=src/infrastructure/acl/pty-spawn.lisp:267=)。AI の自動実行に PTY を許すかは PA-1 で決めます。
+- 隔離は exec 単位です。外部コマンドの PTY を使わない起動は =%spawn-external-command= (=packages/platform/src/infrastructure/acl/syscall-process-resolution.lisp:46=) に集まるので、ここにポリシーを渡し、パイプラインの各段に適用します。
+- PTY の経路は別です (=packages/platform/src/infrastructure/acl/pty-spawn.lisp:267=)。AI の自動実行に PTY を許すかは PA-1 で決めます。
 - PA-1 の条件は、対象の全経路で隔離が有効になった後に子がファイルを開くことです (隔離前に親が開いた fd を子に渡さない)。新しくハードリンクを作る操作が拒否されることは確かめます。既存ハードリンクは、試した方式 (Seatbelt のパス基準の =file-write*= deny) では塞げないので、保護が成立する前提を置きます。前提は、書き込みを許す範囲の内側に、 =.git= ・ =.jj= の下のファイルと同じ inode を指すハードリンクがないことです。nshell は自動実行の前に、 =.git= ・ =.jj= の下の通常ファイル (=.git= ・ =.jj= がファイルならそのファイル) の =st_nlink= を調べます。すべて 1 なら内側に別名はありません。2 以上があれば、その =(st_dev, st_ino)= を集め、書き込みを許す範囲のうち =.git= ・ =.jj= 自身とその下を除いた部分を走査して一致するリンクを探します。一致したら保護が成立しないと判定し、自動実行を止めます。現状は親が入力ファイルを開く経路が残っています (「nshell の実装に効く制約」)。
 - builtin と Lisp フォームも隔離の外側です (「nshell の実装に効く制約」)。AI の自動実行を外部コマンドに限るか、builtin の書き込みをポリシーで検査するかを PA-1 で決めます。
 - Seatbelt では、作業ディレクトリに =.git= ・ =.jj= の中身へのハードリンクが既にあると、それを使って読み取り専用を迂回できます (実機)。検出したら自動実行を止めて承認制にするのは、保護が成立しないまま実行すると D-17 の約束を守れないためです。FR-002 の「隔離を使えないときは承認制」と同じ扱いで、計画書の「宛先制限を強制できない環境では自動ホストを始めない」とも揃います。検出した理由は =ai status= と doctor に出します。この検査は =.git= ・ =.jj= の保護についてのもので、書き込みを許す範囲の外のファイルへの既存リンクは別の迂回として残ります。承認した実行でも迂回が起こり得るので、脅威モデルに残します。

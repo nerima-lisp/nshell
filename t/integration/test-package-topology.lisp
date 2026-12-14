@@ -9,8 +9,8 @@
 (describe "package-by-feature filesystem topology"
   (it "keeps the DDD composition route present"
     (let ((root (asdf:system-source-directory :nshell)))
-      (dolist (layer '("src/domain/"
-                       "src/application/"
+      (dolist (layer '("packages/core/runtime/src/domain/"
+                       "packages/core/runtime/src/application/"
                        "packages/platform/src/infrastructure/"
                        "packages/feature/repl/src/presentation/"))
         (expect (%package-directory-present-p root layer) :to-be-truthy))))

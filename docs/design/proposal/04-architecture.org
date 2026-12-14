@@ -81,6 +81,8 @@ raw mode・幅計算
 :END:
 4 層 (domain / application / infrastructure / presentation) を機能単位にまとめ直す。どのパッケージも中に =src/<層>/= を持ち、層の向き (domain ← infrastructure ← application ← presentation) の静的チェックは、パスの層名で層を判定する。
 
+起動点、パッケージ宣言、共通ユーティリティのうち層を持たないファイルは layer-neutral に分類し、正確なパスの許可リストと実ファイルの一致を静的検査する。=src/package.lisp= は起動点と共通ユーティリティの宣言を併せ持つため、今回は分割せず layer-neutral とする。今後は宣言を責務ごとに分け、各ファイルの分類を見直せる。
+
 再編は P2 の後、P3 と P4 の前に行う。P1 と P4 で新しく書く機械向けのコードは、再編を待たずに最初から =packages/feature/machine/= に、知識ベースは =packages/feature/kb/= に置く。
 
 #+begin_example

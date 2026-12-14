@@ -1,6 +1,6 @@
 (in-package #:nshell/test)
 
-;;; Tests for the REPL boundaries (src/presentation/repl-boundaries).
+;;; Tests for the REPL boundaries (packages/feature/repl/src/presentation/repl-boundaries).
 ;;; Binding NSHELL.PRESENTATION::*BOUNDARIES* to a REPL-BOUNDARIES of fixed
 ;;; functions makes the prompt and command-timing deterministic without
 ;;; touching the real host.

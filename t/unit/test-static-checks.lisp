@@ -7,10 +7,27 @@
   :static-check-reader-eval-placeholder)
 
 (progn
-  (defparameter +static-check-layer-rules+
-    '((:domain :application :infrastructure :presentation)
+  (progn
+  (defparameter +static-check-layer-rules+ '((:domain :application :infrastructure :presentation)
       (:application :presentation)
       (:infrastructure :application :presentation)))
+  (defparameter +static-check-layer-neutral-files+
+    '("packages/core/kernel/src/package.lisp"
+      "packages/feature/assistant/src/feature.lisp"
+      "packages/feature/assistant/src/package.lisp"
+      "packages/feature/command-line/src/feature.lisp"
+      "packages/feature/command-line/src/package.lisp"
+      "packages/feature/kb/src/package.lisp"
+      "packages/feature/machine/src/feature.lisp"
+      "packages/feature/machine/src/package.lisp"
+      "src/main.lisp"
+      "src/package-domain-completion.lisp"
+      "src/package-domain-configuration-prompting.lisp"
+      "src/package-domain-signals-input-abbreviation.lisp"
+      "src/package-user.lisp"
+      "src/package.lisp"
+      "src/util/strings.lisp"
+      "src/util/struct-macros.lisp")))
   (defparameter +static-check-definition-operators+
     '("DEFUN" "DEFMACRO"
               "DEFGENERIC"
@@ -152,8 +169,8 @@
                         (or (= (length prefix) (length name))
                             (char= #\. (char name (length prefix)))))
                 return layer))))
-  (defun static-check-layer-from-path (pathname root)
-    (let* ((relative (static-check-relative-path pathname root))
+  (progn
+  (defun static-check-layer-from-path (pathname root) (let* ((relative (static-check-relative-path pathname root))
            (segments (static-check-split-path relative))
            (file-name (string-downcase (pathname-name pathname))))
       (or
@@ -164,6 +181,11 @@
                    (member segment segments :test #'string=))
                return layer)
        nil)))
+  (defun static-check-file-classification (pathname root)
+    (or (static-check-layer-from-path pathname root)
+        (and (member (static-check-relative-path pathname root)
+                     +static-check-layer-neutral-files+ :test #'equal)
+             :layer-neutral))))
   (defun static-check-layer-forbidden-p (source target)
     (member target (cdr (assoc source +static-check-layer-rules+)) :test #'eq))
   (defun static-check-symbol-layer (symbol definitions)
@@ -606,8 +628,8 @@
      #'prin1-to-string)))
 
 (describe "static repository checks"
-          (it "finds every unregistered Lisp file under the source roots"
-              (let ((expected (static-check-expected-unregistered-lisp-files)))
+          (it "finds unregistered and unclassified Lisp files"
+  (let ((expected (static-check-expected-unregistered-lisp-files)))
                 (expect (static-check-allowlist-reasons-present-p) :to-equal t)
                 (expect (static-check-unregistered-lisp-files) :to-equal expected)
                 (expect
@@ -615,7 +637,22 @@
                   '("src/registered.lisp" "t/unregistered-fixture.lisp")
                   '("src/registered.lisp"))
                  :to-equal
-                 '("t/unregistered-fixture.lisp"))))
+                 '("t/unregistered-fixture.lisp")))
+  (let* ((root (static-check-project-root))
+         (files (append (static-check-lisp-files-under (merge-pathnames "src/" root))
+                        (static-check-lisp-files-under (merge-pathnames "packages/" root))))
+         (neutral (sort (copy-list +static-check-layer-neutral-files+) #'string<))
+         (unlayered (sort (loop for path in files
+                                unless (static-check-layer-from-path path root)
+                                  collect (static-check-relative-path path root))
+                          #'string<)))
+    (progn
+      (expect unlayered :to-equal neutral)
+      (expect (loop for path in files
+                    unless (static-check-file-classification path root)
+                      collect (static-check-relative-path path root))
+              :to-equal nil))
+    (expect (length (remove-duplicates neutral :test #'equal)) :to-equal (length neutral))))
           (it "enforces layer dependencies and accounts for known references"
               (let* ((expected (static-check-reasoned-layer-allowlist-keys))
                      (actual (static-check-layer-violations))

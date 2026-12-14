@@ -46,7 +46,7 @@ def prepare_source(source_root: Path, destination: Path) -> None:
         ignore=shutil.ignore_patterns(".git", ".jj", ".hg", ".svn"),
         copy_function=shutil.copy,
     )
-    target = destination / "src/presentation/repl.lisp"
+    target = destination / "packages/feature/repl/src/presentation/repl.lisp"
     source = target.read_text(encoding="utf-8")
     if source.count(FUNCTION) != 1:
         raise ValueError("expected one %process-input-event definition")

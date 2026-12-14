@@ -11,17 +11,17 @@
      ("t/scenarios/P12/public-api-consumer.lisp"
       "Standalone public API consumer fixture loaded directly by the P12 comparison scenario."))
     :layer-violations
-    (("src/application/builtin-type-helpers.lisp" :application
+    (("packages/feature/builtins/src/application/builtin-type-helpers.lisp" :application
                                                   :presentation
                                                   "HIGHLIGHT->ANSI"
                                                   1
                                                   "The type builtin currently delegates terminal coloring to presentation; retain this known boundary until that adapter is moved.")
-     ("src/application/builtin-type-helpers.lisp" :application
+     ("packages/feature/builtins/src/application/builtin-type-helpers.lisp" :application
                                                   :presentation
                                                   "HIGHLIGHT-LINE"
                                                   1
                                                   "The type builtin currently delegates syntax highlighting to presentation; retain this known boundary until that adapter is moved.")
-     ("src/infrastructure/assistant-sidecar.lisp" :infrastructure
+     ("packages/feature/assistant/src/infrastructure/assistant-sidecar.lisp" :infrastructure
                                                   :application
                                                   "ASSISTANT-SETTING-VALUE"
                                                   2

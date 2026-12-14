@@ -5,7 +5,7 @@
 interactive session installs so the bind builtin can reach the live
 key-dispatch table. OPERATION is :LIST, :GET, :SET, :ERASE, :RESET,
 :VALID-KEYS, or :VALID-ACTIONS, matching BIND-DISPATCH-HANDLER in
-src/presentation/input-state-dispatch.lisp.")
+packages/feature/repl/src/presentation/input-state-dispatch.lisp.")
 
 (defun %builtin-bind-usage ()
   (%builtin-usage "bind" "bind [-e KEY] [--reset] [KEY [ACTION]]"))

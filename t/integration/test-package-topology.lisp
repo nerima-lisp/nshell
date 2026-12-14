@@ -7,12 +7,12 @@
   (probe-file (%package-path root relative-path)))
 
 (describe "package-by-feature filesystem topology"
-  (it "keeps the src DDD composition route present"
+  (it "keeps the DDD composition route present"
     (let ((root (asdf:system-source-directory :nshell)))
       (dolist (layer '("src/domain/"
                        "src/application/"
                        "src/infrastructure/"
-                       "src/presentation/"))
+                       "packages/feature/repl/src/presentation/"))
         (expect (%package-directory-present-p root layer) :to-be-truthy))))
 
   (it "stores the command-line vertical slice under packages/feature"

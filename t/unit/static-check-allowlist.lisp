@@ -2,7 +2,7 @@
 
 (defparameter +static-check-allowlist+
   '(:unregistered-lisp-files
-    (("src/infrastructure/terminal/linux-abi/termios2.lisp"
+    (("packages/platform/src/infrastructure/terminal/linux-abi/termios2.lisp"
       "SB-GROVEL registers this file under #+linux; Darwin omits that component."
       :unless-feature
       :linux)

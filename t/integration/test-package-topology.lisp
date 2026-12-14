@@ -11,7 +11,7 @@
     (let ((root (asdf:system-source-directory :nshell)))
       (dolist (layer '("src/domain/"
                        "src/application/"
-                       "src/infrastructure/"
+                       "packages/platform/src/infrastructure/"
                        "packages/feature/repl/src/presentation/"))
         (expect (%package-directory-present-p root layer) :to-be-truthy))))
 

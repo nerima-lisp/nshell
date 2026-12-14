@@ -6,8 +6,7 @@ interactive interface into four layers:
 ```
 src/
 ├── domain/          Pure shell logic: parsing, expansion, prompting, job control.
-├── application/     Evaluator, pipeline execution, and job management.
-└── infrastructure/  OS adapters: syscalls, PTY, signals, terminal I/O, persistence.
+└── application/     Evaluator, pipeline execution, and job management.
 ```
 
 The runtime spans `src/` and `packages/`. Features under `packages/` keep their
@@ -18,7 +17,8 @@ and assistant features have moved into `packages/feature/`:
 ```
 packages/
 ├── core/<name>/src/<layer>/       Shared domain and architecture primitives.
-└── feature/<name>/src/<layer>/    A feature's domain, use cases, adapters, and UI.
+├── feature/<name>/src/<layer>/    A feature's domain, use cases, adapters, and UI.
+└── platform/src/<layer>/          Signals, OS adapters, and persistence.
 ```
 
 The command-line feature's pure option
@@ -96,12 +96,12 @@ nshell uses these `nerima-lisp` Common Lisp toolkits:
   nshell snapshots the complete native terminal settings (Linux `termios2`
   or Darwin `termios`) to preserve speeds and control fields across raw-mode
   changes. See the commentary in
-  `src/infrastructure/terminal/raw-mode.lisp`.
-- **Process execution**: `src/infrastructure/acl/syscall-process-execution.lisp`
+  `packages/platform/src/infrastructure/terminal/raw-mode.lisp`.
+- **Process execution**: `packages/platform/src/infrastructure/acl/syscall-process-execution.lisp`
   applies the foreground timeout policy.
-  `src/infrastructure/acl/syscall-process-resolution.lisp` launches child
+  `packages/platform/src/infrastructure/acl/syscall-process-resolution.lisp` launches child
   processes in their own process groups, and
-  `src/infrastructure/acl/syscall-process.lisp` drains their output and sends
+  `packages/platform/src/infrastructure/acl/syscall-process.lisp` drains their output and sends
   SIGTERM, escalating to SIGKILL if a process remains alive after a timeout.
 - **[cl-prolog-kit](https://github.com/nerima-lisp/cl-prolog-kit)**: the logic engine
   behind the completion knowledge base.

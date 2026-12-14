@@ -15,7 +15,14 @@
                                                               :home-directory home-directory)))))
 
 
-(defun complete (kb partial-input &key path filesystem alias-table function-table
+(defun complete (kb partial-input &rest options)
+  (multiple-value-bind (stages stage-position-p)
+      (value-pipeline-complete kb partial-input)
+    (if stage-position-p
+        stages
+        (apply #'%complete-words kb partial-input options))))
+
+(defun %complete-words (kb partial-input &key path filesystem alias-table function-table
                                         variable-names directory home-directory process-ids)
   (let ((query (completion-query-for partial-input filesystem :home-directory home-directory)))
     (%rank-candidates (%completion-ranking-prefix query)
@@ -119,7 +126,18 @@
           (when expanded-prefix
             (setf candidates (restore-prefix candidates expanded-prefix)))
           (%merge-candidates candidates (cdpath-candidates)))))))
-(defun complete-in-context
+(defun complete-in-context (kb partial-input context &rest options)
+  (multiple-value-bind (stages stage-position-p)
+      (let ((text (completion-context-value-pipeline-text
+                   (%unwrap-completion-context context))))
+        (if text
+            (value-pipeline-complete kb text)
+            (values nil nil)))
+    (if stage-position-p
+        stages
+        (apply #'%complete-words-in-context kb partial-input context options))))
+
+(defun %complete-words-in-context
     (kb partial-input context &key path filesystem alias-table function-table
                                     variable-names directory home-directory process-ids)
   (let* ((context (%unwrap-completion-context context))

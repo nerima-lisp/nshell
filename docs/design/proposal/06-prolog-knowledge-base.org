@@ -126,14 +126,17 @@ diagnose(R, fix('git pull --rebase'), 'リモートが先行') :-
 #+begin_example
 produces(jobs,    list(record(job))).
 produces(history, list(record(history))).
-transforms(where,   list(T), list(T)).
-transforms(select,  list(record(_)), list(record(partial))).
-transforms(to_json, _, text).
+produces(dirs,    list(string)).
+transforms(where,   list(record(R)), list(record(R))).
+transforms(select,  list(record(R)), list(record(partial))).
+transforms(to_json, T, string).
 
 next_stage(In, F) :- transforms(F, In, _).
 #+end_example
 
 使うエンジン機能: 単一化による型の照合
+
+実装 (P3-2): 型は =packages/feature/completion/src/domain/completion/value-pipeline.lisp= の =produces= と =transforms= の事実。=(-> (jobs) = のように =->= の段の位置で、ここまでの値の型 (源の =produces= から、段ごとに =transforms= をたどる) に入力型が単一化できる段だけを補完する。源が未知の式なら型は =any= とし、すべての段を出す。直前の段が型に合わないときは段の候補を出さない。レコードは plist、TSV の行は文字列のリストとして型を持ち、各段の型は実装 (=execute-pipeline.lisp=、=sexp-value-conversion.lisp=) の受け入れと一致することをテストで確かめる。-> の連鎖の実行前検査と修正案 (to-json の差し込みなど) は未割当（v0.9 以降の候補）。
 
 ** E. 文法としての補完 (DCG)
 簡素化
@@ -152,7 +155,7 @@ branch  --> [B], { git_branch(B) }.
 
 使うエンジン機能: DCG・foreign predicate (git ブランチ)
 
-実装 (P3-2): 1 つのコマンドの引数を =command-args(Cmd, Seen)= の DCG で書く (=packages/feature/completion/src/domain/completion/grammar.lisp=)。語彙は =kb-add-command= が積む =has-flag= と =exclusive-group= の事実で、手書きカタログ・生成 KB・ =--help= の解析結果は同じ入口を通るため、同じ文法で読まれる。文法が拒むのは、排他の相手がすでに入力にあるフラグだけ。オペランド・オプションの値・サブコマンドは読み飛ばす。次に来られる語は =phrase-filter-candidates= で絞る。推論の上限と壁時計の期限は P1-5 の =*classify-max-inferences*= と =*classify-deadline-seconds*= と同じ値を使い、classify の規則は補完の rulebase に混ぜない (述語が重ならない)。上限か期限に達したときは絞り込まず、元の候補をそのまま返す。サブコマンドの解決は文法の外 (=kb-resolve-command-path=) に残している。
+実装 (P3-2): 1 つのコマンドの引数を =command-args(Cmd, Seen)= の DCG で書く (=packages/feature/completion/src/domain/completion/grammar.lisp=)。語彙は =kb-add-command= が積む =has-flag= と =exclusive-group= の事実で、手書きカタログ・生成 KB・ =--help= の解析結果は同じ入口を通るため、同じ文法で読まれる。文法が拒むのは、排他の相手がすでに入力にあるフラグだけ。オペランド・オプションの値・サブコマンドは読み飛ばす。次に来られる語は =phrase-filter-candidates= で絞る。推論の上限と壁時計の期限は P1-5 の =*classify-max-inferences*= と =*classify-deadline-seconds*= と同じ値を使い、classify の規則は補完の rulebase に混ぜない (述語が重ならない)。上限か期限に達したときは絞り込まず、元の候補をそのまま返す。既知の制約: 重複しない別々のフラグを 30 個以上打つと、候補ごとに前置きを読み直す絞り込みで待ち時間が伸び (20 個で約 140 ms、45 個で約 585 ms)、60 個以上で期限に達して元の候補を返す。サブコマンドの解決は文法の外 (=kb-resolve-command-path=) に残している。
 
 ** F. 論理クエリをシェル言語に入れる
 追加

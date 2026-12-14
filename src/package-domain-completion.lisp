@@ -19,7 +19,7 @@ exported predicates below are goals callers may query directly.")
              #:kb-command-exclusive-options
              #:kb-command-description
              #:kb-resolve-command-path #:knowledge-base-option-value-kind
-             #:kb-grammar-filter-tokens
+             #:kb-grammar-filter-tokens #:value-pipeline-complete
              #:make-fact #:make-rule #:fact-p #:rule-p
              #:assert-fact! #:assert-rule! #:prove #:prove-all
              #:completion-rulebase
@@ -42,6 +42,7 @@ exported predicates below are goals callers may query directly.")
              #:completion-context-argument-prefix
              #:completion-context-argument-words
              #:completion-context-command-position-p
+             #:completion-context-value-pipeline-text
              #:candidate-prefix-match-p
              #:completion-context-redirection-target-p
              #:filesystem-candidates-for-value-kind

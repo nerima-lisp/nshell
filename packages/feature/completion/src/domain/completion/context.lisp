@@ -5,20 +5,23 @@
      (argument-prefix "" :type string)
      (argument-words '() :type list :copy :list)
      (command-position-p nil :type boolean)
-     (redirection-target-p nil :type boolean))
+     (redirection-target-p nil :type boolean)
+     (value-pipeline-text nil :type (or null string)))
   :constructor %make-raw-completion-context
   :keyword-constructor t)
 
 (defun %make-completion-context (&key (command "") (argument-prefix "")
                                       command-position-p
                                       (argument-words '())
-                                      redirection-target-p)
+                                      redirection-target-p
+                                      value-pipeline-text)
   (%make-raw-completion-context
    :command command
    :argument-prefix argument-prefix
    :argument-words (copy-list argument-words)
    :command-position-p command-position-p
-   :redirection-target-p redirection-target-p))
+   :redirection-target-p redirection-target-p
+   :value-pipeline-text value-pipeline-text))
 
 (nshell.util:define-value-struct %completion-word
     ((value "" :type string)
@@ -274,6 +277,12 @@ intervening whitespace are merged."
                           :test #'eq)
                   (setf segment-start end))))))))
       (subseq source segment-start cursor))))
+(defun %value-pipeline-text-before (source cursor)
+  "The text before CURSOR when it ends at a stage position of a (-> ...) form."
+  (let ((text (subseq source 0 cursor)))
+    (when (nth-value 2 (%pipeline-stage-position text))
+      text)))
+
 (defun completion-context-for-scan (scan-result cursor)
   (let* ((source (%completion-scan-source scan-result))
          (tokens (nshell.domain.parsing:scan-result-tokens scan-result))
@@ -283,7 +292,8 @@ intervening whitespace are merged."
       (error "CURSOR must be an offset into the scanned source."))
     (if (not (member role '(:command-head :argument :redirect-target)
                      :test #'eq))
-        (%make-completion-context)
+        (%make-completion-context
+         :value-pipeline-text (%value-pipeline-text-before source cursor))
         (let* ((sexp-context-p
                  (or (some (lambda (token)
                              (member
@@ -309,7 +319,8 @@ intervening whitespace are merged."
           (if (eq role :command-head)
               (%make-completion-context
                :command (completion-context-command context)
-               :command-position-p t)
+               :command-position-p t
+               :value-pipeline-text (%value-pipeline-text-before source cursor))
               (%make-completion-context
                :command (completion-context-command context)
                :argument-prefix
@@ -321,4 +332,5 @@ intervening whitespace are merged."
                     (completion-context-command-position-p context))
                :redirection-target-p
                (or (eq role :redirect-target)
-                   (completion-context-redirection-target-p context))))))))
+                   (completion-context-redirection-target-p context))
+               :value-pipeline-text (%value-pipeline-text-before source cursor)))))))

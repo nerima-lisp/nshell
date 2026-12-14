@@ -630,6 +630,7 @@
    (:file "unit/test-execute-pipeline-expansion")
    (:file "unit/test-manage-job")
    (:file "unit/test-search-history")
+   (:file "unit/test-history-fuzzy-search")
    (:file "unit/test-autosuggest")
    (:file "unit/test-prompt")
    (:file "unit/test-prompt-domain")

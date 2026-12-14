@@ -3308,7 +3308,7 @@
         "i",
         "w"
       ],
-      "buffer_after": "abc",
+      "buffer_after": "abc\n",
       "cursor_after": 4,
       "mode_after": "default"
     },

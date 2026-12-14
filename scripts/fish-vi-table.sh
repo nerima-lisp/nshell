@@ -58,7 +58,7 @@ run_case() {
   tmux -L "$sock" kill-server 2>/dev/null || true
   if [ -e "$dir/out.done" ]; then
     jq -n --rawfile b "$dir/out.buffer" --rawfile c "$dir/out.cursor" --rawfile m "$dir/out.mode" \
-      '{buffer_after: $b, cursor_after: ($c | rtrimstr("\n") | tonumber),
+      '{buffer_after: ($b | rtrimstr("\n")), cursor_after: ($c | rtrimstr("\n") | tonumber),
         mode_after: ($m | rtrimstr("\n"))}' >"$dir/result.json"
   else
     echo '{"error":"no dump from fish"}' >"$dir/result.json"
@@ -87,6 +87,7 @@ if [ "$mode" = check ]; then
   for idx in $todo; do
     if ! matches "$idx"; then
       # A slow runner can drop a key; give the case one more run before reporting it.
+      echo "RETRY $(jq -r ".cases[$idx].id" "$table")" >&2
       rm -rf "$work/case-$idx"
       run_case "$idx"
     fi
@@ -107,5 +108,8 @@ if [ "$mode" = record ]; then
   done
   jq . "$work/new.json" >"$table"
   echo "recorded $(printf '%s\n' $todo | grep -c .) cases"
+fi
+if [ "$mode" = check ]; then
+  echo "checked $count rows against fish $version" >&2
 fi
 exit "$fail"

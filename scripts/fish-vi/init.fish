@@ -3,11 +3,12 @@ set -g fish_greeting
 function fish_prompt; echo -n '> '; end
 set -g fish_escape_delay_ms 50
 function __fv_set
-    commandline -r -- (string collect < $FV_DIR/buffer)
+    commandline -r -- (string collect -N < $FV_DIR/buffer)
     commandline -C (cat $FV_DIR/cursor)
 end
 function __fv_dump
-    printf '%s' (commandline | string collect) > $FV_DIR/out.buffer
+    # Raw output: commandline ends it with one newline, which the driver drops.
+    commandline > $FV_DIR/out.buffer
     echo (commandline -C) > $FV_DIR/out.cursor
     echo $fish_bind_mode > $FV_DIR/out.mode
     touch $FV_DIR/out.done

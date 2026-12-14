@@ -100,3 +100,16 @@ and stepping over a closing one that is already there."
       ((and (char= ch #\)) (%auto-pair-skip-allowed-p buffer cursor))
        (move-cursor-clearing-suggestion state 1))
       (t (insert-char-with-abbreviation-expansion state ch)))))
+
+(defun auto-pair-enter-splits-form-p (buffer cursor)
+  "True when Enter at CURSOR should open a new line inside the form instead of
+running it: the text after the cursor is only closing parentheses (as auto-pair
+leaves them) and the text before it still has an open form."
+  (let ((suffix (string-trim '(#\Space #\Tab) (subseq buffer cursor))))
+    (and *auto-pair-enabled*
+         (plusp (length suffix))
+         (every (lambda (character) (char= character #\))) suffix)
+         (%auto-pair-sexp-text-p buffer)
+         (let ((prefix (subseq buffer 0 cursor)))
+           (and (not (%auto-pair-literal-context-p prefix))
+                (%auto-pair-open-delimiter-p prefix))))))

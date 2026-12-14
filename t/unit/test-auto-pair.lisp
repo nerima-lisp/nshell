@@ -68,4 +68,11 @@
   (it "can be switched off"
     (let ((nshell.presentation::*auto-pair-enabled* nil))
       (expect (auto-pair-result (auto-pair-type "(a"))
-              :to-equal '("(a" 2)))))
+              :to-equal '("(a" 2))))
+
+  (it "keeps the auto-indent of the next line after a pair was auto-closed"
+    (let ((state (reduce-once-state (auto-pair-type "(let ((x 1))") :enter)))
+      (expect (nshell.presentation:input-state-buffer state)
+              :to-equal (format nil "(let ((x 1))~%  )"))
+      (expect (nshell.presentation:input-state-cursor-pos state)
+              :to-equal 15))))

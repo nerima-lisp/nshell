@@ -24,4 +24,7 @@
     (:quote . "~C[33m")
     (:variable . "~C[32m")
     (:path . "~C[4m")
+    (:bracket-1 . "~C[33m")
+    (:bracket-2 . "~C[35m")
+    (:bracket-3 . "~C[36m")
     (:normal . "~C[0m")))

@@ -637,6 +637,7 @@
    (:file "unit/test-directory-frecency")
    (:file "unit/test-long-command-notification")
    (:file "unit/test-auto-pair")
+   (:file "unit/test-bracket-depth-highlight")
    (:file "unit/test-autosuggest")
    (:file "unit/test-prompt")
    (:file "unit/test-prompt-domain")

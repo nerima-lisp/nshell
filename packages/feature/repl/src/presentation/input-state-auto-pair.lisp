@@ -59,11 +59,6 @@
          (nshell.domain.parsing:scan-result-open-delimiters scan)
          t)))
 
-(defun %auto-pair-balanced-p (text)
-  (let ((scan (%auto-pair-scan text)))
-    (and scan
-         (eq :complete (nshell.domain.parsing:scan-result-status scan)))))
-
 (defun %auto-pair-open-allowed-p (buffer cursor)
   (let ((next (and (< cursor (length buffer)) (char buffer cursor))))
     (and (or (null next)
@@ -79,8 +74,7 @@
        (%auto-pair-sexp-text-p buffer)
        (let ((prefix (subseq buffer 0 cursor)))
          (and (not (%auto-pair-literal-context-p prefix))
-              (%auto-pair-open-delimiter-p prefix)))
-       (%auto-pair-balanced-p buffer)))
+              (%auto-pair-open-delimiter-p prefix)))))
 
 (defun insert-char-with-auto-pair (state ch)
   "Insert CH at the cursor, adding a closing parenthesis after an opening one

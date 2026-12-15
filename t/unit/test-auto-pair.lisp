@@ -26,11 +26,17 @@
     (expect (auto-pair-result (auto-pair-type "(a (b))"))
             :to-equal '("(a (b))" 7)))
 
-  (it "types a closing parenthesis normally when nothing needs closing"
+  (it "steps over a closer while an outer form is still open"
+    (expect (auto-pair-result (auto-pair-type ")" :buffer "(a (b)" :cursor 5))
+            :to-equal '("(a (b)" 6))
+    (expect (auto-pair-result (auto-pair-type "(a (b)"))
+            :to-equal '("(a (b))" 6)))
+
+  (it "types a closing parenthesis normally when the next character is not one"
     (expect (auto-pair-result (auto-pair-type ")" :buffer "(a" ))
             :to-equal '("(a)" 3))
-    (expect (auto-pair-result (auto-pair-type ")" :buffer "(a (b)" :cursor 5))
-            :to-equal '("(a (b))" 6)))
+    (expect (auto-pair-result (auto-pair-type ")" :buffer "(a b" :cursor 2))
+            :to-equal '("(a) b" 3)))
 
   (it "does not pair in a bare-line"
     (expect (auto-pair-result (auto-pair-type "echo (a"))

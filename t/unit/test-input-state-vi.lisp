@@ -122,6 +122,12 @@
                         :cursor-pos 0
                         :mode :vi-command))))
 
+  (it "vi-cW-changes-up-to-the-end-of-a-bigword"
+    (with-vi-command-state (cmd (input-state :buffer "a.b c" :cursor-pos 0))
+      (with-reduced-input-states cmd (((pending) :char #\c)
+                                      ((changed) :char #\W))
+        (is-input-state changed :buffer " c" :cursor-pos 0 :mode :insert))))
+
   ;; Retained: dd ends in :vi-command, cc in :insert; both need :vi-d/:vi-c pending modes.
   (it "vi-dd-clears-line-and-cc-enters-insert"
     (with-vi-command-state (cmd (input-state :buffer "hello world" :cursor-pos 3))

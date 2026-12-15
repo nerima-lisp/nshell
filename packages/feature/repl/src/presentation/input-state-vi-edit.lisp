@@ -301,11 +301,23 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
          (let ((start (%vi-counted-word-left-position buffer position count)))
            (%make-vi-operator-edit start position start
                                    (if (eq operator :c) :insert :vi-command))))
-        ((char= ch #\e)
-         (let ((last (%vi-counted-word-end-position buffer position count)))
+        ((member ch '(#\e #\E))
+         (let ((last (%vi-counted-word-end-position buffer position count
+                                                    (char= ch #\E))))
            (%make-vi-operator-edit position
                                    (%vi-next-position buffer last)
                                    position
+                                   (if (eq operator :c) :insert :vi-command))))
+        ((char= ch #\W)
+         (%make-vi-operator-edit
+          position
+          (if (eq operator :c)
+              (%vi-change-word-end buffer position count t)
+              (%vi-operator-word-end buffer position count t))
+          position (if (eq operator :c) :insert :vi-command)))
+        ((char= ch #\B)
+         (let ((start (%vi-counted-word-left-position buffer position count t)))
+           (%make-vi-operator-edit start position start
                                    (if (eq operator :c) :insert :vi-command))))
         ((char= ch #\$)
          (%make-vi-operator-edit
@@ -529,7 +541,14 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                (#\b (%vi-grapheme-floor
                      buffer (%vi-counted-word-left-position
                              buffer position count)))
-               (#\e (%vi-counted-word-end-position buffer position count)))))
+               (#\e (%vi-counted-word-end-position buffer position count))
+               (#\W (%vi-grapheme-floor
+                     buffer (%vi-counted-word-right-position
+                             buffer position count t)))
+               (#\B (%vi-grapheme-floor
+                     buffer (%vi-counted-word-left-position
+                             buffer position count t)))
+               (#\E (%vi-counted-word-end-position buffer position count t)))))
       (if target
           (values (%vi-command-state state :cursor-pos
                                      (max 0 (min (%vi-last-column state)
@@ -598,6 +617,24 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
   (defun %vi-pending-command (state ch)
     (case (%vi-pending-kind state)
       (:g
+       (if (member ch '(#\e #\E))
+           (let ((target (%vi-counted-word-end-backward-position
+                          (input-state-buffer state)
+                          (input-state-cursor-pos state)
+                          (%vi-count state)
+                          (char= ch #\E))))
+             (if (%vi-operator-mode-p state)
+                 (%vi-apply-operator-edit
+                  state
+                  (%make-vi-operator-edit
+                   target
+                   (%vi-next-position (input-state-buffer state)
+                                      (input-state-cursor-pos state))
+                   target
+                   (if (eq (%vi-operator state) :c) :insert :vi-command))
+                  (%vi-operator state)
+                  nil)
+                 (values (%vi-command-state state :cursor-pos target) :redraw)))
        (if (char= ch #\g)
            (let* ((line (%vi-count state))
                   (target (%vi-counted-line-position state line)))
@@ -611,7 +648,7 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                   nil)
                  (values (%vi-command-state state :cursor-pos target)
                          :redraw)))
-           (values (%vi-command-state state) :redraw)))
+           (values (%vi-command-state state) :redraw))))
       (:find (%vi-pending-find state ch))
       (:replace (%vi-replace-pending state ch))
       (:text-object (%vi-pending-text-object state ch))
@@ -649,7 +686,7 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
               (or (not (char= ch #\0))
                   (input-state-vi-count state)))
          (values (%vi-accumulate-count state ch) :redraw))
-        ((member ch (list #\h #\l #\0 #\^ #\$ #\w #\b #\e))
+        ((member ch (list #\h #\l #\0 #\^ #\$ #\w #\b #\e #\W #\B #\E))
          (multiple-value-bind (new-state output handled-p)
              (%vi-common-motion state ch count)
            (declare (ignore handled-p))

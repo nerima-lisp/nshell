@@ -68,9 +68,7 @@
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("bigword motions and backward word-end (W B E ge gE)"
-     "W-basic" "W-count" "B-basic" "B-from-mid" "E-basic" "E-second" "ge-basic" "ge-count" "gE-basic" "dW-basic" "dE-basic" "dge-basic" "dgE-basic" "diW" "daW")
-    ("line motions: $ and l at a line end, and j/k by line"
+  '(("line motions: $ and l at a line end, and j/k by line"
      "dollar-multiline" "multi-l-eol" "multi-j" "multi-k" "multi-dj" "multi-dk")
     ("% jumps to the matching bracket"
      "percent-paren" "percent-inner" "percent-bracket" "v-percent")

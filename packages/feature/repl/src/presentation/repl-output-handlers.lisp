@@ -793,10 +793,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
          (nshell.application:*execution-gate-stopped-p* nil)
          (exit-code nil) (pending-diagnostic-fix nil)) (unwind-protect
          (let ((nshell.infrastructure.acl:*command-not-found-hook*
-                (lambda (command)
-                  (setf *command-not-found-command* command)
-                  (nshell.application:run-shell-hooks
-                   :command-not-found command)))
+                (lambda (command) (setf *command-not-found-command* command) (nshell.application:run-shell-hooks :command-not-found command) (unless *agent-session* (let* ((name-span nshell.infrastructure.acl:*external-command-span*) (start (and name-span (eq (nshell.domain.parsing:text-span-text name-span) text) (nshell.domain.parsing:text-span-start name-span))) (end (and start (nshell.domain.parsing:text-span-end name-span))) (fix-start (and start (not (nshell.domain.parsing:text-span-alias-word-p name-span)) (if (nshell.domain.parsing:text-span-forced-external-p name-span) (1+ start) start))) (fixes (and fix-start (mapcar (lambda (fix) (nshell.domain.diagnostics:make-diagnostic-fix :input (getf fix :input) :why (getf fix :why) :rule (getf fix :rule))) (nshell.feature.kb:diagnose-typo :input text :status 127 :command-start fix-start :command-end end :known-commands (%repl-known-command-names))))) (diagnostic (nshell.domain.diagnostics:make-error-diagnostic :code "E_COMMAND_NOT_FOUND" :message (format nil "~a: command not found" command) :span (and start (list start (- end start))) :fixes fixes))) (setf pending-diagnostic-fix (and (= (length fixes) 1) (nshell.domain.diagnostics:diagnostic-fix-input (first fixes)))) (values (format nil "~{~a~%~}" (format-error-diagnostic-lines diagnostic text (terminal-width))) t)))))
                (nshell.application:*execution-origin* origin)
                (nshell.application:*execution-approval*
                 (%current-execution-approval)))
@@ -842,10 +839,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                     *command-not-found-command*
                     (not *agent-session*))
                (progn
-                 (let ((corrections (%repl-command-corrections
-                                     *command-not-found-command*)))
-                   (when corrections
-                     (format *error-output* "nshell: did you mean: ~{~a~^, ~}?~%" corrections)))
+                 nil
                  (setf *command-not-found-fallback-text* text
                        *preserve-transient-panel-on-next-prompt-p* t
                        *transient-panel-content* '("⌃] で AI に聞く")))

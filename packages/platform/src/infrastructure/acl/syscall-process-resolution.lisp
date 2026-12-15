@@ -10,10 +10,7 @@ unknown.")
 (defun %external-command-timeout-message (command timeout-seconds)
   (format nil "nshell: ~a: timed out after ~a seconds~%" command timeout-seconds))
 
-(defun %external-command-not-found-message (command)
-  (when (functionp *command-not-found-hook*)
-    (ignore-errors (funcall *command-not-found-hook* command)))
-  (format nil "nshell: ~a: command not found~%" command))
+(defun %external-command-not-found-message (command) (multiple-value-bind (message handled-p) (when (functionp *command-not-found-hook*) (ignore-errors (funcall *command-not-found-hook* command))) (if handled-p message (format nil "nshell: ~a: command not found~%" command))))
 
 (defun %environment-value (name environment)
   (let ((prefix (format nil "~a=" name)))

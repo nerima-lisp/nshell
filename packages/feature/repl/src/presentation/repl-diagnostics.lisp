@@ -86,11 +86,10 @@
                                        (simple-condition-format-arguments cause))
                                 (princ-to-string cause)))
        :span (when valid (list start (- end start)))
-       :fixes (when (and valid (null path) (typep condition (quote nshell.application:command-argument-source-error)) (nshell.application:command-argument-source-error-rewrite condition)
-                         (< 0 start end))
-                (list (nshell.domain.diagnostics:make-diagnostic-fix
+       :fixes (cond ((and (null path) (typep condition (quote nshell.domain.parsing:mid-word-bar-error))) (let* ((word (nshell.domain.parsing:source-map-span source-map (nshell.domain.parsing:mid-word-bar-error-word-span condition))) (begin (first word)) (finish (second word))) (when (and begin finish (<= 0 begin finish (length source))) (list (nshell.domain.diagnostics:make-diagnostic-fix :input (concatenate (quote string) (subseq source 0 begin) (nshell.domain.parsing:mid-word-bar-error-rewrite condition) (subseq source finish)) :why "quote the word"))))) ((and valid (null path) (typep condition (quote nshell.application:command-argument-source-error)) (nshell.application:command-argument-source-error-rewrite condition)
+                         (< 0 start end)) (list (nshell.domain.diagnostics:make-diagnostic-fix
                        :input (concatenate (quote string) (subseq source 0 start) "@" (subseq source start))
-                       :why "splice the list into separate arguments")))))))
+                       :why "splice the list into separate arguments"))))))))
 (defun format-sexpr-source-diagnostic (condition source)
   (labels ((condition-fields (condition)
              (cond

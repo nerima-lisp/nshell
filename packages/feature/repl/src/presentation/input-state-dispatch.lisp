@@ -2,6 +2,8 @@
 
 (in-package #:nshell.presentation)
 
+(declaim (ftype function %vi-toggle-comment))
+
 (defun input-dispatch-transition (state output)
   (%make-input-dispatch-transition state output))
 
@@ -260,6 +262,7 @@ presentation package."
       (:accept-suggestion-word (from (accept-suggestion-word-at-eol state)))
       (:forward-kill-word (from (forward-kill-word state)))
       (:toggle-sudo-prefix (from (toggle-sudo-prefix state)))
+      (:toggle-comment (from (%vi-toggle-comment state t)))
       (:redraw (from (%redraw-input-state state)))
       (:forward-sexp (from (%reduce-sexp-structural-edit state :forward-sexp)))
       (:backward-sexp (from (%reduce-sexp-structural-edit state :backward-sexp)))

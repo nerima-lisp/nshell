@@ -68,9 +68,7 @@
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("M-# toggles the comment from insert mode; the terminal decoder does not report Alt-# yet"
-     "ins-alt-hash")
-    ("insert-mode word keys use the fish word class"
+  '(("insert-mode word keys use the fish word class"
      "ins-alt-f" "ins-ctrl-right")
 )
   "Rows the reducer does not match yet, grouped as (REASON ID...). A row that starts passing fails its test until it is removed here.")
@@ -142,7 +140,8 @@ a row nshell does not reach yet."
      (list "# comments the lines and executes them, so the reducer ends in insert mode with the commented text; fish clears the buffer after executing"
            (row "hash-comment" "#echo hi" 8 "insert")
            (row "multi-hash" (format nil "#abc~%#def") 9 "insert")
-           (row "v-hash" "#echo hi" 8 "insert"))
+           (row "v-hash" "#echo hi" 8 "insert")
+           (row "ins-alt-hash" "#echo hi" 8 "insert"))
      (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
            (row "yy-P" (format nil "abc~%abc") 0 "default")
            (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))

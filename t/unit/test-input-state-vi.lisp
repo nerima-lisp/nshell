@@ -841,3 +841,28 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
              (input-key-event :ctrl-right-bracket))
           (expect :ask :to-be (nshell.presentation:input-state-mode state))
           (expect :ask-start :to-be output))))))
+
+(describe "insert-mode comment toggle (M-#)"
+  (flet ((press-alt-hash (buffer)
+           (nshell.presentation:reduce-input-state
+            (input-state :buffer buffer :cursor-pos 2 :mode :insert)
+            (input-key-event :alt-hash))))
+    (it "alt-hash-comments-a-bare-line-and-executes-it"
+      (multiple-value-bind (state output) (press-alt-hash "echo hi")
+        (expect "#echo hi" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :insert :to-be (nshell.presentation:input-state-mode state))
+        (expect :execute :to-be output)))
+    (it "alt-hash-comments-an-sexp-line-with-a-semicolon"
+      (multiple-value-bind (state output) (press-alt-hash "(+ 1 2)")
+        (expect ";(+ 1 2)" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :execute :to-be output)))
+    (it "alt-hash-uncomments-without-executing-and-stays-in-insert-mode"
+      (multiple-value-bind (state output) (press-alt-hash "#echo hi")
+        (expect "echo hi" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :insert :to-be (nshell.presentation:input-state-mode state))
+        (expect 7 :to-be (nshell.presentation:input-state-cursor-pos state))
+        (expect :redraw :to-be output)))
+    (it "alt-hash-does-nothing-on-an-empty-line"
+      (multiple-value-bind (state output) (press-alt-hash "")
+        (expect "" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :none :to-be output)))))

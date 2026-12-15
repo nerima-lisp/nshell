@@ -1062,9 +1062,10 @@ S-expression (first non-blank character is an open parenthesis), # otherwise."
           #\;
           #\#)))
 
-  (defun %vi-toggle-comment (state)
+  (defun %vi-toggle-comment (state &optional insert-p)
     "Comment every line and execute it, so the text stays in the history, or
-remove the comment marks without executing when every line already has one."
+remove the comment marks without executing when every line already has one.
+With INSERT-P the editor stays in insert mode (M-#) instead of normal mode."
     (let* ((buffer (input-state-buffer state))
            (lines (%vi-split-lines buffer))
            (blank (list #\Space #\Tab))
@@ -1086,12 +1087,15 @@ remove the comment marks without executing when every line already has one."
                                                           (subseq line (1+ mark)))
                                              line)))
                                      lines)))
-                (cursor (max 0 (1- (length new-buffer)))))
-           (values (%vi-command-state
-                    (copy-input-state-clearing-completion
-                     state :buffer new-buffer :cursor-pos cursor)
-                    :cursor-pos cursor)
-                   :redraw)))
+                (cursor (if insert-p
+                           (length new-buffer)
+                           (max 0 (1- (length new-buffer))))))
+           (let ((edited (copy-input-state-clearing-completion
+                          state :buffer new-buffer :cursor-pos cursor)))
+             (values (if insert-p
+                         (%vi-insert-state edited :cursor-pos cursor)
+                         (%vi-command-state edited :cursor-pos cursor))
+                     :redraw))))
         (t
          (let* ((mark (%vi-comment-mark-for buffer))
                 (new-buffer (%vi-join-lines

@@ -58,6 +58,7 @@
     (:accept-suggestion-word :accept-suggestion-word nil)
     (:forward-kill-word :forward-kill-word nil)
     (:toggle-sudo-prefix :toggle-sudo-prefix nil)
+    (:toggle-comment :toggle-comment nil)
     (:redraw :redraw nil)))
 
 (defparameter +default-input-dispatch-bindings+
@@ -117,6 +118,7 @@
     (:alt-backspace . :backward-kill-word)
     (:alt-d . :forward-kill-word)
     (:alt-s . :toggle-sudo-prefix)
+    (:alt-hash . :toggle-comment)
     (:shift-up . :redraw) (:shift-down . :redraw)
     (:shift-left . :redraw) (:shift-right . :redraw)
     (:alt-up . :redraw) (:alt-down . :redraw)

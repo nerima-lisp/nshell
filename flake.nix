@@ -64,7 +64,7 @@
 
     # cl-weave is the testing framework behind both suites.
     cl-weave = {
-      url = "github:nerima-lisp/cl-weave/v1.3.0";
+      url = "github:nerima-lisp/cl-weave/v1.7.0";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.paredit-cli.follows = "paredit-cli";
       inputs.treefmt-nix.follows = "treefmt-nix";
@@ -87,7 +87,7 @@
     # second nixpkgs to flake.lock at all. It also works uniformly for a
     # checkout that ships no flake.nix.
     cl-parser-kit = {
-      url = "github:nerima-lisp/cl-parser-kit/v1.1.1";
+      url = "github:nerima-lisp/cl-parser-kit/v1.2.0";
       flake = false;
     };
     # Not linked into nshell. Dependency test systems need their sources:
@@ -174,7 +174,7 @@
       flake = false;
     };
     cl-date-kit = {
-      url = "github:nerima-lisp/cl-date-kit/v1.0.0";
+      url = "github:nerima-lisp/cl-date-kit/v1.2.0";
       flake = false;
     };
 
@@ -442,7 +442,6 @@
           clParserKit = sibling {
             name = "cl-parser-kit";
             source = cl-parser-kit;
-            patches = [ ./nix/patches/cl-parser-kit-prolog-kit-name.patch ];
           };
           clDateKit = sibling {
             name = "cl-date-kit";

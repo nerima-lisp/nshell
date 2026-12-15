@@ -13,6 +13,8 @@
            (nshell.infrastructure.terminal:ansi-show-cursor stream)
            (nshell.infrastructure.terminal:ansi-enable-bracketed-paste stream)
            (nshell.infrastructure.terminal:ansi-disable-bracketed-paste stream)
+           (nshell.infrastructure.terminal:ansi-enable-focus-reporting stream)
+           (nshell.infrastructure.terminal:ansi-disable-focus-reporting stream)
            (nshell.infrastructure.terminal:ansi-disable-sgr-mouse stream)
            (nshell.infrastructure.terminal:ansi-enable-alternate-screen stream)
            (nshell.infrastructure.terminal:ansi-disable-alternate-screen stream))))
@@ -23,6 +25,8 @@
     (expect
      (search (format nil "~C[?1006l~C[?1000l" #\Esc #\Esc) output)
      :to-be-truthy)
+    (expect (search (format nil "~C[?1004h" #\Esc) output) :to-be-truthy)
+    (expect (search (format nil "~C[?1004l" #\Esc) output) :to-be-truthy)
     (expect (search (format nil "~C[?1049h" #\Esc) output) :to-be-truthy)
     (expect (search (format nil "~C[?1049l" #\Esc) output) :to-be-truthy))))
  (it

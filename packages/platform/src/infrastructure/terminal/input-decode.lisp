@@ -26,7 +26,10 @@
         (make-key-event :unknown nil code))))
 
 (defun decode-csi-final (body final)
-  (or (when (and (char= final #\R)
+  (or (when (and (zerop (length body)) (member final '(#\I #\O)))
+        (setf *terminal-focus-state* (if (char= final #\I) :focused :unfocused))
+        (make-key-event :ignore))
+      (when (and (char= final #\R)
                  (let ((parts (split-string-on-char body #\;)))
                    (and (= (length parts) 2)
                         (every (lambda (part)

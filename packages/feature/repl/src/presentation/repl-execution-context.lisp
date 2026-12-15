@@ -67,6 +67,7 @@
   (when (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
     (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
     (nshell.infrastructure.terminal:ansi-disable-bracketed-paste)
+    (nshell.infrastructure.terminal:ansi-disable-focus-reporting)
     (finish-output))
   (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t)
   (unwind-protect (funcall thunk)
@@ -75,6 +76,7 @@
     (nshell.infrastructure.terminal:enable-raw-mode)
     (when (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
       (nshell.infrastructure.terminal:ansi-enable-bracketed-paste)
+      (nshell.infrastructure.terminal:ansi-enable-focus-reporting)
       (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
       (finish-output))))
 

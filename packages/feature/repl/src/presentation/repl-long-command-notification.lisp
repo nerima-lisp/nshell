@@ -64,12 +64,16 @@ TERM_PROGRAM is \"tmux\" under tmux, so the other variables come first."
              (write-char character output))
     (format output "~C\\" #\Esc)))
 
-(defun long-command-notification-sequence (getenv command exit-code duration-ms)
+(defun long-command-notification-sequence
+    (getenv command exit-code duration-ms &optional (focus :unknown))
   "Return the terminal escape sequence that announces the end of COMMAND, or
-NIL when it ran under the threshold or the terminal has no known protocol.
+NIL when it ran under the threshold, the terminal has no known protocol, or
+FOCUS is :focused.  :unfocused and :unknown both notify, so a terminal that
+sends no focus reports is not silenced.
 GETENV maps an environment variable name to its value or NIL."
   (let ((protocol (and (integerp duration-ms)
                        (>= duration-ms +long-command-notify-threshold-ms+)
+                       (not (eq focus :focused))
                        (long-command-notification-protocol getenv))))
     (when protocol
       (let* ((title (if (eql exit-code 0)
@@ -96,7 +100,8 @@ GETENV maps an environment variable name to its value or NIL."
                      (lambda (name)
                        (nshell.domain.environment:env-get (ensure-environment)
                                                           name))
-                     command exit-code duration-ms)))
+                     command exit-code duration-ms
+                     nshell.infrastructure.terminal:*terminal-focus-state*)))
       (when sequence
         (write-string sequence *standard-output*)
         (finish-output *standard-output*)))))

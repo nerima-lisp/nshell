@@ -55,6 +55,7 @@ above."
           (progn
             (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
             (nshell.infrastructure.terminal:ansi-enable-bracketed-paste)
+            (nshell.infrastructure.terminal:ansi-enable-focus-reporting)
             (finish-output))))
     installed-p)))
 
@@ -64,6 +65,7 @@ above."
       (progn
         (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
         (nshell.infrastructure.terminal:ansi-disable-bracketed-paste)
+        (nshell.infrastructure.terminal:ansi-disable-focus-reporting)
         (finish-output)))
   (leave-raw-mode-reporting-failures)
   (let ((pgid *interactive-terminal-restore-pgid*))

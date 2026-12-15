@@ -4,9 +4,9 @@
   (lambda (name) (getf bindings (intern name :keyword))))
 
 (defun notify-sequence (env &key (command "make all") (exit-code 0)
-                              (duration-ms 12000))
+                              (duration-ms 12000) (focus :unknown))
   (nshell.presentation::long-command-notification-sequence
-   env command exit-code duration-ms))
+   env command exit-code duration-ms focus))
 
 (defun esc (&rest parts)
   (apply #'concatenate 'string
@@ -22,6 +22,12 @@
     (expect (notify-sequence (notify-env :TERM_PROGRAM "ghostty")
                              :duration-ms 10000)
             :not :to-equal nil))
+
+  (it "notifies only when the terminal is not known to be in front"
+    (let ((env (notify-env :TERM_PROGRAM "ghostty")))
+      (expect (notify-sequence env :focus :focused) :to-equal nil)
+      (expect (notify-sequence env :focus :unfocused) :not :to-equal nil)
+      (expect (notify-sequence env :focus :unknown) :not :to-equal nil)))
 
   (it "uses OSC 777 for ghostty, VTE and foot"
     (let ((expected (esc #\Esc "]777;notify;nshell: done;make all (12s)"

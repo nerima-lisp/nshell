@@ -124,6 +124,8 @@ re-exports so the line editor has a single place to import them from.")
             #:ansi-hide-cursor #:ansi-show-cursor
             #:ansi-enable-bracketed-paste #:ansi-disable-bracketed-paste
             #:ansi-disable-sgr-mouse
+            #:ansi-enable-focus-reporting #:ansi-disable-focus-reporting
+            #:*terminal-focus-state*
             #:ansi-enable-alternate-screen #:ansi-disable-alternate-screen
             #:ansi-set-vi-mode-cursor-shape
             #:ansi-request-cursor-position

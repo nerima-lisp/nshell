@@ -23,6 +23,13 @@
 (defun ansi-disable-bracketed-paste (&optional (stream *standard-output*))
   (when (terminal-control-sequences-supported-p)
     (write-string (cl-tty-kit:ansi-disable-bracketed-paste) stream)))
+(defun ansi-enable-focus-reporting (&optional (stream *standard-output*))
+  "Ask the terminal to send ESC [ I and ESC [ O when it gains or loses focus."
+  (when (terminal-control-sequences-supported-p)
+    (format stream "~c[?1004h" #\Esc)))
+(defun ansi-disable-focus-reporting (&optional (stream *standard-output*))
+  (when (terminal-control-sequences-supported-p)
+    (format stream "~c[?1004l" #\Esc)))
 (defun ansi-disable-sgr-mouse (&optional (stream *standard-output*))
   "Reset mouse reporting modes that a child process may have left enabled."
   (when (terminal-control-sequences-supported-p)

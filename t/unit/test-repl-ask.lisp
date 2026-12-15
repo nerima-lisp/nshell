@@ -65,7 +65,17 @@
           (with-temporary-functions
               (((quote nshell.presentation::%open-ai-panel) (lambda (text &key context) (declare (ignore text)) (setf panel context))))
             (nshell.presentation::%start-ai-why))
-          (expect (search "diagnose/syntax" panel) :to-be-truthy))))))
+          (expect (search "diagnose/syntax" panel) :to-be-truthy)))))
+  (it "diagnoses a missing command path without captured output"
+    (host-kit:with-temporary-directory (directory)
+      (with-repl-test-state
+        (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)
+          (let ((panel nil) (nshell.presentation::*last-exit-code* 127)
+                (nshell.presentation::*last-command-text* (namestring (merge-pathnames "missing-command" directory))))
+            (with-temporary-functions
+                (((quote nshell.presentation::%open-ai-panel) (lambda (text &key context) (declare (ignore text)) (setf panel context))))
+              (nshell.presentation::%start-ai-why))
+            (expect (search "diagnose/missing-path" panel) :to-be-truthy)))))))
 
 (describe "AI panel actions"
   (it "moves a proposal to the editable input on Alt-E"

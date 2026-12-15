@@ -369,7 +369,10 @@
     (expect nil :to-be (nshell.feature.kb:diagnose-failure :status 1 :output nil)))
   (it "diagnoses a known syntax error without output"
     (expect "diagnose/syntax" :to-equal
-            (getf (nshell.feature.kb:diagnose-failure :status 2 :output nil :syntax-error-p t) :rule))))
+            (getf (nshell.feature.kb:diagnose-failure :status 2 :output nil :syntax-error-p t) :rule)))
+  (it "diagnoses an observed missing path without output"
+    (expect "diagnose/missing-path" :to-equal
+            (getf (nshell.feature.kb:diagnose-failure :status 1 :output nil :missing-path-p t) :rule))))
 
 (defun %kb-read-line (line)
   (etypecase line

@@ -1045,11 +1045,18 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                      text :reader-context (%repl-reader-context-for-source text)) nil)
            (nshell.domain.parsing:sexp-reader-error () t))))
 
+  (defun %repl-missing-command-path-p (text status)
+    (and (eql status 127) (stringp text) (plusp (length text))
+         (char= (char text 0) #\/)
+         (every (lambda (ch) (or (alphanumericp ch) (find ch "/._-+"))) text)
+         (nshell.infrastructure.acl:missing-path-p text)))
+
   (defun %start-ai-why ()
     (let ((fix (%diagnose-repl-typo *last-command-text* *last-exit-code*))
           (diagnosis (nshell.feature.kb:diagnose-failure
                       :status *last-exit-code*
                       :syntax-error-p (%repl-syntax-error-p *last-command-text* *last-exit-code*)
+                      :missing-path-p (%repl-missing-command-path-p *last-command-text* *last-exit-code*)
                       :output (nshell.application:last-command-output-tail))))
       (setf *assistant-command-approval* nil
             *failure-explain-available-p* nil

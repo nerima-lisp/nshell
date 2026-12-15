@@ -68,11 +68,7 @@
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("operators with h, l and find motions"
-     "dh-basic" "dl-basic" "dl-last" "wide-dl" "d-t" "d-F" "d-T" "d-comma" "v-f-d")
-    ("cursor clamp after x, X, and the Home/End/BSpace/Delete keys in normal mode"
-     "x-last" "X-basic" "n-home" "n-end" "n-bspace" "n-delete" "n-ctrl-h")
-    ("M-# toggles the comment from insert mode; the terminal decoder does not report Alt-# yet"
+  '(("M-# toggles the comment from insert mode; the terminal decoder does not report Alt-# yet"
      "ins-alt-hash")
     ("insert-mode word keys use the fish word class"
      "ins-alt-f" "ins-ctrl-right")
@@ -106,7 +102,8 @@ a row nshell does not reach yet."
            (row "caret-motion" "  abc def" 2 "default")
            (row "dcaret" "  cdef" 2 "default" t))
      (list "; after f searches from the next character, as in vim; fish stays on the match"
-           (row "semicolon-repeat" "a.b.c.d" 3 "default"))
+           (row "semicolon-repeat" "a.b.c.d" 3 "default")
+           (row "d-comma" "a.c.d" 1 "default"))
      (list "db and cb stop before the cursor character, as in vim; fish also removes it"
            (row "db-basic" "foo baz" 4 "default")
            (row "cb-basic" "foo xbaz" 5 "insert"))

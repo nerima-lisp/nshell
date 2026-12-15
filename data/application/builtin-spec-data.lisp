@@ -9,6 +9,7 @@
     ("abbr" . %builtin-abbr)
     ("agent" . %builtin-agent)
     ("ai" . %builtin-ai)
+    ("ai-provider" . %builtin-ai-provider)
     ("bg" . %builtin-bg)
     ("bind" . %builtin-bind)
     ("builtin" . %builtin-builtin)

@@ -33,6 +33,7 @@
                "cl-concurrent-kit"
                "cl-json-kit"
                "cl-regex-kit"
+               "cl-http-kit/network"
                "cl-ollama-kit")
   :pathname "src"
   :serial t
@@ -101,6 +102,7 @@
                  (:file "domain/export")
                  (:file "domain/mcp")
                  (:file "domain/usage")
+                 (:file "domain/provider")
                  (:file "application/layer")
                  (:file "application/ask")
                  (:file "application/settings")
@@ -316,6 +318,10 @@
    (:file "infrastructure/assistant-sidecar" :pathname "../packages/feature/assistant/src/infrastructure/assistant-sidecar")
    (:file "infrastructure/assistant-sidecar-lifecycle" :pathname "../packages/feature/assistant/src/infrastructure/assistant-sidecar-lifecycle")
    (:file "infrastructure/assistant-sidecar-stream" :pathname "../packages/feature/assistant/src/infrastructure/assistant-sidecar-stream")
+   (:file "infrastructure/provider-oneshot" :pathname "../packages/feature/assistant/src/infrastructure/provider-oneshot")
+   (:file "infrastructure/provider-codex" :pathname "../packages/feature/assistant/src/infrastructure/provider-codex")
+   (:file "infrastructure/provider-ollama" :pathname "../packages/feature/assistant/src/infrastructure/provider-ollama")
+   (:file "application/provider-dispatch" :pathname "../packages/feature/assistant/src/application/provider-dispatch")
    (:file "infrastructure/acl/syscall-process-execution" :pathname "../packages/platform/src/infrastructure/acl/syscall-process-execution")
    (:file "infrastructure/acl/syscall-process-capture" :pathname "../packages/platform/src/infrastructure/acl/syscall-process-capture")
    (:file "infrastructure/acl/filesystem" :pathname "../packages/platform/src/infrastructure/acl/filesystem")
@@ -503,6 +509,7 @@
                (:file "support/prompt")
                (:file "support/history")
                (:file "support/matchers")
+               (:file "support/fake-provider")
    (:file "unit/test-package-by-feature")
    (:file "unit/test-assistant-safety")
    (:file "unit/test-kb-rules")
@@ -515,6 +522,7 @@
    (:file "unit/test-assistant-context")
    (:file "unit/test-assistant-audit")
    (:file "unit/test-assistant-model-boundary")
+   (:file "unit/test-assistant-provider")
    (:file "unit/test-ai-builtin")
    (:file "unit/test-signals")
    (:file "unit/test-execution-domain")
@@ -711,6 +719,7 @@
    (:file "integration/test-file-history")
    (:file "integration/test-assistant-export")
    (:file "integration/test-assistant-mcp")
+   (:file "integration/test-assistant-providers")
    (:file "integration/test-package-topology")
    (:file "e2e/test-smoke")
    (:file "e2e/test-smoke-script")

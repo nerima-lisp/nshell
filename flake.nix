@@ -354,7 +354,7 @@
             {
               name,
               source,
-              system ? name,
+              systems ? [ name ],
               dependencies ? [ ],
               patches ? [ ],
             }:
@@ -365,7 +365,7 @@
               # and a number nobody updates is worse than no number.
               version = ctx.cl.fromAsdSystem "${source}/${name}.asd";
               src = source;
-              lispSystem = system;
+              lispSystems = systems;
               lispDependencies = dependencies;
               inherit patches;
             };
@@ -406,7 +406,14 @@
           };
           clHttpKit = sibling {
             name = "cl-http-kit";
-            system = "cl-http-kit/client";
+            # network is the TCP and DNS boundary that cl-ollama-kit's default
+            # client needs. Every system loaded at runtime must be precompiled
+            # in this one derivation, because the store is read-only.
+            systems = [
+              "cl-http-kit/client"
+              "cl-http-kit/network"
+              "cl-http-kit/http2"
+            ];
             source = cl-http-kit;
             dependencies = [
               clHttpMessageKit
@@ -1002,6 +1009,8 @@
                 ctx.pkgs.coreutils
                 ctx.pkgs.git
               ];
+              # The Ollama adapter tests talk to a fake server on a loopback port.
+              __darwinAllowLocalNetworking = true;
               NSHELL_BIN = "${delivery}/bin/nshell";
               # The t/golden case runner builds each case's PATH from this.
               NSHELL_SPEC_BIN_DIR = "${specBinEnv}/bin";

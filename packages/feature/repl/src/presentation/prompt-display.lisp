@@ -266,7 +266,11 @@ terminal-effect half of the right prompt; the layout math lives in the caller."
   "The {ai} format-segment text, or NIL before the assistant's first turn."
   (when (plusp (nshell.feature.assistant:assistant-usage-turns
                 nshell.feature.assistant:*assistant-usage*))
-    (format nil "AI ~a" (nshell.feature.assistant:assistant-usage-short-text))))
+    (let ((provider (nshell.feature.assistant:assistant-selected-provider)))
+      (format nil "AI ~@[~a ~]~a"
+              (and provider
+                   (nshell.feature.assistant:assistant-provider-label provider))
+              (nshell.feature.assistant:assistant-usage-short-text)))))
 
 (defun %assistant-usage-segment ()
   (let ((text (%assistant-usage-text)))

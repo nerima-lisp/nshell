@@ -3,7 +3,7 @@
 (in-package #:nshell.presentation)
 
 (defvar *builtin-commands*
-  '("echo" "printf" "pwd" "cd" "exit" "fg" "bg" "jobs" "disown" "agent" "ai"
+  '("echo" "printf" "pwd" "cd" "exit" "fg" "bg" "jobs" "disown" "agent" "ai" "ai-provider"
     "set" "export" "unset" "alias" "abbr" "source" "exec"
     "true" "false" "test" "type" "which" "history" "help")
   "Commands built into nshell that get distinct highlighting.")

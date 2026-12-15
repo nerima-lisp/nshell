@@ -305,12 +305,12 @@ afterwards removes every NSHELL.USER symbol whose name starts with NAME."
     (with-safe-session-state ()
       (let ((sidecar-calls 0))
         (with-temporary-function
-            ('nshell.feature.assistant:make-assistant-sidecar-boundary
+            ('nshell.feature.assistant:make-assistant-provider-boundary
              (lambda (&rest ignored)
                (declare (ignore ignored))
                (incf sidecar-calls)
                nil))
-          ;; Control: a normal session builds the sidecar boundary.
+          ;; Control: a normal session builds the provider boundary.
           (%safe-test-initialize :load-config-p nil :history-p nil)
           (expect 1 :to-equal sidecar-calls)
           (with-process-safe-mode (t)

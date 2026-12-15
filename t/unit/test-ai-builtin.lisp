@@ -132,7 +132,7 @@
               (expect nil :to-be started-p)))))))
 
   ;; Retained: this fixes the exact formatting of two provider status fields.
-  ;; The interactive status output carries the mocked "Claude version:
+  ;; The interactive status output carries the mocked "Version:
   ;; test-version" and the exact "Reason: NSHELL_AI_DISABLE is set" fragment.
   (it "ai-status-uses-the-model-status-and-formats-environment-disablement"
     (with-repl-test-state
@@ -153,10 +153,27 @@
                 (call-builtin context "ai" '("status"))
               (expect 0 :to-equal code)
               (expect t :to-be status-called-p)
-              (expect (search "Claude version: test-version" output)
+              (expect (search "Version: test-version" output)
                       :to-be-truthy)
               (expect (search "Reason: NSHELL_AI_DISABLE is set" output)
                       :to-be-truthy)))))))
+
+  (it "ai-status-describes-the-isolation-of-the-selected-provider"
+    (with-repl-test-state
+      (with-builtins-context (context)
+        (with-temporary-functions
+            (('nshell.infrastructure.terminal:interactive-terminal-p
+              (lambda (&optional fd) (declare (ignore fd)) t))
+             ('nshell.feature.assistant:assistant-model-status
+              (lambda () '(:state :ready :version "test-version"))))
+          (nshell.feature.assistant:set-assistant-setting "provider" "codex")
+          (let ((output (nth-value 0 (call-builtin context "ai" '("status")))))
+            (expect (search "Isolation: read-only sandbox" output) :to-be-truthy)
+            (expect nil :to-be (search "no tools, no MCP servers" output)))
+          (nshell.feature.assistant:set-assistant-setting "provider" "ollama")
+          (let ((output (nth-value 0 (call-builtin context "ai" '("status")))))
+            (expect (search "Isolation: verified at startup: no tools, no MCP servers" output)
+                    :to-be-truthy))))))
 
   ;; Retained: this fixes the string spelling accepted for a specific reason code.
   ;; A string reason ":DISABLED-BY-ENVIRONMENT" is normalized to the

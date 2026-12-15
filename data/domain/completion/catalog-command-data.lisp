@@ -72,8 +72,11 @@
          :synopsis "agent TASK"
          :description "run approved AI steps")
    (list :command "ai"
-         :synopsis "ai status|reset|log [N]|set [KEY VALUE]"
+         :synopsis "ai status|check|reset|log [N]|set [KEY VALUE]"
          :description "inspect and configure AI")
+   (list :command "ai-provider"
+         :synopsis "ai-provider PROVIDER [:model NAME] [:host URL]"
+         :description "choose the AI provider")
    (list :command "theme"
          :synopsis "theme [show|list|use NAME|set ROLE SPEC|reset]"
          :description "pick or tune the color theme"

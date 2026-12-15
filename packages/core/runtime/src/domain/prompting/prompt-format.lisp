@@ -35,6 +35,10 @@
   (declare (ignore fe jc at))
   (values (or (prompt-model-user pm) "") :user))
 
+(defun %format-segment-vi-mode (pm fe jc at)
+  (declare (ignore fe jc at))
+  (values (or (prompt-model-vi-mode pm) "") :vi-mode))
+
 (defun %format-segment-status (pm fe jc at)
   (declare (ignore fe jc at))
   (let ((seg (%prompt-exit-segment pm)))
@@ -81,6 +85,7 @@
         (cons "git" #'%format-segment-git)
         (cons "host" #'%format-segment-host)
         (cons "user" #'%format-segment-user)
+        (cons "vi-mode" #'%format-segment-vi-mode)
         (cons "status" #'%format-segment-status)
         (cons "exit" #'%format-segment-exit)
         (cons "duration" #'%format-segment-duration)

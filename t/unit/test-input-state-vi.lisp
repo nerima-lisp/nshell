@@ -678,11 +678,14 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
   ;; Retained: the exact ANSI cursor-shape sequences are literals, not a function of input.
   (it "emits mode cursor shapes and a terminal default reset"
     (let ((bar (with-output-to-string (stream)
-                 (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape t stream)))
+                 (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape :insert stream)))
+          (underline (with-output-to-string (stream)
+                       (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape :replace stream)))
           (block (with-output-to-string (stream)
-                   (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape nil stream)))
+                   (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape :normal stream)))
           (default (cl-tty-kit:ansi-set-cursor-style :default)))
       (expect (cl-tty-kit:ansi-set-cursor-style :steady-bar) :to-equal bar)
+      (expect (cl-tty-kit:ansi-set-cursor-style :steady-underline) :to-equal underline)
       (expect (cl-tty-kit:ansi-set-cursor-style :steady-block) :to-equal block)
       (expect (format nil "~c[0 q" #\Esc) :to-equal default))))
 

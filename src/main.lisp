@@ -121,7 +121,82 @@ read the same value as the thread that started them."
   (setf nshell.application:*safe-mode-p*
         (not (null (%safe-mode-requested-p safe-flag-p)))))
 
-(defun %run-interactive (&key config-path load-config-p history-p private-p greeting-p)
+;;; The shared session (ux/U7): an AI attaches to this interactive shell over a
+;;; user-only socket.  Its requests run from the REPL's key wait, and the
+;;; session's approval panel takes Enter, Tab and Esc while the input is empty.
+
+(defun %write-terminal-text (text)
+  "Write TEXT below the prompt with CRLF line ends, as the raw terminal needs."
+  (let ((out *standard-output*))
+    (write-char #\Return out)
+    (write-char #\Newline out)
+    (loop for character across text
+          do (when (char= character #\Newline) (write-char #\Return out))
+             (write-char character out))
+    (finish-output out)))
+
+(defun %shared-session-output (action)
+  "Call ACTION with a string stream; print what it wrote and return true then."
+  (let ((text (with-output-to-string (display) (funcall action display))))
+    (when (plusp (length text))
+      (%write-terminal-text text)
+      t)))
+
+(defun %start-shared-session ()
+  "Start the shared session and export its socket path to child processes;
+return NIL when the socket cannot be created safely."
+  (handler-case
+      (let* ((id (nshell.feature.machine::%machine-fallback-session-id))
+             (session (nshell.feature.machine:shared-session-start
+                       :session-id id
+                       :path (nshell.feature.machine:session-socket-path id))))
+        (sb-posix:setenv "NSHELL_SESSION_SOCKET"
+                         (nshell.feature.machine:shared-session-path session) 1)
+        session)
+    (error () nil)))
+
+(defun %call-with-shared-session (thunk)
+  (let ((session (%start-shared-session)))
+    (if (null session)
+        (funcall thunk)
+        (unwind-protect
+             (let ((nshell.presentation::*shared-session-hook*
+                     (lambda ()
+                       ;; An open AI panel keeps the screen; requests wait for it.
+                       (unless (and nshell.presentation::*input-state*
+                                    (member (nshell.presentation:input-state-mode
+                                             nshell.presentation::*input-state*)
+                                            '(:ai-panel :ai-panel-details)))
+                         (%shared-session-output
+                          (lambda (display)
+                            (nshell.feature.machine:shared-session-poll
+                             session :display display))))))
+                   (nshell.presentation::*shared-session-key-handler*
+                     (lambda (event)
+                       (let ((key (nshell.domain.input:key-event-type event)))
+                         (and (member key '(:enter :escape :tab))
+                              nshell.presentation::*input-state*
+                              (zerop (length (nshell.presentation:input-state-buffer
+                                              nshell.presentation::*input-state*)))
+                              (%shared-session-output
+                               (lambda (display)
+                                 (nshell.feature.machine:shared-session-handle-key
+                                  session key :display display))))))))
+               (funcall thunk))
+          (sb-posix:unsetenv "NSHELL_SESSION_SOCKET")
+          (nshell.feature.machine:shared-session-stop session)))))
+
+(defun %run-interactive (&rest arguments &key config-path load-config-p history-p private-p
+                                              greeting-p)
+  "Run the interactive entry point inside a shared session."
+  (declare (ignore arguments))
+  (%call-with-shared-session
+   (lambda ()
+     (%run-interactive-repl :config-path config-path :load-config-p load-config-p
+                            :history-p history-p :private-p private-p
+                            :greeting-p greeting-p))))
+
+(defun %run-interactive-repl (&key config-path load-config-p history-p private-p greeting-p)
   "Run the interactive entry point while preserving the no-option call path."
   (if (and load-config-p
            (null config-path)

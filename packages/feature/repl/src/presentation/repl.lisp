@@ -175,6 +175,14 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
             *running* nil)
       +repl-exit+)))
 
+(defvar *shared-session-hook* nil
+  "A function of no arguments the key wait calls on the REPL thread, or NIL.
+It returns true after it printed something below the prompt.")
+
+(defvar *shared-session-key-handler* nil
+  "A function of a key event the REPL calls before it handles the key, or NIL.
+It returns true when it consumed the key.")
+
 (defun read-key-cont ()
   (cond
     ((not *running*)
@@ -194,6 +202,10 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
                      (when (nshell.infrastructure.acl:consume-git-status-update-p)
                        (nshell.domain.input:make-key-event
                         :ignore nil nil (list :git-status-update t)))
+                     (when (and *shared-session-hook*
+                                (funcall *shared-session-hook*))
+                       (nshell.domain.input:make-key-event
+                        :ignore nil nil (list :shared-session-update t)))
                      (%poll-assistant-model-event)))
                (and *interactive-terminal-installed-p*
                     *suggestion-worker-state*
@@ -216,6 +228,10 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
           (cond
             ((getf (nshell.domain.input:key-event-data event) :terminal-resize)
              (lambda () (%render-prompt-after-terminal-resize)))
+            ((getf (nshell.domain.input:key-event-data event) :shared-session-update)
+             (lambda ()
+               (reset-rendered-prompt-state)
+               (render-prompt-cont)))
             ((getf (nshell.domain.input:key-event-data event) :git-status-update)
              (lambda ()
                (let ((*preserve-transient-panel-on-next-prompt-p* t))
@@ -232,6 +248,12 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
             (t (lambda () (read-key-cont)))))
          ((and event *input-state* (member (input-state-mode *input-state*) (quote (:ai-panel :ai-panel-details))))
           (lambda () (%process-input-event event)))
+         ((and event
+               *shared-session-key-handler*
+               (funcall *shared-session-key-handler* event))
+          (lambda ()
+            (reset-rendered-prompt-state)
+            (render-prompt-cont)))
          ((and event *command-not-found-fallback-text*)
           (lambda () (%process-command-not-found-fallback-event event)))
          ((and event (%transient-panel-expand-event-p event))

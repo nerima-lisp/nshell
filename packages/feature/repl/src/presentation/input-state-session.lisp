@@ -54,6 +54,7 @@
             (:ask-waiting (reduce-ask-waiting-input-state state key-event))
             ((:vi-command :vi-visual :vi-d :vi-c)
              (reduce-vi-input-state state key-event))
+            (:vi-replace (reduce-vi-replace-input-state state key-event))
             (t (reduce-insert-input-state state key-event))))
     (input-session-reduction new-state output)))
 

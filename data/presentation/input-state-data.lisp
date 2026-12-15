@@ -12,9 +12,10 @@ vi normal mode. Set from configuration or the NSHELL_VI_MODE environment.")
 (deftype input-mode ()
   "Input reducer modes. :VI-COMMAND is vi normal mode; :VI-VISUAL is vi
 char-wise visual selection mode; :VI-D and :VI-C are transient
-operator-pending states after pressing d or c in normal mode."
+operator-pending states after pressing d or c in normal mode; :VI-REPLACE
+overwrites characters as they are typed (R)."
   '(member :insert :search :ask :ask-waiting
-           :vi-command :vi-visual :vi-d :vi-c))
+           :vi-command :vi-visual :vi-d :vi-c :vi-replace))
 
 (deftype output-event ()
   "Events emitted by `reduce-input-state' for an outer, effectful REPL loop."

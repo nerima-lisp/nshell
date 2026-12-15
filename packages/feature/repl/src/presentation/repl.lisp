@@ -12,7 +12,7 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
           (and *vi-mode-enabled*
                *input-state*
                (member (input-state-mode *input-state*)
-                       '(:insert :vi-command :vi-d :vi-c :vi-visual)
+                       '(:insert :vi-command :vi-d :vi-c :vi-visual :vi-replace)
                        :test #'eq))))
     (cond
       ((and vi-mode-p idle-predicate)

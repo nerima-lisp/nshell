@@ -72,8 +72,6 @@
      "dh-basic" "dl-basic" "dl-last" "wide-dl" "d-t" "d-F" "d-T" "d-comma" "v-f-d")
     ("cursor clamp after x, X, and the Home/End/BSpace/Delete keys in normal mode"
      "x-last" "X-basic" "n-home" "n-end" "n-bspace" "n-delete" "n-ctrl-h")
-    ("replace mode R and r followed by Enter"
-     "r-enter" "R-basic" "R-backspace" "R-escape" "R-past-end")
     ("case toggling: ~, g~, gu, gU and the visual forms"
      "tilde-basic" "tilde-end" "gtilde-w" "gu-w" "gU-w" "wide-tilde" "v-tilde" "v-gu" "v-gU")
     ("Ctrl-A and Ctrl-X change the number under the cursor"
@@ -97,7 +95,7 @@ a row nshell does not reach yet."
     (list
      (list "fish ignores the count here; nshell keeps the vim count"
            (row "f-count" "abcabc" 5 "default")
-           (row "r-count" "xxxd" 2 "default" t)
+           (row "r-count" "xxxd" 2 "default")
            (row "p-count" "baaa" 3 "default")
            (row "ctrl-a-count" "a 17 b" 3 "default" t))
      (list "nshell keeps the Emacs-style insert keys that fish leaves unbound"
@@ -138,6 +136,10 @@ a row nshell does not reach yet."
            (row "multi-J" "abc def" 3 "default"))
      (list "i( and a( are paired objects, as in vim; fish treats ( as an arbitrary delimiter character"
            (row "di-paren-char" "a () d" 3 "default"))
+     (list "Backspace in replace mode restores the replaced character, and Escape moves the cursor left, as in vim; r then Enter leaves the cursor after the break"
+           (row "R-backspace" "xbcdef" 1 "replace")
+           (row "R-escape" "xycdef" 1 "default")
+           (row "r-enter" (format nil "a~%c") 2 "default"))
      (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
            (row "yy-P" (format nil "abc~%abc") 0 "default")
            (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))

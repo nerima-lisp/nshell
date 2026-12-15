@@ -218,6 +218,7 @@ are the nerima-lisp `history-kit` library's responsibility, used directly
   (:import-from #:nshell.util #:define-value-struct)
   (:export #:command-line-last-argument
            #:history-last-argument-at
+           #:history-token-search-at
            #:history-expand-line))
 
 (defpackage #:nshell.domain.job-control

@@ -175,30 +175,6 @@
           ((buffer (gen-shell-variable-name)))
         (and (check-crash buffer nil) (check-crash buffer t)))))
 
-  ;; Fixed and generated Vi settings share the reader argument checks.
-  (it "passes-vi-mode-to-the-terminal-reader"
-    (flet ((check-reader (vi-mode-p)
-             (with-repl-test-state
-               (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)
-                 (let ((nshell.presentation::*vi-mode-enabled* vi-mode-p)
-                       (idle (lambda () nil))
-                       (calls nil))
-                   (with-temporary-function
-                       ('nshell.infrastructure.terminal:read-key-event
-                        (lambda (&key interrupt-predicate idle-predicate vi-mode-p)
-                          (push (list interrupt-predicate idle-predicate vi-mode-p) calls)
-                          :fixture))
-                     (and (eq :fixture
-                              (nshell.presentation::%read-key-event-for-current-mode nil))
-                          (eq :fixture
-                              (nshell.presentation::%read-key-event-for-current-mode nil idle))
-                          (equal (list (list nil idle vi-mode-p) (list nil nil vi-mode-p))
-                                 calls))))))))
-      (expect t :to-be (check-reader t))
-      (check-property (:trials 50)
-          ((index (gen-in-range 0 1)))
-        (check-reader (zerop index)))))
-
   ;; Fixed and generated interrupt kinds share the event tag checks.
   (it "tags-interrupt-events-while-reading"
     (flet ((check-interrupt (kind)

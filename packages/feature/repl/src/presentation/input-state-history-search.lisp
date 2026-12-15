@@ -89,6 +89,38 @@
          :search-query (history-search-query-insertion-query insertion)
          :search-index 0))))
 
+(defparameter +history-search-filter-cycle+ '(nil ":here" ":fail" ":ai")
+  "The shorthand filters Tab steps through in Ctrl-R, in order.")
+
+(defun history-search-query-with-next-filter (query)
+  "QUERY with its shorthand filter (:here, :fail or :ai) replaced by the next
+one in the cycle; the last step removes the filter."
+  (let* ((parts (let ((words nil) (start nil))
+                  (dotimes (index (1+ (length query)))
+                    (let ((blank-p (or (= index (length query))
+                                       (member (char query index)
+                                               '(#\Space #\Tab #\Newline)))))
+                      (cond ((and blank-p start)
+                             (push (subseq query start index) words)
+                             (setf start nil))
+                            ((and (not blank-p) (null start))
+                             (setf start index)))))
+                  (nreverse words)))
+         (current (find-if (lambda (part)
+                             (member part (rest +history-search-filter-cycle+)
+                                     :test #'string=))
+                           parts))
+         (rest-parts (remove-if (lambda (part)
+                                  (member part (rest +history-search-filter-cycle+)
+                                          :test #'string=))
+                                parts))
+         (next (nth (mod (1+ (or (position current +history-search-filter-cycle+
+                                           :test #'equal)
+                                 0))
+                         (length +history-search-filter-cycle+))
+                    +history-search-filter-cycle+)))
+    (format nil "~{~a~^ ~}" (if next (cons next rest-parts) rest-parts))))
+
 (defun %commit-history-search-selection-edit (state plan)
   (%history-search-update
    state
@@ -178,6 +210,8 @@
      (%make-history-search-key-command :kind :finish :output :suggest-update))
     ((:escape :ctrl-g)
      (%make-history-search-key-command :kind :abort))
+    (:tab
+     (%make-history-search-key-command :kind :cycle-filter))
     (:ctrl-l
      (%make-history-search-key-command :kind :output :output :clear-screen))
     (:ctrl-c
@@ -197,6 +231,12 @@
       (history-search-key-command-delta command)))
     (:backspace
      (%backspace-history-search-query state))
+    (:cycle-filter
+     (%history-search-update
+      state
+      :search-query (history-search-query-with-next-filter
+                     (input-state-search-query state))
+      :search-index 0))
     (:finish
      (%history-search-finish state
                              (history-search-key-command-output command)))

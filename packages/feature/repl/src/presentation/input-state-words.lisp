@@ -5,7 +5,7 @@
 (define-value-struct %word-motion-target
     ((cursor-pos 0 :type fixnum)))
 
-(defun word-motion-target-left (buffer cursor)
+(defun %token-motion-target-left (buffer cursor)
   (let ((scan-limit cursor))
     (loop while (and (> scan-limit 0)
                      (nshell.domain.parsing:shell-token-separator-p
@@ -17,7 +17,7 @@
            0
            (shell-token-range-start (shell-token-range-set-last range-set)))))))
 
-(defun word-motion-target-right (buffer cursor)
+(defun %token-motion-target-right (buffer cursor)
   (let ((pos cursor)
         (end (length buffer)))
     (when (and (< pos end)
@@ -33,19 +33,50 @@
           do (incf pos))
     (%make-word-motion-target pos)))
 
-(defun move-word-left (state)
-  (with-input-buffer (state buffer cursor) state
-    (move-cursor-to-clearing-suggestion
-     state
-     (word-motion-target-cursor-pos
-      (word-motion-target-left buffer cursor)))))
+(declaim (ftype function %vi-class-at %vi-next-position
+                %vi-word-backward-position %vi-word-run-end-position))
 
-(defun move-word-right (state)
+(defun %class-motion-target-right (buffer cursor big)
+  "The end of the next word after CURSOR: skip blanks, then the run of one
+character class. With BIG a word is any run of non-blank characters."
+  (let ((length (length buffer))
+        (pos cursor))
+    (loop while (and (< pos length)
+                     (eq (%vi-class-at buffer pos big) :space))
+          do (setf pos (%vi-next-position buffer pos)))
+    (%make-word-motion-target
+     (if (>= pos length)
+         length
+         (%vi-next-position buffer (%vi-word-run-end-position buffer pos big))))))
+
+(defun word-motion-target-left (buffer cursor &optional big)
+  "Where a word-left key moves. In vi mode it follows fish's word classes
+(alphanumeric runs, punctuation runs, blanks; BIG for bigwords); otherwise it
+follows shell tokens, so a quoted or escaped blank stays inside its word."
+  (if *vi-mode-enabled*
+      (%make-word-motion-target (%vi-word-backward-position buffer cursor big))
+      (%token-motion-target-left buffer cursor)))
+
+(defun word-motion-target-right (buffer cursor &optional big)
+  "Where a word-right key moves: the end of the word in vi mode, the start of
+the next shell token otherwise."
+  (if *vi-mode-enabled*
+      (%class-motion-target-right buffer cursor big)
+      (%token-motion-target-right buffer cursor)))
+
+(defun move-word-left (state &optional big)
   (with-input-buffer (state buffer cursor) state
     (move-cursor-to-clearing-suggestion
      state
      (word-motion-target-cursor-pos
-      (word-motion-target-right buffer cursor)))))
+      (word-motion-target-left buffer cursor big)))))
+
+(defun move-word-right (state &optional big)
+  (with-input-buffer (state buffer cursor) state
+    (move-cursor-to-clearing-suggestion
+     state
+     (word-motion-target-cursor-pos
+      (word-motion-target-right buffer cursor big)))))
 
 (define-value-struct %word-transform-plan
     ((start 0 :type fixnum)

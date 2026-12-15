@@ -421,6 +421,7 @@
    (:file "presentation/repl-output-completion" :pathname "../packages/feature/repl/src/presentation/repl-output-completion")
    (:file "presentation/editor" :pathname "../packages/feature/repl/src/presentation/editor")
    (:file "presentation/repl-history-last-argument" :pathname "../packages/feature/repl/src/presentation/repl-history-last-argument")
+   (:file "presentation/repl-history-token-search" :pathname "../packages/feature/repl/src/presentation/repl-history-token-search")
    (:file "presentation/repl-crash" :pathname "../packages/feature/repl/src/presentation/repl-crash")
    (:file "presentation/repl-output-handlers" :pathname "../packages/feature/repl/src/presentation/repl-output-handlers")
    (:file "presentation/repl-agent" :pathname "../packages/feature/assistant/src/presentation/repl-agent")

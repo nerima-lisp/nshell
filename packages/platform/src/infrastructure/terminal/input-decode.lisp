@@ -72,10 +72,10 @@
 (defun decode-control-key (ch)
   (key-event-from-spec (char-code ch) +control-key-specs+))
 
-(defun decode-character-key (ch &key vi-mode-p)
+(defun decode-character-key (ch)
   (cond
     ((char= ch +escape+)
-     (read-escape-key-event :vi-mode-p vi-mode-p))
+     (read-escape-key-event))
     ((decode-control-key ch))
     ((printable-char-p ch) (make-key-event :char ch))
     (t (make-key-event :unknown ch))))

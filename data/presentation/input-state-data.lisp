@@ -22,7 +22,9 @@ overwrites characters as they are typed (R)."
   (quote (member :redraw :execute :complete :suggest-update :search-start :search-update
     :ask-start :ask-submit :ask-cancel :ask-cancel-turn
     :panel-execute :panel-edit :panel-explain :panel-discard :panel-cancel
-    :history-prev :history-next :insert-last-argument :edit-command
+    :history-prev :history-next :history-token-older :history-token-newer
+    :clipboard-put-after :clipboard-put-before
+    :insert-last-argument :edit-command
     :clear-screen :none :quit :copy :apply-diagnostic-fix)))
 
 (defstruct (input-state (:constructor %make-input-state

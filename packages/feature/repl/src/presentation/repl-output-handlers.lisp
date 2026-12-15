@@ -1197,6 +1197,22 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                                (nshell.infrastructure.terminal:ansi-move-cursor 1 1)
                                (reset-rendered-completion-state))
 
+  (define-output-event-handler %process-clipboard-put-after-output-event
+                               with-cleared-rendered-completions-and-prompt-cont
+                               (vi-put-from-clipboard t))
+
+  (define-output-event-handler %process-clipboard-put-before-output-event
+                               with-cleared-rendered-completions-and-prompt-cont
+                               (vi-put-from-clipboard nil))
+
+  (define-output-event-handler %process-history-token-older-output-event
+                               with-cleared-rendered-completions-and-prompt-cont
+                               (history-token-search :older))
+
+  (define-output-event-handler %process-history-token-newer-output-event
+                               with-cleared-rendered-completions-and-prompt-cont
+                               (history-token-search :newer))
+
   (define-output-event-handler %process-insert-last-argument-output-event
                                with-cleared-rendered-completions-and-prompt-cont
                                (when (eq (insert-history-last-argument) :suggest-update)

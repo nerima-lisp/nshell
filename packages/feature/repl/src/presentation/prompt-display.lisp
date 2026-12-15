@@ -210,6 +210,17 @@ tests can force the answer instead of depending on the process environment.")
 host segment, or NIL to omit the `user@' prefix. A hook, like
 *PROMPT-REMOTE-SESSION-P*, so tests can force the answer.")
 
+(defun %vi-mode-prompt-text ()
+  "The {vi-mode} segment text for the current editing mode, or NIL when vi
+mode is off: [N] normal, [I] insert, [V] visual, [R] replace."
+  (when *vi-mode-enabled*
+    (case (input-state-mode *input-state*)
+      ((:vi-command :vi-d :vi-c) "[N]")
+      (:vi-visual "[V]")
+      (:vi-replace "[R]")
+      (:insert "[I]")
+      (t nil))))
+
 (defun %current-prompt-model (last-exit last-command-duration-ms
                               &optional (terminal-width (terminal-width)))
   ;; Hostname and working directory come from the repl-boundaries so the
@@ -226,7 +237,8 @@ host segment, or NIL to omit the `user@' prefix. A hook, like
      :exit-code last-exit
      :duration-ms last-command-duration-ms
      :remote-session-p (and (funcall *prompt-remote-session-p*) t)
-     :user (funcall *prompt-user*))))
+     :user (funcall *prompt-user*)
+     :vi-mode (%vi-mode-prompt-text))))
 
 (defun %write-colored-segments (stream theme segments)
   (dolist (seg segments)

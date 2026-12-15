@@ -32,6 +32,7 @@
     (:start-ask :start-ask nil)
     (:start-history-search :start-history-search nil)
     (:accept-suggestion :accept-suggestion nil)
+    (:accept-suggestion-only :accept-suggestion-only nil)
     (:escape :escape nil)
     (:redraw-clearing-completion :redraw-clearing-completion nil)
     (:move-cursor-left :move-cursor -1)
@@ -42,6 +43,8 @@
     (:edit-command :emit :edit-command)
     (:history-next :emit :history-next)
     (:history-prev :emit :history-prev)
+    (:history-token-older :emit :history-token-older)
+    (:history-token-newer :emit :history-token-newer)
     (:transpose-chars :transpose-chars nil)
     (:kill-to-bol :kill-to-bol nil)
     (:backward-kill-word :backward-kill-word nil)
@@ -55,9 +58,12 @@
     (:upcase-word :upcase-word nil)
     (:cycle-last-yank :cycle-last-yank nil)
     (:move-word-left :move-word-left nil)
+    (:move-bigword-left :move-bigword-left nil)
     (:accept-suggestion-word :accept-suggestion-word nil)
+    (:accept-suggestion-bigword :accept-suggestion-bigword nil)
     (:forward-kill-word :forward-kill-word nil)
     (:toggle-sudo-prefix :toggle-sudo-prefix nil)
+    (:toggle-comment :toggle-comment nil)
     (:redraw :redraw nil)))
 
 (defparameter +default-input-dispatch-bindings+
@@ -109,17 +115,18 @@
     (:alt-dot . :insert-last-argument)
     (:alt-y . :cycle-last-yank)
     (:alt-left . :move-word-left)
-    (:ctrl-left . :move-word-left)
+    (:ctrl-left . :move-bigword-left)
     (:alt-b . :move-word-left)
     (:alt-right . :accept-suggestion-word)
-    (:ctrl-right . :accept-suggestion-word)
+    (:ctrl-right . :accept-suggestion-bigword)
     (:alt-f . :accept-suggestion-word)
     (:alt-backspace . :backward-kill-word)
     (:alt-d . :forward-kill-word)
     (:alt-s . :toggle-sudo-prefix)
+    (:alt-hash . :toggle-comment)
     (:shift-up . :redraw) (:shift-down . :redraw)
     (:shift-left . :redraw) (:shift-right . :redraw)
-    (:alt-up . :redraw) (:alt-down . :redraw)
+    (:alt-up . :history-token-older) (:alt-down . :history-token-newer)
     (:ctrl-up . :redraw) (:ctrl-down . :redraw)
     (:shift-alt-up . :redraw) (:shift-alt-down . :redraw)
     (:shift-alt-left . :redraw) (:shift-alt-right . :redraw)
@@ -129,6 +136,15 @@
     (:alt-ctrl-left . :none) (:alt-ctrl-right . :none)
     (:shift-alt-ctrl-up . :redraw) (:shift-alt-ctrl-down . :redraw)
     (:shift-alt-ctrl-left . :none) (:shift-alt-ctrl-right . :none)))
+
+(defparameter +vi-insert-dispatch-overrides+
+  ;; KEY-EVENT-TYPE -> ACTION-NAME used instead of the default binding while
+  ;; the editor is in vi mode: Ctrl-N accepts the suggestion, Ctrl-_ opens the
+  ;; external editor and Ctrl-G is unbound, as in fish's vi insert mode. A key
+  ;; the user rebound with BIND keeps the user's action.
+  '((:ctrl-n . :accept-suggestion-only)
+    (:ctrl-underscore . :edit-command)
+    (:ctrl-g . :none)))
 
 (defvar *input-dispatch-bindings*
   (let ((table (make-hash-table :test 'eq)))

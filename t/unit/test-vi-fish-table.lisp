@@ -41,6 +41,7 @@
     (:insert "insert")
     (:vi-visual "visual")
     (:vi-replace "replace")
+    ((:vi-d :vi-c) "operator")
     (:search "search")
     (otherwise "default")))
 
@@ -53,8 +54,22 @@
                 :mode (if (string= "normal" (fish-vi-field row "mode"))
                           :vi-command
                           :insert))))
-    (dolist (token (fish-vi-field row "keys"))
-      (setf state (reduce-once-state-for-event state (fish-vi-key-event token))))
+    (let ((history (apply #'history-with-lines
+                          (fish-vi-field row "history"))))
+      (dolist (token (fish-vi-field row "keys"))
+        (multiple-value-bind (next output)
+            (nshell.presentation:reduce-input-state
+             state (fish-vi-key-event token))
+          (setf state
+                ;; The REPL runs the history word search; do the same here.
+                (case output
+                  (:history-token-older
+                   (nth-value 0 (nshell.presentation::history-token-search-state
+                                 next history :older)))
+                  (:history-token-newer
+                   (nth-value 0 (nshell.presentation::history-token-search-state
+                                 next history :newer)))
+                  (otherwise next))))))
     (list (nshell.presentation:input-state-buffer state)
           (nshell.presentation:input-state-cursor-pos state)
           (fish-vi-state-mode state))))
@@ -68,11 +83,7 @@
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("M-# toggles the comment from insert mode; the terminal decoder does not report Alt-# yet"
-     "ins-alt-hash")
-    ("insert-mode word keys use the fish word class"
-     "ins-alt-f" "ins-ctrl-right")
-)
+  '()
   "Rows the reducer does not match yet, grouped as (REASON ID...). A row that starts passing fails its test until it is removed here.")
 
 (defun fish-vi-nshell-row (id buffer cursor mode &optional pending)
@@ -93,14 +104,26 @@ a row nshell does not reach yet."
            (row "ins-ctrl-e" "abcdef" 6 "insert")
            (row "ins-ctrl-b" "abcdef" 2 "insert")
            (row "ins-ctrl-t" "abdcef" 4 "insert")
-           (row "ins-ctrl-r" "abcdef" 3 "search"))
+           (row "ins-ctrl-r" "abcdef" 3 "search")
+           (row "ins-ctrl-f" "abcdef" 4 "insert"))
      (list "nshell moves by grapheme cluster, fish by code point"
            (row "combining-l" (format nil "e~Ca" (code-char #x301)) 2 "default")
            (row "combining-x" "a" 0 "default")
            (row "wide-tilde" (format nil "E~CA" (code-char #x301)) 2 "default"))
      (list "^ and d^ go to the first non-blank character, as in vim; fish goes to column 0"
            (row "caret-motion" "  abc def" 2 "default")
-           (row "dcaret" "  cdef" 2 "default" t))
+           (row "dcaret" "  cdef" 2 "default"))
+     (list "_ and g^ go to the first non-blank character, as in vim; fish goes to column 0"
+           (row "underscore" "  abc def" 2 "default")
+           (row "g-caret" "  abc def" 2 "default"))
+     (list "g~g~ toggles the case of the whole line, as in vim; fish does nothing"
+           (row "gtilde-gtilde" "FOO BAR" 0 "default"))
+     (list "gp puts after the cursor and leaves the cursor after the text, as in vim; fish's gp is yank-pop and does nothing here"
+           (row "gp-after-yank" "aabc bc def" 5 "default"))
+     (list "d; deletes through the next match of the last f or t, as in vim; fish stays in operator mode and deletes nothing"
+           (row "d-semicolon" "ac.d" 1 "default"))
+     (list "[ and ] search the history for the word at the cursor; nshell leaves an empty line to block navigation (U9), fish inserts the last word of the previous command"
+           (row "bracket-token-search-empty" "" 0 "default"))
      (list "; after f searches from the next character, as in vim; fish stays on the match"
            (row "semicolon-repeat" "a.b.c.d" 3 "default")
            (row "d-comma" "a.c.d" 1 "default"))
@@ -142,7 +165,8 @@ a row nshell does not reach yet."
      (list "# comments the lines and executes them, so the reducer ends in insert mode with the commented text; fish clears the buffer after executing"
            (row "hash-comment" "#echo hi" 8 "insert")
            (row "multi-hash" (format nil "#abc~%#def") 9 "insert")
-           (row "v-hash" "#echo hi" 8 "insert"))
+           (row "v-hash" "#echo hi" 8 "insert")
+           (row "ins-alt-hash" "#echo hi" 8 "insert"))
      (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
            (row "yy-P" (format nil "abc~%abc") 0 "default")
            (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))

@@ -30,7 +30,7 @@
           (with-temporary-functions
               (((quote nshell.presentation::%open-ai-panel) (lambda (text &key context) (declare (ignore text)) (setf panel context)))
                ((quote nshell.presentation::process-output-event) (lambda (event) (setf submitted event))))
-            (nshell.presentation::%start-ai-why))
+            (expect (functionp (nshell.presentation::%start-ai-why)) :to-be-truthy))
           (expect nil :to-be submitted)
           (expect (search "diagnose/not-found" panel) :to-be-truthy)))))
   (it "sends unmatched failures to the provider"
@@ -75,7 +75,31 @@
             (with-temporary-functions
                 (((quote nshell.presentation::%open-ai-panel) (lambda (text &key context) (declare (ignore text)) (setf panel context))))
               (nshell.presentation::%start-ai-why))
-            (expect (search "diagnose/missing-path" panel) :to-be-truthy)))))))
+            (expect (search "diagnose/missing-path" panel) :to-be-truthy))))))
+  (it "shows parsed forms effects and risk in local explanations"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :insert :buffer "ai explain echo hi" :cursor-pos 18)
+        (let ((panel nil))
+          (with-temporary-functions
+              (((quote nshell.presentation::%open-ai-panel) (lambda (text &key context) (declare (ignore text)) (setf panel context))))
+            (expect (functionp (nshell.presentation::%start-ai-explain "echo hi")) :to-be-truthy))
+          (dolist (label (list "Forms:" "Effects:" "Risk:" "Rule:"))
+            (expect (search label panel) :to-be-truthy))))))
+  (it "routes question prefixes and leaves glob input to the shell"
+    (dolist (case (list (list "? list files" :ask-submit "list files") (list "?foo" :execute "?foo")))
+      (with-repl-test-state
+        (with-repl-input-state (:mode :insert :buffer (first case) :cursor-pos (length (first case)))
+          (let ((kind nil) (value nil))
+            (with-temporary-functions
+                (((quote nshell.presentation::clear-rendered-completions) (lambda () nil))
+                 ((quote nshell.presentation::clear-rendered-search-results) (lambda () nil))
+                 ((quote nshell.presentation::process-output-event) (lambda (event) (setf kind event value (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))))
+                 ((quote nshell.presentation::%execute-command-line) (lambda (text) (setf kind :execute value text))))
+              (nshell.presentation::%process-execute-output-event))
+            (expect (second case) :to-be kind)
+            (expect (third case) :to-equal value))))))
+  (it "decodes Alt-W"
+    (expect :alt-w :to-be (nshell.domain.input:key-event-type (nshell.infrastructure.terminal::decode-meta-key #\w)))))
 
 (describe "AI panel actions"
   (it "moves a proposal to the editable input on Alt-E"

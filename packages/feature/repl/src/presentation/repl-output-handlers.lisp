@@ -1054,7 +1054,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
   (defun %start-ai-why ()
     (let ((fix (%diagnose-repl-typo *last-command-text* *last-exit-code*))
           (diagnosis (nshell.feature.kb:diagnose-failure
-                      :status *last-exit-code*
+                      :input *last-command-text* :status *last-exit-code*
                       :syntax-error-p (%repl-syntax-error-p *last-command-text* *last-exit-code*)
                       :missing-path-p (%repl-missing-command-path-p *last-command-text* *last-exit-code*)
                       :output (nshell.application:last-command-output-tail))))
@@ -1062,20 +1062,27 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
             *failure-explain-available-p* nil
             *command-not-found-fallback-text* nil)
       (cond
-        (fix (%open-ai-panel (getf fix :input) :context (format nil "~a: ~a" (getf fix :rule) (getf fix :why))))
-        (diagnosis (%open-ai-panel nil :context (format nil "~a: ~a" (getf diagnosis :rule) (getf diagnosis :message))))
+        (fix (progn (%open-ai-panel (getf fix :input) :context (format nil "~a: ~a" (getf fix :rule) (getf fix :why))) (lambda () (read-key-cont))))
+        (diagnosis (progn (%open-ai-panel (getf diagnosis :input) :context (format nil "~a: ~a" (getf diagnosis :rule) (getf diagnosis :message))) (lambda () (read-key-cont))))
         (t (setf *assistant-request-kind* :why *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
            (process-output-event :ask-submit)))))
 
   (defun %start-ai-explain (text)
-    (multiple-value-bind (status classification reason effects)
-        (%assistant-proposal-assessment text)
-      (%open-ai-panel nil
-                      :context (if (eq status :classified)
-                                   (format nil "~a~%Effects: ~{~a~^, ~}~%~a"
-                                           text effects
-                                           (nshell.feature.assistant:assistant-safety-result-reason classification))
-                                   reason))))
+  (multiple-value-bind (status classification reason effects)
+      (%assistant-proposal-assessment text)
+    (%open-ai-panel nil
+                    :context (if (eq status :classified)
+                                 (format nil "Input: ~a~%Forms: ~s~%Effects: ~{~a~^, ~}~%Risk: ~(~a~)~%Rule: ~a~%Reason: ~a"
+                                         text
+                                         (mapcar (function nshell.domain.parsing:reader-result-form)
+                                                 (nshell.domain.parsing:read-submission
+                                                  text :reader-context (%repl-reader-context-for-source text)))
+                                         effects
+                                         (nshell.feature.assistant:assistant-safety-result-classification classification)
+                                         (nshell.feature.assistant:assistant-safety-result-rule-name classification)
+                                         (nshell.feature.assistant:assistant-safety-result-reason classification))
+                                 reason))
+    (lambda () (read-key-cont))))
 
   (defun %process-execute-output-event ()
     (clear-rendered-completions)

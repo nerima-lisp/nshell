@@ -19,4 +19,12 @@ Built-in rules are compiled into the image; user rules are injected through
      #:command-wrapper
      #:assignment-name
      #:subject-effects
-     #:diagnose-typo)))
+     #:diagnose-typo
+     #:make-query-source
+     #:run-logic-query
+     #:logic-query-form-p
+     #:logic-query-valid-p
+     #:logic-query-error
+     #:logic-query-error-message
+     #:logic-query-limit-error
+     #:logic-query-limit-error-reason)))

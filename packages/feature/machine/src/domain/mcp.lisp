@@ -193,8 +193,10 @@ property names to (TYPE DESCRIPTION) and :REQUIRED to a list of names."
                 "Return the help text of a builtin, or the overview without a topic."
                 (%mcp-schema "topic" '("string" "A builtin name")))
      (%mcp-tool "query"
-                "Query the knowledge base (not implemented yet)."
-                (%mcp-schema "query" '("string" "The question")))
+                "Answer a read-only logic query on the history, jobs and completion facts, e.g. (?- (history ?cmd :status ?s) (/= ?s 0))."
+                (%mcp-schema "query" '("string" "A (?- GOAL ...) form")
+                             "limit" '("integer" "Return at most this many records")
+                             :required '("query")))
      (%mcp-tool "read_output"
                 "Read more of a cut output that a run saved."
                 (%mcp-schema "id" '("string" "The session of the envelope")

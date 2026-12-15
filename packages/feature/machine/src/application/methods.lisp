@@ -10,7 +10,7 @@
     "read_output" "policy")
   "The methods the machine interface answers, in the order of the ux/U5
 initialize example.  initialize lists exactly these, and --mcp offers each as
-a tool; query answers E_NOT_IMPLEMENTED until the knowledge base can (P4-5).")
+a tool.")
 
 (defun make-machine-context ()
   "Return a shell context for a machine request: the process environment
@@ -586,8 +586,49 @@ one that is not a string, is E_PROTOCOL."
              cwd)
             (method-error-envelope "E_PROTOCOL" (string-right-trim '(#\Newline) text) cwd)))))
 
-(defun query-envelope (&key cwd)
-  "Return the query response until the knowledge base answers queries (P4-5)."
-  (method-error-envelope "E_NOT_IMPLEMENTED"
-                         "query is not implemented yet; it arrives with the knowledge base (P4-5)"
-                         cwd))
+(defun %query-json-value (value)
+  (cond ((null value) json-kit:+json-null+)
+        ((or (stringp value) (realp value)) value)
+        (t (string-downcase (princ-to-string value)))))
+
+(defun %query-json-record (record)
+  (json-kit:make-json-object
+   (loop for (key value) on record by #'cddr
+         collect (cons (string-downcase (symbol-name key))
+                       (%query-json-value value)))))
+
+(defun query-envelope (context query &key limit (cwd (nshell.application:context-current-directory context)))
+  "Answer the S-expression string QUERY, one (?- GOAL ...) form, on CONTEXT:
+value is the list of records, one object per distinct solution in proof order.
+LIMIT caps the number of records.  Text that cannot be read is E_PARSE, a form
+that is not an acceptable query or a LIMIT that is not a positive integer is
+E_PROTOCOL, and a query over its inference or time budget is E_QUERY_LIMIT
+with no partial answer."
+  (flet ((fail (code message) (method-error-envelope code message cwd)))
+    (cond
+      ((not (stringp query)) (fail "E_PROTOCOL" "query must be a string"))
+      ((not (or (null limit) (and (integerp limit) (plusp limit))))
+       (fail "E_PROTOCOL" "limit must be a positive integer"))
+      (t
+       (handler-case
+           (let ((results (nshell.domain.parsing:read-submission query :reader-context :sexp)))
+             (cond
+               ((null results) (fail "E_PARSE" "query holds no form"))
+               ((rest results) (fail "E_PROTOCOL" "query must be one (?- ...) form"))
+               (t
+                (let ((form (nshell.domain.parsing:reader-result-form (first results))))
+                  (if (not (nshell.feature.kb:logic-query-form-p form))
+                      (fail "E_PROTOCOL" "query must be a (?- GOAL ...) form")
+                      (%method-envelope
+                       (map 'vector #'%query-json-record
+                            (nshell.application:run-shell-query context (rest form)
+                                                                :limit limit))
+                       cwd))))))
+         (nshell.domain.parsing:sexp-reader-error (condition)
+           (fail (nshell.domain.error-codes:condition-error-code condition)
+                 (princ-to-string condition)))
+         (nshell.feature.kb:logic-query-error (condition)
+           (fail "E_PROTOCOL" (nshell.feature.kb:logic-query-error-message condition)))
+         (nshell.application:query-limit-exceeded (condition)
+           (fail (nshell.domain.error-codes:condition-error-code condition)
+                 (princ-to-string condition))))))))

@@ -135,6 +135,18 @@
   (sort (%unique-string-values (%kb-solution-values kb '(command-registered ?cmd) '?cmd))
         #'string<))
 
+(defun kb-query-rows (kb predicate)
+  "The argument lists of the facts KB holds for PREDICATE, a name a logic query
+may call: command-registered, subcommand-of, has-flag, option-value, and
+describes, which here is the flag description (command, flag, text).  A fact
+whose arguments are not all strings is left out."
+  (let ((stored (if (string= predicate "describes") "flag-describes" predicate)))
+    (when (typep kb 'rule-knowledge-base)
+      (loop for fact in (rule-knowledge-base-facts kb)
+            when (and (string-equal (symbol-name (fact-predicate fact)) stored)
+                      (every #'stringp (fact-args fact)))
+              collect (copy-list (fact-args fact))))))
+
 (defun %retract-command-facts! (kb cmd-name)
   (setf (rule-knowledge-base-facts kb)
         (remove-if (lambda (fact)

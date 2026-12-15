@@ -51,7 +51,7 @@ $ nshell --serve          # stdio 上の JSON Lines。セッション状態を�
 
 - 承認画面 (elicitation) を使うため、MCP のプロトコルを 2025-06-18 に上げる。
 - list_sessions と read_state は 1 リリースのあいだ非推奨として残す。
-- query は知識ベースへの問い合わせ (P4) ができるまで、E_NOT_IMPLEMENTED (isError) を返す。
+- query は =(?- …)= の 1 つの form を読み取り専用で評価し、レコードの一覧を返す (06-F)。引数が不正なときは E_PROTOCOL、読めない文字列は E_PARSE、推論の上限か期限を超えたときは E_QUERY_LIMIT で、途中までの答えは返さない。
 - セッションは 1 つのサーバープロセスに 1 つ。cwd・変数・関数は run の呼び出しをまたいで続く。
 - ツールの結果は U6 の envelope。 =structuredContent= に envelope の object、 =content[0]= の text に同じ JSON を入れ、 =isError= は ok が false のときだけ true。
 - 未知のツール名は JSON-RPC のエラー -32602。ツールの引数が不正なときは、E_PROTOCOL の ok:false の envelope を返す。
@@ -70,7 +70,7 @@ $ nshell --serve          # stdio 上の JSON Lines。セッション状態を�
 | initialize  | 版・メソッド・制限・ポリシーの要約 (U5)                                                                                                                                                   |
 | policy      | 安全規則の一覧 (U7)                                                                                                                                                                       |
 | read_output | 省略された出力の続き。不透明な id と offset で読み、出力の保存先の外は拒否する。引数・単位・上限・エラーは U6「read_output で続きを読む」                                                 |
-| query       | 知識ベースへの問い合わせ (06-F)                                                                                                                                                           |
+| query       | 履歴・ジョブ・補完の事実への論理クエリ (06-F)。引数は =query= (=(?- …)= の文字列) と =limit= (返すレコード数。正の整数)                                                                   |
 
 ** MCP での承認
 - elicitation/create を送るのは、MCP の initialize 要求でネゴシエートした版が 2025-06-18 で、クライアントが elicitation の capability を宣言したときだけ。それ以外のクライアント (2024-11-05 のもの、capability を宣言しないもの) には、confirm の入力に E_NEEDS_APPROVAL を返す。 =requestedSchema= は ={approve: boolean}= 。
@@ -143,6 +143,7 @@ list_sessions と read_state の応答は envelope にせず、従来の形の�
 | E_PROTOCOL                                                                | --serve・MCP のプロトコルのエラー                                  | 2              |
 | E_ARG_TYPE・E_VALUE_POSITION・E_NO_MATCH・E_REDIRECT_TARGET・E_LISP_ERROR | 言語のエラー (L6)                                                  | 1              |
 | E_NOT_IMPLEMENTED                                                         | まだ実装していない機能                                             | 1              |
+| E_QUERY_LIMIT                                                             | query・(?- …) が推論の上限か壁時計の期限を超えた。途中の答えは返さない | 1              |
 | E_COMMAND_FAILED                                                          | 外部コマンドが失敗した                                             | 子の終了コード |
 | E_COMMAND_NOT_FOUND                                                       | コマンドが見つからない。近い候補を fixes に                        | 127            |
 | E_PERMISSION                                                              | 権限不足                                                           | 126            |

@@ -57,6 +57,7 @@ permitted to know both the domain and infrastructure.")
             #:evaluated-command-stage-binding
             #:evaluated-command-stage-arguments
             #:evaluated-command-stage-redirect-target-values
+            #:run-shell-query #:query-limit-exceeded #:query-limit-exceeded-reason
             #:classify-sexp-head #:evaluate-reader-result-in-context #:evaluate-reader-result-with-diagnostics
             #:evaluate-command-stage-in-context
             #:shell-function-binding #:shell-function-binding-p

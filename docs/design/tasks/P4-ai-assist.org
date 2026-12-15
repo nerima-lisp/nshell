@@ -40,4 +40,4 @@
 - [ ] 履歴の読み込み側は、未知の origin を持つレコードを捨てず、origin を nil として読む
 
 * P4-5 論理クエリ (proposal/06 F)
-- [ ] S式の =(?- …)= と MCP / --serve の query
+- [X] S式の =(?- …)= と MCP / --serve の query

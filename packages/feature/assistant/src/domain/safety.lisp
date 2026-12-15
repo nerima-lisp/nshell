@@ -699,6 +699,19 @@ whose source cannot be found again is unclassifiable."
                         (%assistant-unclassifiable-result
                          "unclassifiable command value form")))))
 
+(defun %assistant-logic-query-p (source form)
+  "True when FORM, read from SOURCE, is a (?- GOAL ...) the evaluator accepts
+as written.  The source must open with the plain head, so an escaped or
+package-qualified symbol is never taken for the query form; anything else
+stays with the command classifier."
+  (and (consp form)
+       (stringp source)
+       (let ((text (string-left-trim '(#\Space #\Tab #\Newline) source)))
+         (and (> (length text) 3)
+              (string= "(?-" text :end2 3)
+              (member (char text 3) '(#\Space #\Tab #\Newline #\())))
+       (nshell.feature.kb:logic-query-valid-p form)))
+
 (defun %assistant-classify-reader-result (reader-result resolve)
   (let ((form (nshell.domain.parsing:reader-result-form reader-result))
         (*assistant-reader-source*
@@ -710,6 +723,15 @@ whose source cannot be found again is unclassifiable."
        (%assistant-form-result (%assistant-classify-node form :reader resolve)
                                :form-redirect
                                (%assistant-ast-has-redirect-p form)))
+      ((%assistant-logic-query-p
+        (nshell.domain.parsing:reader-result-source reader-result) form)
+       (make-assistant-safety-result
+        :classification :safe
+        :command "?-"
+        :rule-name "logic-query"
+        :reason "a logic query only reads facts; its allow list has no predicate that changes anything"
+        :reasons (list (cons "logic-query"
+                             "a logic query only reads facts"))))
       ((consp form)
        (%assistant-classify-sexp-form
         (nshell.domain.parsing:reader-result-source reader-result)

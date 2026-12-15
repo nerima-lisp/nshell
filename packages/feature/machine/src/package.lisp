@@ -108,4 +108,8 @@ of ux/U6, its builders, and its JSON serialization.")
              #:+mcp-supported-protocol-versions+
              #:mcp-tool-descriptors
              #:run-mcp-server
-             #:run-serve-server)))
+             #:run-serve-server
+             #:session-socket-path #:session-socket-prepare-directory
+             #:session-socket-listen #:session-socket-accept
+             #:session-socket-connect #:session-socket-close
+             #:session-socket-discover #:session-socket-peer-uid)))

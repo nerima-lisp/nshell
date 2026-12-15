@@ -950,3 +950,39 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
                 (nth-value 1 (nshell.presentation:reduce-input-state
                               (input-state :buffer "ec" :cursor-pos 2 :mode :insert)
                               (input-key-event (car case)))))))))
+
+(describe "system clipboard registers (\"* and \"+)"
+  (flet ((keys (state &rest chars)
+           (let ((output nil))
+             (dolist (ch chars)
+               (multiple-value-setq (state output)
+                 (reduce-once state :char ch)))
+             (values state output))))
+    (it "star-register-yank-asks-the-repl-to-copy-the-yanked-text"
+      (with-vi-command-state (state (input-state :buffer "echo hi" :cursor-pos 7))
+        (multiple-value-bind (next output) (keys state #\0 #\" #\* #\y #\y)
+          (expect :copy :to-be output)
+          (expect (format nil "echo hi~%") :to-equal (first (nshell.presentation:input-state-kill-ring next))))))
+    (it "plus-register-yank-works-with-a-motion"
+      (with-vi-command-state (state (input-state :buffer "echo hi" :cursor-pos 7))
+        (multiple-value-bind (next output) (keys state #\0 #\" #\+ #\y #\w)
+          (expect :copy :to-be output)
+          (expect "echo " :to-equal (first (nshell.presentation:input-state-kill-ring next))))))
+    (it "a-plain-yank-does-not-copy-and-the-register-applies-once"
+      (with-vi-command-state (state (input-state :buffer "echo hi" :cursor-pos 7))
+        (multiple-value-bind (next output) (keys state #\0 #\" #\* #\y #\y #\y #\y)
+          (declare (ignore next))
+          (expect :redraw :to-be output))))
+    (it "star-register-put-defers-to-the-host-clipboard"
+      (with-vi-command-state (state (input-state :buffer "ab" :cursor-pos 2))
+        (expect :clipboard-put-after :to-be (nth-value 1 (keys state #\" #\* #\p)))
+        (expect :clipboard-put-before :to-be (nth-value 1 (keys state #\" #\+ #\P)))))
+    (it "put-text-inserts-after-the-cursor-and-keeps-the-kill-ring"
+      (with-vi-command-state (state (input-state :buffer "ab" :cursor-pos 2 :kill-ring (list "keep")))
+        (let ((pending (keys state #\0 #\" #\* #\p)))
+          (let ((next (nshell.presentation::%vi-put-text pending "XY" t)))
+            (expect "aXYb" :to-equal (nshell.presentation:input-state-buffer next))
+            (expect '("keep") :to-equal (nshell.presentation:input-state-kill-ring next))))))
+    (it "an-unknown-register-name-is-ignored"
+      (with-vi-command-state (state (input-state :buffer "ab" :cursor-pos 2 :kill-ring (list "z")))
+        (expect :redraw :to-be (nth-value 1 (keys state #\" #\a #\p)))))))

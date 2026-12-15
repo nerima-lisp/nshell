@@ -70,3 +70,17 @@ An empty buffer is left alone: moving between command blocks is U9's."
                old-state new-state output
                (nshell.infrastructure.terminal:make-key-event :alt-up))))
       output)))
+
+(defun vi-put-from-clipboard (after-p)
+  "Put the host clipboard text at the cursor for \"*p and \"+p.  The text comes
+from the host paste command only; an empty or missing clipboard changes nothing."
+  (let ((text (nshell.infrastructure.terminal:read-host-clipboard)))
+    (when (and (stringp text) (plusp (length text)))
+      (let ((old-state *input-state*))
+        (multiple-value-bind (new-state output)
+            (%vi-put-text old-state text after-p)
+          (unless (eq output :none)
+            (setf *input-state*
+                  (record-undo-transition
+                   old-state new-state output
+                   (nshell.infrastructure.terminal:make-key-event :char #\p)))))))))

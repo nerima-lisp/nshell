@@ -123,6 +123,31 @@ The state stays :unknown until the first report arrives."
                              (ignore-errors (close input)))))
                      (error () nil))))))
 
+(defparameter +host-paste-commands+
+  '(("pbpaste")
+    ("wl-paste" "--no-newline")
+    ("xclip" "-selection" "clipboard" "-o")
+    ("xsel" "--clipboard" "--output")))
+
+(defun %read-host-clipboard ()
+  "Run the first available host paste command and return its output, or NIL.
+The clipboard is never read through the terminal (no OSC 52 query)."
+  (let ((environment (nshell.infrastructure.acl:current-environment-entries)))
+    (loop for command in +host-paste-commands+
+          for program = (ignore-errors
+                         (nshell.infrastructure.acl::%resolve-external-command
+                          (first command) environment))
+          thereis (and program
+                       (multiple-value-bind (output status)
+                           (nshell.infrastructure.acl:run-external-capture
+                            program (rest command) :max-output-chars 65536)
+                         (and (eql status 0) (plusp (length output)) output))))))
+
+(defvar *clipboard-host-reader* #'%read-host-clipboard)
+
+(defun read-host-clipboard ()
+  (and *clipboard-host-reader* (funcall *clipboard-host-reader*)))
+
 (defvar *clipboard-host-writer* #'%write-host-clipboard)
 
 (defun copy-to-clipboard (text &optional (stream *standard-output*))

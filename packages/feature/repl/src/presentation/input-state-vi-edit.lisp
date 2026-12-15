@@ -111,7 +111,8 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
           (otherwise :d))))
 
   (defun %vi-command-state (state &key cursor-pos clear-completion-p)
-    (let ((state (%vi-session-with state :pending nil :operator nil)))
+    (let ((state (%vi-session-with state :pending nil :operator nil
+                                          :register nil)))
       (%vi-state-with-mode state
                            :vi-command
                            :cursor-pos cursor-pos
@@ -278,7 +279,11 @@ past the end, as normal mode requires."
                                                  :yank-type yank-type))
                   :cursor-pos cursor
                   :clear-completion-p t)))
-           (values new-state (if (zerop (length text)) :none :redraw))))
+           (values new-state
+                   (cond ((zerop (length text)) :none)
+                         ((eq (%vi-session-value state :register) :clipboard)
+                          :copy)
+                         (t :redraw)))))
         ((= start end)
          (if (eq operator :c)
              (values (%vi-insert-state state :cursor-pos cursor) :redraw)
@@ -300,6 +305,7 @@ past the end, as normal mode requires."
                    :vi-session (%vi-session-plist-with state
                                                  :operator nil
                                                  :pending nil
+                                                 :register nil
                                                  :yank-type yank-type))))
            (values new-state :redraw))))))
 
@@ -470,7 +476,27 @@ on the last character, as after x; D keeps it where it was, as fish does."
                :cursor-pos cursor)
               (if (zerop replaced-count) :none :redraw))))
 
+  (defun %vi-put-text (state text after-p)
+    "Put TEXT, read from the system clipboard, as characterwise text without
+touching the kill ring or the unnamed register's yank type."
+    (let ((ring (input-state-kill-ring state))
+          (yank-type (%vi-session-value state :yank-type)))
+      (multiple-value-bind (new-state output)
+          (%vi-put (copy-input-state-with
+                    (%vi-session-with state :yank-type :characterwise
+                                            :register nil)
+                    :kill-ring (cons text ring))
+                   after-p)
+        (values (%vi-session-with
+                 (copy-input-state-with new-state :kill-ring ring)
+                 :yank-type yank-type)
+                output))))
+
   (defun %vi-put (state after-p)
+    (when (eq (%vi-session-value state :register) :clipboard)
+      (return-from %vi-put
+        (values (%vi-session-with state :pending nil :register nil)
+                (if after-p :clipboard-put-after :clipboard-put-before))))
     (let* ((ring (input-state-kill-ring state))
            (text (first ring)))
       (unless (and (stringp text) (plusp (length text)))
@@ -749,6 +775,11 @@ on the last character, as after x; D keeps it where it was, as fish does."
                  (values (%vi-command-state state :cursor-pos target)
                          :redraw)))
            (values (%vi-command-state state) :redraw))))
+      (:register
+       (values (if (member ch '(#\* #\+))
+                   (%vi-session-with state :pending nil :register :clipboard)
+                   (%vi-session-with state :pending nil :register nil))
+               :redraw))
       (:find (%vi-pending-find state ch))
       (:replace (%vi-replace-pending state ch))
       (:text-object (%vi-pending-text-object state ch))
@@ -861,6 +892,7 @@ on the last character, as after x; D keeps it where it was, as fish does."
            (%vi-commit-operator-range state position end position :c nil)))
         ((char= ch #\d) (values (%vi-start-operator state :d) :redraw))
         ((char= ch #\c) (values (%vi-start-operator state :c) :redraw))
+        ((char= ch #\") (values (%vi-set-pending state :register) :redraw))
         ((char= ch #\y) (values (%vi-start-operator state :y) :redraw))
         ((char= ch #\p) (%vi-put state t))
         ((char= ch #\P) (%vi-put state nil))
@@ -947,6 +979,7 @@ on the last character, as after x; D keeps it where it was, as fish does."
                     output))))
       (case ch
         (#\v (values (%vi-command-state state) :redraw))
+        (#\" (values (%vi-set-pending state :register) :redraw))
         (#\g (values (%vi-set-pending state :g) :redraw))
         (#\# (%vi-toggle-comment state))
         (#\s

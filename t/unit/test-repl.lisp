@@ -90,6 +90,21 @@
                           :to-be-truthy)
                   (expect (search "PROMPT> " output) :to-be-truthy)))))))))
 
+  (it "repl-clipboard-put-event-inserts-the-host-clipboard-text"
+    "The clipboard put event reads the host paste command and never queries the terminal."
+    (with-repl-test-state
+      (let ((nshell.infrastructure.terminal::*clipboard-host-reader*
+              (lambda () "XY")))
+        (with-stable-repl-prompt (:text "PROMPT> ")
+          (with-fixed-terminal-size (24 80)
+            (with-repl-input-state (:mode :vi-command :buffer "ab" :cursor-pos 0)
+              (let ((nshell.presentation::*vi-mode-enabled* t)
+                    (output (capture-process-output-event :clipboard-put-after)))
+                (expect "aXYb" :to-equal
+                        (nshell.presentation:input-state-buffer
+                         nshell.presentation::*input-state*))
+                (expect (search (format nil "~C]52;" #\Esc) output) :to-be-null))))))))
+
   (it "read-key-cont-renders-after-pending-terminal-resize"
     "A pending terminal resize redraws without reading another key."
     (with-repl-test-state

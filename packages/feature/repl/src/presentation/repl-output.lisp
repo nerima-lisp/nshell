@@ -16,6 +16,8 @@
     (:history-next (%process-history-next-output-event))
     (:clear-screen (%process-clear-screen-output-event))
     (:insert-last-argument (%process-insert-last-argument-output-event))
+    (:clipboard-put-after (%process-clipboard-put-after-output-event))
+    (:clipboard-put-before (%process-clipboard-put-before-output-event))
     (:history-token-older (%process-history-token-older-output-event))
     (:history-token-newer (%process-history-token-newer-output-event))
     (:edit-command (%process-edit-command-output-event))

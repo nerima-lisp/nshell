@@ -23,6 +23,7 @@ overwrites characters as they are typed (R)."
     :ask-start :ask-submit :ask-cancel :ask-cancel-turn
     :panel-execute :panel-edit :panel-explain :panel-discard :panel-cancel
     :history-prev :history-next :history-token-older :history-token-newer
+    :clipboard-put-after :clipboard-put-before
     :insert-last-argument :edit-command
     :clear-screen :none :quit :copy :apply-diagnostic-fix)))
 

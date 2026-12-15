@@ -104,6 +104,8 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 :END:
 | "*y "+y "*p "+p "*yy | [追加] | システムのクリップボード (OSC 52 / pbcopy / wl-copy)。U8 の clip と共通。貼り付け ("*p "+p) はホストの paste コマンドだけを使い、OSC 52 の読み取りはしない |
 
+="*= と ="+= はどちらもホストのクリップボードを指す (X11 の primary selection と clipboard は区別しない)。="*y= ="*yy= ="*y{motion}= は、ヤンクしたテキストをクリップボードにも送る。="*p= ="*P= は pbpaste・wl-paste・xclip・xsel の最初に使えるものの出力を、文字単位のテキストとして挿入する (vim と違い行単位にはならない)。コマンドがないか出力が空なら何もしない。挿入してもキルリングと無名レジスタは変わらない。それ以外のレジスタ名 (="a= など) は無視し、そのあとのコマンドは通常どおり動く。
+
 ** insert モードで共有するキー
 | Tab Shift-Tab / Ctrl-N (候補受け入れ)           | [変更] | vi の insert モードでは、Ctrl-N は行末で候補を受け入れる (候補がなければ何もしない。fish と同じ)。Ctrl-F は 1 文字進み、行末では候補を受け入れる。Ctrl-_ は外部エディタ、Ctrl-R は履歴検索、Ctrl-G は割り当てない。fish は Ctrl-F・Ctrl-_・Ctrl-R に何も割り当てないので、この 3 つは fish と違う (=Ctrl-_= は表の行が fish と同じ結果になる)。vi を使わないときは従来どおり (Ctrl-N は履歴の次、Ctrl-_ は取り消し)。BIND で割り当てを変えたキーは変えない |
 | Ctrl-Y Alt-Y Ctrl-U Ctrl-K Ctrl-W Ctrl-L Ctrl-D | [あり] |                                |
@@ -123,6 +125,8 @@ Alt-↑ は、カーソルにある語 (空白で区切る) を、その語を�
 | カーソル形状   | [変更] | normal = ブロック、insert = バー はあり。replace = 下線を追加                                   |
 | モード表示     | [追加] | プロンプトに {vi-mode} セグメント ([N] [I] [V] [R])。fish_mode_prompt 相当                      |
 | Esc の待ち時間 | [追加] | Alt キーと区別する待ち時間は 30ms で、その間に来た ESC と文字は、vi モード中でも Alt として読む |
+
+この待ち時間 (30ms) は =*escape-delay-ms*= で、全モード共通。fish の =fish_escape_delay_ms= と同じで、vi モードの normal からも ESC に続く文字が 30ms 以内に来れば Alt として読む。
 
 {vi-mode} は vi モードが無効なら空になり、既定のプロンプト書式には入れない。使うときは書式に ={vi-mode}= を足す。普通のモードの文字は vim と fish で同じ ([N] [I] [V] [R]) で、fish の標準プロンプトが出す [N] [I] [V] [R] と一致する。replace の下線は DECSCUSR の steady underline で出す。
 

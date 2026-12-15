@@ -96,6 +96,19 @@
                (ignore-errors (close client)))
           (nshell.feature.machine:session-socket-close listener)))))
 
+  (it "refuses to connect to a listener owned by another uid"
+    (host-kit:with-temporary-directory (root)
+      (let* ((path (nshell.feature.machine:session-socket-path
+                    "s_t4" :runtime-dir (string-right-trim "/" (sb-ext:native-namestring root))
+                    :tmpdir "/tmp" :uid (%socket-test-uid)))
+             (listener (nshell.feature.machine:session-socket-listen path)))
+        (unwind-protect
+             (expect (lambda ()
+                       (nshell.feature.machine:session-socket-connect
+                        path :uid (1+ (%socket-test-uid))))
+                     :to-throw)
+          (nshell.feature.machine:session-socket-close listener)))))
+
   (it "discovers the sockets in the session directory"
     (host-kit:with-temporary-directory (root)
       (let* ((runtime (string-right-trim "/" (sb-ext:native-namestring root)))

@@ -440,6 +440,7 @@
     :serial t
     :components ((:file "presentation/json-command")
                  (:file "presentation/machine-server")
+                 (:file "presentation/attach")
                  (:file "presentation/mcp-server")
                  (:file "presentation/serve")
                  (:file "presentation/shared-session")))
@@ -689,6 +690,7 @@
    (:file "unit/test-machine-approval-run")
    (:file "unit/test-machine-session-socket")
    (:file "unit/test-machine-shared-session")
+   (:file "unit/test-machine-attach")
    (:file "unit/test-util-strings")
    (:file "unit/test-raw-byte-output")
    (:file "unit/static-check-allowlist")

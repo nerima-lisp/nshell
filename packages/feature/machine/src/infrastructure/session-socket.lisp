@@ -125,11 +125,15 @@ a peer whose uid is not UID.  A closed listener signals an error."
         (progn (ignore-errors (sb-bsd-sockets:socket-close client))
                nil))))
 
-(defun session-socket-connect (path)
-  "Connect to the session socket at PATH and return a character stream."
+(defun session-socket-connect (path &key (uid (sb-unix:unix-getuid)))
+  "Connect to the session socket at PATH and return a character stream.
+Signal an error when the process that listens is not owned by UID."
   (let ((socket (make-instance 'sb-bsd-sockets:local-socket :type :stream)))
-    (handler-case (progn (sb-bsd-sockets:socket-connect socket path)
-                         (%socket-stream socket))
+    (handler-case
+        (progn (sb-bsd-sockets:socket-connect socket path)
+               (unless (eql uid (session-socket-peer-uid socket))
+                 (error "the socket ~A is not served by this user" path))
+               (%socket-stream socket))
       (error (condition)
         (ignore-errors (sb-bsd-sockets:socket-close socket))
         (error condition)))))

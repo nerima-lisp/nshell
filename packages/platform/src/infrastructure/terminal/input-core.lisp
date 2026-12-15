@@ -2,10 +2,6 @@
 
 (defconstant +escape+ #.(code-char 27))
 
-(defvar *terminal-focus-state* :unknown
-  "The last focus report read from the terminal: :focused, :unfocused, or
-:unknown when none has arrived (reporting off or unsupported).")
-
 (defmacro define-key-event-specs (name &body specs)
   `(defparameter ,name ',specs))
 

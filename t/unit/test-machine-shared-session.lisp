@@ -13,7 +13,7 @@
    :path (nshell.feature.machine:session-socket-path
           id :runtime-dir (%shared-test-runtime root) :tmpdir "/tmp")))
 
-(defun %shared-await (session display predicate &optional (seconds 10))
+(defun %shared-await (session display predicate &optional (seconds 10) diagnostic)
   "Poll SESSION until PREDICATE is true or SECONDS pass; return PREDICATE's value."
   (let ((deadline (+ (get-internal-real-time)
                      (* seconds internal-time-units-per-second))))
@@ -21,7 +21,15 @@
       (nshell.feature.machine:shared-session-poll session :display display)
       (let ((value (funcall predicate)))
         (when value (return value)))
-      (when (> (get-internal-real-time) deadline) (return nil))
+      (when (> (get-internal-real-time) deadline)
+        (sb-thread:with-mutex ((nshell.feature.machine::shared-session-lock session))
+          (error "Shared session timed out: clients=~D accept-alive=~S queued-lines=~S display=~S received=~S"
+                 (nshell.feature.machine::shared-session-clients session)
+                 (sb-thread:thread-alive-p (nshell.feature.machine::shared-session-accept-thread session))
+                 (mapcar #'nshell.feature.machine::%shared-job-line
+                         (nshell.feature.machine::shared-session-jobs session))
+                 (get-output-stream-string display)
+                 (and diagnostic (funcall diagnostic)))))
       (sleep 0.01))))
 
 (defun %shared-request (client session display id method params)
@@ -229,7 +237,8 @@
                                 (lambda ()
                                   (when (and (not a) (listen first)) (setf a (read-line first)))
                                   (when (and (not b) (listen second)) (setf b (read-line second)))
-                                  (and a b)))
+                                  (and a b))
+                                10 (lambda () (list a b)))
                  (expect (and (search "\"a\"" a) (search "from-a" a) t) :to-be-truthy)
                  (expect (and (search "\"b\"" b) (search "from-b" b) t) :to-be-truthy)
                  (expect nil :to-be (search "from-b" a))))

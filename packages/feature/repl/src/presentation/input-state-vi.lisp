@@ -267,6 +267,16 @@ POSITION on its line, or NIL."
                     first)
                 end)))))
 
+(defun %vi-split-lines (buffer)
+  (loop with start = 0
+        for newline = (position #\Newline buffer :start start)
+        collect (subseq buffer start newline)
+        while newline
+        do (setf start (1+ newline))))
+
+(defun %vi-join-lines (lines)
+  (format nil "~{~a~^~%~}" lines))
+
 (defun %vi-values-clearing-count (state output)
   (commit-vi-input-transition
    (vi-input-transition-clearing-count state output)))

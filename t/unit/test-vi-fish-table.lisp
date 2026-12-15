@@ -72,10 +72,8 @@
      "dh-basic" "dl-basic" "dl-last" "wide-dl" "d-t" "d-F" "d-T" "d-comma" "v-f-d")
     ("cursor clamp after x, X, and the Home/End/BSpace/Delete keys in normal mode"
      "x-last" "X-basic" "n-home" "n-end" "n-bspace" "n-delete" "n-ctrl-h")
-    ("# comments the line and executes it, so it stays in the history; it uncomments without executing (07, same as fish)"
-     "hash-comment" "hash-uncomment" "multi-hash" "v-hash" "ins-alt-hash")
-    ("visual mode X, I, s and Ctrl-C"
-     "v-s" "v-X" "v-I" "v-ctrl-c")
+    ("M-# toggles the comment from insert mode; the terminal decoder does not report Alt-# yet"
+     "ins-alt-hash")
     ("insert-mode word keys use the fish word class"
      "ins-alt-f" "ins-ctrl-right")
 )
@@ -144,6 +142,10 @@ a row nshell does not reach yet."
            (row "v-tilde" "ABcdef" 0 "default")
            (row "v-gu" "abCDEF" 0 "default")
            (row "v-gU" "ABcdef" 0 "default"))
+     (list "# comments the lines and executes them, so the reducer ends in insert mode with the commented text; fish clears the buffer after executing"
+           (row "hash-comment" "#echo hi" 8 "insert")
+           (row "multi-hash" (format nil "#abc~%#def") 9 "insert")
+           (row "v-hash" "#echo hi" 8 "insert"))
      (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
            (row "yy-P" (format nil "abc~%abc") 0 "default")
            (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))

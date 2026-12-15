@@ -149,10 +149,9 @@ read the same value as the thread that started them."
   "Start the shared session and export its socket path to child processes;
 return NIL when the socket cannot be created safely."
   (handler-case
-      (let* ((id (nshell.feature.machine::%machine-fallback-session-id))
-             (session (nshell.feature.machine:shared-session-start
-                       :session-id id
-                       :path (nshell.feature.machine:session-socket-path id))))
+      (let ((session (nshell.feature.machine:shared-session-start
+                      :session-id (nshell.feature.machine::%machine-fallback-session-id)
+                      :path #'nshell.feature.machine:session-socket-path)))
         (sb-posix:setenv "NSHELL_SESSION_SOCKET"
                          (nshell.feature.machine:shared-session-path session) 1)
         session)

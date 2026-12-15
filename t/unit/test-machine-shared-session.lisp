@@ -128,6 +128,82 @@
             (expect :ai :to-be
                     (nshell.infrastructure.persistence:history-record-origin record)))))))
 
+  (it "shows one approval panel at a time and aims the keys at the one shown"
+    (with-shared-session (session display client)
+      (let* ((first (%shared-result
+                     (%shared-request client session display 1 "run"
+                                      (list (cons "input" "cd /tmp")))))
+             (second (%shared-result
+                      (%shared-request client session display 2 "run"
+                                       (list (cons "input" "cd /var")))))
+             (shown (get-output-stream-string display)))
+        (expect (and (search "│ cd /tmp" shown) t) :to-be-truthy)
+        (expect nil :to-be (search "│ cd /var" shown))
+        ;; Enter answers the request on screen: the first.
+        (expect (nshell.feature.machine:shared-session-handle-key session :enter)
+                :to-be-truthy)
+        ;; The second is pending but not on screen yet, so no key reaches it.
+        (expect nil :to-be (nshell.feature.machine:shared-session-handle-key session :enter))
+        (nshell.feature.machine:shared-session-poll session :display display)
+        (expect (and (search "│ cd /var" (get-output-stream-string display)) t)
+                :to-be-truthy)
+        (expect (nshell.feature.machine:shared-session-handle-key session :escape)
+                :to-be-truthy)
+        (let ((denied (%shared-result
+                       (%shared-request client session display 4 "run"
+                                        (list (cons "input" "cd /var")
+                                              (cons "approval"
+                                                    (gethash "id" (gethash "approval" second))))))))
+          (expect "E_NEEDS_APPROVAL" :to-equal (gethash "code" (gethash "error" denied)))
+          (expect nil :to-be (nth-value 1 (gethash "approval" denied))))
+        (let ((again (%shared-result
+                      (%shared-request client session display 3 "run"
+                                       (list (cons "input" "cd /tmp")
+                                             (cons "approval"
+                                                   (gethash "id" (gethash "approval" first))))))))
+          (expect t :to-be (gethash "ok" again))))))
+
+  (it "keeps control characters of the input out of the terminal"
+    (with-shared-session (session display client)
+      (let ((input (format nil "cd /tmp~%✓ forged line~Cecho x" (code-char 27))))
+        (%shared-request client session display 1 "run" (list (cons "input" input)))
+        (let ((shown (get-output-stream-string display)))
+          (expect nil :to-be (find (code-char 27) shown))
+          ;; The forged line does not start a line of its own.
+          (expect nil :to-be (search (format nil "~%✓ forged") shown))
+          (expect "ai ❯" :to-equal (subseq shown 0 4))
+          (expect (and (search "\\n" shown) (search "\\e" shown) t) :to-be-truthy)))
+      ;; The approval panel shows the input the same way.
+      (nshell.feature.machine:shared-session-handle-key session :escape :display display)
+      (%shared-request client session display 2 "run"
+                       (list (cons "input" (format nil "cd /tmp~Cx" (code-char 27)))))
+      (let ((panel (get-output-stream-string display)))
+        (expect (and (search "AI からの承認依頼" panel) t) :to-be-truthy)
+        (expect nil :to-be (find (code-char 27) panel))
+        (expect (and (search "│ cd /tmp\\ex" panel) t) :to-be-truthy))))
+
+  (it "saves cut output so read_output can fetch the rest"
+    (with-json-cache-home (root)
+      (declare (ignorable root))
+      (host-kit:with-temporary-directory (directory)
+        (let ((numbers (format nil "~Anumbers" (sb-ext:native-namestring directory))))
+          (with-open-file (out numbers :direction :output)
+            (loop for n from 1 to 10000 do (format out "~D~%" n)))
+          (with-shared-session (session display client)
+            (let* ((result (%shared-result
+                            (%shared-request client session display 1 "run"
+                                             (list (cons "input" (format nil "cat ~A" numbers))))))
+                   (stdout (gethash "stdout" result)))
+              (expect t :to-be (gethash "truncated" stdout))
+              (expect (and (gethash "path" stdout) t) :to-be-truthy)
+              (let ((read (%shared-result
+                           (%shared-request client session display 2 "read_output"
+                                            (list (cons "id" (gethash "session" result))
+                                                  (cons "seq" 1)
+                                                  (cons "limit" 6))))))
+                (expect (format nil "1~%2~%3~%")
+                        :to-equal (gethash "text" (gethash "value" read))))))))))
+
   (it "treats the session as unattended once the client disconnects"
     (with-shared-session (session display client)
       (expect (%shared-await session display

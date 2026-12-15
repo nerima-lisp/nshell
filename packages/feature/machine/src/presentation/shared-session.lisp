@@ -50,11 +50,17 @@
                                :name "shared session client")))))
 
 (defun shared-session-start (&key session-id path)
-  "Listen on PATH and return the shared session named SESSION-ID.
-Requests are answered by SHARED-SESSION-POLL."
-  (let* ((session (%make-shared-session :path path))
+  "Listen on PATH and return the shared session.  Requests are answered by
+SHARED-SESSION-POLL.  The session saves cut output like --mcp does and then
+takes the id of its output store directory; PATH is a string or a function of
+that id, and SESSION-ID is the id used when no output store could be made."
+  (let* ((output-session (ignore-errors (open-output-session)))
+         (id (if output-session (output-session-id output-session) session-id))
+         (path (if (functionp path) (funcall path id) path))
+         (session (%make-shared-session :path path))
          (machine (%make-machine-session
-                   :session-id session-id
+                   :session-id id
+                   :output-session output-session
                    :server-name "shared"
                    :human-attached-p (lambda () (shared-session-attached-p session)))))
     (setf (shared-session-machine session) machine
@@ -68,6 +74,11 @@ Requests are answered by SHARED-SESSION-POLL."
   "Stop accepting, drop the queued requests and remove the socket file."
   (setf (shared-session-stopped-p session) t)
   (session-socket-close (shared-session-listener session))
+  ;; A session that saved nothing leaves no directory behind.
+  (let ((output-session (machine-session-output-session (shared-session-machine session))))
+    (when output-session
+      (ignore-errors
+       (sb-posix:rmdir (string-right-trim "/" (output-session-directory output-session))))))
   (sb-thread:with-mutex ((shared-session-lock session))
     (setf (shared-session-jobs session) '()))
   nil)
@@ -76,38 +87,44 @@ Requests are answered by SHARED-SESSION-POLL."
   (sb-thread:with-mutex ((shared-session-lock session))
     (pop (shared-session-jobs session))))
 
+(defun %shared-oldest-pending (session)
+  (first (approval-pending
+          (machine-session-approval-ledger (shared-session-machine session)))))
+
 (defun %shared-show-new-approvals (session display)
-  "Print the approval panel of every pending request not shown yet; return true
-when one was printed."
-  (let ((shown-p nil))
-    (dolist (request (approval-pending
-                      (machine-session-approval-ledger (shared-session-machine session))))
-      (unless (gethash (approval-request-id request) (shared-session-shown session))
-        (setf (gethash (approval-request-id request) (shared-session-shown session)) t
-              shown-p t)
-        (fresh-line display)
-        (format display "╭ AI からの承認依頼 · ● confirm~%│ ~A~%│ cwd: ~A~%│ from: ~A · session ~A~%╰ Enter 承認 · Tab 説明 · Esc 拒否~%"
-                (approval-request-input request)
-                (approval-request-cwd request)
-                (machine-session-server-name (shared-session-machine session))
-                (approval-request-session request))
-        (finish-output display)))
-    shown-p))
+  "Print the approval panel of the oldest pending request when it is not on
+screen yet; return true when it was printed.  Only that request is shown, and
+the keys answer only a request that is on screen."
+  (let ((request (%shared-oldest-pending session)))
+    (when (and request
+               (not (gethash (approval-request-id request) (shared-session-shown session))))
+      (setf (gethash (approval-request-id request) (shared-session-shown session)) t)
+      (fresh-line display)
+      (format display "╭ AI からの承認依頼 · ● confirm~%│ ~A~%│ cwd: ~A~%│ from: ~A · session ~A~%╰ Enter 承認 · Tab 説明 · Esc 拒否~%"
+              (mcp-visible-text (approval-request-input request))
+              (mcp-visible-text (approval-request-cwd request))
+              (machine-session-server-name (shared-session-machine session))
+              (mcp-visible-text (approval-request-session request)))
+      (finish-output display)
+      t)))
 
 (defun shared-session-handle-key (session key &key (display *standard-output*))
-  "Apply KEY (:enter, :escape or :tab) to the oldest pending approval request and
-return true; return NIL, leaving KEY to the caller, when nothing is pending or
-KEY is another key."
+  "Apply KEY (:enter, :escape or :tab) to the approval request on screen and
+return true; return NIL, leaving KEY to the caller, when no request is on
+screen or KEY is another key."
   (let* ((ledger (machine-session-approval-ledger (shared-session-machine session)))
-         (request (first (approval-pending ledger))))
-    (when (and request (member key '(:enter :escape :tab)))
-      (ecase key
-        (:enter (approval-resolve ledger (approval-request-id request) :approved)
-         (format display "✓ 承認しました: ~A~%" (approval-request-input request)))
-        (:escape (approval-resolve ledger (approval-request-id request) :denied)
-         (format display "✗ 拒否しました: ~A~%" (approval-request-input request)))
-        (:tab (format display "~A は確認が必要な入力です (cwd: ~A)。Enter で承認、Esc で拒否します。~%"
-                      (approval-request-input request) (approval-request-cwd request))))
+         (request (%shared-oldest-pending session)))
+    (when (and request
+               (gethash (approval-request-id request) (shared-session-shown session))
+               (member key '(:enter :escape :tab)))
+      (let ((text (mcp-visible-text (approval-request-input request))))
+        (ecase key
+          (:enter (approval-resolve ledger (approval-request-id request) :approved)
+           (format display "✓ 承認しました: ~A~%" text))
+          (:escape (approval-resolve ledger (approval-request-id request) :denied)
+           (format display "✗ 拒否しました: ~A~%" text))
+          (:tab (format display "~A は確認が必要な入力です (cwd: ~A)。Enter で承認、Esc で拒否します。~%"
+                        text (mcp-visible-text (approval-request-cwd request))))))
       (finish-output display)
       t)))
 
@@ -143,13 +160,25 @@ KEY is another key."
          input :timestamp (get-universal-time) :cwd cwd :exit-code status
                :duration-ms (and (integerp duration) duration) :origin :ai)))))
 
+(defun %shared-visible-output (text)
+  "TEXT with the control characters other than newline and tab written out, so
+output of an AI run cannot rewrite the person's screen."
+  (with-output-to-string (out)
+    (loop for character across text
+          for code = (char-code character)
+          do (cond ((member character '(#\Newline #\Tab)) (write-char character out))
+                   ((= code 27) (write-string "\\e" out))
+                   ((or (< code 32) (<= 127 code 159))
+                    (format out "\\u~4,'0X" code))
+                   (t (write-char character out))))))
+
 (defun %shared-display-result (display result)
   (when result
     (let ((status (gethash "status" result)))
       (dolist (key '("stdout" "stderr"))
         (let ((stream (gethash key result)))
           (when (and (hash-table-p stream) (stringp (gethash "text" stream)))
-            (write-string (gethash "text" stream) display)
+            (write-string (%shared-visible-output (gethash "text" stream)) display)
             (fresh-line display))))
       (when (integerp status)
         (format display (if (zerop status) "✓ ~A~%" "✗ exit ~D~%")
@@ -166,7 +195,7 @@ KEY is another key."
     (setf (serve-server-machine server) (shared-session-machine session))
     (when input
       (fresh-line display)
-      (format display "ai ❯ ~A~%" input)
+      (format display "ai ❯ ~A~%" (mcp-visible-text input))
       (finish-output display))
     (let* ((response (if request
                          (%serve-respond server request)

@@ -168,7 +168,7 @@ wrapped line's other rows on screen as stale duplicates."
      :duration-ms *last-command-duration-ms*
      :cwd (boundary-current-directory)
      :git-status (%assistant-git-context)
-     :last-output (nshell.application:last-command-output-tail)
+     :last-output (if (eq *assistant-request-kind* :why) (nshell.application:last-command-output-tail) *last-command-output*)
      :environment-names
      (mapcar #'nshell.domain.environment:env-binding-name bindings)
      :denylist-paths
@@ -515,7 +515,7 @@ wrapped line's other rows on screen as stale duplicates."
       (return-from %handle-ask-model-event nil))
     (cond
       ((eq *assistant-request-kind* :agent) (%handle-agent-model-event event))
-      ((eq *assistant-request-kind* :explain) (%handle-explain-model-event event))
+      ((member *assistant-request-kind* (quote (:explain :why))) (%handle-explain-model-event event))
       (t
        (case kind
          (:result
@@ -554,7 +554,7 @@ wrapped line's other rows on screen as stale duplicates."
 
 (defun %process-ask-submit-output-event ()
   (clear-rendered-completions)
-  (let* ((text (if (eq *assistant-request-kind* :explain)
+  (let* ((text (if (member *assistant-request-kind* (quote (:explain :why)))
                    "Explain the last failed command and suggest up to three next steps."
                    (input-state-buffer *input-state*)))
          (generation
@@ -1064,8 +1064,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
       (cond
         (fix (%open-ai-panel (getf fix :input) :context (format nil "~a: ~a" (getf fix :rule) (getf fix :why))))
         (diagnosis (%open-ai-panel nil :context (format nil "~a: ~a" (getf diagnosis :rule) (getf diagnosis :message))))
-        (t (setf *assistant-request-kind* :explain
-                 *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
+        (t (setf *assistant-request-kind* :why *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
            (process-output-event :ask-submit)))))
 
   (defun %start-ai-explain (text)

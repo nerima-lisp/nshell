@@ -635,8 +635,10 @@
                     (declare (ignore started-at))
                     nil)))
               (let ((event (input-key-event :ctrl-right-bracket)))
-                (nshell.presentation::%process-command-not-found-fallback-event
-                 event)))
+                (progn
+                  (nshell.presentation::%process-command-not-found-fallback-event event)
+                  (expect :ask :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+                  (nshell.presentation::%process-input-event (input-key-event :enter)))))
             (let ((message (cdr (assoc "message" request-payload
                                        :test #'string=))))
               (expect "mystery command" :to-equal
@@ -678,9 +680,9 @@
                 (lambda () (setf submitted-p t))))
             (nshell.presentation::%process-failure-explain-event
              (input-key-event :ctrl-right-bracket)))
-          (expect submitted-p :to-be-truthy)
-          (expect :explain :to-be nshell.presentation::*assistant-request-kind*)
-          (expect :ask-waiting :to-be
+          (expect nil :to-be submitted-p)
+          (expect :ask :to-be nshell.presentation::*assistant-request-kind*)
+          (expect :ask :to-be
                   (nshell.presentation:input-state-mode
                    nshell.presentation::*input-state*)))
         (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)

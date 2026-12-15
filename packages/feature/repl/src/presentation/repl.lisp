@@ -47,23 +47,13 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
        (char= #\v (nshell.domain.input:key-event-char event))))
 
 (defun %process-failure-explain-event (event)
-  (setf *failure-explain-available-p* nil)
-  (if (eq :ctrl-right-bracket
-          (nshell.domain.input:key-event-type event))
-      (progn
-        (clear-rendered-transient-panel)
-        (setf *assistant-request-kind* :explain
-              *assistant-command-approval* nil
-              *input-state*
-                (copy-input-state-with *input-state* :mode :ask-waiting))
-        (process-output-event :ask-submit))
-      (progn
-        (clear-rendered-transient-panel)
-        (setf *assistant-request-kind* nil)
-        (multiple-value-bind (new-state output-event)
-            (reduce-input-state *input-state* event)
-          (setf *input-state* new-state)
-          (process-output-event output-event)))))
+  (setf *failure-explain-available-p* nil
+        *assistant-request-kind* nil)
+  (clear-rendered-transient-panel)
+  (multiple-value-bind (new-state output-event)
+      (reduce-input-state *input-state* event)
+    (setf *input-state* new-state)
+    (process-output-event output-event)))
 
 (defun %process-command-not-found-fallback-event (event)
   (let ((text *command-not-found-fallback-text*))
@@ -71,25 +61,15 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
           *command-not-found-command* nil
           *failure-explain-available-p* nil
           *preserve-transient-panel-on-next-prompt-p* nil
-          *transient-panel-content* nil)
-    (if (eq :ctrl-right-bracket
-            (nshell.domain.input:key-event-type event))
-        (progn
-          (clear-rendered-transient-panel)
-          (setf *assistant-command-approval* nil
-                *assistant-request-kind* :ask
-                *input-state*
-                  (copy-input-state-with
-                   (make-repl-input-state :buffer text)
-                   :mode :ask-waiting))
-          (process-output-event :ask-submit))
-        (progn
-          (clear-rendered-transient-panel)
-          (setf *input-state* (make-repl-input-state))
-          (multiple-value-bind (new-state output-event)
-              (reduce-input-state *input-state* event)
-            (setf *input-state* new-state)
-            (process-output-event output-event))))))
+          *transient-panel-content* nil
+          *assistant-command-approval* nil)
+    (clear-rendered-transient-panel)
+    (setf *input-state* (make-repl-input-state
+                         :buffer (if (eq :ctrl-right-bracket (nshell.domain.input:key-event-type event)) text "")))
+    (multiple-value-bind (new-state output-event)
+        (reduce-input-state *input-state* event)
+      (setf *input-state* new-state)
+      (process-output-event output-event))))
 
 (defun %history-search-replacement-p (state-before state-after)
   "True when STATE-AFTER ended a history search on a recalled entry."

@@ -1049,21 +1049,39 @@ on the last character, as after x; D keeps it where it was, as fish does."
         (:escape (values (%vi-command-state state) :redraw))
         (otherwise (values state :none)))))
 
+  (defun %vi-comment-mark-p (character)
+    (member character '(#\# #\;)))
+
+  (defun %vi-comment-mark-for (buffer)
+    "The comment character for BUFFER: ; when the reader would take it as an
+S-expression (first non-blank character is an open parenthesis), # otherwise."
+    (let ((position (position-if-not (lambda (character)
+                                       (member character '(#\Space #\Tab)))
+                                     buffer)))
+      (if (and position (char= (char buffer position) #\())
+          #\;
+          #\#)))
+
   (defun %vi-toggle-comment (state)
     "Comment every line and execute it, so the text stays in the history, or
 remove the comment marks without executing when every line already has one."
     (let* ((buffer (input-state-buffer state))
            (lines (%vi-split-lines buffer))
-           (filled (remove-if (lambda (line) (zerop (length (string-trim " 	" line))))
+           (blank (list #\Space #\Tab))
+           (filled (remove-if (lambda (line) (zerop (length (string-trim blank line))))
                               lines)))
       (cond
         ((null filled) (values state :none))
-        ((every (lambda (line) (char= (char (string-left-trim " 	" line) 0) #\#))
+        ((every (lambda (line)
+                  (%vi-comment-mark-p (char (string-left-trim blank line) 0)))
                 filled)
          (let* ((new-buffer (%vi-join-lines
                              (mapcar (lambda (line)
-                                       (let ((mark (position #\# line)))
-                                         (if mark
+                                       (let ((mark (position-if #'%vi-comment-mark-p line)))
+                                         (if (and mark
+                                                  (every (lambda (character)
+                                                           (member character blank))
+                                                         (subseq line 0 mark)))
                                              (concatenate 'string (subseq line 0 mark)
                                                           (subseq line (1+ mark)))
                                              line)))
@@ -1075,9 +1093,10 @@ remove the comment marks without executing when every line already has one."
                     :cursor-pos cursor)
                    :redraw)))
         (t
-         (let ((new-buffer (%vi-join-lines
-                            (mapcar (lambda (line) (concatenate 'string "#" line))
-                                    lines))))
+         (let* ((mark (%vi-comment-mark-for buffer))
+                (new-buffer (%vi-join-lines
+                             (mapcar (lambda (line) (concatenate 'string (string mark) line))
+                                     lines))))
            (values (%vi-insert-state
                     (copy-input-state-clearing-completion
                      state :buffer new-buffer :cursor-pos (length new-buffer))
@@ -1115,6 +1134,7 @@ the cursor, Backspace restores the original, and Escape returns to normal mode."
                         state :buffer new-buffer :cursor-pos cursor)
                        :redraw)))
         (case (nshell.domain.input:key-event-type key-event)
+          (:ctrl-right-bracket (%start-ask-input-state state))
           (:char
            (let ((ch (nshell.domain.input:key-event-char key-event)))
              (if (null ch)

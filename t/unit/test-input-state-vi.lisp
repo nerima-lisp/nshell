@@ -790,3 +790,54 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
                                  (expect "a" :to-equal (first (nshell.presentation:input-state-kill-ring yanked)))
                                  (expect "sh checker.sh a" :to-equal (nshell.presentation:input-state-buffer yanked))
                                  (expect "sh checker.sh aa" :to-equal (nshell.presentation:input-state-buffer pasted)))))
+
+(describe "vi comment toggle and assistant key"
+  (flet ((press-hash (buffer)
+           (let ((nshell.presentation::*vi-mode-enabled* t))
+             (nshell.presentation:reduce-input-state
+              (input-state :buffer buffer :cursor-pos 0 :mode :vi-command)
+              (input-key-event :char #\#)))))
+    (it "vi-hash-comments-a-bare-line-with-hash-and-executes"
+      (multiple-value-bind (state output) (press-hash "echo hi")
+        (expect "#echo hi" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :execute :to-be output)))
+    (it "vi-hash-comments-an-sexp-line-with-semicolon-and-executes"
+      (multiple-value-bind (state output) (press-hash "(+ 1 2)")
+        (expect ";(+ 1 2)" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :execute :to-be output)))
+    (it "vi-hash-comments-every-line-of-a-multiline-sexp-with-semicolon"
+      (multiple-value-bind (state output)
+          (press-hash (format nil "(progn~%  (foo))"))
+        (expect (format nil ";(progn~%;  (foo))")
+                :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :execute :to-be output)))
+    (it "vi-hash-comments-every-line-of-a-multiline-bare-line-with-hash"
+      (multiple-value-bind (state output) (press-hash (format nil "echo a~%echo b"))
+        (expect (format nil "#echo a~%#echo b")
+                :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :execute :to-be output)))
+    (it "vi-hash-uncomments-semicolon-lines-without-executing"
+      (multiple-value-bind (state output) (press-hash ";(+ 1 2)")
+        (expect "(+ 1 2)" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :redraw :to-be output)))
+    (it "vi-hash-uncomments-multiline-semicolon-lines-without-executing"
+      (multiple-value-bind (state output)
+          (press-hash (format nil ";(progn~%;  (foo))"))
+        (expect (format nil "(progn~%  (foo))")
+                :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :redraw :to-be output)))
+    (it "vi-hash-uncomments-hash-lines-without-executing"
+      (multiple-value-bind (state output) (press-hash (format nil "#echo a~%#echo b"))
+        (expect (format nil "echo a~%echo b")
+                :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :redraw :to-be output))))
+
+  (it "ctrl-right-bracket-starts-the-assistant-from-every-vi-mode"
+    (let ((nshell.presentation::*vi-mode-enabled* t))
+      (dolist (mode '(:vi-command :insert :vi-visual :vi-replace))
+        (multiple-value-bind (state output)
+            (nshell.presentation:reduce-input-state
+             (input-state :buffer "echo hi" :cursor-pos 2 :mode mode)
+             (input-key-event :ctrl-right-bracket))
+          (expect :ask :to-be (nshell.presentation:input-state-mode state))
+          (expect :ask-start :to-be output))))))

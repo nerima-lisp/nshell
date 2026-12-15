@@ -100,6 +100,9 @@ child's exit code."
              ;; The joined marker appears only in the command's output, not in
              ;; the echoed input line.
              (%e2e-pty-write-line fd stty-check)
+             (expect (search "block" (%e2e-pty-read-until fd "block" :process-id pid))
+                     :to-be-truthy)
+             (%e2e-pty-write-line fd "")
              (let ((check-output (%e2e-pty-read-until fd "P04_CHECK_DONE"
                                                       :process-id pid)))
                (expect (search "P04_CANON_OK" check-output) :to-be-truthy)

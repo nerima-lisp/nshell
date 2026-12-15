@@ -106,6 +106,11 @@
                          nshell.presentation::*completion-rendered-lines*))
              0)))
         (expect (list 0 0) :to-equal observed))))
+          (it "classifies the interactive child probe before execution"
+    (nshell/test::with-repl-test-state
+      (expect (nshell.presentation::%human-block-confirmation-required-p
+               "sh -c 'test -t 0 && test -t 1 && test -t 2 || exit 91; printf \"tty-%s>\" read-ready; IFS= read -r value || exit 92; printf \"tty-input:<%s>\\n\" \"$value\"; printf \"tty-%s\\n\" stderr-ok >&2'")
+              :to-be-truthy)))
           (it "caches an unchanged input and rechecks a changed input"
               (let ((nshell.presentation::*human-danger-cache* nil)
                     (calls 0))

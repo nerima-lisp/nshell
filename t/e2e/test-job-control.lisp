@@ -152,6 +152,9 @@
        (declare (ignore remember-group))
        (%e2e-pty-write-line
         fd "sh -c 'test -t 0 && test -t 1 && test -t 2 || exit 91; printf \"tty-%s>\" read-ready; IFS= read -r value || exit 92; printf \"tty-input:<%s>\\n\" \"$value\"; printf \"tty-%s\\n\" stderr-ok >&2'")
+       (progn
+         (expect (search "block" (%e2e-pty-read-until fd "block")) :to-be-truthy)
+         (%e2e-pty-write-line fd ""))
        (expect (search "tty-read-ready>" (%e2e-pty-read-until fd "tty-read-ready>"))
                :to-be-truthy)
        (%e2e-pty-write-line fd "accepted-input")

@@ -39,7 +39,7 @@ output lines, its exit code and its stderr."
                "{\"id\":5,\"method\":\"run\",\"params\":{\"input\":\"ls /nshell-serve-e2e-missing-path\"}}"
                (format nil "{\"id\":6,\"method\":\"run\",\"params\":{\"input\":~A}}"
                        (json-kit:stringify (format nil "cd ~A" work)))
-               "{\"id\":7,\"method\":\"query\",\"params\":{\"query\":\"x\"}}"
+               "{\"id\":7,\"method\":\"query\",\"params\":{\"query\":\"(?- (job ?i ?s ?p ?c))\"}}"
                "{\"id\":8,\"method\":\"nope\"}"
                "{not json"
                (format nil "{\"id\":10,\"method\":\"run\",\"params\":{\"input\":~A}}"
@@ -79,8 +79,8 @@ output lines, its exit code and its stderr."
                       :to-equal "E_COMMAND_FAILED")
               (expect (json-at (envelope 6) "error" "code")
                       :to-equal "E_NEEDS_APPROVAL")
-              (expect (json-at (envelope 7) "error" "code")
-                      :to-equal "E_PROTOCOL")
+              (expect (json-at (envelope 7) "ok") :to-equal t)
+              (expect (length (json-at (envelope 7) "value")) :to-equal 0)
               (let ((unknown (gethash "error" (message 8)))
                     (malformed (gethash "error" (find :null messages
                                                       :key (lambda (message)

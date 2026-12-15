@@ -944,6 +944,24 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
       (expect '("ec" 2) :to-equal (search-keys "ec" 2 :newer)))
     (it "alt-up-on-an-empty-line-is-left-to-block-navigation"
       (expect '("" 0) :to-equal (search-keys "" 0 :older)))
+    (it "moving-the-cursor-to-another-word-starts-a-new-search-there"
+      (let ((state (input-state :buffer "o ec" :cursor-pos 4 :mode :insert)))
+        (setf state (nth-value 0 (nshell.presentation::history-token-search-state
+                                  state (history) :older)))
+        (expect "o echo" :to-equal (nshell.presentation:input-state-buffer state))
+        (setf state (nth-value 0 (nshell.presentation:reduce-input-state
+                                  state (input-key-event :home))))
+        (expect 0 :to-be (nshell.presentation:input-state-cursor-pos state))
+        (setf state (nth-value 0 (nshell.presentation::history-token-search-state
+                                  state (history) :older)))
+        (expect "two echo" :to-equal (nshell.presentation:input-state-buffer state))))
+    (it "pressing-again-from-the-replaced-word-continues-its-search-in-both-modes"
+      (dolist (mode '(:insert :vi-command))
+        (let ((state (input-state :buffer "o" :cursor-pos 0 :mode mode)))
+          (dolist (direction '(:older :older :newer))
+            (setf state (nth-value 0 (nshell.presentation::history-token-search-state
+                                      state (history) direction))))
+          (expect "two" :to-equal (nshell.presentation:input-state-buffer state)))))
     (it "alt-up-and-alt-down-ask-the-repl-for-the-history-search"
       (dolist (case '((:alt-up . :history-token-older) (:alt-down . :history-token-newer)))
         (expect (cdr case) :to-be

@@ -20,6 +20,7 @@ at the recorded place, or NIL."
     (let ((buffer (input-state-buffer state)))
       (when (and (integerp start) (integerp end) (integerp index) (stringp query)
                  (<= 0 start end (length buffer))
+                 (<= start (input-state-cursor-pos state) end)
                  (string= (subseq buffer start end)
                           (if (minusp index)
                               query

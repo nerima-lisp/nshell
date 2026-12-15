@@ -129,10 +129,17 @@ The state stays :unknown until the first report arrives."
     ("xclip" "-selection" "clipboard" "-o")
     ("xsel" "--clipboard" "--output")))
 
+(defvar *host-clipboard-timeout* 2
+  "Seconds a host paste command may run before the clipboard counts as empty.")
+
 (defun %read-host-clipboard ()
   "Run the first available host paste command and return its output, or NIL.
-The clipboard is never read through the terminal (no OSC 52 query)."
-  (let ((environment (nshell.infrastructure.acl:current-environment-entries)))
+The clipboard is never read through the terminal (no OSC 52 query).  A command
+that runs longer than *HOST-CLIPBOARD-TIMEOUT* is killed and yields NIL."
+  (let ((environment (nshell.infrastructure.acl:current-environment-entries))
+        (nshell.infrastructure.acl:*external-command-timeout*
+          *host-clipboard-timeout*)
+        (*error-output* (make-broadcast-stream)))
     (loop for command in +host-paste-commands+
           for program = (ignore-errors
                          (nshell.infrastructure.acl::%resolve-external-command

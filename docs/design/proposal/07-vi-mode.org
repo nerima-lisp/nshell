@@ -86,7 +86,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | ~ g~{動き} gu gU                         | [追加] | 大文字小文字の切り替え。確認: 表の tilde-basic tilde-end tilde-nonalpha gtilde-w gtilde-gtilde gu-w gU-w |
 | Ctrl-A / Ctrl-X                          | [追加] | カーソル下の数値を増減。確認: 表の ctrl-a ctrl-a-on-num ctrl-a-count ctrl-x ctrl-x-negative ctrl-a-none |
 | ​#                                        | [追加] | 行全体をコメント化して履歴に残す。bare-line は #、S式の行は ; を付ける。もう一度で外れる。確認: 表の hash-comment hash-uncomment multi-hash v-hash ins-alt-hash |
-| gp                                       | [追加] | ヤンクを置いてカーソルを後ろへ置く (vim の gp。fish の gp は yank-pop)。確認: 表の gp-after-yank (divergent) と test-input-state-vi.lisp "gP-puts-before-the-cursor-and-leaves-it-after-the-text" |
+| gp                                       | [追加] | ヤンクを置いてカーソルを後ろへ置く (vim の gp。fish の gp は yank-pop で、nshell では insert の Alt-Y に残る)。確認: 表の gp-after-yank (divergent) と test-input-state-vi.lisp "gP-puts-before-the-cursor-and-leaves-it-after-the-text" |
 | d; d,                                    | [追加] | 直前の f / t の範囲を削除。確認: 表の d-comma d-semicolon (どちらも divergent) |
 
 ** テキストオブジェクト

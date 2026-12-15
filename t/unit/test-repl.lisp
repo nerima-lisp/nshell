@@ -105,6 +105,16 @@
                          nshell.presentation::*input-state*))
                 (expect (search (format nil "~C]52;" #\Esc) output) :to-be-null))))))))
 
+  (it "host-clipboard-read-gives-up-on-a-paste-command-that-never-finishes"
+    "A hung paste command is killed at the clipboard limit and counts as an empty clipboard."
+    (let ((nshell.infrastructure.terminal::+host-paste-commands+ '(("sleep" "30")))
+          (nshell.infrastructure.terminal::*host-clipboard-timeout* 0.3)
+          (start (get-internal-real-time)))
+      (expect nil :to-be (nshell.infrastructure.terminal::%read-host-clipboard))
+      (expect (< (/ (- (get-internal-real-time) start) internal-time-units-per-second)
+                 10)
+              :to-be-truthy)))
+
   (it "read-key-cont-renders-after-pending-terminal-resize"
     "A pending terminal resize redraws without reading another key."
     (with-repl-test-state

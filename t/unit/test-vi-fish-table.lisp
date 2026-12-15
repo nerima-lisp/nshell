@@ -76,10 +76,6 @@
      "dollar-multiline" "multi-l-eol" "multi-j" "multi-k" "multi-dj" "multi-dk")
     ("% jumps to the matching bracket"
      "percent-paren" "percent-inner" "percent-bracket" "v-percent")
-    ("operators with h, l and find motions"
-     "dh-basic" "dl-basic" "dl-last" "wide-dl" "d-t" "d-F" "d-T" "d-comma" "v-f-d")
-    ("cursor clamp after x, X, and the Home/End/BSpace/Delete keys in normal mode"
-     "x-last" "X-basic" "n-home" "n-end" "n-bspace" "n-delete" "n-ctrl-h")
     ("linewise delete, yank and put; S and Y"
      "S-basic" "multi-S" "Y-then-p" "yy-p" "multi-dd" "multi-yyp" "yw-p" "yb-P" "p-empty-register")
     ("o, O and J"
@@ -127,7 +123,8 @@ a row nshell does not reach yet."
            (row "caret-motion" "  abc def" 2 "default")
            (row "dcaret" "  cdef" 2 "default" t))
      (list "; after f searches from the next character, as in vim; fish stays on the match"
-           (row "semicolon-repeat" "a.b.c.d" 3 "default"))
+           (row "semicolon-repeat" "a.b.c.d" 3 "default")
+           (row "d-comma" "a.c.d" 1 "default"))
      (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
            (row "yy-P" (format nil "abc~%abc") 0 "default")
            (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))

@@ -23,6 +23,11 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 - 表は =t/unit/data/fish-vi-table.json=、記録と照合は =scripts/fish-vi-table.sh record|check= (fish 4.9.3・tmux・jq が要る)。reducer 側の試験は =t/unit/test-vi-fish-table.lisp= で、まだ合わない行は理由つきの一覧 (=+fish-vi-pending+=) に、nshell が意図して変える行は =+fish-vi-divergent+= に載せる。一覧にある行が合うようになると試験が落ちるので、そのとき一覧から外す。
 - fish と意図して変える行は =+fish-vi-divergent+= に理由つきで載せる。理由は次のとおり。
   - =^= と =d^= は最初の非空白文字まで (vim と同じ)。fish は桁 0 へ行く。
+  - =g~g~= =gugu= =gUgU= は行全体を変える (vim と同じ)。fish の =g~g~= は何もしない。
+  - =_= と =g^= は最初の非空白文字へ行く (vim と同じ)。fish は桁 0 へ行く。
+  - =gp= =gP= は vim と同じく、ヤンクを置いてカーソルをそのテキストの後ろへ置く。fish の =gp= は yank-pop で、直前に置いていなければ何もしない。insert モードの =Alt-Y= は変えない。
+  - =d;= は直前の =f= =t= の次の一致まで消す (vim と同じ)。fish は operator 待ちのまま何も消さない。
+  - =[= =]= はカーソル位置の語で履歴を検索する (Alt-↑ Alt-↓ と同じ)。入力欄が空のとき、fish は直前のコマンドの最後の語を入れるが、nshell は U9 のブロック移動まで何もしない。
   - =f= のあとの =;= は次の文字から探し直す (vim と同じ)。fish は一致した位置に留まる。これは fish のバグとみなす。
   - =yy= のあとの =P= はカーソル行の上に行を置く (vim と同じ)。fish は行末の文字で終わる。これは fish のバグとみなす。
   - =f= =r= =p= =Ctrl-A= の数の前置は vim のとおり効かせる。fish は無視する。
@@ -49,12 +54,12 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 :CUSTOM_ID: sec-2
 :END:
 | normal (default) / insert / visual | [あり] | 3 モードと d・c の operator 待ち                    |
-| replace (R)                        | [追加] | 上書き入力。Backspace で戻る                        |
+| replace (R)                        | [追加] | 上書き入力。Backspace で戻る。確認: 表の R-basic R-backspace R-escape R-past-end R-escape-empty |
 | replace_one (r)                    | [あり] | 1 文字置き換え                                      |
-| 初期モード                         | [追加] | fish と同じく insert で開始                         |
+| 初期モード                         | [追加] | fish と同じく insert で開始。確認: test-input-state-vi.lisp "a fresh REPL input state is in insert mode and types characters" |
 | Esc                                | [あり] | normal へ移り 1 文字左へ、補完メニューも閉じる      |
-| Ctrl-C (normal)                    | [変更] | 入力は消える。fish と同じく、そのあと insert へ戻す |
-| set -o vi / NSHELL_VI_MODE         | [変更] | vi を使い、モードの切り替え設定は設けない           |
+| Ctrl-C (normal)                    | [変更] | 入力は消える。fish と同じく、そのあと insert へ戻す。確認: 表の n-ctrl-c (v-ctrl-c は visual) |
+| set -o vi / NSHELL_VI_MODE         | [変更] | vi を使い、モードの切り替え設定は設けない。確認: test-input-state-vi.lisp "routes runtime vi mode toggles through the registered application callback" と PTY シナリオ G02 runtime-vi-toggle |
 
 ** 移動
 :PROPERTIES:
@@ -63,11 +68,11 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | h l w b e 0 ^ $ gg G | [あり] |                                                                       |
 | f F t T ; ,          | [あり] |                                                                       |
 | 数値の前置 (3w など) | [あり] |                                                                       |
-| W B E ge gE          | [追加] | 空白区切りの bigword と、後ろ向きの語末                               |
-| %                    | [追加] | 対応する括弧へ。S式でいちばん使う                                     |
-| _ g^ g$              | [追加] | 行頭・行末の別名                                                      |
-| k / j                | [変更] | いまは単純な履歴の前後。fish と同じく入力中の文字列での前方一致検索に |
-| [ / ]                | [追加] | カーソル位置のトークンで履歴を検索                                    |
+| W B E ge gE          | [追加] | 空白区切りの bigword と、後ろ向きの語末。確認: 表の W-basic W-count B-basic B-from-mid E-basic E-second ge-basic ge-count gE-basic dge-basic dgE-basic |
+| %                    | [追加] | 対応する括弧へ。S式でいちばん使う。確認: 表の percent-paren percent-inner percent-bracket percent-none v-percent |
+| _ g^ g$              | [追加] | 行頭・行末の別名。確認: 表の underscore g-caret g-dollar (_ と g^ は divergent) |
+| k / j                | [変更] | いまは単純な履歴の前後。fish と同じく入力中の文字列での前方一致検索に。確認: k と j は 1 行のとき履歴の前後 (:history-prev / :history-next) を出し、履歴はバッファの文字列を前方一致で探す。test-input-state-vi.lisp "k-on-a-single-line-walks-the-history-by-prefix-newest-first"。fish は実測で前方一致の最新の一致を 1 つ飛ばすが、nshell は飛ばさない。これは fish のバグとみなす。表の n-j n-k multi-j multi-k は履歴が空のときの動き |
+| [ / ]                | [追加] | カーソル位置のトークンで履歴を検索。確認: 表の bracket-token-search 系 (履歴つきで fish と照合) と bracket-history |
 
 ** 編集
 :PROPERTIES:
@@ -75,28 +80,28 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 :END:
 | x D C s d{動き} c{動き} y{動き} dd cc yy | [あり] |                                                                                          |
 | p P u Ctrl-R (redo)                      | [あり] |                                                                                          |
-| X S Y                                    | [追加] | 前の文字を削除・行を置き換え・行をヤンク                                                 |
-| o O                                      | [追加] | 下・上に行を開いて insert                                                                |
-| J                                        | [追加] | 次の行と連結                                                                             |
-| ~ g~{動き} gu gU                         | [追加] | 大文字小文字の切り替え                                                                   |
-| Ctrl-A / Ctrl-X                          | [追加] | カーソル下の数値を増減                                                                   |
-| ​#                                        | [追加] | 行全体をコメント化して履歴に残す。bare-line は #、S式の行は ; を付ける。もう一度で外れる |
-| gp                                       | [追加] | ヤンクの巡回 (yank-pop)                                                                  |
-| d; d,                                    | [追加] | 直前の f / t の範囲を削除                                                                |
+| X S Y                                    | [追加] | 前の文字を削除・行を置き換え・行をヤンク。確認: 表の X-basic X-start S-basic multi-S Y-then-p |
+| o O                                      | [追加] | 下・上に行を開いて insert。確認: 表の o-basic O-basic multi-o multi-O |
+| J                                        | [追加] | 次の行と連結。確認: 表の J-basic multi-J |
+| ~ g~{動き} gu gU                         | [追加] | 大文字小文字の切り替え。確認: 表の tilde-basic tilde-end tilde-nonalpha gtilde-w gtilde-gtilde gu-w gU-w |
+| Ctrl-A / Ctrl-X                          | [追加] | カーソル下の数値を増減。確認: 表の ctrl-a ctrl-a-on-num ctrl-a-count ctrl-x ctrl-x-negative ctrl-a-none |
+| ​#                                        | [追加] | 行全体をコメント化して履歴に残す。bare-line は #、S式の行は ; を付ける。もう一度で外れる。確認: 表の hash-comment hash-uncomment multi-hash v-hash ins-alt-hash |
+| gp                                       | [追加] | ヤンクを置いてカーソルを後ろへ置く (vim の gp。fish の gp は yank-pop)。確認: 表の gp-after-yank (divergent) と test-input-state-vi.lisp "gP-puts-before-the-cursor-and-leaves-it-after-the-text" |
+| d; d,                                    | [追加] | 直前の f / t の範囲を削除。確認: 表の d-comma d-semicolon (どちらも divergent) |
 
 ** テキストオブジェクト
 :PROPERTIES:
 :CUSTOM_ID: sec-5
 :END:
 | iw aw i" a" i' a' i( a( i[ a[ i{ a{ | [あり] |                                                  |
-| iW aW                               | [追加] | bigword                                          |
-| ib ab                               | [追加] | カーソルを囲む最も内側の括弧 (種類を問わない)    |
-| i{文字} a{文字}                     | [追加] | 任意の文字の対で囲まれた範囲 (fish の d,i / d,a) |
+| iW aW                               | [追加] | bigword。確認: 表の diW daW |
+| ib ab                               | [追加] | カーソルを囲む最も内側の括弧 (種類を問わない)。確認: 表の dib-paren dab-paren dib-inner cib-paren dib-none dib-bracket |
+| i{文字} a{文字}                     | [追加] | 任意の文字の対で囲まれた範囲 (fish の d,i / d,a)。確認: 表の di-comma da-comma ci-comma di-slash |
 
 ** visual
 | v o d x c s y i a | [あり] |                                     |
-| ~ gu gU           | [追加] | 選択範囲の大文字小文字              |
-| X I #             | [追加] | 行削除・行頭から insert・コメント化 |
+| ~ gu gU           | [追加] | 選択範囲の大文字小文字。確認: 表の v-tilde v-gu v-gU |
+| X I #             | [追加] | 行削除・行頭から insert・コメント化。確認: 表の v-X v-I v-hash |
 
 ** クリップボード
 :PROPERTIES:

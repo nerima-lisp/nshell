@@ -31,6 +31,11 @@
       "text": "if"
     },
     {
+      "type": "wait_input",
+      "contains": "if",
+      "timeout_seconds": 10
+    },
+    {
       "type": "wait_screen",
       "contains": "I04_MULTILINE_TAIL",
       "timeout_seconds": 10

@@ -884,6 +884,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
 (defun %execute-complete-command (ast text &optional evaluator)
   (with-reset-rendered-prompt-state-and-prompt-cont
    (progn
+     (clear-rendered-completions)
+     (clear-rendered-transient-panel)
      (format t "~%")
      (setf *osc133-state* :command)
      (%emit-terminal-integration-sequence :osc133 "C")

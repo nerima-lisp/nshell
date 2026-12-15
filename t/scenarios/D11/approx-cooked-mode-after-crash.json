@@ -77,6 +77,15 @@
       "key": "Enter"
     },
     {
+      "type": "wait_screen",
+      "contains": "もう一度 Enter",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "key",
+      "key": "Enter"
+    },
+    {
       "type": "wait",
       "contains": "D11_CHECK_DONE",
       "timeout_seconds": 10

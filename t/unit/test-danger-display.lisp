@@ -92,6 +92,20 @@
                       (expect 0 :to-equal executions)
                       (nshell.presentation::%execute-command-line text)
                       (expect 1 :to-equal executions)))))
+          (it "clears the danger display before command output"
+    (nshell/test::with-repl-test-state
+      (let ((nshell.presentation::*transient-panel-rendered-lines* 2)
+            (nshell.presentation::*completion-rendered-lines* 1)
+            (observed nil))
+        (with-output-to-string (*standard-output*)
+          (nshell.presentation::%execute-complete-command
+           nil "echo output"
+           (lambda ()
+             (setf observed
+                   (list nshell.presentation::*transient-panel-rendered-lines*
+                         nshell.presentation::*completion-rendered-lines*))
+             0)))
+        (expect (list 0 0) :to-equal observed))))
           (it "caches an unchanged input and rechecks a changed input"
               (let ((nshell.presentation::*human-danger-cache* nil)
                     (calls 0))

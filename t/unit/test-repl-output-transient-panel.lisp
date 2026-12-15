@@ -5,7 +5,37 @@
     (dolist (width (list 1 2 3 5))
       (let ((lines (nshell.presentation::%ai-panel-wrap-line "abcdef" width)))
         (expect "abcdef" :to-equal (apply (function concatenate) (quote string) lines))
-        (expect t :to-be (every (lambda (line) (<= (length line) width)) lines))))))
+        (expect t :to-be (every (lambda (line) (<= (length line) width)) lines)))))
+  (it "renders control characters visibly"
+    (let* ((proposal (coerce (list #\e #\c #\h #\o #\Space
+                                   (code-char 27) (code-char 13)
+                                   (code-char 9) (code-char 155))
+                             (quote string)))
+           (lines (nshell.presentation::ai-panel-lines
+                   "proposal" proposal :confirm "none" "rule" proposal t 100)))
+      (expect t :to-be
+              (every (lambda (line)
+                       (every (lambda (char)
+                                (let ((code (char-code char)))
+                                  (and (>= code 32) (not (<= 127 code 159)))))
+                              line))
+                     lines))
+      (expect (search "␛␍␉" (second lines)) :to-be-truthy)))
+  (it "keeps the title and beginning when the panel exceeds the height"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ai-panel :buffer "keep" :cursor-pos 4
+                              :panel-proposal "echo panel-test")
+        (with-stable-repl-prompt (:text "PROMPT> " :width 8)
+          (with-fixed-terminal-size (6 40)
+            (setf nshell.presentation::*prompt-rendered-lines* 1)
+            (let* ((lines (nshell.presentation::ai-panel-lines
+                           "proposal" (format nil "echo first~%echo second~%echo third~%echo fourth")
+                           :confirm "none" "example" "reason" nil 36))
+                   (output (capture-standard-output
+                             (nshell.presentation:render-transient-panel lines))))
+              (expect (search "proposal · confirm" output) :to-be-truthy)
+              (expect (search "echo first" output) :to-be-truthy)
+              (expect nil :to-be (search "echo fourth" output)))))))))
 
 (describe "repl-output-transient-panel-tests"
   (it "renders-a-value-panel-with-terminal-bounded-height"

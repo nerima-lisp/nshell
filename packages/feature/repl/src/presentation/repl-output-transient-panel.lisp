@@ -130,7 +130,11 @@
          (terminal-rows (%transient-panel-terminal-rows))
          (max-rows (max 0 (- terminal-rows *prompt-rendered-lines* 1)))
          (width (max 2 terminal-width))
-         (visible-lines (%transient-panel-visible-lines lines max-rows)))
+         (visible-lines (if (and *input-state*
+                                (member (input-state-mode *input-state*)
+                                        (quote (:ai-panel :ai-panel-details))))
+                           (subseq lines 0 (min (length lines) (max 0 (- max-rows 2))))
+                           (%transient-panel-visible-lines lines max-rows))))
     (when (and lines (>= max-rows 2))
       (setf *transient-panel-rendered-lines*
             (%render-transient-output-below-prompt
@@ -181,4 +185,13 @@ than another transient redraw."
                                 (list "Enter run · Alt-E edit · Tab details · Esc discard · Ctrl-C cancel"))
                         (list title reason "Esc discard · Ctrl-C cancel"))
         append (loop for part in (%transient-panel-lines line)
-                     append (%ai-panel-wrap-line part width))))
+                     append (%ai-panel-wrap-line
+                             (map (quote string)
+                                  (lambda (char)
+                                    (let ((code (char-code char)))
+                                      (cond ((< code 32) (code-char (+ #x2400 code)))
+                                            ((= code 127) (code-char #x2421))
+                                            ((<= 128 code 159) (code-char #xfffd))
+                                            (t char))))
+                                  part)
+                             width))))

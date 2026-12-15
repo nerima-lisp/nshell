@@ -292,8 +292,6 @@ wrapped line's other rows on screen as stale duplicates."
             collect text into candidates
           finally (return (subseq candidates 0 (min 3 (length candidates)))))))
 
-
-
 (defun %return-from-explain-with-message (message)
   (clear-rendered-completions)
   (clear-rendered-transient-panel)
@@ -332,10 +330,6 @@ wrapped line's other rows on screen as stale duplicates."
     (otherwise
      (when *assistant-turn-started-at*
        (render-assistant-progress-panel *assistant-turn-started-at*)))))
-
-
-
-
 
 (defun %install-assistant-proposal (text)
   "Put the AI proposal TEXT in the input line without approving it."
@@ -406,16 +400,21 @@ wrapped line's other rows on screen as stale duplicates."
      (%render-ai-panel)
      (lambda () (read-key-cont)))
     (:panel-edit
-     (if (null (input-state-panel-proposal *input-state*))
-         (lambda () (read-key-cont))
-         (progn
-           (clear-rendered-transient-panel)
-           (if *agent-session*
-               (%agent-enter-editing)
-               (progn
-                 (%install-assistant-proposal (input-state-panel-proposal *input-state*))
-                 (setf *input-state* (copy-input-state-with *input-state* :mode :insert :panel-proposal nil))
-                 (lambda () (render-prompt-cont)))))))
+     (cond
+       ((null (input-state-panel-proposal *input-state*))
+        (lambda () (read-key-cont)))
+       ((eq :block (second (%ai-panel-assessment-snapshot
+                            (input-state-panel-proposal *input-state*))))
+        (%render-ai-panel)
+        (lambda () (read-key-cont)))
+       (t
+        (clear-rendered-transient-panel)
+        (if *agent-session*
+            (%agent-enter-editing)
+            (progn
+              (%install-assistant-proposal (input-state-panel-proposal *input-state*))
+              (setf *input-state* (copy-input-state-with *input-state* :mode :insert :panel-proposal nil))
+              (lambda () (render-prompt-cont)))))))
     ((:panel-discard :panel-cancel)
      (if *agent-session*
          (if (eq event :panel-discard)

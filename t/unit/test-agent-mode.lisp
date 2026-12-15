@@ -1,19 +1,18 @@
 (in-package #:nshell/test)
 
-(defun test-agent-panel-event (event)
-  (cond
-    ((null nshell.presentation::*agent-session*)
-     (nshell.presentation::%process-input-event event))
-    ((eq (nshell.application:agent-session-state nshell.presentation::*agent-session*) :editing)
-     (nshell.presentation::%agent-editing-event event))
-    (t
-     (unless (member (nshell.presentation:input-state-mode nshell.presentation::*input-state*)
-                     (quote (:ai-panel :ai-panel-details)))
-       (nshell.presentation::%render-agent-step-panel))
-     (multiple-value-bind (state output)
-         (nshell.presentation:reduce-input-state nshell.presentation::*input-state* event)
-       (setf nshell.presentation::*input-state* state)
-       (nshell.presentation::%process-ai-panel-output-event output)))))
+(progn
+  (defparameter *test-original-read-key-cont* (symbol-function (quote nshell.presentation::read-key-cont)))
+  (defun test-agent-panel-event (event)
+    (unless (or (null nshell.presentation::*agent-session*)
+                (eq (nshell.application:agent-session-state nshell.presentation::*agent-session*) :editing)
+                (member (nshell.presentation:input-state-mode nshell.presentation::*input-state*)
+                        (quote (:ai-panel :ai-panel-details))))
+      (nshell.presentation::%render-agent-step-panel))
+    (with-temporary-functions
+        (((quote nshell.infrastructure.acl:consume-terminal-resize-p) (lambda () nil))
+         ((quote nshell.presentation::%read-key-event-for-current-mode)
+          (lambda (&rest args) (declare (ignore args)) event)))
+      (funcall (funcall *test-original-read-key-cont*)))))
 
 (describe "AI panel agent integration"
   (it "opens agent steps in the modal panel"
@@ -268,9 +267,7 @@
                     (values "" 0)))
                  ('nshell.presentation::render-prompt-cont (lambda () nil))
                  ('nshell.presentation::render-transient-panel
-                  (lambda (&rest arguments) (declare (ignore arguments)) nil))
-                 ('nshell.presentation::process-output-event
-                  (lambda (event) (declare (ignore event)) nil)))
+                  (lambda (&rest arguments) (declare (ignore arguments)) nil)))
               (test-agent-panel-event (input-key-event :alt-e))
               (test-agent-panel-event (input-key-event :char character))
               (expect :editing :to-equal (nshell.application:agent-session-state session))
@@ -369,9 +366,15 @@
             (test-agent-panel-event (input-key-event :enter))
             (expect 0 :to-equal dispatches)
             (expect nil :to-be nshell.presentation::*assistant-command-approval*)
-            (expect t :to-be
-                    (nshell.application:agent-step-blocked-p
-                     (nshell.application:agent-session-current-step session)))
+            (progn
+              (expect t :to-be
+                      (nshell.application:agent-step-blocked-p
+                       (nshell.application:agent-session-current-step session)))
+              (test-agent-panel-event (input-key-event :alt-e))
+              (expect :ai-panel :to-be
+                      (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+              (nshell.application:agent-session-reclassify-step session "ls")
+              (nshell.presentation::%render-agent-step-panel))
             (test-agent-panel-event (input-key-event :alt-e))
             (setf nshell.presentation::*input-state*
                   (nshell.presentation::make-repl-input-state :buffer "rm fixture"))

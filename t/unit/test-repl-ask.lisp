@@ -43,7 +43,29 @@
                ((quote nshell.presentation::%execute-command-line) (lambda (text) (declare (ignore text)) (setf executed t))))
             (nshell.presentation::%process-ai-panel-output-event :panel-execute))
           (expect nil :to-be executed)
-          (expect t :to-be redrawn))))))
+          (expect t :to-be redrawn)))))
+  (it "keeps blocked explanation candidates out of the input on Alt-E"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ask-waiting :buffer "keep" :cursor-pos 4)
+        (let ((redraws 0))
+          (with-temporary-functions
+              (((quote nshell.presentation::render-transient-panel)
+                (lambda (&rest args) (declare (ignore args)) (incf redraws)))
+               ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
+            (nshell.presentation::%handle-explain-result
+             (nshell.feature.assistant::make-assistant-model-event
+              1 :result (quote (("explanation" . "diagnostic")
+                                ("structured_output" . (("next_steps" . ("("))))))))
+            (expect :block :to-be
+                    (second (nshell.presentation::%ai-panel-assessment-snapshot
+                             (nshell.presentation::input-state-panel-proposal
+                              nshell.presentation::*input-state*))))
+            (nshell.presentation::%process-ai-panel-output-event :panel-edit)
+            (expect :ai-panel :to-be
+                    (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+            (expect "keep" :to-equal
+                    (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (expect 2 :to-equal redraws)))))))
 
 (describe "AI panel proposal integration"
   (it "opens a modal panel without replacing the input"
@@ -726,4 +748,22 @@
                 (expect nil :to-be
                         (search "sk-12345678901234567890" audit)))))))))
 
-  (it "does-not-execute-a-blocked-panel-proposal" (with-repl-test-state (with-repl-input-state (:mode :ai-panel :buffer "keep" :cursor-pos 4 :panel-proposal "echo panel-test") (let ((executed nil) (redrawn nil) (nshell.presentation::*ai-panel-snapshot* (list "echo panel-test" :block "test-rule" "test" nil))) (with-temporary-functions (((quote nshell.presentation::%ai-panel-assessment-snapshot) (lambda (text) (list text :block "test-rule" "test" nil))) ((quote nshell.presentation::%render-ai-panel) (lambda () (setf redrawn t))) ((quote nshell.presentation::%execute-command-line) (lambda (text) (declare (ignore text)) (setf executed t)))) (nshell.presentation::%process-ai-panel-output-event :panel-execute)) (expect nil :to-be executed) (expect t :to-be redrawn) (expect "keep" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))))))
+  (it "does-not-execute-a-blocked-panel-proposal"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ai-panel :buffer "keep" :cursor-pos 4
+                              :panel-proposal "echo panel-test")
+        (let ((executed nil)
+              (redrawn nil)
+              (nshell.presentation::*ai-panel-snapshot*
+                (list "echo panel-test" :block "test-rule" "test" nil)))
+          (with-temporary-functions
+              (((quote nshell.presentation::%ai-panel-assessment-snapshot)
+                (lambda (text) (list text :block "test-rule" "test" nil)))
+               ((quote nshell.presentation::%render-ai-panel) (lambda () (setf redrawn t)))
+               ((quote nshell.presentation::%execute-command-line)
+                (lambda (text) (declare (ignore text)) (setf executed t))))
+            (nshell.presentation::%process-ai-panel-output-event :panel-execute))
+          (expect nil :to-be executed)
+          (expect t :to-be redrawn)
+          (expect "keep" :to-equal
+                  (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))))))

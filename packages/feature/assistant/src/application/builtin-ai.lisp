@@ -31,7 +31,8 @@
                    provider))
           (format stream "Isolation: ~a~%"
                   (if (eq :ready (getf snapshot :state))
-                      "verified at startup: no tools, no MCP servers, structured output"
+                      (nshell.feature.assistant:assistant-provider-isolation-text
+                       provider)
                       "not verified yet; it is checked when the provider starts")))
         (format stream "Provider: ~a (unknown)~%"
                 (nshell.feature.assistant:assistant-setting-value :provider)))))

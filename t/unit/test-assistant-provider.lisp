@@ -216,3 +216,14 @@
                                 :test #'string=)))
     (expect nil :to-be (nshell.feature.assistant:assistant-claude-arguments-safe-p
                         '("-p" "--tools" "Bash" "--strict-mcp-config")))))
+
+(describe "assistant-provider-isolation-text"
+  (it "states what each provider actually guarantees"
+    (dolist (provider '(:claude-code :ollama))
+      (expect (search "no tools, no MCP servers"
+                      (nshell.feature.assistant:assistant-provider-isolation-text provider))
+              :to-be-truthy))
+    (let ((codex (nshell.feature.assistant:assistant-provider-isolation-text :codex)))
+      (expect (search "read-only sandbox" codex) :to-be-truthy)
+      (expect (search "aborted" codex) :to-be-truthy)
+      (expect nil :to-be (search "no tools" codex)))))

@@ -127,6 +127,7 @@ depend on one stable feature package.")
      #:assistant-provider-name
      #:assistant-provider-label
      #:assistant-provider-destination
+     #:assistant-provider-isolation-text
      #:assistant-provider-destination-text
      #:assistant-provider-notice
      #:assistant-provider-switch-notice

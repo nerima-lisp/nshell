@@ -111,6 +111,12 @@ Return (:provider P :ok-p BOOL :version V :checks ((LABEL OK-P DETAIL) ...)).
                           (assistant-boundary-stop (adapter active))))
                        (setf active provider)))
                    (adapter provider))))
+             (disabled-reason ()
+               "The claude sidecar checks NSHELL_AI_DISABLE itself; the other
+adapters are blocked here so the switch holds whichever provider is selected."
+               (when (and (uiop:getenv "NSHELL_AI_DISABLE")
+                          (not (eq :claude-code (assistant-selected-provider))))
+                 "NSHELL_AI_DISABLE is set"))
              (forward (accessor &rest arguments)
                (let ((boundary (current)))
                  (if boundary
@@ -122,10 +128,16 @@ Return (:provider P :ok-p BOOL :version V :checks ((LABEL OK-P DETAIL) ...)).
                                   '(:result :stream-error :stream-ended)))
                  (pushnew active *assistant-announced-providers*))))
       (make-assistant-model-boundary
-       :start-fn (lambda () (forward #'assistant-model-boundary-start-fn))
+       :start-fn (lambda ()
+                   (let ((reason (disabled-reason)))
+                     (if reason
+                         (values nil reason)
+                         (forward #'assistant-model-boundary-start-fn))))
        :request-fn (lambda (generation payload)
-                     (forward #'assistant-model-boundary-request-fn
-                              generation payload))
+                     (if (disabled-reason)
+                         nil
+                         (forward #'assistant-model-boundary-request-fn
+                                  generation payload)))
        :poll-fn (lambda (generation)
                   (let ((boundary (current)))
                     (if boundary
@@ -138,9 +150,15 @@ Return (:provider P :ok-p BOOL :version V :checks ((LABEL OK-P DETAIL) ...)).
        :stop-fn (lambda () (forward #'assistant-model-boundary-stop-fn))
        :status-fn (lambda ()
                     (let ((boundary (current))
-                          (provider (assistant-selected-provider)))
-                      (if boundary
-                          (append (list :provider provider)
-                                  (assistant-boundary-status-snapshot boundary))
-                          (list :state :unavailable
-                                :reason (unknown-reason)))))))))
+                          (provider (assistant-selected-provider))
+                          (disabled (disabled-reason)))
+                      (cond
+                        (disabled
+                         (list :provider provider :state :unavailable
+                               :reason disabled))
+                        (boundary
+                         (append (list :provider provider)
+                                 (assistant-boundary-status-snapshot boundary)))
+                        (t
+                         (list :state :unavailable
+                               :reason (unknown-reason))))))))))

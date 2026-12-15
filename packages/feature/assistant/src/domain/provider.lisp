@@ -59,6 +59,14 @@
            (format nil "~a (this machine; data stays local)" host)
            (format nil "~a (remote host from OLLAMA_HOST or ai set host)" host))))))
 
+(defun assistant-provider-isolation-text (provider)
+  "What `ai status` may claim about PROVIDER once it is ready."
+  (ecase provider
+    ((:claude-code :ollama)
+     "verified at startup: no tools, no MCP servers, structured output")
+    (:codex
+     "read-only sandbox; a tool use is detected and the turn is aborted, not prevented")))
+
 ;;; Proposals
 
 (defparameter +assistant-proposal-keys+ '("command" "reason" "risk"))

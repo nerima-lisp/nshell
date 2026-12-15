@@ -275,6 +275,72 @@
         (nshell.feature.assistant:assistant-boundary-start boundary)
         (expect 1 :to-equal claude-stops))))
 
+  (it "sends nothing to codex while NSHELL_AI_DISABLE is set"
+    (with-repl-test-state
+      (host-kit:with-temporary-directory (directory)
+        (multiple-value-bind (script log)
+            (write-fake-codex-script
+             directory
+             (list (fake-codex-message-line +fake-proposal-json+) +fake-codex-done-line+))
+          (nshell.feature.assistant:set-assistant-setting "provider" "codex")
+          (%provider-with-environment
+           "NSHELL_AI_DISABLE" "1"
+           (lambda ()
+             (let ((boundary (nshell.feature.assistant:make-assistant-provider-boundary
+                              :codex-boundary
+                              (nshell.feature.assistant:make-assistant-codex-boundary
+                               :command (namestring script)))))
+               (let ((started (nshell.feature.assistant:assistant-boundary-start boundary)))
+                 (expect :unavailable :to-be
+                         (nshell.feature.assistant:assistant-boundary-status started))
+                 (expect (search "NSHELL_AI_DISABLE"
+                                 (nshell.feature.assistant:assistant-boundary-message started))
+                         :to-be-truthy))
+               (expect nil :to-be
+                       (eq :ok
+                           (nshell.feature.assistant:assistant-boundary-status
+                            (nshell.feature.assistant:assistant-boundary-request
+                             boundary 1
+                             (nshell.feature.assistant:make-assistant-user-payload
+                              "list files")))))
+               (let ((status (%provider-status boundary)))
+                 (expect :unavailable :to-be (getf status :state))
+                 (expect (search "NSHELL_AI_DISABLE" (getf status :reason)) :to-be-truthy))
+               (sleep 0.3)
+               (expect "" :to-equal (%provider-read-log log)))))))))
+
+  (it "sends nothing to Ollama while NSHELL_AI_DISABLE is set"
+    (with-repl-test-state
+      (with-fake-http-server
+          (server (fake-ollama-handler
+                   :chat-responses (list (fake-ollama-chat-response +fake-proposal-json+))))
+        (nshell.feature.assistant:set-assistant-setting "provider" "ollama")
+        (nshell.feature.assistant:set-assistant-setting "host" (fake-http-server-url server))
+        (nshell.feature.assistant:set-assistant-setting "model" "qwen3")
+        (%provider-with-environment
+         "NSHELL_AI_DISABLE" "1"
+         (lambda ()
+           (let* ((boundary (nshell.feature.assistant:make-assistant-provider-boundary))
+                  (started (nshell.feature.assistant:assistant-boundary-start boundary)))
+             (expect :unavailable :to-be
+                     (nshell.feature.assistant:assistant-boundary-status started))
+             (expect (search "NSHELL_AI_DISABLE"
+                             (nshell.feature.assistant:assistant-boundary-message started))
+                     :to-be-truthy)
+             (expect nil :to-be
+                     (eq :ok
+                         (nshell.feature.assistant:assistant-boundary-status
+                          (nshell.feature.assistant:assistant-boundary-request
+                           boundary 1
+                           (nshell.feature.assistant:make-assistant-user-payload
+                            "list files")))))
+             (sleep 0.3)
+             (dolist (path '("/api/version" "/api/tags"))
+               (expect 0 :to-equal
+                       (length (fake-http-server-requests-to server "GET" path))))
+             (expect 0 :to-equal
+                     (length (fake-http-server-requests-to server "POST" "/api/chat")))))))))
+
   (it "reports an unknown NSHELL_AI_PROVIDER instead of choosing a provider"
     (with-repl-test-state
       (%provider-with-environment

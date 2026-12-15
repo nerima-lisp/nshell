@@ -45,7 +45,7 @@ string match -r "^[a-z]+$" nshell
 It prints =nshell= when the expression matches.
 
 * Use the assistant
-The assistant talks to one of three providers: =claude-code= (the default), =codex=, or =ollama=. Whichever you choose, the proposal has the same shape, every command still waits for your Enter and the safety label, and the model gets no tools and no MCP servers. nshell checks that when the provider starts. It never switches to another provider on its own, because that would change where your data goes; when a provider is unavailable it prints the reason and how to fix it.
+The assistant talks to one of three providers: =claude-code= (the default), =codex=, or =ollama=. Whichever you choose, the proposal has the same shape, and every command still waits for your Enter and the safety label. With =claude-code= and =ollama= the model gets no tools and no MCP servers, and nshell checks that when the provider starts. =codex= runs in a read-only sandbox instead: nshell detects a tool use and aborts the turn, but cannot prevent it (see the codex entry below). nshell never switches to another provider on its own, because that would change where your data goes; when a provider is unavailable it prints the reason and how to fix it.
 
 | Provider | Needs | Data goes to |
 |----------+-------+--------------|
@@ -83,7 +83,7 @@ Before command approval, the assistant receives your task and context: the last 
 
 At the review panel, press =e= to edit, =s= to skip the proposal, or =q= to cancel the task. While editing, =q= and =s= insert text; Ctrl-C cancels the task. Enter reclassifies the edited command and approves it for execution if it is not blocked.
 
-At startup, the assistant must list its tools and MCP servers. It may list no tools or only =StructuredOutput=, and it must list no MCP servers. Later messages do not change this startup requirement.
+At startup, the =claude-code= assistant must list its tools and MCP servers. It may list no tools or only =StructuredOutput=, and it must list no MCP servers. Later messages do not change this startup requirement.
 
 Inspect assistant state and configure the session with =ai=:
 

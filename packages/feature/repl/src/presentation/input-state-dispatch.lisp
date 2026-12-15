@@ -64,11 +64,22 @@
             (input-state-buffer prepared-state)
             (input-state-cursor-pos prepared-state)
             reader-context)))
-    (if (eq (nshell.domain.parsing:scan-result-status result) :incomplete)
-        (insert-newline-at-cursor
-         prepared-state
-         :indent (nshell.domain.parsing:scan-result-next-indent result))
-        (values prepared-state :execute))))
+    (cond
+      ((eq (nshell.domain.parsing:scan-result-status result) :incomplete)
+       (insert-newline-at-cursor
+        prepared-state
+        :indent (nshell.domain.parsing:scan-result-next-indent result)))
+      ((auto-pair-enter-splits-form-p
+        (input-state-buffer prepared-state)
+        (input-state-cursor-pos prepared-state))
+       (let ((prefix (subseq (input-state-buffer prepared-state) 0
+                             (input-state-cursor-pos prepared-state))))
+         (insert-newline-at-cursor
+          prepared-state
+          :indent (nshell.domain.parsing:scan-result-next-indent
+                   (%repl-input-scan-result prefix (length prefix)
+                                            reader-context)))))
+      (t (values prepared-state :execute)))))
 
 (defun %kill-to-eol (state)
   (with-normalized-cleared-completion-state (state state)
@@ -197,7 +208,7 @@ presentation package."
   (macrolet ((from (reduction)
                `(input-dispatch-transition-from-reduction ,reduction)))
     (case (input-dispatch-action-kind action)
-      (:insert-char (from (insert-char-with-abbreviation-expansion
+      (:insert-char (from (insert-char-with-auto-pair
                            state
                            (input-dispatch-action-value action))))
       (:paste (from (insert-paste-at-cursor

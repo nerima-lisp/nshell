@@ -17,7 +17,28 @@
                unless (eq old-key key)
                  append (list old-key old-value))))
 
-(defun %interactive-history-filter-query (query)
+(defun %interactive-history-shorthand-filter (part cwd)
+  "Return the filter plist for the Ctrl-R shorthand PART, or NIL.
+:here needs CWD and is plain text without it."
+  (cond
+    ((string= part ":fail") '(:exit-code :failed))
+    ((string= part ":ai") '(:origin (:proposal :agent)))
+    ((and (string= part ":here") (stringp cwd)) (list :cwd cwd))))
+
+(defun %interactive-history-fuzzy-match-p (text query case-sensitive)
+  "True when the non-blank characters of QUERY occur in order in TEXT."
+  (let ((position 0))
+    (loop for character across query
+          unless (member character '(#\Space #\Tab #\Newline))
+            do (let ((found (position character text :start position
+                                                   :test (if case-sensitive
+                                                             #'char=
+                                                             #'char-equal))))
+                 (unless found (return-from %interactive-history-fuzzy-match-p nil))
+                 (setf position (1+ found))))
+    t))
+
+(defun %interactive-history-filter-query (query &optional cwd)
   (let ((filter nil)
         (query-parts nil)
         (search-parts nil)
@@ -38,8 +59,9 @@
       (finish-part))
     (dolist (part (nreverse query-parts))
       (let ((token-filter
-              (nshell.infrastructure.persistence:history-record-filter-token
-               part)))
+              (or (%interactive-history-shorthand-filter part cwd)
+                  (nshell.infrastructure.persistence:history-record-filter-token
+                   part))))
         (if token-filter
             (loop for (key value) on token-filter by #'cddr
                   do (setf filter (%interactive-history-filter-with filter key value)))
@@ -53,9 +75,9 @@
               history entry)
              filter)))
 
-(defun %interactive-history-search-matches (history query)
+(defun %interactive-history-search-matches (history query &optional cwd)
   (multiple-value-bind (filter search-query)
-      (%interactive-history-filter-query query)
+      (%interactive-history-filter-query query cwd)
     (when (or (%interactive-history-query-valid-p search-query) filter)
       (let ((prefix-matches
               (if (%interactive-history-query-valid-p search-query)
@@ -86,7 +108,19 @@
             (unless (gethash text seen)
               (setf (gethash text seen) t)
               (push entry unique-contains))))
-        (append prefix-matches (nreverse unique-contains))))))
+        (let ((fuzzy-matches
+                (when (%interactive-history-query-valid-p search-query)
+                  (let ((case-sensitive (some #'upper-case-p search-query)))
+                    (loop for entry in (history-kit:history-entries history)
+                          for text = (history-kit:history-entry-text entry)
+                          when (and (not (gethash text seen))
+                                    (%interactive-history-entry-filter-p
+                                     history entry filter)
+                                    (%interactive-history-fuzzy-match-p
+                                     text search-query case-sensitive))
+                            do (setf (gethash text seen) t)
+                            and collect entry)))))
+          (append prefix-matches (nreverse unique-contains) fuzzy-matches))))))
 
 (defun %interactive-history-best-entry (matches)
   (or (find-if (lambda (entry)
@@ -143,11 +177,12 @@
       :origin origin))
    (history-kit:history-search history query :mode mode)))
 
-(defun interactive-history-search-use-case (history query)
+(defun interactive-history-search-use-case (history query &key cwd)
   "After recognized metadata tokens are removed, entries with any line starting
   with the remaining free-text query are placed in the prefix group only; a
   substring match does not duplicate them. Entries without a line-prefix match
-  but with a substring match follow. Both groups are newest first. With only
+  but with a substring match follow, then entries whose characters match the
+  query in order (fuzzy). Each group is newest first. With only
   metadata filters, results are newest first.
 
   Spaces, tabs, and newlines separate query terms. Double quotes group spaces
@@ -164,6 +199,10 @@
   With no free text, filters apply to all history entries. Without free text or
   a recognized filter, no entries are returned.
 
+  The shorthand tokens :fail (status:failed), :ai (origin proposal or agent)
+  and :here (cwd:CWD for the :cwd key argument; plain text without it) narrow
+  the results the same way.
+
   Supported status tokens are status:failed, status:success, and status:ok.
   Other supported tokens are exit:N, cwd:PATH, origin:typed|proposal|agent,
   host:HOST, duration-min:MILLISECONDS, and duration-max:MILLISECONDS. Token
@@ -173,4 +212,33 @@
   status or exit filters. cwd and host values must match exactly, including
   case. Duration limits use milliseconds and include the boundary. Entries
   without recorded durations match neither limit."
-  (%interactive-history-search-matches history query))
+  (%interactive-history-search-matches history query cwd))
+
+(defun %directory-visit-weight (age)
+  (cond ((< age 3600) 8)
+        ((< age 86400) 4)
+        ((< age 604800) 2)
+        (t 1)))
+
+(defun history-directory-scores (history now)
+  "Rank the directories recorded in HISTORY as an alist (DIRECTORY . SCORE),
+highest score first. Each recorded command adds a weight that falls with its
+age against NOW (universal time), so often- and recently-used directories win.
+Records without a directory are ignored. Ties keep the first-seen order."
+  (let ((scores (make-hash-table :test #'equal))
+        (order nil))
+    (dolist (entry (reverse (history-kit:history-entries history)))
+      (let* ((record (nshell.infrastructure.persistence:history-record-for-entry
+                      history entry))
+             (cwd (nshell.infrastructure.persistence:history-record-cwd record))
+             (timestamp (nshell.infrastructure.persistence:history-record-timestamp
+                         record)))
+        (when (and (stringp cwd) (plusp (length cwd)))
+          (unless (nth-value 1 (gethash cwd scores))
+            (push cwd order))
+          (incf (gethash cwd scores 0)
+                (%directory-visit-weight
+                 (max 0 (- now (or timestamp 0))))))))
+    (stable-sort (mapcar (lambda (cwd) (cons cwd (gethash cwd scores)))
+                         (nreverse order))
+                 #'> :key #'cdr)))

@@ -127,7 +127,8 @@ permitted to know both the domain and infrastructure.")
             #:format-job-listing
             #:export-assistant-transcript #:export-assistant-snapshot
             #:fg #:bg #:jobs #:disown #:wait-for-job
-            #:history-suggestion #:search-history-use-case
+            #:history-suggestion #:history-directory-scores
+            #:search-history-use-case
             #:interactive-history-search-use-case
             #:+agent-default-max-steps+
             #:agent-step #:agent-step-p #:make-agent-step

@@ -23,6 +23,21 @@
 (defun ansi-disable-bracketed-paste (&optional (stream *standard-output*))
   (when (terminal-control-sequences-supported-p)
     (write-string (cl-tty-kit:ansi-disable-bracketed-paste) stream)))
+(defvar *terminal-focus-state* :unknown
+  "The last focus report read from the terminal: :focused, :unfocused, or
+:unknown when none has arrived or reports were switched off since.")
+(defun ansi-enable-focus-reporting (&optional (stream *standard-output*))
+  "Ask the terminal to send ESC [ I and ESC [ O when it gains or loses focus.
+The state stays :unknown until the first report arrives."
+  (setf *terminal-focus-state* :unknown)
+  (when (terminal-control-sequences-supported-p)
+    (format stream "~c[?1004h" #\Esc)))
+(defun ansi-disable-focus-reporting (&optional (stream *standard-output*))
+  "Stop focus reports.  Focus changes are no longer seen, so the state is
+:unknown from here on."
+  (setf *terminal-focus-state* :unknown)
+  (when (terminal-control-sequences-supported-p)
+    (format stream "~c[?1004l" #\Esc)))
 (defun ansi-disable-sgr-mouse (&optional (stream *standard-output*))
   "Reset mouse reporting modes that a child process may have left enabled."
   (when (terminal-control-sequences-supported-p)

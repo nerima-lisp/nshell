@@ -766,6 +766,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
            (setf *last-command-output* nil)
            (nshell.application:run-shell-hooks :preexec text)
            (setf exit-code
+      (call-with-long-command-title-progress
+       (lambda ()
       (or (if evaluator
               (handler-case
                   (funcall evaluator)
@@ -790,7 +792,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                            condition text))
                   1))
               (execute-ast ast))
-          0)))
+          0))
+       cwd text :enabled (not *agent-session*))))
        (let ((recorded-exit-code (if (integerp exit-code) exit-code 1)))
          (let ((duration-ms (%elapsed-command-duration-ms
                              start-time
@@ -801,6 +804,9 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                  *prompt-hook-pending-p* t)
            (nshell.application:run-shell-hooks
             :postexec text recorded-exit-code duration-ms)
+           (unless *agent-session*
+             (emit-long-command-notification
+              text recorded-exit-code duration-ms))
            (if (and (= recorded-exit-code 127)
                     *command-not-found-command*
                     (not *agent-session*))
@@ -1028,7 +1034,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
     with-cleared-rendered-completions-and-prompt-cont
     (let* ((query (input-state-search-query *input-state*))
            (entries (nshell.application:interactive-history-search-use-case
-                     *history* query))
+                     *history* query :cwd (boundary-current-directory)))
            (texts (history-kit:history-entry-texts entries)))
       (setf *input-state*
             (apply-history-search-results-to-input-state *input-state* texts))))

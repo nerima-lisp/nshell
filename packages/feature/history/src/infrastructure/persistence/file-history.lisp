@@ -476,7 +476,8 @@ an in-place rewrite changes the inode or the times."
 
 (defun history-record-matches-p (record &key (exit-code :any) cwd origin host
                                              duration-min-ms duration-max-ms)
-  "Return true when RECORD satisfies the supplied metadata filters."
+  "Return true when RECORD satisfies the supplied metadata filters.
+ORIGIN is one origin keyword or a list of acceptable origins."
   (let ((duration-ms (history-record-duration-ms record)))
     (and (or (eq exit-code :any)
              (case exit-code
@@ -487,7 +488,10 @@ an in-place rewrite changes the inode or the times."
          (or (null cwd)
              (and (stringp (history-record-cwd record))
                   (string= cwd (history-record-cwd record))))
-         (or (null origin) (eq origin (history-record-origin record)))
+         (or (null origin)
+             (if (listp origin)
+                 (member (history-record-origin record) origin)
+                 (eq origin (history-record-origin record))))
          (or (null host)
              (and (stringp (history-record-host record))
                   (string= host (history-record-host record))))

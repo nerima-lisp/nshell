@@ -294,8 +294,8 @@
       (expect :quote :to-be string-role)
       (expect :matching-delimiter :to-be cursor-open-role)
       (expect :matching-delimiter :to-be cursor-close-role)
-      (expect :normal :to-be (nshell.presentation:highlight-span-role open-span))
-      (expect :normal :to-be (nshell.presentation:highlight-span-role close-span))
+      (expect :bracket-1 :to-be (nshell.presentation:highlight-span-role open-span))
+      (expect :bracket-1 :to-be (nshell.presentation:highlight-span-role close-span))
       (expect :error :to-be (nshell.presentation:highlight-span-role unmatched-open-span)))))
 
 (describe "highlight-ansi-render-tests"

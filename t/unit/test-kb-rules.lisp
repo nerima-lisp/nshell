@@ -361,6 +361,13 @@
              :known-commands nil)
             :to-equal nil)))
 
+(describe "knowledge-base failure diagnosis"
+  (it "uses status facts without captured output"
+    (dolist (case (list (list 126 "diagnose/not-executable") (list 127 "diagnose/not-found") (list 130 "diagnose/interrupted")))
+      (expect (second case) :to-equal
+              (getf (nshell.feature.kb::diagnose-failure :status (first case) :output nil) :rule)))
+    (expect nil :to-be (nshell.feature.kb::diagnose-failure :status 1 :output nil))))
+
 (defun %kb-read-line (line)
   (etypecase line
     (string (nshell.domain.parsing:read-submission

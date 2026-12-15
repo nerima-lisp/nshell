@@ -18,7 +18,13 @@
   (it "recognizes only a question mark followed by a space at the start"
     (expect t :to-be (nshell.presentation::%question-input-p "? count files"))
     (dolist (text (list "?foo" "?" " ? count" "echo ? value"))
-      (expect nil :to-be (nshell.presentation::%question-input-p text)))))
+      (expect nil :to-be (nshell.presentation::%question-input-p text))))
+  (it "submits natural language even when its quotes are incomplete shell syntax"
+    (let ((text "? explain the quote \""))
+      (multiple-value-bind (state event)
+          (reduce-once (input-state :buffer text :cursor-pos (length text)) :enter)
+        (declare (ignore state))
+        (expect :execute :to-be event)))))
 
 (describe "input-state-ask-mode-tests"
   ;; Property: Entering ask mode preserves the editable buffer for arbitrary input.

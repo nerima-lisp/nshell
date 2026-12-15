@@ -18,4 +18,15 @@
      (status ?r 127) (command-name ?r ?bad)
      (candidate-command ?good)
      (string-edit-distance ?bad ?good ?d) (:when (<= 1 ?d 2))
-     (retype ?r ?good ?new))))
+     (retype ?r ?good ?new))
+    ((failure-diagnosis ?r "diagnose/not-executable" "Command could not be executed; check permissions.") (status ?r 126))
+    ((failure-diagnosis ?r "diagnose/not-found" "Command was not found or exited with status 127.") (status ?r 127))
+    ((failure-diagnosis ?r "diagnose/interrupted" "Command was interrupted.") (status ?r 130))))
+
+(defun diagnose-failure (&key status output)
+  (declare (ignore output))
+  (let ((rows (%query-findall *builtin-diagnose-rulebase*
+                              (list (list (quote status) (quote failure) status))
+                              (quote (?rule ?message))
+                              (quote (failure-diagnosis failure ?rule ?message)))))
+    (when rows (list :rule (caar rows) :message (cadar rows)))))

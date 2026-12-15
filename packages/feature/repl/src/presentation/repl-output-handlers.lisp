@@ -147,8 +147,9 @@ wrapped line's other rows on screen as stale duplicates."
       fallback))
 
 (defun %assistant-last-command-context ()
-  (let ((entry (first (history-kit:history-entries *history*))))
-    (and entry (history-kit:history-entry-text entry))))
+  (or *last-command-text*
+      (let ((entry (first (history-kit:history-entries *history*))))
+        (and entry (history-kit:history-entry-text entry)))))
 
 (defun %assistant-git-context ()
   (multiple-value-bind (branch dirty-p)
@@ -167,7 +168,7 @@ wrapped line's other rows on screen as stale duplicates."
      :duration-ms *last-command-duration-ms*
      :cwd (boundary-current-directory)
      :git-status (%assistant-git-context)
-     :last-output *last-command-output*
+     :last-output (nshell.application:last-command-output-tail)
      :environment-names
      (mapcar #'nshell.domain.environment:env-binding-name bindings)
      :denylist-paths
@@ -1024,10 +1025,18 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
     (and (>= (length text) 2) (char= (char text 0) #\?) (char= (char text 1) #\Space)))
 
   (defun %start-ai-why ()
-    (setf *assistant-request-kind* :explain
-          *assistant-command-approval* nil
-          *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
-    (process-output-event :ask-submit))
+    (let ((diagnosis (nshell.feature.kb:diagnose-failure
+                      :status *last-exit-code*
+                      :output (nshell.application:last-command-output-tail))))
+      (setf *assistant-command-approval* nil
+            *failure-explain-available-p* nil
+            *command-not-found-fallback-text* nil)
+      (if diagnosis
+          (%open-ai-panel nil :context (format nil "~a: ~a" (getf diagnosis :rule) (getf diagnosis :message)))
+          (progn
+            (setf *assistant-request-kind* :explain
+                  *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
+            (process-output-event :ask-submit)))))
 
   (defun %start-ai-explain (text)
     (multiple-value-bind (status classification reason effects)

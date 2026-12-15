@@ -22,7 +22,25 @@
                  ((quote nshell.presentation::%start-ai-why) (lambda () (setf entry :why)))
                  ((quote nshell.presentation::%start-ai-explain) (lambda (text) (declare (ignore text)) (setf entry :explain))))
               (nshell.presentation::%process-execute-output-event))
-            (expect (second case) :to-be entry)))))))
+            (expect (second case) :to-be entry))))))
+  (it "shows a local diagnosis before calling a provider"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)
+        (let ((panel nil) (submitted nil) (nshell.presentation::*last-exit-code* 127))
+          (with-temporary-functions
+              (((quote nshell.presentation::%open-ai-panel) (lambda (text &key context) (declare (ignore text)) (setf panel context)))
+               ((quote nshell.presentation::process-output-event) (lambda (event) (setf submitted event))))
+            (nshell.presentation::%start-ai-why))
+          (expect nil :to-be submitted)
+          (expect (search "diagnose/not-found" panel) :to-be-truthy)))))
+  (it "sends unmatched failures to the provider"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)
+        (let ((submitted nil) (nshell.presentation::*last-exit-code* 1))
+          (with-temporary-functions
+              (((quote nshell.presentation::process-output-event) (lambda (event) (setf submitted event))))
+            (nshell.presentation::%start-ai-why))
+          (expect :ask-submit :to-be submitted))))))
 
 (describe "AI panel actions"
   (it "moves a proposal to the editable input on Alt-E"

@@ -391,6 +391,15 @@ past the end, as normal mode requires."
         ((char= ch #\0)
          (%make-vi-operator-edit line-start position line-start
                                  (if (eq operator :c) :insert :vi-command)))
+        ((char= ch #\^)
+         (let ((first (or (position-if-not
+                           (lambda (character)
+                             (member character (list #\Space #\Tab #\Return)))
+                           buffer :start line-start :end line-end)
+                          line-end)))
+           (%make-vi-operator-edit (min first position) (max first position)
+                                   (min first position)
+                                   (if (eq operator :c) :insert :vi-command))))
         ((char= ch #\G)
          (%make-vi-operator-edit position (length buffer) position
                                  (if (eq operator :c) :insert :vi-command)))
@@ -475,6 +484,25 @@ on the last character, as after x; D keeps it where it was, as fish does."
                                                      :cursor-pos cursor)
                :cursor-pos cursor)
               (if (zerop replaced-count) :none :redraw))))
+
+  (defun %vi-put-leaving-cursor-after (state after-p)
+    "gp and gP: put like p and P, then leave the cursor just after the put text
+(characterwise text only; a linewise put keeps the cursor of p and P)."
+    (let* ((old-length (length (input-state-buffer state)))
+           (linewise-p (eq (%vi-session-value state :yank-type) :linewise))
+           (start (if after-p
+                      (%vi-next-position (input-state-buffer state)
+                                         (input-state-cursor-pos state))
+                      (input-state-cursor-pos state))))
+      (multiple-value-bind (new-state output) (%vi-put state after-p)
+        (if (or linewise-p (not (eq output :redraw)))
+            (values new-state output)
+            (let ((end (+ start (- (length (input-state-buffer new-state))
+                                   old-length))))
+              (values (copy-input-state-with
+                       new-state
+                       :cursor-pos (min end (%vi-last-column new-state)))
+                      output))))))
 
   (defun %vi-put-text (state text after-p)
     "Put TEXT, read from the system clipboard, as characterwise text without
@@ -633,7 +661,7 @@ touching the kill ring or the unnamed register's yank type."
                (#\l (min (%vi-previous-position buffer line-end)
                          (%vi-counted-next-position buffer position count)))
                (#\0 line-start)
-               (#\^ (or (position-if-not
+               ((#\^ #\_) (or (position-if-not
                          (lambda (character)
                            (member character (list #\Space #\Tab #\Return)))
                          buffer
@@ -734,6 +762,11 @@ touching the kill ring or the unnamed register's yank type."
   (defun %vi-pending-command (state ch)
     (case (%vi-pending-kind state)
       (:g
+       (when (and (%vi-operator-mode-p state)
+                  (member (%vi-operator state) '(:case-toggle :case-down :case-up))
+                  (char= ch (%vi-operator-self-char (%vi-operator state))))
+         (return-from %vi-pending-command
+           (%vi-reduce-operator (%vi-session-with state :pending nil) ch)))
        (when (member ch '(#\~ #\u #\U))
          (let ((operator (ecase ch
                            (#\~ :case-toggle) (#\u :case-down) (#\U :case-up))))
@@ -743,6 +776,18 @@ touching the kill ring or the unnamed register's yank type."
                    (%vi-commit-operator-range (%vi-session-with state :pending nil)
                                               start end start operator nil))
                  (values (%vi-start-operator state operator) :redraw)))))
+       (when (and (member ch '(#\^ #\$))
+                  (not (%vi-operator-mode-p state))
+                  (not (eq (input-state-mode state) :vi-visual)))
+         (return-from %vi-pending-command
+           (%vi-common-motion (%vi-session-with state :pending nil)
+                              ch (%vi-count state))))
+       (when (and (member ch '(#\p #\P))
+                  (not (%vi-operator-mode-p state))
+                  (not (eq (input-state-mode state) :vi-visual)))
+         (return-from %vi-pending-command
+           (%vi-put-leaving-cursor-after
+            (%vi-session-with state :pending nil) (char= ch #\p))))
        (if (member ch '(#\e #\E))
            (let ((target (%vi-counted-word-end-backward-position
                           (input-state-buffer state)
@@ -827,7 +872,7 @@ touching the kill ring or the unnamed register's yank type."
               (or (not (char= ch #\0))
                   (input-state-vi-count state)))
          (values (%vi-accumulate-count state ch) :redraw))
-        ((member ch (list #\h #\l #\0 #\^ #\$ #\w #\b #\e #\W #\B #\E #\%))
+        ((member ch (list #\h #\l #\0 #\^ #\_ #\$ #\w #\b #\e #\W #\B #\E #\%))
          (multiple-value-bind (new-state output handled-p)
              (%vi-common-motion state ch count)
            (declare (ignore handled-p))
@@ -893,6 +938,8 @@ touching the kill ring or the unnamed register's yank type."
         ((char= ch #\d) (values (%vi-start-operator state :d) :redraw))
         ((char= ch #\c) (values (%vi-start-operator state :c) :redraw))
         ((char= ch #\") (values (%vi-set-pending state :register) :redraw))
+        ((char= ch #\[) (values (%vi-session-with state :pending nil) :history-token-older))
+        ((char= ch #\]) (values (%vi-session-with state :pending nil) :history-token-newer))
         ((char= ch #\y) (values (%vi-start-operator state :y) :redraw))
         ((char= ch #\p) (%vi-put state t))
         ((char= ch #\P) (%vi-put state nil))

@@ -41,6 +41,7 @@
     (:insert "insert")
     (:vi-visual "visual")
     (:vi-replace "replace")
+    ((:vi-d :vi-c) "operator")
     (:search "search")
     (otherwise "default")))
 
@@ -53,8 +54,22 @@
                 :mode (if (string= "normal" (fish-vi-field row "mode"))
                           :vi-command
                           :insert))))
-    (dolist (token (fish-vi-field row "keys"))
-      (setf state (reduce-once-state-for-event state (fish-vi-key-event token))))
+    (let ((history (apply #'history-with-lines
+                          (fish-vi-field row "history"))))
+      (dolist (token (fish-vi-field row "keys"))
+        (multiple-value-bind (next output)
+            (nshell.presentation:reduce-input-state
+             state (fish-vi-key-event token))
+          (setf state
+                ;; The REPL runs the history word search; do the same here.
+                (case output
+                  (:history-token-older
+                   (nth-value 0 (nshell.presentation::history-token-search-state
+                                 next history :older)))
+                  (:history-token-newer
+                   (nth-value 0 (nshell.presentation::history-token-search-state
+                                 next history :newer)))
+                  (otherwise next))))))
     (list (nshell.presentation:input-state-buffer state)
           (nshell.presentation:input-state-cursor-pos state)
           (fish-vi-state-mode state))))
@@ -97,7 +112,18 @@ a row nshell does not reach yet."
            (row "wide-tilde" (format nil "E~CA" (code-char #x301)) 2 "default"))
      (list "^ and d^ go to the first non-blank character, as in vim; fish goes to column 0"
            (row "caret-motion" "  abc def" 2 "default")
-           (row "dcaret" "  cdef" 2 "default" t))
+           (row "dcaret" "  cdef" 2 "default"))
+     (list "_ and g^ go to the first non-blank character, as in vim; fish goes to column 0"
+           (row "underscore" "  abc def" 2 "default")
+           (row "g-caret" "  abc def" 2 "default"))
+     (list "g~g~ toggles the case of the whole line, as in vim; fish does nothing"
+           (row "gtilde-gtilde" "FOO BAR" 0 "default"))
+     (list "gp puts after the cursor and leaves the cursor after the text, as in vim; fish's gp is yank-pop and does nothing here"
+           (row "gp-after-yank" "aabc bc def" 5 "default"))
+     (list "d; deletes through the next match of the last f or t, as in vim; fish stays in operator mode and deletes nothing"
+           (row "d-semicolon" "ac.d" 1 "default"))
+     (list "[ and ] search the history for the word at the cursor; nshell leaves an empty line to block navigation (U9), fish inserts the last word of the previous command"
+           (row "bracket-token-search-empty" "" 0 "default"))
      (list "; after f searches from the next character, as in vim; fish stays on the match"
            (row "semicolon-repeat" "a.b.c.d" 3 "default")
            (row "d-comma" "a.c.d" 1 "default"))

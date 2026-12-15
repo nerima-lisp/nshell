@@ -3655,6 +3655,155 @@
       "buffer_after": "abcx",
       "cursor_after": 4,
       "mode_after": "insert"
+    },
+    {
+      "id": "underscore",
+      "mode": "normal",
+      "buffer": "  abc def",
+      "cursor": 6,
+      "keys": [
+        "_"
+      ],
+      "buffer_after": "  abc def",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "g-caret",
+      "mode": "normal",
+      "buffer": "  abc def",
+      "cursor": 6,
+      "keys": [
+        "g",
+        "^"
+      ],
+      "buffer_after": "  abc def",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "g-dollar",
+      "mode": "normal",
+      "buffer": "abc def",
+      "cursor": 0,
+      "keys": [
+        "g",
+        "$"
+      ],
+      "buffer_after": "abc def",
+      "cursor_after": 6,
+      "mode_after": "default"
+    },
+    {
+      "id": "gp-after-yank",
+      "mode": "normal",
+      "buffer": "abc def",
+      "cursor": 0,
+      "keys": [
+        "y",
+        "w",
+        "g",
+        "p"
+      ],
+      "buffer_after": "abc def",
+      "cursor_after": 3,
+      "mode_after": "default"
+    },
+    {
+      "id": "d-semicolon",
+      "mode": "normal",
+      "buffer": "a.b.c.d",
+      "cursor": 0,
+      "keys": [
+        "f",
+        ".",
+        "d",
+        ";"
+      ],
+      "buffer_after": "a.b.c.d",
+      "cursor_after": 1,
+      "mode_after": "operator"
+    },
+    {
+      "id": "bracket-token-search",
+      "mode": "normal",
+      "buffer": "ec",
+      "cursor": 0,
+      "keys": [
+        "["
+      ],
+      "history": [
+        "echo hello world",
+        "ls foo bar"
+      ],
+      "buffer_after": "echo",
+      "cursor_after": 3,
+      "mode_after": "default"
+    },
+    {
+      "id": "bracket-token-search-fo",
+      "mode": "normal",
+      "buffer": "fo",
+      "cursor": 0,
+      "keys": [
+        "["
+      ],
+      "history": [
+        "echo hello world",
+        "ls foo bar"
+      ],
+      "buffer_after": "foo",
+      "cursor_after": 2,
+      "mode_after": "default"
+    },
+    {
+      "id": "bracket-token-search-mid",
+      "mode": "normal",
+      "buffer": "x fo",
+      "cursor": 3,
+      "keys": [
+        "["
+      ],
+      "history": [
+        "echo hello world",
+        "ls foo bar"
+      ],
+      "buffer_after": "x foo",
+      "cursor_after": 4,
+      "mode_after": "default"
+    },
+    {
+      "id": "bracket-token-search-back",
+      "mode": "normal",
+      "buffer": "ec",
+      "cursor": 0,
+      "keys": [
+        "[",
+        "]"
+      ],
+      "history": [
+        "echo hello world",
+        "ls foo bar"
+      ],
+      "buffer_after": "ec",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "bracket-token-search-empty",
+      "mode": "normal",
+      "buffer": "",
+      "cursor": 0,
+      "keys": [
+        "["
+      ],
+      "history": [
+        "echo hello world",
+        "ls foo bar"
+      ],
+      "buffer_after": "bar",
+      "cursor_after": 2,
+      "mode_after": "default"
     }
   ]
 }

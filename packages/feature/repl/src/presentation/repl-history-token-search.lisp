@@ -13,9 +13,9 @@
       (values start end))))
 
 (defun %token-search-session (state history)
-  "The (START END INDEX QUERY) of a search whose result is still in the buffer
+  "The (START END INDEX QUERY CURSOR) of a search whose result is still in the buffer
 at the recorded place, or NIL."
-  (destructuring-bind (&optional start end index query)
+  (destructuring-bind (&optional start end index query cursor)
       (%vi-session-value state :token-search)
     (let ((buffer (input-state-buffer state)))
       (when (and (integerp start) (integerp end) (integerp index) (stringp query)
@@ -26,7 +26,7 @@ at the recorded place, or NIL."
                               (or (nshell.domain.history:history-token-search-at
                                    history query index)
                                   ""))))
-        (list start end index query)))))
+        (list start end index query cursor)))))
 
 (defun history-token-search-state (state history direction)
   "Replace the word at the cursor with the next older (DIRECTION :OLDER) or
@@ -36,11 +36,12 @@ An empty buffer is left alone: moving between command blocks is U9's."
   (let ((buffer (input-state-buffer state)))
     (if (zerop (length buffer))
         (values state :none)
-        (destructuring-bind (start end index query)
+        (destructuring-bind (start end index query original-cursor)
             (or (%token-search-session state history)
                 (multiple-value-bind (start end)
                     (%token-search-bounds buffer (input-state-cursor-pos state))
-                  (list start end -1 (subseq buffer start end))))
+                  (list start end -1 (subseq buffer start end)
+                        (input-state-cursor-pos state))))
           (let* ((next (if (eq direction :older) (1+ index) (1- index)))
                  (text (cond ((< next -1) nil)
                              ((= next -1) query)
@@ -55,9 +56,13 @@ An empty buffer is left alone: moving between command blocks is U9's."
                      state
                      :buffer (concatenate 'string (subseq buffer 0 start)
                                           text (subseq buffer end))
-                     :cursor-pos new-end)
+                     :cursor-pos (cond ((not (eq (input-state-mode state) :vi-command))
+                                        new-end)
+                                       ((= next -1) original-cursor)
+                                       (t (max start (1- new-end)))))
                     :vi-session (%vi-session-plist-with
-                                 state :token-search (list start new-end next query)))
+                                 state :token-search
+                                 (list start new-end next query original-cursor)))
                    :redraw))))))))
 
 (defun history-token-search (direction)

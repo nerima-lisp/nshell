@@ -995,3 +995,20 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
       (let ((next (reduce-once-state state :char #\a)))
         (expect "a" :to-equal (nshell.presentation:input-state-buffer next))
         (expect :insert :to-be (nshell.presentation:input-state-mode next))))))
+
+(describe "vi normal-mode history keys and gp"
+  (it "k-on-a-single-line-walks-the-history-by-prefix-newest-first"
+    (let ((history (history-with-lines "ls one" "echo two" "ls three")))
+      (expect "ls three" :to-equal (history-kit:history-previous history "ls"))
+      (expect "ls one" :to-equal (history-kit:history-previous history "ls"))))
+  (it "bracket-keys-ask-the-repl-for-the-word-search"
+    (with-vi-command-state (state (input-state :buffer "ec" :cursor-pos 2))
+      (expect :history-token-older :to-be (nth-value 1 (reduce-once state :char #\[)))
+      (expect :history-token-newer :to-be (nth-value 1 (reduce-once state :char #\])))))
+  (it "gP-puts-before-the-cursor-and-leaves-it-after-the-text"
+    (with-vi-command-state (state (input-state :buffer "abc def" :cursor-pos 5))
+      (let ((next state))
+        (dolist (ch '(#\y #\w #\g #\P))
+          (setf next (reduce-once-state next :char ch)))
+        (expect "abc defdef" :to-equal (nshell.presentation:input-state-buffer next))
+        (expect 7 :to-be (nshell.presentation:input-state-cursor-pos next))))))

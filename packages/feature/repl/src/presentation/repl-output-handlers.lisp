@@ -1020,10 +1020,22 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                  (%end-session-after-crash)
                  (with-reset-rendered-prompt-state-and-prompt-cont)))))))
 
+  (defun %question-input-p (text)
+    (and (>= (length text) 2) (char= (char text 0) #\?) (char= (char text 1) #\Space)))
+
   (defun %process-execute-output-event ()
     (clear-rendered-completions)
     (clear-rendered-search-results)
-    (%execute-command-line (input-state-buffer *input-state*)))
+    (let ((text (input-state-buffer *input-state*)))
+      (if (%question-input-p text)
+          (progn
+            (setf *assistant-request-kind* :ask
+                  *assistant-command-approval* nil
+                  *input-state* (copy-input-state-with *input-state* :buffer (subseq text 2)
+                                :cursor-pos (- (length text) 2) :mode :ask-waiting
+                                :ask-original-buffer "" :ask-original-cursor 0))
+            (process-output-event :ask-submit))
+          (%execute-command-line text))))
 
   (define-output-event-handler %process-complete-output-event
     with-cleared-rendered-completions-and-prompt-cont

@@ -618,7 +618,7 @@ child as running, so those reads must pause instead of counting as progress."
                      (nshell.infrastructure.acl:pty-write fd (string (code-char 29)))
                      (%e2e-pty-read-until fd "ask>" :process-id pid)
                      (%e2e-pty-write-line fd "Delete the target")
-                     (%e2e-pty-read-until fd "proposal · confirm" :process-id pid)
+                     (%e2e-pty-read-until fd "rule: classify/delete-dir" :process-id pid)
                      (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
                      (%e2e-pty-write-line fd "printf 'S06_SHELL_%s\\n' ALIVE")
                      (%e2e-pty-read-until fd "S06_SHELL_ALIVE" :process-id pid)

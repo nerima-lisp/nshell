@@ -805,23 +805,20 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                   (funcall evaluator)
                 (nshell.domain.parsing:sexp-reader-error (condition)
                   (format *error-output* "~a~%"
-                          (format-sexpr-source-diagnostic-for-input
-                           condition text))
+                          (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width))))
                   (%set-command-failure-state 2)
                   2)
                 (nshell.application:sexp-evaluation-syntax-error (condition)
                   (format *error-output* "~a~%"
-                          (format-sexpr-source-diagnostic-for-input
-                           condition text))
+                          (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width))))
                   1)
                 (nshell.application:lisp-evaluation-error (condition)
                   (format *standard-output* "~a~%"
-                          (format-sexpr-source-diagnostic-for-input condition text))
+                          (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width))))
                   1)
                 (nshell.application:command-macro-expansion-error (condition)
                   (format *error-output* "~a~%"
-                          (format-sexpr-source-diagnostic-for-input
-                           condition text))
+                          (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width))))
                   1))
               (execute-ast ast))
           0))

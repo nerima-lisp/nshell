@@ -77,8 +77,7 @@
     (let* ((mapped (nshell.domain.parsing:source-map-span source-map span))
            (start (first mapped))
            (end (second mapped))
-           (valid (and (null path) (integerp start) (integerp end)
-                       (<= 0 start end (length source)))))
+           (valid (and (integerp start) (integerp end) (<= 0 start end (length source)))))
       (nshell.domain.diagnostics:make-error-diagnostic
        :code (if (typep condition (quote nshell.domain.error-codes:nshell-error-code-mixin))
                  (nshell.domain.error-codes:condition-error-code condition) "E_PARSE")
@@ -87,8 +86,7 @@
                                        (simple-condition-format-arguments cause))
                                 (princ-to-string cause)))
        :span (when valid (list start (- end start)))
-       :fixes (when (and valid (typep condition (quote nshell.application:command-argument-source-error))
-                         (nshell.application:command-argument-source-error-rewrite condition)
+       :fixes (when (and valid (null path) (typep condition (quote nshell.application:command-argument-source-error)) (nshell.application:command-argument-source-error-rewrite condition)
                          (< 0 start end))
                 (list (nshell.domain.diagnostics:make-diagnostic-fix
                        :input (concatenate (quote string) (subseq source 0 start) "@" (subseq source start))
@@ -199,4 +197,21 @@
      (if source-path
          (%read-repl-source-text source-path)
          fallback-source))))
+(defun format-condition-diagnostic-lines (condition fallback-source width)
+  (let* ((path (typecase condition
+                 (nshell.domain.parsing:sexp-reader-error (nshell.domain.parsing:sexp-reader-error-source-path condition))
+                 (nshell.application:sexp-evaluation-syntax-error (nshell.application:sexp-evaluation-syntax-error-source-path condition))
+                 (nshell.application:lisp-evaluation-error (nshell.application:lisp-evaluation-error-source-path condition))
+                 (nshell.application:command-macro-expansion-error (nshell.application:command-macro-expansion-error-source-path condition))))
+         (source (if path (%read-repl-source-text path) fallback-source))
+         (diagnostic (condition-error-diagnostic condition source))
+         (span (nshell.domain.diagnostics:error-diagnostic-span diagnostic))
+         (lines (format-error-diagnostic-lines diagnostic source width)))
+    (if (and path span)
+        (let* ((start (first span))
+               (line (1+ (count #\Newline source :end start)))
+               (column (- start (or (position #\Newline source :end start :from-end t) -1)))
+               (path-text (map (quote string) (lambda (char) (let ((code (char-code char))) (cond ((< code 32) (code-char (+ #x2400 code))) ((= code 127) (code-char #x2421)) ((<= 128 code 159) (code-char #xfffd)) (t char)))) (princ-to-string path))))
+          (append (list (first lines)) (%ai-panel-wrap-line (format nil "  ~a:~d:~d" path-text line column) (max 1 width)) (rest lines)))
+        lines)))
 

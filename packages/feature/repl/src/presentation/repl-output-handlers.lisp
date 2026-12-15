@@ -219,15 +219,14 @@ wrapped line's other rows on screen as stale duplicates."
              (every
               (function nshell.domain.parsing:reader-result-p)
               reader-results))
-            (values
-             :classified
+            (multiple-value-bind (effects classification)
              ;; The context the line will run in, so the classifier resolves
              ;; aliases and functions as the gate and the executor do.
-             (nshell.feature.assistant:classify-ast
+             (nshell.feature.assistant:command-effects
               reader-results
               :resolve (nshell.application:assistant-command-resolver
                         (%make-repl-shell-context)))
-             nil)
+             (values :classified classification nil effects))
             (values :parse-error nil
                     (format nil "解釈できない提案: ~a" text))))
     (nshell.domain.parsing:sexp-reader-error ()
@@ -293,15 +292,6 @@ wrapped line's other rows on screen as stale duplicates."
             collect text into candidates
           finally (return (subseq candidates 0 (min 3 (length candidates)))))))
 
-(defun %assistant-explain-panel-lines (text candidates)
-  (append (list (or text "AI 応答に説明がありません"))
-          (when candidates
-            (list "次の一手:"))
-          (loop for candidate in candidates
-                for index from 1
-                collect (format nil "~d. ~a [Tabで載せる]"
-                                index candidate))))
-
 (defun %return-from-explain-with-message (message)
   (clear-rendered-completions)
   (clear-rendered-transient-panel)
@@ -309,8 +299,6 @@ wrapped line's other rows on screen as stale duplicates."
         *assistant-turn-started-at* nil
         *assistant-last-event-at* nil
         *assistant-request-kind* nil
-        *assistant-explain-candidates* nil
-        *assistant-explain-candidate-index* 0
         *input-state* (copy-input-state-with *input-state* :mode :insert))
   (render-prompt-cont)
   (render-transient-panel (list message)))
@@ -324,11 +312,12 @@ wrapped line's other rows on screen as stale duplicates."
     (setf *assistant-model-event-handler* nil
           *assistant-turn-started-at* nil
           *assistant-request-kind* nil
-          *assistant-explain-candidates* candidates
-          *assistant-explain-candidate-index* 0
           *input-state* (copy-input-state-with *input-state* :mode :insert))
-    (render-prompt-cont)
-    (render-transient-panel (%assistant-explain-panel-lines text candidates))))
+    (if candidates
+        (%open-ai-panel (first candidates)
+                        :context (format nil "~a~@[~%Other suggestions:~%~{~a~%~}~]"
+                                         (or text "") (rest candidates)))
+        (%open-ai-panel nil :context (or text "AI 応答に説明がありません")))))
 
 (defun %handle-explain-model-event (event)
   (case (nshell.feature.assistant:assistant-model-event-kind event)
@@ -341,42 +330,6 @@ wrapped line's other rows on screen as stale duplicates."
     (otherwise
      (when *assistant-turn-started-at*
        (render-assistant-progress-panel *assistant-turn-started-at*)))))
-
-(defun %install-explain-candidate ()
-  (with-cleared-rendered-completions-and-prompt-cont
-    (setf *preserve-transient-panel-on-next-prompt-p* t)
-    (let ((candidate-count (length *assistant-explain-candidates*)))
-      (when (plusp candidate-count)
-        (let* ((index (mod *assistant-explain-candidate-index* candidate-count))
-               (candidate (nth index *assistant-explain-candidates*)))
-          (incf *assistant-explain-candidate-index*)
-          (multiple-value-bind (status classification reason)
-              (%assistant-proposal-assessment candidate)
-            (when (eq status :classified)
-              (case (nshell.feature.assistant:assistant-safety-result-classification
-                     classification)
-                (:block
-                 (render-transient-panel
-                  (list (format nil "候補 ~d はブロックされました: ~a"
-                                (1+ index)
-                                (nshell.feature.assistant:assistant-safety-result-reason
-                                 classification)))))
-                (otherwise
-                 (%install-assistant-proposal candidate))))
-            (when (eq status :parse-error)
-              (render-transient-panel (list reason)))))))))
-
-(defun %process-explain-panel-event (event)
-  (if (eq :tab (nshell.domain.input:key-event-type event))
-      (%install-explain-candidate)
-      (progn
-        (setf *assistant-explain-candidates* nil
-              *assistant-explain-candidate-index* 0)
-        (clear-rendered-transient-panel)
-        (multiple-value-bind (new-state output-event)
-            (reduce-input-state *input-state* event)
-          (setf *input-state* new-state)
-          (process-output-event output-event)))))
 
 (defun %install-assistant-proposal (text)
   "Put the AI proposal TEXT in the input line without approving it."
@@ -395,10 +348,109 @@ wrapped line's other rows on screen as stale duplicates."
            :redo-stack nil
            :proposal-origin t))))
 
-(defun %assistant-proposal-panel (classification reason)
-  (render-transient-panel
-   (list (format nil "AI proposal [~(~a~)]: ~a"
-                 classification reason))))
+(defun %ai-panel-assessment-snapshot (text)
+  (multiple-value-bind (status classification reason effects)
+      (%assistant-proposal-assessment text)
+    (if (eq status :classified)
+        (list text
+              (nshell.feature.assistant:assistant-safety-result-classification classification)
+              (nshell.feature.assistant:assistant-safety-result-rule-name classification)
+              (nshell.feature.assistant:assistant-safety-result-reason classification)
+              effects)
+        (list text :block "parse" reason nil))))
+
+(defun %render-ai-panel ()
+  (let* ((proposal (input-state-panel-proposal *input-state*))
+         (snapshot (and proposal (%ai-panel-assessment-snapshot proposal)))
+         (title (cond (*agent-session*
+                       (format nil "agent · step ~d/~d"
+                               (nshell.application:agent-session-steps-used *agent-session*)
+                               (nshell.application:agent-session-max-steps *agent-session*)))
+                      (proposal "proposal")
+                      (t "explanation")))
+         (effects (fifth snapshot)))
+    (setf *ai-panel-snapshot* snapshot)
+    (render-prompt-cont)
+    (render-transient-panel
+     (ai-panel-lines title proposal (second snapshot)
+                     (if effects (format nil "~{~a~^, ~}" effects) "none known")
+                     (or (third snapshot) "unknown")
+                     (if proposal
+                         (format nil "~a~@[~%~a~]" (or (fourth snapshot) "") *ai-panel-context*)
+                         (or *ai-panel-context* ""))
+                     (eq (input-state-mode *input-state*) :ai-panel-details)
+                     (max 1 (- (terminal-width) 4))))))
+
+(defun %open-ai-panel (text &key context)
+  (let ((original-cursor (input-state-ask-original-cursor *input-state*)))
+    (when original-cursor
+      (setf *input-state*
+            (copy-input-state-with *input-state*
+                                   :buffer (input-state-ask-original-buffer *input-state*)
+                                   :cursor-pos original-cursor
+                                   :ask-original-buffer :clear
+                                   :ask-original-cursor :clear))))
+  (setf *ai-panel-context* context
+        *input-state* (copy-input-state-with *input-state* :mode :ai-panel :panel-proposal text))
+  (%render-ai-panel))
+
+(defun %process-ai-panel-output-event (event)
+  (case event
+    (:panel-explain
+     (%render-ai-panel)
+     (lambda () (read-key-cont)))
+    (:panel-edit
+     (cond
+       ((null (input-state-panel-proposal *input-state*))
+        (lambda () (read-key-cont)))
+       ((eq :block (second (%ai-panel-assessment-snapshot
+                            (input-state-panel-proposal *input-state*))))
+        (%render-ai-panel)
+        (lambda () (read-key-cont)))
+       (t
+        (clear-rendered-transient-panel)
+        (if *agent-session*
+            (%agent-enter-editing)
+            (progn
+              (%install-assistant-proposal (input-state-panel-proposal *input-state*))
+              (setf *input-state* (copy-input-state-with *input-state* :mode :insert :panel-proposal nil))
+              (lambda () (render-prompt-cont)))))))
+    ((:panel-discard :panel-cancel)
+     (if *agent-session*
+         (if (eq event :panel-discard)
+             (%agent-skip-current-step)
+             (%finish-agent-session "canceled"))
+         (progn
+           (clear-rendered-transient-panel)
+           (setf *input-state* (copy-input-state-with *input-state* :mode :insert :panel-proposal nil)
+                 *assistant-command-approval* nil
+                 *ai-panel-snapshot* nil
+                 *ai-panel-context* nil)
+           (lambda () (render-prompt-cont)))))
+    (:panel-execute
+     (let ((text (input-state-panel-proposal *input-state*)))
+       (if (null text)
+           (lambda () (read-key-cont))
+           (let* ((assessment (%ai-panel-assessment-snapshot text))
+                  (level (second assessment)))
+             (cond
+               ((or (not (equal assessment *ai-panel-snapshot*)) (eq level :block))
+                (%render-ai-panel)
+                (lambda () (read-key-cont)))
+               (*agent-session*
+                (setf *input-state* (copy-input-state-with *input-state* :buffer text :cursor-pos (length text)
+                                                         :mode :insert :panel-proposal nil)
+                      *assistant-command-approval* (cons text level))
+                (%agent-execute-current-step))
+               (t
+                (clear-rendered-transient-panel)
+                (%install-assistant-proposal text)
+                (setf *input-state* (copy-input-state-with *input-state* :mode :insert :panel-proposal nil)
+                      *assistant-command-approval* (and (eq level :confirm) (cons text :pending))
+                      *ai-panel-snapshot* nil
+                      *ai-panel-context* nil)
+                (%execute-command-line text)))))))
+    (otherwise (lambda () (read-key-cont)))))
 
 (defun %assistant-event-reason (event fallback)
   (let ((payload (nshell.feature.assistant:assistant-model-event-payload event)))
@@ -428,8 +480,6 @@ wrapped line's other rows on screen as stale duplicates."
         *assistant-turn-started-at* nil
         *assistant-last-event-at* nil
         *assistant-request-kind* nil
-        *assistant-explain-candidates* nil
-        *assistant-explain-candidate-index* 0
         *assistant-command-approval* nil)
   (reset-rendered-prompt-state)
   (lambda () (render-prompt-cont)))
@@ -437,9 +487,7 @@ wrapped line's other rows on screen as stale duplicates."
 (define-output-event-handler %process-ask-start-output-event
     with-cleared-rendered-completions-and-prompt-cont
     (setf *assistant-last-cancel-at* nil
-          *assistant-request-kind* :ask
-          *assistant-explain-candidates* nil
-          *assistant-explain-candidate-index* 0))
+          *assistant-request-kind* :ask))
 
 (define-output-event-handler %process-ask-cancel-output-event
     with-cleared-rendered-completions-and-prompt-cont
@@ -460,65 +508,48 @@ wrapped line's other rows on screen as stale duplicates."
   (let ((kind (nshell.feature.assistant:assistant-model-event-kind event))
         (payload (nshell.feature.assistant:assistant-model-event-payload event)))
     (case kind
-      (:result
-       (nshell.feature.assistant:record-assistant-result-usage payload))
-      (:rate-limit-event
-       (nshell.feature.assistant:record-assistant-rate-limit payload)))
-    (when (and (eq kind :rate-limit-event)
-               (not (%ask-model-terminal-event-p event)))
+      (:result (nshell.feature.assistant:record-assistant-result-usage payload))
+      (:rate-limit-event (nshell.feature.assistant:record-assistant-rate-limit payload)))
+    (when (and (eq kind :rate-limit-event) (not (%ask-model-terminal-event-p event)))
       (return-from %handle-ask-model-event nil))
     (cond
-    ((eq *assistant-request-kind* :agent)
-     (%handle-agent-model-event event))
-    ((eq *assistant-request-kind* :explain)
-     (%handle-explain-model-event event))
-    (t
-     (case kind
-       (:result
-        (let ((proposal
-                (%assistant-proposal-text
-                 (nshell.feature.assistant:assistant-model-event-payload event))))
-          (if (or (null proposal) (zerop (length proposal)))
-              (%return-from-ask-with-message "AI 応答に提案がありません")
-              (multiple-value-bind (status classification reason)
-                  (%assistant-proposal-assessment proposal)
-                (setf *assistant-model-event-handler* nil
-                      *assistant-turn-started-at* nil
-                      *assistant-last-event-at* nil)
-                (clear-rendered-transient-panel)
-                (if (eq status :parse-error)
-                    (progn
-                      (setf *input-state* (make-repl-input-state)
-                            *assistant-command-approval* nil)
-                      (render-transient-panel (list reason))
-                      (render-prompt-cont))
-                    (case
-                        (nshell.feature.assistant:assistant-safety-result-classification
-                         classification)
-                      (:block
-                       (setf *input-state* (make-repl-input-state)
-                             *assistant-command-approval* nil)
-                       (%assistant-proposal-panel
-                        :block
-                        (nshell.feature.assistant:assistant-safety-result-reason
-                         classification))
-                       (render-prompt-cont))
-                      (otherwise
-                       (%install-assistant-proposal proposal)
-                       (%assistant-proposal-panel
-                        (nshell.feature.assistant:assistant-safety-result-classification
-                         classification)
-                        (nshell.feature.assistant:assistant-safety-result-reason
-                         classification))
-                       (render-prompt-cont))))))))
-       ((:stream-error :rate-limit-event)
-        (%return-from-ask-with-message
-         (%assistant-event-reason event "AI 応答を受け取れませんでした")))
-       (:stream-ended
-        (%return-from-ask-with-message "AI 応答が終了しました"))
-       (otherwise
-        (when *assistant-turn-started-at*
-          (render-assistant-progress-panel *assistant-turn-started-at*))))))))
+      ((eq *assistant-request-kind* :agent) (%handle-agent-model-event event))
+      ((eq *assistant-request-kind* :explain) (%handle-explain-model-event event))
+      (t
+       (case kind
+         (:result
+          (let ((proposal (%assistant-proposal-text payload)))
+            (if (or (null proposal) (zerop (length proposal)))
+                (%return-from-ask-with-message "AI 応答に提案がありません")
+                (multiple-value-bind (status classification reason effects)
+                    (%assistant-proposal-assessment proposal)
+                  (setf *assistant-model-event-handler* nil
+                        *assistant-turn-started-at* nil
+                        *assistant-last-event-at* nil)
+                  (clear-rendered-transient-panel)
+                  (cond
+                    ((eq status :parse-error)
+                     (setf *input-state* (make-repl-input-state)
+                           *assistant-command-approval* nil)
+                     (render-transient-panel (list reason))
+                     (render-prompt-cont))
+                    ((eq :block (nshell.feature.assistant:assistant-safety-result-classification classification))
+                     (setf *input-state* (make-repl-input-state)
+                           *assistant-command-approval* nil)
+                     (render-transient-panel
+                      (ai-panel-lines "proposal" "" :block
+                                      (if effects (format nil "~{~a~^, ~}" effects) "none known")
+                                      (or (nshell.feature.assistant:assistant-safety-result-rule-name classification) "unknown")
+                                      (nshell.feature.assistant:assistant-safety-result-reason classification)
+                                      nil (max 1 (- (terminal-width) 4))))
+                     (render-prompt-cont))
+                    (t (%open-ai-panel proposal)))))))
+         ((:stream-error :rate-limit-event)
+          (%return-from-ask-with-message (%assistant-event-reason event "AI 応答を受け取れませんでした")))
+         (:stream-ended (%return-from-ask-with-message "AI 応答が終了しました"))
+         (otherwise
+          (when *assistant-turn-started-at*
+            (render-assistant-progress-panel *assistant-turn-started-at*))))))))
 
 (defun %process-ask-submit-output-event ()
   (clear-rendered-completions)
@@ -545,8 +576,7 @@ wrapped line's other rows on screen as stale duplicates."
               (ensure-environment)))))
          (start-result (nshell.feature.assistant:assistant-model-start)))
     (setf *assistant-last-cancel-at* nil)
-    (setf *assistant-explain-candidates* nil
-          *assistant-explain-candidate-index* 0)
+
     (unless (%assistant-boundary-ok-p start-result)
       (return-from %process-ask-submit-output-event
         (%return-from-ask-with-message
@@ -633,8 +663,6 @@ wrapped line's other rows on screen as stale duplicates."
              *assistant-turn-started-at* nil
              *assistant-last-event-at* nil
              *assistant-request-kind* nil
-             *assistant-explain-candidates* nil
-             *assistant-explain-candidate-index* 0
              *assistant-last-cancel-at* (unless repeat-p now))
        (format t "~%nshell: AI turn canceled~%")
        (when (and repeat-p
@@ -726,11 +754,15 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
 
 (defun %confirm-assistant-proposal (&optional (level :pending) reason)
   (clear-rendered-transient-panel)
-  (render-transient-panel
-   (list (if (eq level :block)
-             (format nil "AI proposal blocked: ~a" reason)
-             "AI proposal requires confirmation; press Enter again to execute.")))
-  (lambda () (render-prompt-cont)))
+  (if (eq level :block)
+      (progn
+        (render-transient-panel (list (format nil "AI proposal blocked: ~a" reason)))
+        (lambda () (render-prompt-cont)))
+      (progn
+        (setf *ai-panel-context* nil
+              *input-state* (copy-input-state-with *input-state* :mode :ai-panel :panel-proposal (input-state-buffer *input-state*)))
+        (%render-ai-panel)
+        (lambda () (read-key-cont)))))
 
 (defun %execute-complete-command (ast text &optional evaluator)
   (with-reset-rendered-prompt-state-and-prompt-cont

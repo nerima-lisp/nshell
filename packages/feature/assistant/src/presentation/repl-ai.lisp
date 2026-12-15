@@ -8,9 +8,7 @@
         *assistant-last-event-at* nil
         *last-assistant-model-event* nil
         *assistant-model-event-handler* nil
-        *assistant-request-kind* nil
-        *assistant-explain-candidates* nil
-        *assistant-explain-candidate-index* 0
+        *assistant-request-kind* nil *ai-panel-snapshot* nil *ai-panel-context* nil
         *assistant-command-approval* nil
         *agent-session* nil
         *input-state* (make-repl-input-state))

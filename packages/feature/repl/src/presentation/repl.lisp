@@ -53,8 +53,6 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
       (progn
         (clear-rendered-transient-panel)
         (setf *assistant-request-kind* :explain
-              *assistant-explain-candidates* nil
-              *assistant-explain-candidate-index* 0
               *assistant-command-approval* nil
               *input-state*
                 (copy-input-state-with *input-state* :mode :ask-waiting))
@@ -232,6 +230,8 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
                      (render-prompt-cont))
                    (read-key-cont))))
             (t (lambda () (read-key-cont)))))
+         ((and event *input-state* (member (input-state-mode *input-state*) (quote (:ai-panel :ai-panel-details))))
+          (lambda () (%process-input-event event)))
          ((and event *command-not-found-fallback-text*)
           (lambda () (%process-command-not-found-fallback-event event)))
          ((and event (%transient-panel-expand-event-p event))
@@ -241,8 +241,7 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
             (render-prompt-cont)))
          ((and event *failure-explain-available-p*)
           (lambda () (%process-failure-explain-event event)))
-         ((and event *assistant-explain-candidates*)
-          (lambda () (%process-explain-panel-event event)))
+
          ((and event
                (eq *assistant-request-kind* :agent)
                (functionp *assistant-model-event-handler*))
@@ -251,7 +250,7 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
                 (process-output-event :ask-cancel-turn)
                 (read-key-cont))))
          ((and event *agent-session*)
-          (lambda () (%process-agent-panel-event event)))
+          (lambda () (%agent-editing-event event)))
          ((%assistant-repeat-cancel-event-p event)
           (lambda () (process-output-event :ask-cancel-turn)))
          (event

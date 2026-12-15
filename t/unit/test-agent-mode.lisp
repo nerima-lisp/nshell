@@ -1,5 +1,32 @@
 (in-package #:nshell/test)
 
+(progn
+  (defparameter *test-original-read-key-cont* (symbol-function (quote nshell.presentation::read-key-cont)))
+  (defun test-agent-panel-event (event)
+    (unless (or (null nshell.presentation::*agent-session*)
+                (eq (nshell.application:agent-session-state nshell.presentation::*agent-session*) :editing)
+                (member (nshell.presentation:input-state-mode nshell.presentation::*input-state*)
+                        (quote (:ai-panel :ai-panel-details))))
+      (nshell.presentation::%render-agent-step-panel))
+    (with-temporary-functions
+        (((quote nshell.infrastructure.acl:consume-terminal-resize-p) (lambda () nil))
+         ((quote nshell.presentation::%read-key-event-for-current-mode)
+          (lambda (&rest args) (declare (ignore args)) event)))
+      (funcall (funcall *test-original-read-key-cont*)))))
+
+(describe "AI panel agent integration"
+  (it "opens agent steps in the modal panel"
+    (with-repl-test-state
+      (let ((session (nshell.application:make-agent-session "inspect")))
+        (nshell.application:agent-session-propose-step session "echo panel-test")
+        (setf nshell.presentation::*agent-session* session)
+        (with-repl-input-state (:mode :insert :buffer "echo panel-test" :cursor-pos 15)
+          (with-temporary-functions
+              (((quote nshell.presentation::render-prompt-cont) (lambda () nil))
+               ((quote nshell.presentation::render-transient-panel) (lambda (&rest args) (declare (ignore args)))))
+            (nshell.presentation::%render-agent-step-panel))
+          (expect :ai-panel :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*)))))))
+
 (defvar *agent-test-request-payload*)
 
 (describe "agent-mode-state-machine-tests"
@@ -43,8 +70,7 @@
                 (lambda (content &rest arguments)
                   (declare (ignore content arguments))
                   nil)))
-            (nshell.presentation::%process-agent-panel-event
-             (input-key-event :enter)))
+            (test-agent-panel-event (input-key-event :enter)))
           (expect nil :to-be executed-p)
           (expect :awaiting-approval :to-equal
                   (nshell.application:agent-step-status
@@ -109,10 +135,8 @@
             (nshell.presentation::%handle-agent-model-event
              (nshell.feature.assistant::make-assistant-model-event
               1 :result '(("command" . "unterminated '")))))
-          (expect "inspect files" :to-equal
-                  (nshell.presentation:input-state-buffer
-                   nshell.presentation::*input-state*))
-          (expect (search "invalid" (third panel)) :to-be-truthy)))))
+          (expect "unterminated '" :to-equal (nshell.presentation::input-state-panel-proposal nshell.presentation::*input-state*))
+          (expect (search "block" (first panel)) :to-be-truthy)))))
   (it "s07-startup-error-leaves-shell-usable"
     (with-repl-test-state
       (let ((panel nil) (output nil))
@@ -164,8 +188,7 @@
                     nil)))
               (expect 0 :to-equal dispatches)
               (capture-standard-output
-                (nshell.presentation::%process-agent-panel-event
-                 (input-key-event :enter))))
+                (test-agent-panel-event (input-key-event :enter))))
             (expect 1 :to-equal dispatches)
             (expect :agent :to-be observed-origin)
             (expect :safe :to-be observed-approval)
@@ -201,8 +224,7 @@
                       (declare (ignore content arguments))
                       nil)))
                 (capture-standard-output
-                  (nshell.presentation::%process-agent-panel-event
-                   (input-key-event :enter))))
+                  (test-agent-panel-event (input-key-event :enter))))
               (expect 1 :to-equal dispatches)
               (expect 0 :to-equal nshell.presentation::*last-exit-code*)
               (expect :executed :to-equal
@@ -222,8 +244,7 @@
                 (lambda (content &rest arguments)
                   (declare (ignore content arguments))
                   nil)))
-            (nshell.presentation::%process-agent-panel-event
-             (input-key-event :char #\e)))
+            (test-agent-panel-event (input-key-event :alt-e)))
           (expect :editing :to-equal
                   (nshell.application:agent-session-state session))
           (expect "ls" :to-equal
@@ -246,11 +267,9 @@
                     (values "" 0)))
                  ('nshell.presentation::render-prompt-cont (lambda () nil))
                  ('nshell.presentation::render-transient-panel
-                  (lambda (&rest arguments) (declare (ignore arguments)) nil))
-                 ('nshell.presentation::process-output-event
-                  (lambda (event) (declare (ignore event)) nil)))
-              (nshell.presentation::%process-agent-panel-event (input-key-event :char #\e))
-              (nshell.presentation::%process-agent-panel-event (input-key-event :char character))
+                  (lambda (&rest arguments) (declare (ignore arguments)) nil)))
+              (test-agent-panel-event (input-key-event :alt-e))
+              (test-agent-panel-event (input-key-event :char character))
               (expect :editing :to-equal (nshell.application:agent-session-state session))
               (expect session :to-be nshell.presentation::*agent-session*)
               (expect (concatenate 'string "ls" (string character))
@@ -278,8 +297,8 @@
                  ('nshell.presentation::render-prompt-cont (lambda () nil))
                  ('nshell.presentation::render-transient-panel
                   (lambda (&rest arguments) (declare (ignore arguments)) nil)))
-              (nshell.presentation::%process-agent-panel-event (input-key-event :char #\e))
-              (nshell.presentation::%process-agent-panel-event (input-key-event :ctrl-c))
+              (test-agent-panel-event (input-key-event :alt-e))
+              (test-agent-panel-event (input-key-event :ctrl-c))
               (expect :stopped :to-equal (nshell.application:agent-session-state session))
               (expect "canceled" :to-equal (nshell.application:agent-session-stop-reason session))
               (expect nil :to-be nshell.presentation::*agent-session*)
@@ -341,21 +360,27 @@
                ('nshell.presentation::render-prompt-cont (lambda () nil))
                ('nshell.presentation::render-transient-panel
                 (lambda (&rest arguments) (declare (ignore arguments)) nil)))
-            (nshell.presentation::%process-agent-panel-event (input-key-event :char #\e))
+            (test-agent-panel-event (input-key-event :alt-e))
             (setf nshell.presentation::*input-state*
                   (nshell.presentation::make-repl-input-state :buffer "rm -rf /"))
-            (nshell.presentation::%process-agent-panel-event (input-key-event :enter))
+            (test-agent-panel-event (input-key-event :enter))
             (expect 0 :to-equal dispatches)
             (expect nil :to-be nshell.presentation::*assistant-command-approval*)
-            (expect t :to-be
-                    (nshell.application:agent-step-blocked-p
-                     (nshell.application:agent-session-current-step session)))
-            (nshell.presentation::%process-agent-panel-event (input-key-event :char #\e))
+            (progn
+              (expect t :to-be
+                      (nshell.application:agent-step-blocked-p
+                       (nshell.application:agent-session-current-step session)))
+              (test-agent-panel-event (input-key-event :alt-e))
+              (expect :ai-panel :to-be
+                      (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+              (nshell.application:agent-session-reclassify-step session "ls")
+              (nshell.presentation::%render-agent-step-panel))
+            (test-agent-panel-event (input-key-event :alt-e))
             (setf nshell.presentation::*input-state*
                   (nshell.presentation::make-repl-input-state :buffer "rm fixture"))
             (expect 0 :to-equal dispatches)
             (capture-standard-output
-              (nshell.presentation::%process-agent-panel-event (input-key-event :enter)))
+              (test-agent-panel-event (input-key-event :enter)))
             (expect 1 :to-equal dispatches)
             (expect :confirm :to-be classification)
             (expect "rm fixture" :to-equal observed-text)
@@ -392,7 +417,7 @@
                ('nshell.presentation::render-transient-panel
                 (lambda (&rest arguments) (declare (ignore arguments)) nil)))
             (capture-standard-output
-              (nshell.presentation::%process-agent-panel-event (input-key-event :enter)))
+              (test-agent-panel-event (input-key-event :enter)))
             (expect 1 :to-equal dispatches)
             (expect 1 :to-equal requests)
             (expect nil :to-be approval-at-request)
@@ -404,11 +429,11 @@
             (expect :awaiting-approval :to-equal
                     (nshell.application:agent-session-state session))
             (capture-standard-output
-              (nshell.presentation::%process-agent-panel-event (input-key-event :enter)))
+              (test-agent-panel-event (input-key-event :enter)))
             (expect 2 :to-equal dispatches)
             (expect '(:agent :agent) :to-equal dispatch-origins)
             (expect '(:safe :safe) :to-equal dispatch-approvals)
-            (nshell.presentation::%process-agent-panel-event (input-key-event :enter))
+            (test-agent-panel-event (input-key-event :enter))
             (expect 2 :to-equal dispatches)
             (expect nil :to-be nshell.presentation::*assistant-command-approval*))))))
   (it "s04-approves-one-step-and-skips-the-next"
@@ -436,7 +461,7 @@
                        (expect (some (lambda (line) (search "(^touch S04_FIRST)" line)) panel) :to-be-truthy)
                        (expect nil :to-be (probe-file first-file))
                        (expect nil :to-be (probe-file second-file))
-                       (capture-standard-output (nshell.presentation::%process-agent-panel-event (input-key-event :enter)))
+                       (capture-standard-output (test-agent-panel-event (input-key-event :enter)))
                        (expect (probe-file first-file) :to-be-truthy)
                        (expect nil :to-be (probe-file second-file))
                        (expect nil :to-be nshell.presentation::*assistant-command-approval*)
@@ -444,7 +469,7 @@
                         (nshell.feature.assistant::make-assistant-model-event 2 :result '(("command" . "(^touch S04_SECOND)"))))
                        (expect (some (lambda (line) (search "step 2/2" line)) panel) :to-be-truthy)
                        (expect (some (lambda (line) (search "(^touch S04_SECOND)" line)) panel) :to-be-truthy)
-                       (nshell.presentation::%process-agent-panel-event (input-key-event :char #\s))
+                       (test-agent-panel-event (input-key-event :escape))
                        (expect nil :to-be (probe-file second-file))
                        (expect nil :to-be nshell.presentation::*agent-session*))))))
           (uiop:chdir saved)))))
@@ -467,8 +492,7 @@
                  (lambda (content &rest arguments)
                    (declare (ignore content arguments))
                    nil)))
-              (nshell.presentation::%process-agent-panel-event
-               (input-key-event :char #\s)))
+              (test-agent-panel-event (input-key-event :escape)))
             (expect :skipped :to-equal
                     (nshell.application:agent-step-status step))
             (expect 0 :to-equal dispatches)
@@ -495,8 +519,7 @@
                 (lambda (content &rest arguments)
                   (declare (ignore content arguments))
                   nil)))
-            (nshell.presentation::%process-agent-panel-event
-             (input-key-event :char #\q)))
+            (test-agent-panel-event (input-key-event :ctrl-c)))
           (expect :stopped :to-equal
                   (nshell.application:agent-session-state session))
           (expect "canceled" :to-equal

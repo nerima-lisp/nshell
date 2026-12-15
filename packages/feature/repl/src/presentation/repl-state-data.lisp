@@ -19,8 +19,6 @@
 (defvar *last-assistant-model-event* nil)
 (defvar *assistant-model-event-handler* nil)
 (defvar *assistant-request-kind* nil)
-(defvar *assistant-explain-candidates* nil)
-(defvar *assistant-explain-candidate-index* 0)
 (defvar *assistant-command-approval* nil
   "One-shot approval record (TEXT . LEVEL) for an AI-originated line, where
 LEVEL is :PENDING, :SAFE or :CONFIRM.")
@@ -50,3 +48,7 @@ LEVEL is :PENDING, :SAFE or :CONFIRM.")
 (defvar *proc-registry* (%make-repl-process-registry)
   "Maps job-id -> SBCL process object or process list for status checking.")
 (defvar *completion-help-cache* (make-hash-table :test #'equal))
+
+(defvar *ai-panel-snapshot* nil)
+
+(defvar *ai-panel-context* nil)

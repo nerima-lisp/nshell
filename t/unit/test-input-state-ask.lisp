@@ -1,5 +1,21 @@
 (in-package #:nshell/test)
 
+(describe "AI panel input"
+  (it "routes panel keys without editing the proposal"
+    (dolist (case (list (list :enter :panel-execute) (list :alt-e :panel-edit) (list :tab :panel-explain) (list :escape :panel-discard) (list :ctrl-c :panel-cancel) (list :char :none)))
+      (let ((state (input-state :mode :ai-panel :buffer "echo hi" :cursor-pos 7)))
+        (multiple-value-bind (next output) (reduce-once state (first case) (when (eq (first case) :char) #\q))
+          (expect "echo hi" :to-equal (nshell.presentation:input-state-buffer next))
+          (expect (second case) :to-be output)))))
+  (it "toggles explanation on consecutive Tabs"
+    (let ((state (input-state :mode :ai-panel :buffer "echo hi")))
+      (multiple-value-bind (open event) (reduce-once state :tab)
+        (expect :panel-explain :to-be event)
+        (expect :ai-panel-details :to-be (nshell.presentation:input-state-mode open))
+        (multiple-value-bind (closed next-event) (reduce-once open :tab)
+          (expect :panel-explain :to-be next-event)
+          (expect :ai-panel :to-be (nshell.presentation:input-state-mode closed)))))))
+
 (describe "input-state-ask-mode-tests"
   ;; Property: Entering ask mode preserves the editable buffer for arbitrary input.
   (it "pbt-ask-entry-preserves-buffer"

@@ -84,9 +84,9 @@
                           (lambda (input)
                             (declare (ignore input))
                             (values :block "rule")))
-                         ((quote nshell.presentation::%execute-new-reader-command-line)
-                          (lambda (input)
-                            (declare (ignore input))
+                         ((quote nshell.presentation::%execute-complete-command)
+                          (lambda (ast input &optional evaluator)
+                            (declare (ignore ast input evaluator))
                             (incf executions))))
                       (nshell.presentation::%execute-command-line text)
                       (expect 0 :to-equal executions)
@@ -106,11 +106,64 @@
                          nshell.presentation::*completion-rendered-lines*))
              0)))
         (expect (list 0 0) :to-equal observed))))
-          (it "classifies the interactive child probe before execution"
+  (it "confirms expanded history commands before execution"
+    (let ((blocked (format nil "~a ~a ~a" "rm" "-rf" "/")))
+      (dolist (case (list (list "!!" blocked)
+                          (list "!rm" blocked)
+                          (list (format nil "~a ~a !$" "rm" "-rf") "ls /")))
+        (with-repl-test-state
+          (let ((input (first case))
+                (executed nil))
+            (history-kit:history-add nshell.presentation::*history* (second case))
+            (setf nshell.presentation::*input-state*
+                  (nshell.presentation::make-repl-input-state :buffer input))
+            (with-temporary-functions
+                (((quote nshell.presentation::%execute-complete-command)
+                  (lambda (ast text &optional evaluator)
+                    (declare (ignore ast evaluator))
+                    (push text executed))))
+              (nshell.presentation::%execute-command-line input)
+              (expect executed :to-be-null)
+              (expect blocked :to-equal
+                      (car nshell.presentation::*human-block-confirmation*))
+              (multiple-value-bind (lines level)
+                  (nshell.presentation::%human-danger-lines input 80)
+                (expect :block :to-be level)
+                (expect (search "もう一度 Enter" (format nil "~{~a~}" lines))
+                        :to-be-truthy))
+              (nshell.presentation::%execute-command-line input)
+              (expect (list blocked) :to-equal executed)))))))
+  (it "requires another confirmation when history expansion changes"
+    (with-repl-test-state
+      (let ((first-command (format nil "~a ~a ~a" "rm" "-rf" "/"))
+            (second-command (format nil "~a  ~a ~a" "rm" "-rf" "/"))
+            (executed nil))
+        (history-kit:history-add nshell.presentation::*history* first-command)
+        (setf nshell.presentation::*input-state*
+              (nshell.presentation::make-repl-input-state :buffer "!!"))
+        (with-temporary-functions
+            (((quote nshell.presentation::%execute-complete-command)
+              (lambda (ast text &optional evaluator)
+                (declare (ignore ast evaluator))
+                (push text executed))))
+          (nshell.presentation::%execute-command-line "!!")
+          (history-kit:history-add nshell.presentation::*history* second-command)
+          (nshell.presentation::%execute-command-line "!!")
+          (expect executed :to-be-null)
+          (expect second-command :to-equal
+                  (car nshell.presentation::*human-block-confirmation*))
+          (nshell.presentation::%execute-command-line "!!")
+          (expect (list second-command) :to-equal executed)))))
+  (it "classifies the interactive child probe before execution"
     (nshell/test::with-repl-test-state
-      (expect (nshell.presentation::%human-block-confirmation-required-p
-               "sh -c 'test -t 0 && test -t 1 && test -t 2 || exit 91; printf \"tty-%s>\" read-ready; IFS= read -r value || exit 92; printf \"tty-input:<%s>\\n\" \"$value\"; printf \"tty-%s\\n\" stderr-ok >&2'")
-              :to-be-truthy)))
+      (multiple-value-bind (status result)
+          (nshell.presentation::%assistant-proposal-assessment
+           "sh -c 'test -t 0 && test -t 1 && test -t 2 || exit 91; printf \"tty-%s>\" read-ready; IFS= read -r value || exit 92; printf \"tty-input:<%s>\\n\" \"$value\"; printf \"tty-%s\\n\" stderr-ok >&2'")
+        (expect :classified :to-be status)
+        (expect :block :to-be
+                (nshell.feature.assistant:assistant-safety-result-classification result))
+        (expect "classify/unparsable" :to-equal
+                (nshell.feature.assistant:assistant-safety-result-rule-name result)))))
           (it "caches an unchanged input and rechecks a changed input"
               (let ((nshell.presentation::*human-danger-cache* nil)
                     (calls 0))
@@ -192,6 +245,14 @@
                    "echo panel-test")
                   :to-be-null)
           (expect 2 :to-equal final-calls)))))
+  (it "documents the display resolver approximation for a collision name"
+    (with-repl-test-state
+      (let ((node (nshell.domain.parsing:make-command-node "find" nil)))
+        (expect :host-form :to-be
+                (nshell.presentation::%human-display-resolve node :sexp-head))
+        (expect :command-island :to-be
+                (nshell.application::classify-sexp-head-v09
+                 (nshell.presentation::%make-repl-shell-context) "find")))))
   (it "classifies an in-memory alias using its expanded command"
     (with-repl-test-state
       (let ((nshell.presentation::*human-danger-cache* nil))

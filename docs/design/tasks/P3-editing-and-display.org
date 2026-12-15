@@ -55,3 +55,4 @@
 - [X] 入力中に safe・confirm・block の印を出す
 - [X] block のときは Enter を 2 回求める
 - [X] 判定は P1-5 の規則を、入力の区間をキーにしたキャッシュで使う
+- 入力中の表示用 resolver はファイル I/O を避けるためメモリ内の情報に限る近似で、Enter 時は実行側の resolver で再判定する。

@@ -778,7 +778,9 @@ wrapped line's other rows on screen as stale duplicates."
                                             level explanation))
             (values level explanation)))))
 
-  (defun %human-block-confirmation-required-p (text)
+  (defvar *human-block-confirmation-source* nil)
+
+  (defun %human-block-confirmation-required-p (text &optional (source text))
     (multiple-value-bind (level reason)
         (let ((*human-danger-final-p* t)
               (*human-danger-cache* nil))
@@ -791,12 +793,14 @@ wrapped line's other rows on screen as stale duplicates."
          (setf *human-block-confirmation* nil)
          nil)
         (t
-         (setf *human-block-confirmation* (cons text reason))
+         (setf *human-block-confirmation* (cons text reason)
+               *human-block-confirmation-source* source)
          (values t reason)))))
 
   (defun %human-danger-lines (text width)
     (multiple-value-bind (level reason) (%human-danger-assessment text)
-      (when (equal text (car *human-block-confirmation*))
+      (when (and *human-block-confirmation*
+                 (equal text *human-block-confirmation-source*))
         (setf level :block
               reason (cdr *human-block-confirmation*)))
       (when level
@@ -804,7 +808,8 @@ wrapped line's other rows on screen as stale duplicates."
                  (format nil "● ~(~a~)~@[  ~a~]~a"
                          level reason
                          (if (and (eq level :block)
-                                  (equal text (car *human-block-confirmation*)))
+                                  *human-block-confirmation*
+                                  (equal text *human-block-confirmation-source*))
                              " · もう一度 Enter で実行"
                              "")))
                (visible
@@ -1061,6 +1066,10 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                             (list #\Space #\Tab #\Newline #\Return)))
                     expanded-text)
              (%execute-empty-input))
+            ((and *input-state*
+                  (not (input-state-proposal-origin *input-state*))
+                  (%human-block-confirmation-required-p expanded-text text))
+             (lambda () (render-prompt-cont)))
             (t
              (let* ((scan-result
                       (%repl-input-scan-result
@@ -1098,11 +1107,6 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
         (%assistant-proposal-confirmation-required-p text)
       (cond
         (stop-level (%confirm-assistant-proposal stop-level reason))
-        ((and *input-state*
-              (not (input-state-proposal-origin *input-state*))
-              (not (%blank-command-text-p text))
-              (%human-block-confirmation-required-p text))
-         (lambda () (render-prompt-cont)))
         (t (call-with-crash-capture
            (lambda ()
              (handler-case

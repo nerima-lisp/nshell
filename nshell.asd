@@ -441,7 +441,8 @@
     :components ((:file "presentation/json-command")
                  (:file "presentation/machine-server")
                  (:file "presentation/mcp-server")
-                 (:file "presentation/serve")))
+                 (:file "presentation/serve")
+                 (:file "presentation/shared-session")))
 	   (:file "main")
     (:file "presentation/input-state-structural-editing" :pathname "../packages/feature/repl/src/presentation/input-state-structural-editing")
     (:file "domain/completion/generated-external-command-kb-data"
@@ -687,6 +688,7 @@
    (:file "unit/test-machine-approval")
    (:file "unit/test-machine-approval-run")
    (:file "unit/test-machine-session-socket")
+   (:file "unit/test-machine-shared-session")
    (:file "unit/test-util-strings")
    (:file "unit/test-raw-byte-output")
    (:file "unit/static-check-allowlist")

@@ -112,4 +112,7 @@ of ux/U6, its builders, and its JSON serialization.")
              #:session-socket-path #:session-socket-prepare-directory
              #:session-socket-listen #:session-socket-accept
              #:session-socket-connect #:session-socket-close
-             #:session-socket-discover #:session-socket-peer-uid)))
+             #:session-socket-discover #:session-socket-peer-uid
+             #:shared-session-start #:shared-session-stop #:shared-session-poll
+             #:shared-session-handle-key #:shared-session-attached-p
+             #:shared-session-path)))

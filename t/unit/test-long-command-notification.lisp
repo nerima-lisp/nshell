@@ -85,3 +85,45 @@
                                      :command (make-string 300
                                                            :initial-element #\x))))
       (expect (< (length sequence) 200) :to-be-truthy))))
+
+(defun title-progress-run (seconds &key (enabled t))
+  "Run a function that sleeps SECONDS under a 60 ms threshold and a 40 ms
+interval. Return (RESULT TITLES) where TITLES are the emitted titles in order."
+  (let* ((titles '())
+         (lock (sb-thread:make-mutex))
+         (result (nshell.presentation::call-with-long-command-title-progress
+                  (lambda () (sleep seconds) :done)
+                  "/work" "make all"
+                  :enabled enabled
+                  :threshold-ms 60
+                  :interval-ms 40
+                  :emit (lambda (title)
+                          (sb-thread:with-mutex (lock) (push title titles))))))
+    (list result (reverse titles))))
+
+(describe "long-command title progress"
+  (it "formats the elapsed time into the running title"
+    (expect (nshell.presentation::long-command-title-progress
+             "/work" "make all" 12000)
+            :to-equal "nshell: /work | make all (12s)")
+    (expect (nshell.presentation::long-command-title-progress
+             "/work" "make all" 75000)
+            :to-equal "nshell: /work | make all (1m15s)"))
+
+  (it "shows no progress for a command that finishes before the threshold"
+    (destructuring-bind (result titles) (title-progress-run 0.01)
+      (expect result :to-equal :done)
+      (expect titles :to-equal nil)))
+
+  (it "updates the title while running and restores it afterwards"
+    (destructuring-bind (result titles) (title-progress-run 0.4)
+      (expect result :to-equal :done)
+      (expect (>= (length titles) 3) :to-be-truthy)
+      (expect (search "nshell: /work | make all (" (first titles))
+              :to-equal 0)
+      (expect (car (last titles)) :to-equal "nshell: /work")))
+
+  (it "does nothing when disabled"
+    (destructuring-bind (result titles) (title-progress-run 0.2 :enabled nil)
+      (expect result :to-equal :done)
+      (expect titles :to-equal nil))))

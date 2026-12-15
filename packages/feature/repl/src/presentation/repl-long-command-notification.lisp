@@ -7,6 +7,8 @@
 
 (defconstant +long-command-notify-text-limit+ 80)
 
+(defconstant +long-command-title-interval-ms+ 5000)
+
 (defun %notify-env-present-p (getenv &rest names)
   (some (lambda (name)
           (let ((value (funcall getenv name)))
@@ -98,3 +100,50 @@ GETENV maps an environment variable name to its value or NIL."
       (when sequence
         (write-string sequence *standard-output*)
         (finish-output *standard-output*)))))
+
+(defun long-command-title-progress (cwd command elapsed-ms)
+  "Return the window title for COMMAND still running after ELAPSED-MS."
+  (format nil "nshell: ~a | ~a (~a)" cwd (%notify-clean-text command)
+          (%notify-duration-text elapsed-ms)))
+
+(defun %emit-window-title (title)
+  (%emit-terminal-integration-sequence :title title))
+
+(defun call-with-long-command-title-progress
+    (function cwd command &key (enabled (nshell.infrastructure.terminal:terminal-control-sequences-supported-p))
+                            (emit #'%emit-window-title)
+                            (threshold-ms +long-command-notify-threshold-ms+)
+                            (interval-ms +long-command-title-interval-ms+))
+  "Call FUNCTION. While it runs past THRESHOLD-MS, a helper thread rewrites the
+window title every INTERVAL-MS with the elapsed time; when FUNCTION returns,
+the title goes back to the idle form if progress was shown. EMIT receives each
+title."
+  (if (not enabled)
+      (funcall function)
+      (let* ((stream *standard-output*)
+             (start (get-internal-real-time))
+             (stop nil)
+             (shown nil)
+             (thread
+               (sb-thread:make-thread
+                (lambda ()
+                  (ignore-errors
+                   (let ((*standard-output* stream)
+                         (due threshold-ms))
+                     (loop until stop
+                           do (let ((elapsed (floor (* 1000 (- (get-internal-real-time) start))
+                                                    internal-time-units-per-second)))
+                                (if (>= elapsed due)
+                                    (progn
+                                      (funcall emit (long-command-title-progress
+                                                     cwd command elapsed))
+                                      (setf shown t)
+                                      (incf due interval-ms))
+                                    (sleep 0.02)))))))
+                :name "nshell title progress")))
+        (unwind-protect (funcall function)
+          (setf stop t)
+          (sb-thread:join-thread thread :default nil)
+          (when shown
+            (ignore-errors
+             (funcall emit (format nil "nshell: ~a" cwd))))))))

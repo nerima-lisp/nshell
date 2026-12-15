@@ -766,6 +766,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
            (setf *last-command-output* nil)
            (nshell.application:run-shell-hooks :preexec text)
            (setf exit-code
+      (call-with-long-command-title-progress
+       (lambda ()
       (or (if evaluator
               (handler-case
                   (funcall evaluator)
@@ -790,7 +792,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                            condition text))
                   1))
               (execute-ast ast))
-          0)))
+          0))
+       cwd text :enabled (not *agent-session*))))
        (let ((recorded-exit-code (if (integerp exit-code) exit-code 1)))
          (let ((duration-ms (%elapsed-command-duration-ms
                              start-time

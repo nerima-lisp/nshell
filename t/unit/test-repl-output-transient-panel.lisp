@@ -1,5 +1,12 @@
 (in-package #:nshell/test)
 
+(describe "AI panel lines"
+  (it "wraps the proposal without losing characters"
+    (dolist (width (list 1 2 3 5))
+      (let ((lines (nshell.presentation::%ai-panel-wrap-line "abcdef" width)))
+        (expect "abcdef" :to-equal (apply (function concatenate) (quote string) lines))
+        (expect t :to-be (every (lambda (line) (<= (length line) width)) lines))))))
+
 (describe "repl-output-transient-panel-tests"
   (it "renders-a-value-panel-with-terminal-bounded-height"
     (with-repl-test-state

@@ -157,3 +157,26 @@ than another transient redraw."
 
 (defun update-transient-panel (content &key (terminal-width (terminal-width)))
   (render-transient-panel content :terminal-width terminal-width))
+
+(defun %ai-panel-wrap-line (line width)
+  (let ((rows nil) (parts nil) (used 0) (limit (max 1 width)))
+    (dolist (grapheme (cl-tty-kit:string-graphemes line))
+      (let ((size (%grapheme-visible-width grapheme)))
+        (when (and parts (> (+ used size) limit))
+          (push (apply (function concatenate) (quote string) (nreverse parts)) rows)
+          (setf parts nil used 0))
+        (push grapheme parts)
+        (incf used size)))
+    (when (or parts (null rows))
+      (push (apply (function concatenate) (quote string) (nreverse parts)) rows))
+    (nreverse rows)))
+
+(defun ai-panel-lines (title proposal classification effects rule reason details-p width)
+  (loop for line in (append
+                     (list (format nil "~a · ~a" title classification) proposal
+                           (format nil "effects: ~a" effects)
+                           (format nil "rule: ~a" rule))
+                     (when details-p (list (format nil "why: ~a" reason)))
+                     (list "Enter run · Alt-E edit · Tab details · Esc discard · Ctrl-C cancel"))
+        append (loop for part in (%transient-panel-lines line)
+                     append (%ai-panel-wrap-line part width))))

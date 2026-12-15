@@ -142,11 +142,11 @@
         (expect 1 :to-equal
                 (length (cl-tty-kit:string-graphemes text))))
       (expect 15 :to-equal
-              (nshell.presentation::%string-visible-width "plain ASCII 123"))
-      (expect (nshell.presentation::%string-visible-width family) :to-equal 2)
-      (expect (nshell.presentation::%string-visible-width vs16) :to-equal 2)
-      (expect (nshell.presentation::%string-visible-width flag) :to-equal 2)
-      (expect (nshell.presentation::%string-visible-width combining) :to-equal 1)
+              (nshell.infrastructure.terminal:string-display-width "plain ASCII 123"))
+      (expect (nshell.infrastructure.terminal:string-display-width family) :to-equal 2)
+      (expect (nshell.infrastructure.terminal:string-display-width vs16) :to-equal 2)
+      (expect (nshell.infrastructure.terminal:string-display-width flag) :to-equal 2)
+      (expect (nshell.infrastructure.terminal:string-display-width combining) :to-equal 1)
       (expect (nshell.presentation::%truncate-string-to-width family 1)
               :to-equal "")
       (expect (nshell.presentation::%truncate-string-to-width family 2)

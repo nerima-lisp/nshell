@@ -1,0 +1,62 @@
+(in-package #:nshell/test)
+
+(defun record-table-columns ()
+  (list (list :header "name") (list :header "type") (list :header "size" :align :right)))
+
+(describe "record table"
+  (it "aligns columns to their widest cell"
+    (expect '("name     type  size"
+              "a.lisp   file    86"
+              "bb.lisp  dir      7")
+            :to-equal
+            (nshell.presentation::render-record-table
+             (record-table-columns)
+             '(("a.lisp" "file" "86") ("bb.lisp" "dir" "7"))
+             :width 80)))
+
+  (it "cuts a cell that does not fit and ends it with an ellipsis"
+    (let ((lines (nshell.presentation::render-record-table
+                  (list (list :header "name") (list :header "n"))
+                  '(("abcdefghijklmnopqrstuvwxyz" "1"))
+                  :width 14)))
+      (expect t :to-be (every (lambda (line)
+                                (<= (nshell.infrastructure.terminal:string-display-width line)
+                                    14))
+                              lines))
+      (expect t :to-be (and (search "…" (second lines)) t))))
+
+  (it "measures wide characters by terminal columns"
+    (let ((lines (nshell.presentation::render-record-table
+                  (list (list :header "名前") (list :header "n"))
+                  '(("あいう" "1") ("ab" "2"))
+                  :width 80)))
+      (expect '("名前    n" "あいう  1" "ab      2") :to-equal lines)))
+
+  (it "adds a bar scaled to the largest value"
+    (let ((lines (nshell.presentation::render-record-table
+                  (list (list :header "name")
+                        (list :header "size" :align :right
+                              :bar-values '(10 5)))
+                  '(("a" "10") ("b" "5"))
+                  :width 80 :bar-width 8)))
+      (expect t :to-be (and (search "████████" (second lines)) t))
+      (expect t :to-be (and (search "████" (third lines)) t))
+      (expect nil :to-be (and (search "█████" (third lines)) t))))
+
+  (it "keeps the first rows and counts the rest"
+    (let ((lines (nshell.presentation::render-record-table
+                  (list (list :header "n"))
+                  '(("1") ("2") ("3") ("4"))
+                  :width 80 :max-rows 2)))
+      (expect '("n" "1" "2" "… 2 more rows") :to-equal lines)))
+
+  (it "styles padded text without changing the layout"
+    (let ((lines (nshell.presentation::render-record-table
+                  (list (list :header "n") (list :header "m"))
+                  '(("1" "2"))
+                  :width 80
+                  :style-function (lambda (role text)
+                                    (if (eq role :header)
+                                        (format nil "<~a>" text)
+                                        text)))))
+      (expect "<n>  <m>" :to-equal (first lines)))))

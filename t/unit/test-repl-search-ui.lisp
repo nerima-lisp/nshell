@@ -162,7 +162,7 @@
                            :exit-code 7)
                          "deploy" t width theme))))
           (expect
-           (<= (nshell.presentation::%string-visible-width
+           (<= (nshell.infrastructure.terminal:string-display-width
                 (%strip-sgr-sequences output))
                width)
            :to-be-truthy)))))

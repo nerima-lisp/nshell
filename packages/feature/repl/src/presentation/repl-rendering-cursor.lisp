@@ -16,7 +16,7 @@
   (if (and (= (length grapheme) 1)
            (char= (char grapheme 0) #\Newline))
       (values (1+ row) 2)
-      (let ((width (%string-visible-width grapheme)))
+      (let ((width (nshell.infrastructure.terminal:string-display-width grapheme)))
         (when (and terminal-width
                    (plusp terminal-width)
                    (> (+ column width) terminal-width))

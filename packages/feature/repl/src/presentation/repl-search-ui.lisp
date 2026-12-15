@@ -50,7 +50,7 @@ when QUERY does not occur in TEXT."
   (labels ((badges-width (items)
              (reduce #'+ items
                      :key (lambda (badge)
-                            (%string-visible-width (first badge)))
+                            (nshell.infrastructure.terminal:string-display-width (first badge)))
                      :initial-value 0))
            (fit (items)
              (cond
@@ -81,7 +81,7 @@ when QUERY does not occur in TEXT."
                                            width))
          (badges (%search-result-badges-within-width
                   (%search-result-badges metadata)
-                  (- width (%string-visible-width marker)))))
+                  (- width (nshell.infrastructure.terminal:string-display-width marker)))))
     (loop for line in lines
           for line-index from 0
           do (when (plusp line-index)
@@ -92,10 +92,10 @@ when QUERY does not occur in TEXT."
                     (line-badges (if (zerop line-index) badges nil))
                     (badge-width (reduce #'+ line-badges
                                          :key (lambda (badge)
-                                                (%string-visible-width (first badge)))
+                                                (nshell.infrastructure.terminal:string-display-width (first badge)))
                                          :initial-value 0))
                     (text-width (max 0 (- width
-                                         (%string-visible-width prefix)
+                                         (nshell.infrastructure.terminal:string-display-width prefix)
                                          badge-width)))
                     (visible-text (%truncate-string-to-width line text-width))
                     (text-visible (concatenate (quote string) prefix visible-text)))

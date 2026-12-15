@@ -347,6 +347,8 @@
    (:file "infrastructure/persistence/crash-log" :pathname "../packages/platform/src/infrastructure/persistence/crash-log")
    (:file "infrastructure/persistence/bug-report" :pathname "../packages/platform/src/infrastructure/persistence/bug-report")
    (:file "infrastructure/terminal/detection" :pathname "../packages/platform/src/infrastructure/terminal/detection")
+   (:file "infrastructure/terminal/display-width" :pathname "../packages/platform/src/infrastructure/terminal/display-width")
+   (:file "infrastructure/terminal/capabilities" :pathname "../packages/platform/src/infrastructure/terminal/capabilities")
    #+linux
    (:module "infrastructure/terminal/linux-abi"
     :pathname "../packages/platform/src/infrastructure/terminal/linux-abi/"
@@ -388,6 +390,7 @@
    (:file "presentation/repl-boundaries" :pathname "../packages/feature/repl/src/presentation/repl-boundaries")
    (:file "presentation/terminal-size" :pathname "../packages/feature/repl/src/presentation/terminal-size")
    (:file "presentation/prompt-display" :pathname "../packages/feature/repl/src/presentation/prompt-display")
+   (:file "presentation/record-table" :pathname "../packages/feature/repl/src/presentation/record-table")
    (:file "presentation/input-state-vertical-navigation" :pathname "../packages/feature/repl/src/presentation/input-state-vertical-navigation")
    (:file "presentation/completion-ui" :pathname "../packages/feature/repl/src/presentation/completion-ui")
    (:file "presentation/autosuggest" :pathname "../packages/feature/repl/src/presentation/autosuggest")
@@ -539,6 +542,9 @@
    (:file "unit/test-history-expansion")
    (:file "unit/test-configuration")
    (:file "unit/test-east-asian-width")
+   (:file "unit/test-display-width")
+   (:file "unit/test-record-table")
+   (:file "unit/test-terminal-capabilities")
    (:file "unit/test-theme-style")
    (:file "unit/test-builtin-theme")
    (:file "unit/test-prompt-format")

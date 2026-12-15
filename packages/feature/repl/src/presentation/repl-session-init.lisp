@@ -107,9 +107,11 @@ set it."
              (:wide t)
              (:narrow nil)
              (:auto
-              (if (and interactive-p
-                       *interactive-terminal-installed-p*
-                       (nshell.infrastructure.terminal:interactive-terminal-p))
+              (if (nshell.infrastructure.terminal:terminal-query-allowed-p
+                   :interactive-p
+                   (and interactive-p
+                        *interactive-terminal-installed-p*
+                        (nshell.infrastructure.terminal:interactive-terminal-p)))
                   (case (nshell.infrastructure.terminal:detect-east-asian-ambiguous-wide-p)
                     (:wide t)
                     (:narrow nil)

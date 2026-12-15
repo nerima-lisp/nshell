@@ -15,44 +15,9 @@ the terminal width.")
   "The cwd is shortened fish-style when fewer than this many columns would
 otherwise remain in the terminal for typed input.")
 
-(defun %char-visible-width (char)
-  "Terminal column width of CHAR, delegating to cl-tty-kit's Unicode-aware
-classifier (control/combining -> 0, wide/emoji -> 2, otherwise 1)."
-  (cl-tty-kit:char-width char))
-
-(defun %grapheme-visible-width (grapheme)
-  "Return GRAPHEME display width, correcting emoji clusters reported too narrow
-by cl-tty-kit.
-
-VS16 presentations, regional-indicator flags, and joined pictographs can render
-as two-column glyphs even when GRAPHEME-WIDTH returns one."
-  (let ((width (cl-tty-kit:grapheme-width grapheme)))
-    (if (and (= width 1)
-             (or (find (code-char #xFE0F) grapheme)
-                 (and (= (length grapheme) 2)
-                      (every (lambda (char)
-                              (<= #x1F1E6 (char-code char) #x1F1FF))
-                            grapheme))
-                 (and (find (code-char #x200D) grapheme)
-                      (some (lambda (char)
-                              (let ((code (char-code char)))
-                                (or (<= #x2600 code #x27FF)
-                                    (<= #x1F000 code #x1FAFF))))
-                            grapheme))))
-        2
-        width)))
-
-(defun %string-visible-width (text)
-  "Return TEXT's terminal width, using grapheme widths outside printable ASCII."
-  (if (loop for char across text
-            always (<= #x20 (char-code char) #x7e))
-      (length text)
-      (loop for grapheme in (cl-tty-kit:string-graphemes text)
-            sum (%grapheme-visible-width grapheme))))
-
 (defun %segments-visible-width (segments)
   (loop for segment in segments
-        sum (%string-visible-width
+        sum (nshell.infrastructure.terminal:string-display-width
              (nshell.domain.prompting:prompt-segment-text segment))))
 
 (defun %home-prefix-p (home cwd)
@@ -106,7 +71,7 @@ component untouched."
                 (car (last parts))))))
 
 (defun %should-shorten-path-p (path terminal-width)
-  (let ((width (%string-visible-width path)))
+  (let ((width (nshell.infrastructure.terminal:string-display-width path)))
     (or (> width +path-shorten-threshold-width+)
         (< (- terminal-width width) +path-shorten-reserved-input-width+))))
 
@@ -143,7 +108,7 @@ Grapheme clusters are kept whole, including ZWJ emoji and combining text."
   (let ((remaining (max 0 width)))
     (with-output-to-string (out)
       (loop for grapheme in (cl-tty-kit:string-graphemes text)
-            for grapheme-width = (%grapheme-visible-width grapheme)
+            for grapheme-width = (nshell.infrastructure.terminal:grapheme-display-width grapheme)
             while (<= grapheme-width remaining)
             do (write-string grapheme out)
                (decf remaining grapheme-width)))))
@@ -156,7 +121,7 @@ Grapheme clusters are kept whole, including ZWJ emoji and combining text."
           while (plusp remaining)
           for text = (nshell.domain.prompting:prompt-segment-text segment)
           for kind = (nshell.domain.prompting:prompt-segment-kind segment)
-          for text-width = (%string-visible-width text)
+          for text-width = (nshell.infrastructure.terminal:string-display-width text)
           if (<= text-width remaining)
             collect (progn
                       (decf remaining text-width)

@@ -392,7 +392,7 @@
   ;; and flags, a conformance table that is not an invariant over generated input.
   (it "default-theme-configures-editor-prompt-and-completion-roles"
     (let ((theme (nshell.domain.configuration:default-theme)))
-      (expect "nshell" :to-equal (nshell.domain.configuration:theme-name theme))
+      (expect "dracula" :to-equal (nshell.domain.configuration:theme-name theme))
       (dolist (role '(:command :builtin :keyword :option :quote :variable :path
                       :operator :comment :error :autosuggestion
                       :prompt-path :prompt-git :prompt-git-dirty :prompt-ok
@@ -415,7 +415,7 @@
               :to-be-truthy)))
 
   ;; Kept as an example: this checks the declarative preset data (e.g. dracula's
-  ;; (:rgb 189 147 249) foreground), a conformance check rather than a property.
+  ;; (:rgb 139 233 253) command foreground), a conformance check rather than a property.
   (it "presets-resolve-by-name-and-share-the-role-set"
     (expect "nshell" :to-equal (first (nshell.domain.configuration:theme-preset-names)))
     (expect (member "dracula" (nshell.domain.configuration:theme-preset-names)
@@ -427,7 +427,7 @@
       (expect (nshell.domain.configuration:theme-roles default)
               :to-equal
               (nshell.domain.configuration:theme-roles dracula))
-      (expect '(:rgb 189 147 249)
+      (expect '(:rgb 139 233 253)
               :to-equal
               (nshell.domain.configuration:text-style-foreground
                (nshell.domain.configuration:theme-style dracula :command))))
@@ -514,10 +514,10 @@
   (it "theme-color-to-ansi-uses-the-theme-style-or-the-fallback-table"
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
           (theme (nshell.domain.configuration:default-theme)))
-      (expect (esc-sequence "[1;38;2;95;175;255m")
+      (expect (esc-sequence "[1;38;2;139;233;253m")
               :to-equal
               (nshell.presentation:theme-color->ansi theme :command))
-      (expect (esc-sequence "[4m")
+      (expect (esc-sequence "[4;38;2;189;147;249m")
               :to-equal
               (nshell.presentation:theme-color->ansi theme :path))
       (expect (esc-sequence "[34;1m")

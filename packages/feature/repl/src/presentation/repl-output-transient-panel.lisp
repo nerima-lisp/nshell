@@ -87,8 +87,8 @@
     (error () 0)))
 
 (defun %transient-panel-border (left right width)
-  (let* ((side-width (+ (%string-visible-width (string left))
-                        (%string-visible-width (string right))))
+  (let* ((side-width (+ (nshell.infrastructure.terminal:string-display-width (string left))
+                        (nshell.infrastructure.terminal:string-display-width (string right))))
          (fill-width (max 0 (- width side-width)))
          (fill (%truncate-string-to-width
                 (make-string (max 0 width) :initial-element #\─)
@@ -102,10 +102,10 @@
   (let* ((left "│ ")
          (right " │")
          (content-width (max 0 (- width
-                                  (%string-visible-width left)
-                                  (%string-visible-width right))))
+                                  (nshell.infrastructure.terminal:string-display-width left)
+                                  (nshell.infrastructure.terminal:string-display-width right))))
          (visible (%truncate-string-to-width line content-width))
-         (padding (max 0 (- content-width (%string-visible-width visible)))))
+         (padding (max 0 (- content-width (nshell.infrastructure.terminal:string-display-width visible)))))
     (concatenate 'string
                  left
                  visible
@@ -165,7 +165,7 @@ than another transient redraw."
 (defun %ai-panel-wrap-line (line width)
   (let ((rows nil) (parts nil) (used 0) (limit (max 1 width)))
     (dolist (grapheme (cl-tty-kit:string-graphemes line))
-      (let ((size (%grapheme-visible-width grapheme)))
+      (let ((size (nshell.infrastructure.terminal:grapheme-display-width grapheme)))
         (when (and parts (> (+ used size) limit))
           (push (apply (function concatenate) (quote string) (nreverse parts)) rows)
           (setf parts nil used 0))

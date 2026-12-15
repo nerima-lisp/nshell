@@ -156,9 +156,9 @@ line's own geometry unchanged."
                    (format nil "one~%two")
                    (nshell.domain.configuration:config-theme
                     nshell.presentation::*config*)))))
-          (expect (search (esc-sequence "[38;2;128;128;128m") output) :to-be-truthy)
+          (expect (search (esc-sequence "[38;2;98;114;164m") output) :to-be-truthy)
           (expect (search (concatenate 'string
-                                        (esc-sequence "[38;2;128;128;128m")
+                                        (esc-sequence "[38;2;98;114;164m")
                                         "> "
                                         (esc-sequence "[0m"))
                           output)

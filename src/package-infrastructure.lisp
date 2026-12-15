@@ -136,6 +136,13 @@ re-exports so the line editor has a single place to import them from.")
             #:query-cursor-position
             #:read-input-line
             #:detect-east-asian-ambiguous-wide-p
+            #:terminal-capabilities #:terminal-capabilities-p
+            #:terminal-capabilities-dumb-p #:terminal-capabilities-color-depth
+            #:terminal-capabilities-hyperlinks #:terminal-capabilities-sync-output
+            #:terminal-capabilities-images
+            #:detect-terminal-capabilities #:terminal-feature-form
+            #:terminal-query-allowed-p
+            #:char-display-width #:grapheme-display-width #:string-display-width
             #:key-event #:key-event-p #:make-key-event
             #:key-event-type #:key-event-char #:key-event-number
             #:key-event-data #:controlling-terminal-p))

@@ -14,7 +14,7 @@
           (cl-tty-kit:string-graphemes (subseq buffer start end))
         do (if (string= grapheme (string #\Tab))
                (incf column (- 8 (mod column 8)))
-               (incf column (%grapheme-visible-width grapheme)))
+               (incf column (nshell.infrastructure.terminal:grapheme-display-width grapheme)))
         finally (return column)))
 
 (defun %input-position-at-visual-column (buffer start end target-column)
@@ -24,7 +24,7 @@
           (cl-tty-kit:string-graphemes (subseq buffer start end))
         for width = (if (string= grapheme (string #\Tab))
                         (- 8 (mod column 8))
-                        (%grapheme-visible-width grapheme))
+                        (nshell.infrastructure.terminal:grapheme-display-width grapheme))
         when (< target-column (+ column width))
           do (return position)
         do (incf position (length grapheme))

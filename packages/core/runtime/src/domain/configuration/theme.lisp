@@ -221,4 +221,4 @@ when VALUE does not parse."
                                (%palette-role-entries (rest preset))))))
 
 (defun default-theme ()
-  (find-theme-preset (first (theme-preset-names))))
+  (find-theme-preset +default-theme-name+))

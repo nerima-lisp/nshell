@@ -66,7 +66,7 @@ matching the plain layout %FORMAT-CANDIDATE produces for width purposes."
 (defun %pad-to-visible-width (text width)
   "Right-pad TEXT with spaces to occupy WIDTH terminal columns, leaving it
 unchanged when it is already at least that wide."
-  (let ((padding (- width (%string-visible-width text))))
+  (let ((padding (- width (nshell.infrastructure.terminal:string-display-width text))))
     (if (plusp padding)
         (concatenate 'string text (make-string padding :initial-element #\Space))
         text)))
@@ -74,7 +74,7 @@ unchanged when it is already at least that wide."
 (defun %pad-styled-cell (styled-text plain-text width)
   "Right-pad STYLED-TEXT to WIDTH columns, measuring visible width from
 PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
-  (let ((visible (%string-visible-width plain-text)))
+  (let ((visible (nshell.infrastructure.terminal:string-display-width plain-text)))
     (if (>= visible width)
         styled-text
         (concatenate 'string styled-text
@@ -86,11 +86,11 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
                     (text (%candidate-display-text candidate))
                     (description (%candidate-description candidate)))
                (+ (loop for char across (%kind-icon kind)
-                        sum (%char-visible-width char))
+                        sum (nshell.infrastructure.terminal:char-display-width char))
                   1
-                  (%string-visible-width text)
+                  (nshell.infrastructure.terminal:string-display-width text)
                   (if (and description (plusp (length description)))
-                      (+ 2 (%string-visible-width description))
+                      (+ 2 (nshell.infrastructure.terminal:string-display-width description))
                       0)))))
     (let* ((padding (min padding (max 0 (1- terminal-width))))
            (max-cell-width (max 1 (- terminal-width padding)))

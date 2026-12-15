@@ -31,13 +31,13 @@
                         :theme (nshell.domain.configuration:default-theme)))))
         (expect (search (concatenate 'string
                                       "λ "
-                                      (esc-sequence "[38;2;95;175;255m")
+                                      (esc-sequence "[38;2;139;233;253m")
                                       "status"
                                       (esc-sequence "[0m"))
                         output)
                 :to-be-truthy)
         (expect (search (concatenate 'string
-                                      (esc-sequence "[38;2;128;128;128m")
+                                      (esc-sequence "[38;2;98;114;164m")
                                       "show working tree status"
                                       (esc-sequence "[0m"))
                         output)
@@ -47,7 +47,7 @@
         (expect (search (format nil "modifications  ~C[0m" #\Esc)
                     output) :to-be-truthy))))
 
-  ;; Retained: pins the truecolor SGR literal 38;2;95;175;255; theme colors are an output contract.
+  ;; Retained: pins the truecolor SGR literal 38;2;139;233;253; theme colors are an output contract.
   (it "completion-rendering-colors-command-text-with-theme"
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
       (let* ((candidates (list (nshell.domain.completion:make-candidate
@@ -58,13 +58,13 @@
                         :terminal-width 80
                         :theme (nshell.domain.configuration:default-theme)))))
         (expect (search (concatenate 'string
-                                      (esc-sequence "[38;2;95;175;255m")
+                                      (esc-sequence "[38;2;139;233;253m")
                                       "ls"
                                       (esc-sequence "[0m"))
                         output)
                 :to-be-truthy))))
 
-  ;; Retained: pins the truecolor SGR literal 38;2;128;128;128; theme colors are an output contract.
+  ;; Retained: pins the truecolor SGR literal 38;2;98;114;164; theme colors are an output contract.
   (it "completion-rendering-colors-description-with-theme"
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
       (let* ((candidates (list (nshell.domain.completion:make-candidate
@@ -75,7 +75,7 @@
                         :terminal-width 80
                         :theme (nshell.domain.configuration:default-theme)))))
         (expect (search (concatenate 'string
-                                      (esc-sequence "[38;2;128;128;128m")
+                                      (esc-sequence "[38;2;98;114;164m")
                                       "list files"
                                       (esc-sequence "[0m"))
                         output)
@@ -359,7 +359,7 @@
               bytes :max-lines 2 :max-width 4)))
       (expect 2 :to-equal (length lines))
       (expect (every (lambda (line)
-                       (<= (nshell.presentation::%string-visible-width line) 4))
+                       (<= (nshell.infrastructure.terminal:string-display-width line) 4))
                      lines) :to-be-truthy)))
   ;; Retained: pins \u202e \u2066 \u2028 \u2029 escapes, no raw codepoints; not in prompt alphabet.
   (it "file-preview-formatting-escapes-bidi-and-line-separator-controls"
@@ -508,7 +508,7 @@
                  :max-rows 2
                  :footer "status")))
       (expect 12 :to-equal
-              (nshell.presentation::%string-visible-width candidate-line))
+              (nshell.infrastructure.terminal:string-display-width candidate-line))
       (expect (search "∙ 界界界界" candidate-line) :to-be-truthy)
       (expect (search "界界界界界" candidate-line) :to-be-falsy)))
 

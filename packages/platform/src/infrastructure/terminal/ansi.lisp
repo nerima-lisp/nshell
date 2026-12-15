@@ -190,17 +190,7 @@ that runs longer than *HOST-CLIPBOARD-TIMEOUT* is killed and yields NIL."
     (and value (plusp (length value)) value)))
 
 (defun %detect-terminal-color-depth ()
-  (let ((colorterm (%environment-string "COLORTERM"))
-        (term (%environment-string "TERM")))
-    (cond
-      ((%environment-string "NO_COLOR") :none)
-      ((and term (string-equal term "dumb")) :none)
-      ((and colorterm
-            (member colorterm '("truecolor" "24bit") :test #'string-equal))
-       :truecolor)
-      ((and term (search "direct" term)) :truecolor)
-      ((and term (search "256color" term)) :256)
-      (t :16))))
+  (%color-depth-from-environment #'host-kit:getenv))
 
 (defun reset-terminal-color-depth ()
   (setf *terminal-color-depth* nil))

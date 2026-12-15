@@ -71,6 +71,14 @@ of ux/U6, its builders, and its JSON serialization.")
              #:full-screen-program-kind
              #:full-screen-program-replacement
              #:make-alternate-screen-scanner
+             ;; Approval ids
+             #:+approval-ttl-seconds+
+             #:make-approval-ledger
+             #:approval-issue #:approval-resolve #:approval-redeem
+             #:approval-pending
+             #:approval-request #:approval-request-p
+             #:approval-request-id #:approval-request-session
+             #:approval-request-input #:approval-request-cwd
              ;; Output store
              #:output-store-root
              #:output-session #:output-session-p

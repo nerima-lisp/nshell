@@ -109,12 +109,14 @@ while IFS=$'\t' read -r name owner repo ref locked_rev; do
   fi
 done < "$kit_manifest"
 
-shopt -s nullglob
-patch_files=("$repo_root"/nix/patches/*.patch)
-if ((${#patch_files[@]} == 0)); then
-  printf 'No patches found under nix/patches.\n' >&2
-  exit 1
-fi
+shopt -s nullglob dotglob
+patch_files=("$repo_root"/nix/patches/*)
+for patch_file in "${patch_files[@]}"; do
+  if [[ ! -f "$patch_file" || "$patch_file" != *.patch ]]; then
+    printf 'Unexpected entry under nix/patches: %s\n' "$patch_file" >&2
+    exit 1
+  fi
+done
 
 for patch_file in "${patch_files[@]}"; do
   patch_name="${patch_file##*/}"

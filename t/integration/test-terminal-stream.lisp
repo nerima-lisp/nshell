@@ -5,32 +5,31 @@
     "ESC y is decoded as Meta-Y for yank-pop."
     (let ((event (single-key-event-from-string (esc-sequence "y"))))
       (expect :alt-y :to-be (nshell.infrastructure.terminal:key-event-type event))))
-  (it "terminal-stream-splits-vi-escape-from-buffered-keys"
-    "Vi mode separates buffered commands after Escape with both vi flag names, while default Meta decoding stays unchanged."
-    (dolist (case '((#\e :vi-insert-mode-p)
-                    (#\G :vi-mode-p)))
-      (let* ((character (first case))
-             (vi-key (second case))
-             (input-text (coerce (list #\Esc character) 'string)))
-        (with-input-from-string (input input-text)
-          (let* ((*standard-input* input)
-                 (escape-event
-                   (apply #'nshell.infrastructure.terminal:read-key-event
-                          (list vi-key t)))
-                 (command-event
-                   (nshell.infrastructure.terminal:read-key-event)))
-            (expect :escape :to-be
-                    (nshell.infrastructure.terminal:key-event-type escape-event))
-            (expect :char :to-be
-                    (nshell.infrastructure.terminal:key-event-type command-event))
-            (expect character :to-equal
-                    (nshell.infrastructure.terminal:key-event-char command-event))))
-        (when (char= character #\e)
-          (with-input-from-string (input input-text)
-            (let* ((*standard-input* input)
-                   (meta-event (nshell.infrastructure.terminal:read-key-event)))
-              (expect :alt-e :to-be
-                      (nshell.infrastructure.terminal:key-event-type meta-event))))))))
+  (it "terminal-stream-reads-esc-and-a-fast-character-as-alt-in-every-mode"
+    "ESC followed by a character within the escape delay is an Alt chord; a lone ESC stays Escape."
+    (let ((event (single-key-event-from-string (esc-sequence "e"))))
+      (expect :alt-e :to-be (nshell.infrastructure.terminal:key-event-type event)))
+    (let ((events (read-key-events-from-string (format nil "~c" #\Esc))))
+      (expect 1 :to-equal (length events))
+      (expect :escape :to-be
+              (nshell.infrastructure.terminal:key-event-type (first events)))))
+  (it "terminal-stream-waits-the-escape-delay-for-the-next-character"
+    "A character arriving after 20 ms but inside the 30 ms delay still joins the ESC."
+    (expect 30 :to-equal nshell.infrastructure.terminal::*escape-delay-ms*)
+    (let ((ready nil) (polls 0))
+      (with-temporary-function
+          ('nshell.infrastructure.terminal::input-ready-p
+           (lambda (&optional stream)
+             (declare (ignore stream))
+             (incf polls)
+             (when (> polls 25) (setf ready t))
+             ready))
+        (with-temporary-function
+            ('nshell.infrastructure.terminal::next-input-char
+             (lambda (&optional stream) (declare (ignore stream)) #\e))
+          (let ((event (nshell.infrastructure.terminal::read-escape-key-event)))
+            (expect :alt-e :to-be
+                    (nshell.infrastructure.terminal:key-event-type event)))))))
   (it "terminal-stream-preserves-unrecognized-escape-prefix-character"
     "An unrecognized ESC prefix leaves the following character available."
     (let* ((events

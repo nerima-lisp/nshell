@@ -866,3 +866,44 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
       (multiple-value-bind (state output) (press-alt-hash "")
         (expect "" :to-equal (nshell.presentation:input-state-buffer state))
         (expect :none :to-be output)))))
+
+(describe "vi insert-mode shared keys"
+  (flet ((press (vi-p key &key (buffer "ec") (suggestion " ho"))
+           (let ((nshell.presentation::*vi-mode-enabled* vi-p))
+             (nshell.presentation:reduce-input-state
+              (input-state :buffer buffer :cursor-pos (length buffer)
+                           :suggestion suggestion :mode :insert)
+              (input-key-event key)))))
+    (it "ctrl-n-accepts-the-suggestion-in-vi-insert-mode"
+      (multiple-value-bind (state output) (press t :ctrl-n)
+        (expect "ec ho" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :suggest-update :to-be output)))
+    (it "ctrl-n-keeps-history-navigation-outside-vi-mode"
+      (multiple-value-bind (state output) (press nil :ctrl-n)
+        (expect "ec" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :history-next :to-be output)))
+    (it "ctrl-underscore-opens-the-external-editor-in-vi-insert-mode"
+      (multiple-value-bind (state output) (press t :ctrl-underscore)
+        (expect "ec" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :edit-command :to-be output)))
+    (it "ctrl-underscore-undoes-outside-vi-mode"
+      (multiple-value-bind (state output) (press nil :ctrl-underscore)
+        (declare (ignore state))
+        (expect :edit-command :not :to-be output)))
+    (it "ctrl-g-does-nothing-in-vi-insert-mode"
+      (multiple-value-bind (state output) (press t :ctrl-g)
+        (expect "ec" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :none :to-be output)))
+    (it "ctrl-f-moves-one-character-forward-in-vi-insert-mode"
+      (let ((nshell.presentation::*vi-mode-enabled* t))
+        (multiple-value-bind (state output)
+            (nshell.presentation:reduce-input-state
+             (input-state :buffer "abcdef" :cursor-pos 3 :mode :insert)
+             (input-key-event :ctrl-f))
+          (expect 4 :to-be (nshell.presentation:input-state-cursor-pos state))
+          (expect :redraw :to-be output))))
+    (it "ctrl-r-starts-the-history-search-in-vi-insert-mode"
+      (let ((nshell.presentation::*vi-mode-enabled* t))
+        (expect :search :to-be
+                (nshell.presentation:input-state-mode
+                 (nth-value 0 (press t :ctrl-r))))))))

@@ -89,7 +89,8 @@ a row nshell does not reach yet."
            (row "ins-ctrl-e" "abcdef" 6 "insert")
            (row "ins-ctrl-b" "abcdef" 2 "insert")
            (row "ins-ctrl-t" "abdcef" 4 "insert")
-           (row "ins-ctrl-r" "abcdef" 3 "search"))
+           (row "ins-ctrl-r" "abcdef" 3 "search")
+           (row "ins-ctrl-f" "abcdef" 4 "insert"))
      (list "nshell moves by grapheme cluster, fish by code point"
            (row "combining-l" (format nil "e~Ca" (code-char #x301)) 2 "default")
            (row "combining-x" "a" 0 "default")

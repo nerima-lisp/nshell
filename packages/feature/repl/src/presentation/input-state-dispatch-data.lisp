@@ -32,6 +32,7 @@
     (:start-ask :start-ask nil)
     (:start-history-search :start-history-search nil)
     (:accept-suggestion :accept-suggestion nil)
+    (:accept-suggestion-only :accept-suggestion-only nil)
     (:escape :escape nil)
     (:redraw-clearing-completion :redraw-clearing-completion nil)
     (:move-cursor-left :move-cursor -1)
@@ -133,6 +134,15 @@
     (:alt-ctrl-left . :none) (:alt-ctrl-right . :none)
     (:shift-alt-ctrl-up . :redraw) (:shift-alt-ctrl-down . :redraw)
     (:shift-alt-ctrl-left . :none) (:shift-alt-ctrl-right . :none)))
+
+(defparameter +vi-insert-dispatch-overrides+
+  ;; KEY-EVENT-TYPE -> ACTION-NAME used instead of the default binding while
+  ;; the editor is in vi mode: Ctrl-N accepts the suggestion, Ctrl-_ opens the
+  ;; external editor and Ctrl-G is unbound, as in fish's vi insert mode. A key
+  ;; the user rebound with BIND keeps the user's action.
+  '((:ctrl-n . :accept-suggestion-only)
+    (:ctrl-underscore . :edit-command)
+    (:ctrl-g . :none)))
 
 (defvar *input-dispatch-bindings*
   (let ((table (make-hash-table :test 'eq)))

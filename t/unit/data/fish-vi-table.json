@@ -3630,6 +3630,31 @@
       "buffer_after": "foo_bar baz",
       "cursor_after": 8,
       "mode_after": "insert"
+    },
+    {
+      "id": "ins-ctrl-f",
+      "mode": "insert",
+      "buffer": "abcdef",
+      "cursor": 3,
+      "keys": [
+        "C-f"
+      ],
+      "buffer_after": "abcdef",
+      "cursor_after": 3,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-ctrl-underscore",
+      "mode": "insert",
+      "buffer": "abc",
+      "cursor": 3,
+      "keys": [
+        "x",
+        "C-_"
+      ],
+      "buffer_after": "abcx",
+      "cursor_after": 4,
+      "mode_after": "insert"
     }
   ]
 }

@@ -232,6 +232,7 @@ presentation package."
       (:start-history-search (from (%start-history-search state)))
       (:start-ask (from (%start-ask-input-state state)))
       (:accept-suggestion (from (accept-suggestion-at-eol state)))
+      (:accept-suggestion-only (from (accept-suggestion-only-at-eol state)))
       (:escape (from (%escape-input-state state)))
       (:redraw-clearing-completion
        (from (%redraw-input-state (clear-completion-session-state state))))
@@ -278,10 +279,22 @@ presentation package."
   (commit-input-dispatch-transition
    (input-dispatch-transition-for-action state action)))
 
+(defun %vi-insert-override-action (key-event)
+  "The vi-mode action for KEY-EVENT when it has one and the user left the
+default binding in place, or NIL."
+  (when *vi-mode-enabled*
+    (let* ((type (nshell.domain.input:key-event-type key-event))
+           (override (assoc type +vi-insert-dispatch-overrides+)))
+      (when (and override
+                 (eq (input-dispatch-binding-action-name type)
+                     (cdr (assoc type +default-input-dispatch-bindings+))))
+        (%input-dispatch-action-for-name (cdr override))))))
+
 (defun %reduce-insert-input-state-editing (state key-event)
   (reduce-insert-input-state-action
    state
-   (input-dispatch-action-for-key-event key-event)))
+   (or (%vi-insert-override-action key-event)
+       (input-dispatch-action-for-key-event key-event))))
 
 (defun reduce-insert-input-state (state key-event)
   (%reduce-insert-input-state-editing state key-event))

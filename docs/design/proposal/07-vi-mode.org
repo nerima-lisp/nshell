@@ -105,7 +105,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | "*y "+y "*p "+p "*yy | [追加] | システムのクリップボード (OSC 52 / pbcopy / wl-copy)。U8 の clip と共通。貼り付け ("*p "+p) はホストの paste コマンドだけを使い、OSC 52 の読み取りはしない |
 
 ** insert モードで共有するキー
-| Tab Shift-Tab / Ctrl-N (候補受け入れ)           | [変更] | insert の Ctrl-F は 1 文字進む |
+| Tab Shift-Tab / Ctrl-N (候補受け入れ)           | [変更] | vi の insert モードでは、Ctrl-N は行末で候補を受け入れる (候補がなければ何もしない。fish と同じ)。Ctrl-F は 1 文字進み、行末では候補を受け入れる。Ctrl-_ は外部エディタ、Ctrl-R は履歴検索、Ctrl-G は割り当てない。fish は Ctrl-F・Ctrl-_・Ctrl-R に何も割り当てないので、この 3 つは fish と違う (=Ctrl-_= は表の行が fish と同じ結果になる)。vi を使わないときは従来どおり (Ctrl-N は履歴の次、Ctrl-_ は取り消し)。BIND で割り当てを変えたキーは変えない |
 | Ctrl-Y Alt-Y Ctrl-U Ctrl-K Ctrl-W Ctrl-L Ctrl-D | [あり] |                                |
 | Alt-. Alt-S Alt-E Ctrl-R                        | [あり] |                                |
 | Alt-#                                           | [追加] | コメント化                     |

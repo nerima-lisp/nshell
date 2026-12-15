@@ -347,6 +347,14 @@ wrapped line's other rows on screen as stale duplicates."
                              (input-state-undo-stack state))
            :redo-stack nil
            :proposal-origin t))))
+(defun %apply-diagnostic-fix ()
+  (let ((text (input-state-pending-fix *input-state*)))
+    (when text
+      (multiple-value-bind (level reason) (%assistant-proposal-level text)
+        (declare (ignore reason))
+        (if (member level (quote (:safe :confirm)) :test (function eq))
+            (%install-assistant-proposal text)
+            (setf *input-state* (copy-input-state-with *input-state* :pending-fix nil)))))))
 
 (defun %ai-panel-assessment-snapshot (text)
   (multiple-value-bind (status classification reason effects)
@@ -777,15 +785,13 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
    (sync-exported-environment)
    ;; Time the command through the clock boundary (real clock == monotonic
    ;; get-internal-real-time), so a fake clock makes duration deterministic.
-   (let ((start-time (boundary-monotonic))
-         (timestamp (get-universal-time))
+   (let ((start-time (boundary-monotonic)) (timestamp (get-universal-time))
          (cwd (boundary-current-directory))
          (host (boundary-hostname))
          (origin (%current-execution-origin))
          (approval-text (and *input-state* (input-state-buffer *input-state*)))
          (nshell.application:*execution-gate-stopped-p* nil)
-         (exit-code nil))
-     (unwind-protect
+         (exit-code nil) (pending-diagnostic-fix nil)) (unwind-protect
          (let ((nshell.infrastructure.acl:*command-not-found-hook*
                 (lambda (command)
                   (setf *command-not-found-command* command)
@@ -804,21 +810,17 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
               (handler-case
                   (funcall evaluator)
                 (nshell.domain.parsing:sexp-reader-error (condition)
-                  (format *error-output* "~a~%"
-                          (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width))))
+                  (progn (let ((fixes (nshell.domain.diagnostics:error-diagnostic-fixes (condition-error-diagnostic condition text)))) (setf pending-diagnostic-fix (and (= (length fixes) 1) (nshell.domain.diagnostics:diagnostic-fix-input (first fixes))))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
                   (%set-command-failure-state 2)
                   2)
                 (nshell.application:sexp-evaluation-syntax-error (condition)
-                  (format *error-output* "~a~%"
-                          (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width))))
+                  (progn (let ((fixes (nshell.domain.diagnostics:error-diagnostic-fixes (condition-error-diagnostic condition text)))) (setf pending-diagnostic-fix (and (= (length fixes) 1) (nshell.domain.diagnostics:diagnostic-fix-input (first fixes))))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
                   1)
                 (nshell.application:lisp-evaluation-error (condition)
-                  (format *standard-output* "~a~%"
-                          (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width))))
+                  (progn (let ((fixes (nshell.domain.diagnostics:error-diagnostic-fixes (condition-error-diagnostic condition text)))) (setf pending-diagnostic-fix (and (= (length fixes) 1) (nshell.domain.diagnostics:diagnostic-fix-input (first fixes))))) (format *standard-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
                   1)
                 (nshell.application:command-macro-expansion-error (condition)
-                  (format *error-output* "~a~%"
-                          (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width))))
+                  (progn (let ((fixes (nshell.domain.diagnostics:error-diagnostic-fixes (condition-error-diagnostic condition text)))) (setf pending-diagnostic-fix (and (= (length fixes) 1) (nshell.domain.diagnostics:diagnostic-fix-input (first fixes))))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
                   1))
               (execute-ast ast))
           0))
@@ -906,8 +908,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
         (setf *assistant-command-approval* (cons approval-text :pending)))
        (t
         (setf *assistant-command-approval* nil)
-        (unless *agent-session*
-          (setf *input-state* (make-repl-input-state))))))))
+        (unless *agent-session* (setf *input-state* (copy-input-state-with (make-repl-input-state) :pending-fix pending-diagnostic-fix))))))))
 
 (defun %execute-parse-error (result)
   (with-reset-rendered-prompt-state-and-prompt-cont

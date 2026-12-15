@@ -46,8 +46,7 @@
                                       (redo-stack nil redo-stack-supplied-p)
                                       (proposal-origin nil
                                                        proposal-origin-supplied-p)
-                                      (proposal-kills nil proposal-kills-supplied-p) (panel-proposal nil panel-proposal-supplied-p))
-  (let* ((old-buffer (input-state-buffer state))
+                                      (proposal-kills nil proposal-kills-supplied-p) (panel-proposal nil panel-proposal-supplied-p) (pending-fix nil pending-fix-supplied-p)) (let* ((old-buffer (input-state-buffer state))
          (old-cursor (input-state-cursor-pos state))
          (new-buffer (or buffer old-buffer))
          (new-cursor (clamp-cursor (or cursor-pos old-cursor) new-buffer))
@@ -59,7 +58,7 @@
                  (input-state-preferred-visual-column state)))))
     (apply #'make-input-state
            (append
-            (list :buffer new-buffer :cursor-pos new-cursor :preferred-visual-column preferred-column :panel-proposal (if panel-proposal-supplied-p panel-proposal (input-state-panel-proposal state)))
+            (list :buffer new-buffer :cursor-pos new-cursor :preferred-visual-column preferred-column :panel-proposal (if panel-proposal-supplied-p panel-proposal (input-state-panel-proposal state)) :pending-fix (if pending-fix-supplied-p pending-fix (and (string= new-buffer old-buffer) (input-state-pending-fix state))))
             ;; Not last: APPEND copies every list but the last one.
             (%copy-input-state-origin-initargs
              state

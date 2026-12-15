@@ -16,16 +16,13 @@ operator-pending states after pressing d or c in normal mode."
   (quote (member :insert :search :ask :ask-waiting :ai-panel :ai-panel-details
                  :vi-command :vi-visual :vi-d :vi-c)))
 
-(deftype output-event ()
-  "Events emitted by the input reducer for an outer, effectful REPL loop."
-  (quote (member :redraw :execute :complete :suggest-update :search-start :search-update
+(deftype output-event () "Events emitted by the input reducer for an outer, effectful REPL loop." (quote (member :redraw :execute :complete :suggest-update :search-start :search-update
     :ask-start :ask-submit :ask-cancel :ask-cancel-turn
     :panel-execute :panel-edit :panel-explain :panel-discard :panel-cancel
     :history-prev :history-next :insert-last-argument :edit-command
-    :clear-screen :none :quit :copy)))
+    :clear-screen :none :quit :copy :apply-diagnostic-fix)))
 
-(defstruct (input-state (:constructor %make-input-state
-                                      (&key (buffer "")
+(defstruct (input-state (:constructor %make-input-state (&key (buffer "")
                                             (cursor-pos 0)
                                             (preferred-visual-column nil)
                                             (completion-index -1)
@@ -55,7 +52,7 @@ operator-pending states after pressing d or c in normal mode."
                                             (redo-stack nil)
                                             (vi-session nil)
                                             (proposal-origin nil)
-                                            (proposal-kills nil) (panel-proposal nil))))
+                                            (proposal-kills nil) (panel-proposal nil) (pending-fix nil))))
   "Pure line editor state.
 
 BUFFER is the current editable text. CURSOR-POS is an index between 0 and
@@ -106,4 +103,4 @@ COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
   (redo-stack nil :type list)
   (vi-session nil :type list)
   (proposal-origin nil :type boolean)
-  (proposal-kills nil :type list) (panel-proposal nil :type (or null string)))
+  (proposal-kills nil :type list) (panel-proposal nil :type (or null string)) (pending-fix nil :type (or null string)))

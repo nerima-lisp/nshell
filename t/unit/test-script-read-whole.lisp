@@ -52,8 +52,8 @@
     (with-repl-test-state
       (let ((errors (with-output-to-string (*error-output*)
                       (nshell.presentation::%execute-command-line "(echo hi) )"))))
-        (expect (search "<input>:1:11: syntax error" errors) :to-be-truthy)
-        (expect 1 :to-equal (count #\Newline errors)))))
+        (progn (expect (search "E_PARSE" errors) :to-be-truthy) (expect (search (format nil "  (echo hi) )~%            ^") errors) :to-be-truthy))
+        (expect 3 :to-equal (count #\Newline errors)))))
   (it "reports a Lisp operand error once at its start and stops the script"
     (multiple-value-bind (status output errors logs)
         (%crash-cause-run-script

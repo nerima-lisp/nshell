@@ -52,7 +52,7 @@
       (let ((example (nshell.domain.diagnostics:error-diagnostic-example diagnostic)))
         (when example (setf lines (nconc lines (wrap (format nil "  example: ~a" example))))))
       (dolist (fix (nshell.domain.diagnostics:error-diagnostic-fixes diagnostic))
-        (setf lines (nconc lines (wrap (format nil "  did you mean ~a" (nshell.domain.diagnostics:diagnostic-fix-input fix))))))
+        (setf lines (nconc lines (wrap (format nil "  did you mean ~a~a" (nshell.domain.diagnostics:diagnostic-fix-input fix) (if (= (length (nshell.domain.diagnostics:error-diagnostic-fixes diagnostic)) 1) "  ·  Alt-Enter で置き換え" ""))))))
       lines)))
 (defun condition-error-diagnostic (condition source)
   (multiple-value-bind (path span cause source-map)
@@ -81,10 +81,7 @@
       (nshell.domain.diagnostics:make-error-diagnostic
        :code (if (typep condition (quote nshell.domain.error-codes:nshell-error-code-mixin))
                  (nshell.domain.error-codes:condition-error-code condition) "E_PARSE")
-       :message (when cause (if (typep cause (quote simple-condition))
-                                (apply (function format) nil (simple-condition-format-control cause)
-                                       (simple-condition-format-arguments cause))
-                                (princ-to-string cause)))
+       :message (when cause (let* ((message (if (typep cause (quote simple-condition)) (apply (function format) nil (simple-condition-format-control cause) (simple-condition-format-arguments cause)) (princ-to-string cause))) (code (and (typep condition (quote nshell.domain.error-codes:nshell-error-code-mixin)) (nshell.domain.error-codes:condition-error-code condition))) (prefix (and code (concatenate (quote string) code ": ")))) (if (and prefix (<= (length prefix) (length message)) (string= prefix message :end2 (length prefix))) (subseq message (length prefix)) message)))
        :span (when valid (list start (- end start)))
        :fixes (cond ((and (null path) (typep condition (quote nshell.domain.parsing:mid-word-bar-error))) (let* ((word (nshell.domain.parsing:source-map-span source-map (nshell.domain.parsing:mid-word-bar-error-word-span condition))) (begin (first word)) (finish (second word))) (when (and begin finish (<= 0 begin finish (length source))) (list (nshell.domain.diagnostics:make-diagnostic-fix :input (concatenate (quote string) (subseq source 0 begin) (nshell.domain.parsing:mid-word-bar-error-rewrite condition) (subseq source finish)) :why "quote the word"))))) ((and valid (null path) (typep condition (quote nshell.application:command-argument-source-error)) (nshell.application:command-argument-source-error-rewrite condition)
                          (< 0 start end)) (list (nshell.domain.diagnostics:make-diagnostic-fix

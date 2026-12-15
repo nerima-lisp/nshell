@@ -581,7 +581,7 @@ binds, so no production command line can reach it."
                             (dotimes (i 3)
                               (nshell.presentation::%execute-command-line
                                "(car 1)")))))
-              (expect (search "nshell error: The value" output) :to-be-truthy)
+              (expect (search "✗ The value" output) :to-be-truthy)
               (expect (search "crash log" output) :to-be-null)
               (expect (search "Restart nshell" output) :to-be-null))
             (expect 1 :to-equal nshell.presentation::*last-exit-code*)

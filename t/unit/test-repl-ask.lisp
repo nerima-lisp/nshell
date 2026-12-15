@@ -1,5 +1,17 @@
 (in-package #:nshell/test)
 
+(describe "AI panel proposal integration"
+  (it "opens a modal panel for a classified proposal"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ask-waiting :buffer "question" :cursor-pos 8)
+        (let ((event (nshell.feature.assistant::make-assistant-model-event
+                      1 :result (quote (("structured_output" . (("command" . "echo panel-test"))))))))
+          (with-temporary-functions
+              (((quote nshell.presentation::render-transient-panel) (lambda (&rest args) (declare (ignore args))))
+               ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
+            (nshell.presentation::%handle-ask-model-event event))
+          (expect :ai-panel :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*)))))))
+
 (describe "repl-proposal-edit-regressions"
   (it "invalidates-approval-when-the-command-buffer-changes"
     (with-repl-test-state

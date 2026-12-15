@@ -218,7 +218,7 @@
                 (with-output-to-string (*standard-output*)
                   (nshell.presentation::%render-human-danger-lines
                    (list "● safe  allowed") :safe nil))))
-          (expect output :to-equal (format nil "~c~%  ● safe  allowed~%" #\Return))
+          (expect output :to-equal (format nil "~c~%~c[1A~c[1G~c~%  ● safe  allowed" #\Return #\Esc #\Esc #\Return))
           (expect 1 :to-equal nshell.presentation::*transient-panel-rendered-lines*)))))
   (it "does not indent the indicator past a one-column terminal"
     (let ((nshell.presentation::*prompt-rendered-lines* 1)
@@ -238,7 +238,7 @@
                 (with-output-to-string (*standard-output*)
                   (nshell.presentation::%render-human-danger-lines
                    (list "●") :safe nil))))
-          (expect output :to-equal (format nil "~c~%●~%" #\Return))))))
+          (expect output :to-equal (format nil "~c~%~c[1A~c[1G~c~%●" #\Return #\Esc #\Esc #\Return))))))
   (it "does not require a second Enter for an eval with a variable"
     (with-repl-test-state
       (multiple-value-bind (status classification)

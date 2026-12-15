@@ -251,15 +251,32 @@
                    (:confirm :operator)
                    (:block :error))))
       (when visible
+        (let* ((offset (%transient-output-row-offset))
+               (column
+                 (if *input-state*
+                     (rendered-position-column
+                      (%rendered-buffer-position
+                       (input-state-buffer *input-state*)
+                       (input-state-cursor-pos *input-state*)
+                       *prompt-rendered-prompt-width*
+                       :terminal-width *prompt-rendered-terminal-width*))
+                     0)))
+          (when (plusp offset)
+            (nshell.infrastructure.terminal:ansi-cursor-down offset))
+          (format t "~c" #\Return)
+          (loop repeat (length visible) do (terpri))
+          (nshell.infrastructure.terminal:ansi-cursor-up
+           (+ offset (length visible)))
+          (nshell.infrastructure.terminal:ansi-cursor-column (1+ column)))
         (setf *transient-panel-rendered-lines*
               (%render-transient-output-below-prompt
                (lambda ()
-                 (format t "~c~%" #\Return)
+                 (format t "~c" #\Return)
                  (dolist (line visible)
+                   (terpri)
                    (when (>= (terminal-width) 3)
                      (write-string "  "))
-                   (%write-styled line role theme)
-                   (terpri))
+                   (%write-styled line role theme))
                  (length visible)))))))
 
   (defun %reset-rendered-prompt-geometry ()

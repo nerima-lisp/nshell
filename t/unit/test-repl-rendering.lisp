@@ -283,8 +283,11 @@
               (expect (search "あbc" output) :to-be-truthy)
               (progn
                 (expect
-                 (search (concatenate (quote string) restore (esc-sequence "7"))
-                         output)
+                 (and (search restore output)
+                      (search (concatenate (quote string)
+                                           (esc-sequence "[10G")
+                                           (esc-sequence "7"))
+                              output))
                  :to-be-truthy)
                 (expect (search "●" output) :to-be-truthy)
                 (expect (esc-sequence "8")

@@ -1023,19 +1023,38 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
   (defun %question-input-p (text)
     (and (>= (length text) 2) (char= (char text 0) #\?) (char= (char text 1) #\Space)))
 
+  (defun %start-ai-why ()
+    (setf *assistant-request-kind* :explain
+          *assistant-command-approval* nil
+          *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
+    (process-output-event :ask-submit))
+
+  (defun %start-ai-explain (text)
+    (multiple-value-bind (status classification reason effects)
+        (%assistant-proposal-assessment text)
+      (%open-ai-panel nil
+                      :context (if (eq status :classified)
+                                   (format nil "~a~%Effects: ~{~a~^, ~}~%~a"
+                                           text effects
+                                           (nshell.feature.assistant:assistant-safety-result-reason classification))
+                                   reason))))
+
   (defun %process-execute-output-event ()
     (clear-rendered-completions)
     (clear-rendered-search-results)
     (let ((text (input-state-buffer *input-state*)))
-      (if (%question-input-p text)
-          (progn
-            (setf *assistant-request-kind* :ask
-                  *assistant-command-approval* nil
-                  *input-state* (copy-input-state-with *input-state* :buffer (subseq text 2)
-                                :cursor-pos (- (length text) 2) :mode :ask-waiting
-                                :ask-original-buffer "" :ask-original-cursor 0))
-            (process-output-event :ask-submit))
-          (%execute-command-line text))))
+      (cond
+        ((string= text "ai why") (%start-ai-why))
+        ((and (>= (length text) 11) (string= text "ai explain " :end1 11))
+         (%start-ai-explain (subseq text 11)))
+        ((%question-input-p text)
+         (setf *assistant-request-kind* :ask
+               *assistant-command-approval* nil
+               *input-state* (copy-input-state-with *input-state* :buffer (subseq text 2)
+                             :cursor-pos (- (length text) 2) :mode :ask-waiting
+                             :ask-original-buffer "" :ask-original-cursor 0))
+         (process-output-event :ask-submit))
+        (t (%execute-command-line text)))))
 
   (define-output-event-handler %process-complete-output-event
     with-cleared-rendered-completions-and-prompt-cont

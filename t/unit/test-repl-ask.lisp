@@ -1,7 +1,6 @@
 (in-package #:nshell/test)
 
-(describe "AI panel explanation integration"
-  (it "opens the suggested next step in the panel"
+(describe "AI panel explanation integration" (it "opens the suggested next step in the panel"
     (with-repl-test-state
       (with-repl-input-state (:mode :ask-waiting :buffer "question" :cursor-pos 8)
         (let ((event (nshell.feature.assistant::make-assistant-model-event
@@ -11,7 +10,19 @@
                ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
             (nshell.presentation::%handle-explain-result event))
           (expect :ai-panel :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
-          (progn (expect "question" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)) (expect "echo panel-test" :to-equal (nshell.presentation::input-state-panel-proposal nshell.presentation::*input-state*))))))))
+          (progn (expect "question" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)) (expect "echo panel-test" :to-equal (nshell.presentation::input-state-panel-proposal nshell.presentation::*input-state*)))))))
+  (it "routes ai why and ai explain to their entry handlers"
+    (dolist (case (list (list "ai why" :why) (list "ai explain echo hi" :explain)))
+      (with-repl-test-state
+        (with-repl-input-state (:mode :insert :buffer (first case) :cursor-pos (length (first case)))
+          (let ((entry nil))
+            (with-temporary-functions
+                (((quote nshell.presentation::clear-rendered-completions) (lambda () nil))
+                 ((quote nshell.presentation::clear-rendered-search-results) (lambda () nil))
+                 ((quote nshell.presentation::%start-ai-why) (lambda () (setf entry :why)))
+                 ((quote nshell.presentation::%start-ai-explain) (lambda (text) (declare (ignore text)) (setf entry :explain))))
+              (nshell.presentation::%process-execute-output-event))
+            (expect (second case) :to-be entry)))))))
 
 (describe "AI panel actions"
   (it "moves a proposal to the editable input on Alt-E"

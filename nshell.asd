@@ -653,6 +653,7 @@
    (:file "unit/test-execute-pipeline-expansion")
    (:file "unit/test-manage-job")
    (:file "unit/test-search-history")
+   (:file "unit/test-history-origin-ai")
    (:file "unit/test-history-fuzzy-search")
    (:file "unit/test-directory-frecency")
    (:file "unit/test-long-command-notification")

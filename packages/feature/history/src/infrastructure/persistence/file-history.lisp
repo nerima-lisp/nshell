@@ -21,7 +21,7 @@
   (cwd nil :type (or null string) :read-only t)
   (exit-code nil :type (or null integer) :read-only t)
   (duration-ms nil :type (or null integer) :read-only t)
-  (origin nil :type (member nil :typed :proposal :agent) :read-only t)
+  (origin nil :type (member nil :typed :proposal :agent :ai) :read-only t)
   (host nil :type (or null string) :read-only t))
 
 ;; Weak: the autosuggestion worker gets a fresh history copy after each
@@ -41,7 +41,7 @@
   (check-type cwd (or null string))
   (check-type exit-code (or null integer))
   (check-type duration-ms (or null integer))
-  (check-type origin (member nil :typed :proposal :agent))
+  (check-type origin (member nil :typed :proposal :agent :ai))
   (check-type host (or null string))
   (%make-history-record :text (copy-seq text)
                         :timestamp timestamp
@@ -167,9 +167,6 @@ an in-place rewrite changes the inode or the times."
                        (typep (getf payload-value :cwd) '(or null string))
                        (typep (getf payload-value :exit-code) '(or null integer))
                        (typep (getf payload-value :duration-ms) '(or null integer))
-                       (member (getf payload-value :origin)
-                               '(nil :typed :proposal :agent)
-                               :test #'eq)
                        (typep (getf payload-value :host) '(or null string)))
               (%make-history-record-from-values
                :text (getf payload-value :text)
@@ -177,7 +174,10 @@ an in-place rewrite changes the inode or the times."
                :cwd (getf payload-value :cwd)
                :exit-code (getf payload-value :exit-code)
                :duration-ms (getf payload-value :duration-ms)
-               :origin (getf payload-value :origin)
+               :origin (let ((origin (getf payload-value :origin)))
+                         (and (member origin '(:typed :proposal :agent :ai)
+                                      :test #'eq)
+                              origin))
                :host (getf payload-value :host))))))
     (error () nil)))
 
@@ -516,8 +516,10 @@ ORIGIN is one origin keyword or a list of acceptable origins."
      (list :cwd (subseq token 4)))
     ((and (> (length token) 7) (string= "origin:" token :end2 7))
      (let ((value (subseq token 7)))
-       (when (member value '("typed" "proposal" "agent") :test #'string=)
-         (list :origin (intern (string-upcase value) :keyword)))))
+       (cond
+         ((string= value "ai") (list :origin '(:ai :proposal :agent)))
+         ((member value '("typed" "proposal" "agent") :test #'string=)
+          (list :origin (intern (string-upcase value) :keyword))))))
     ((and (> (length token) 5) (string= "host:" token :end2 5))
      (list :host (subseq token 5)))
     ((and (> (length token) 13)

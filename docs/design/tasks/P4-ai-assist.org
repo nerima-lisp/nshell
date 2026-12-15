@@ -36,8 +36,8 @@
 - [ ] =--serve --attach [PATH|ID]=: ユーザー専用ソケットで人の対話セッションにつながる。 =--mcp= にも使える。AI のコマンドは =ai ❯= つきで流れる
 - [ ] ソケットは =$XDG_RUNTIME_DIR/nshell/<session>.sock= 、なければ =${TMPDIR:-/tmp}/nshell-$UID/= の下。ディレクトリは 0700 で先に作り、ソケットは 0600。接続元の uid を確かめ、macOS の sun_path の 104 バイト制限に収める
 - [ ] 子プロセスには =NSHELL_SESSION_SOCKET= を渡す
-- [ ] 履歴の origin に =:ai= を足し、 =:proposal= と =:agent= は残す。 =origin:ai= での検索は 3 つすべてに一致させる
-- [ ] 履歴の読み込み側は、未知の origin を持つレコードを捨てず、origin を nil として読む
+- [X] 履歴の origin に =:ai= を足し、 =:proposal= と =:agent= は残す。 =origin:ai= での検索は 3 つすべてに一致させる
+- [X] 履歴の読み込み側は、未知の origin を持つレコードを捨てず、origin を nil として読む
 
 * P4-5 論理クエリ (proposal/06 F)
 - [X] S式の =(?- …)= と MCP / --serve の query

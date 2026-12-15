@@ -986,3 +986,12 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
     (it "an-unknown-register-name-is-ignored"
       (with-vi-command-state (state (input-state :buffer "ab" :cursor-pos 2 :kill-ring (list "z")))
         (expect :redraw :to-be (nth-value 1 (keys state #\" #\a #\p)))))))
+
+(describe "vi mode starts in insert mode"
+  (it "a fresh REPL input state is in insert mode and types characters"
+    (let ((nshell.presentation::*vi-mode-enabled* t)
+          (state (nshell.presentation::make-repl-input-state)))
+      (expect :insert :to-be (nshell.presentation:input-state-mode state))
+      (let ((next (reduce-once-state state :char #\a)))
+        (expect "a" :to-equal (nshell.presentation:input-state-buffer next))
+        (expect :insert :to-be (nshell.presentation:input-state-mode next))))))

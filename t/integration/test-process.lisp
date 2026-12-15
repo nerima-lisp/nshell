@@ -311,7 +311,7 @@
         (expect '(3 127 5) :to-equal statuses)
         (expect (if pipefail-p 3 5) :to-equal status))))
   (it "BUG-3 reports pipeline command-not-found through batch and JSON CLI routes"
-    (cl-weave:expect-assertions 80)
+    (cl-weave:expect-assertions 88)
     (with-repl-test-state
       (dolist (failed-stages '((0) (1) (2) (0 1 2)))
         (dolist (pipefail-p '(nil t))
@@ -336,8 +336,44 @@
                        (envelope (when json-p (json-kit:parse stdout)))
                        (diagnostics (if json-p (json-at envelope "stderr" "text") stderr)))
                   (expect expected-status :to-equal status)
-                  (expect (length failed-stages) :to-equal (count #\Newline diagnostics))
-                  (expect (search "Malformed pipeline" diagnostics) :to-be-null)
+                  (expect
+                   (if json-p
+                       (with-output-to-string (out)
+                         (dotimes (i (length failed-stages))
+                           (format out "nshell: /nshell-bug-3-command-does-not-exist: command not found~%")))
+                       (sort
+                        (loop with name = "/nshell-bug-3-command-does-not-exist"
+                              with cursor = 0
+                              repeat (length failed-stages)
+                              for start = (search name input :start2 cursor)
+                              for end = (+ start (length name))
+                              do (setf cursor end)
+                              collect
+                              (with-output-to-string (out)
+                                (format out " ~a: command not found  E_COMMAND_NOT_FOUND~%" name)
+                                (loop for row-start from 0 below (length input) by 78
+                                      for row-end = (min (length input) (+ row-start 78))
+                                      for left = (max start row-start)
+                                      for right = (min end row-end)
+                                      do (format out "  ~a~%" (subseq input row-start row-end))
+                                         (when (< left right)
+                                           (format out "  ~a~a~%"
+                                                   (make-string (- left row-start)
+                                                                :initial-element #\Space)
+                                                   (make-string (- right left)
+                                                                :initial-element #\^))))))
+                        (function string<)))
+                   :to-equal
+                   (if json-p
+                       diagnostics
+                       (sort (remove "" (uiop:split-string diagnostics :separator (string #\✗))
+                                     :test (function string=))
+                             (function string<))))
+                  (progn
+                    (expect (search "Malformed pipeline" diagnostics) :to-be-null)
+                    (unless json-p
+                      (expect (length failed-stages) :to-equal
+                              (count #\✗ diagnostics))))
                   (when json-p
                     (expect nil :to-equal (machine-envelope-failures envelope))
                     (expect expected-status :to-equal (json-at envelope "status"))

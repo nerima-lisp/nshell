@@ -1024,19 +1024,42 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
   (defun %question-input-p (text)
     (and (>= (length text) 2) (char= (char text 0) #\?) (char= (char text 1) #\Space)))
 
+  (defun %diagnose-repl-typo (text status)
+    (when (and (stringp text) (eql status 127)
+               (not (find-if (lambda (ch) (find ch (list #\| #\; #\& #\Newline))) text)))
+      (let* ((start (position-if-not (lambda (ch) (find ch (list #\Space #\Tab))) text))
+             (end (and start (or (position-if (lambda (ch) (find ch (list #\Space #\Tab))) text :start start) (length text))))
+             (name (and start (subseq text start end)))
+             (known (and name (%repl-known-command-names))))
+        (when (and name (plusp (length name))
+                   (not (member name known :test (function string=)))
+                   (every (lambda (ch) (or (alphanumericp ch) (find ch "_-+."))) name))
+          (first (nshell.feature.kb:diagnose-typo :input text :status status
+                                                  :command-start start :command-end end
+                                                  :known-commands known))))))
+
+  (defun %repl-syntax-error-p (text status)
+    (and (stringp text) (eql status 2)
+         (handler-case
+             (progn (nshell.domain.parsing:read-submission
+                     text :reader-context (%repl-reader-context-for-source text)) nil)
+           (nshell.domain.parsing:sexp-reader-error () t))))
+
   (defun %start-ai-why ()
-    (let ((diagnosis (nshell.feature.kb:diagnose-failure
+    (let ((fix (%diagnose-repl-typo *last-command-text* *last-exit-code*))
+          (diagnosis (nshell.feature.kb:diagnose-failure
                       :status *last-exit-code*
+                      :syntax-error-p (%repl-syntax-error-p *last-command-text* *last-exit-code*)
                       :output (nshell.application:last-command-output-tail))))
       (setf *assistant-command-approval* nil
             *failure-explain-available-p* nil
             *command-not-found-fallback-text* nil)
-      (if diagnosis
-          (%open-ai-panel nil :context (format nil "~a: ~a" (getf diagnosis :rule) (getf diagnosis :message)))
-          (progn
-            (setf *assistant-request-kind* :explain
-                  *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
-            (process-output-event :ask-submit)))))
+      (cond
+        (fix (%open-ai-panel (getf fix :input) :context (format nil "~a: ~a" (getf fix :rule) (getf fix :why))))
+        (diagnosis (%open-ai-panel nil :context (format nil "~a: ~a" (getf diagnosis :rule) (getf diagnosis :message))))
+        (t (setf *assistant-request-kind* :explain
+                 *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
+           (process-output-event :ask-submit)))))
 
   (defun %start-ai-explain (text)
     (multiple-value-bind (status classification reason effects)

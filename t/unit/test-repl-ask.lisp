@@ -40,7 +40,32 @@
           (with-temporary-functions
               (((quote nshell.presentation::process-output-event) (lambda (event) (setf submitted event))))
             (nshell.presentation::%start-ai-why))
-          (expect :ask-submit :to-be submitted))))))
+          (expect :ask-submit :to-be submitted)))))
+  (it "offers the typo fix as a panel proposal"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)
+        (let ((proposal nil) (panel nil) (nshell.presentation::*last-exit-code* 127)
+              (nshell.presentation::*last-command-text* "gti status"))
+          (with-temporary-functions
+              (((quote nshell.presentation::%repl-known-command-names) (lambda () (list "git")))
+               ((quote nshell.presentation::%open-ai-panel) (lambda (text &key context) (setf proposal text panel context))))
+            (nshell.presentation::%start-ai-why))
+          (expect "git status" :to-equal proposal)
+          (expect (search "diagnose/typo" panel) :to-be-truthy)))))
+  (it "does not suggest a typo for known commands or compound input"
+    (with-temporary-functions
+        (((quote nshell.presentation::%repl-known-command-names) (lambda () (list "git" "gti"))))
+      (expect nil :to-be (nshell.presentation::%diagnose-repl-typo "git status" 127))
+      (expect nil :to-be (nshell.presentation::%diagnose-repl-typo "gto | git status" 127))))
+  (it "diagnoses a syntax error in the previous input"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)
+        (let ((panel nil) (nshell.presentation::*last-exit-code* 2)
+              (nshell.presentation::*last-command-text* "echo && ; next"))
+          (with-temporary-functions
+              (((quote nshell.presentation::%open-ai-panel) (lambda (text &key context) (declare (ignore text)) (setf panel context))))
+            (nshell.presentation::%start-ai-why))
+          (expect (search "diagnose/syntax" panel) :to-be-truthy))))))
 
 (describe "AI panel actions"
   (it "moves a proposal to the editable input on Alt-E"

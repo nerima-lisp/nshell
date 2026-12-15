@@ -21,12 +21,14 @@
      (retype ?r ?good ?new))
     ((failure-diagnosis ?r "diagnose/not-executable" "Command could not be executed; check permissions.") (status ?r 126))
     ((failure-diagnosis ?r "diagnose/not-found" "Command was not found or exited with status 127.") (status ?r 127))
-    ((failure-diagnosis ?r "diagnose/interrupted" "Command was interrupted.") (status ?r 130))))
+    ((failure-diagnosis ?r "diagnose/interrupted" "Command was interrupted.") (status ?r 130))
+    ((failure-diagnosis ?r "diagnose/syntax" "The command contains a syntax error.") (syntax-error ?r :yes))))
 
-(defun diagnose-failure (&key status output)
+(defun diagnose-failure (&key status output syntax-error-p)
   (declare (ignore output))
   (let ((rows (%query-findall *builtin-diagnose-rulebase*
-                              (list (list (quote status) (quote failure) status))
+                              (list (list (quote status) (quote failure) status)
+                                    (list (quote syntax-error) (quote failure) (if syntax-error-p :yes :no)))
                               (quote (?rule ?message))
                               (quote (failure-diagnosis failure ?rule ?message)))))
     (when rows (list :rule (caar rows) :message (cadar rows)))))

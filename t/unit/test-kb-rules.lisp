@@ -365,8 +365,11 @@
   (it "uses status facts without captured output"
     (dolist (case (list (list 126 "diagnose/not-executable") (list 127 "diagnose/not-found") (list 130 "diagnose/interrupted")))
       (expect (second case) :to-equal
-              (getf (nshell.feature.kb::diagnose-failure :status (first case) :output nil) :rule)))
-    (expect nil :to-be (nshell.feature.kb::diagnose-failure :status 1 :output nil))))
+              (getf (nshell.feature.kb:diagnose-failure :status (first case) :output nil) :rule)))
+    (expect nil :to-be (nshell.feature.kb:diagnose-failure :status 1 :output nil)))
+  (it "diagnoses a known syntax error without output"
+    (expect "diagnose/syntax" :to-equal
+            (getf (nshell.feature.kb:diagnose-failure :status 2 :output nil :syntax-error-p t) :rule))))
 
 (defun %kb-read-line (line)
   (etypecase line

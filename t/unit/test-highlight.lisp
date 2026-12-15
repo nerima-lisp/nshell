@@ -89,7 +89,7 @@
                                      ("echo ./missing-path.txt" "./missing-path.txt" nil)))
                        (with-repl-input-state (:buffer (first case) :cursor-pos (length (first case)))
                          (let ((output (capture-standard-output (nshell.presentation::render-prompt-cont))))
-                           (expect (search (concatenate 'string (esc-sequence "[4;38;2;189;147;249m") (second case) (esc-sequence "[0m")) output)
+                           (expect (search (concatenate 'string (nshell.presentation:theme-color->ansi (nshell.domain.configuration:default-theme) :path) (second case) (esc-sequence "[0m")) output)
                                    (if (third case) :to-be-truthy :to-be-falsy)))))))))
           (uiop:chdir saved))))))
 (defun %highlight-span-role-at (spans position)

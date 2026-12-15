@@ -99,4 +99,77 @@
                      (%e2e-pty-write-line fd "exit")
                      (%assert-pty-child-exit pty)))
               (when client (ignore-errors (close client)))
-              (%terminate-pty-process pty))))))))
+              (%terminate-pty-process pty)))))))
+  (it "e2e-shared-session-stops-an-ai-run-with-ctrl-c"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "stops an AI run from the terminal"
+      (host-kit:with-temporary-directory (home)
+        (host-kit:with-temporary-directory (runtime)
+          (let ((program (%absolute-sbcl-executable))
+                (runtime-dir (string-right-trim "/" (sb-ext:native-namestring runtime)))
+                (pty nil)
+                (client nil))
+            (unless program (skip "requires an absolute SBCL runtime path"))
+            (unwind-protect
+                 (progn
+                   (setf pty
+                         (%e2e-pty-spawn
+                          program
+                          (append (list "--noinform" "--disable-debugger")
+                                  (%asdf-bootstrap-forms
+                                   (namestring (asdf:system-source-directory :nshell)))
+                                  (list "--eval" "(asdf:load-system :nshell)"
+                                        "--eval" (%nshell-main-form '("--no-config"))))
+                          :environment
+                          (append (list (format nil "HOME=~A" (namestring home))
+                                        (format nil "XDG_RUNTIME_DIR=~A" runtime-dir))
+                                  (remove-if (lambda (entry)
+                                               (or (uiop:string-prefix-p "HOME=" entry)
+                                                   (uiop:string-prefix-p "XDG_RUNTIME_DIR=" entry)))
+                                             (%e2e-child-environment)))
+                          :rows 24 :cols 100))
+                   (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                         (path nil))
+                     (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
+                     (loop repeat 100
+                           until (setf path (first (nshell.feature.machine:session-socket-discover
+                                                    :runtime-dir runtime-dir)))
+                           do (sleep 0.1))
+                     (setf client (nshell.feature.machine:session-socket-connect path))
+                     ;; sleep is not known to be safe, so the person approves it first.
+                     (let* ((first (gethash "result" (%shared-e2e-send client 1 "sleep 60")))
+                            (approval (gethash "id" (gethash "approval" first)))
+                            (needle (%shared-e2e-wire "AI からの承認依頼")))
+                       (%e2e-pty-read-until fd needle)
+                       (nshell.infrastructure.acl:pty-write fd (string #\Return))
+                       (%e2e-pty-read-until fd (%shared-e2e-wire "承認しました"))
+                       (write-line (json-kit:stringify
+                                    (json-kit:make-json-object
+                                     (list (cons "id" 2) (cons "method" "run")
+                                           (cons "params"
+                                                 (json-kit:make-json-object
+                                                  (list (cons "input" "sleep 60")
+                                                        (cons "approval" approval)))))))
+                                   client)
+                       (finish-output client))
+                     (sleep 1.5)
+                     (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+                     (let* ((started (get-internal-real-time))
+                            (response (%shared-e2e-read-response client 20)))
+                       (expect (and response t) :to-be-truthy)
+                       (expect (< (/ (- (get-internal-real-time) started)
+                                     internal-time-units-per-second)
+                                  15)
+                               :to-be-truthy)
+                       (expect nil :to-be (eql 0 (gethash "status" (gethash "result" response)))))
+                     ;; The person's shell is still usable.
+                     (%e2e-pty-write-line fd "echo STILL_ALIVE_$((1+1))")
+                     (expect (and (search "STILL_ALIVE_2" (%e2e-pty-read-until fd "STILL_ALIVE_2")) t)
+                             :to-be-truthy)
+                     (%e2e-pty-write-line fd "exit")
+                     (%assert-pty-child-exit pty)))
+              (when client (ignore-errors (close client)))
+              (%terminate-pty-process pty)))))))
+)

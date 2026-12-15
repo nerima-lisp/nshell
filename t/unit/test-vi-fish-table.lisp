@@ -72,8 +72,6 @@
      "dh-basic" "dl-basic" "dl-last" "wide-dl" "d-t" "d-F" "d-T" "d-comma" "v-f-d")
     ("cursor clamp after x, X, and the Home/End/BSpace/Delete keys in normal mode"
      "x-last" "X-basic" "n-home" "n-end" "n-bspace" "n-delete" "n-ctrl-h")
-    ("text objects ib, ab and i/a with an arbitrary character"
-     "dib-paren" "dab-paren" "dib-inner" "cib-paren" "dib-bracket" "di-comma" "da-comma" "ci-comma" "di-paren-char" "di-slash")
     ("replace mode R and r followed by Enter"
      "r-enter" "R-basic" "R-backspace" "R-escape" "R-past-end")
     ("case toggling: ~, g~, gu, gU and the visual forms"
@@ -138,6 +136,8 @@ a row nshell does not reach yet."
      (list "J joins with one space and does nothing on the last line, as in vim; fish joins without a space and deletes a character"
            (row "J-basic" "abc" 1 "default")
            (row "multi-J" "abc def" 3 "default"))
+     (list "i( and a( are paired objects, as in vim; fish treats ( as an arbitrary delimiter character"
+           (row "di-paren-char" "a () d" 3 "default"))
      (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
            (row "yy-P" (format nil "abc~%abc") 0 "default")
            (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))

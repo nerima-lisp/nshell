@@ -290,4 +290,36 @@ follow."
                (if around
                    (values (first range) (second range))
                    (values (1+ (first range)) (1- (second range)))))))
-          (otherwise (values nil nil)))))))
+          (#\B
+           (let ((range (%vi-paired-object-range buffer cursor #\{ #\}
+                                                 line-start line-end)))
+             (when range
+               (if around
+                   (values (first range) (second range))
+                   (values (1+ (first range)) (1- (second range)))))))
+          (#\b
+           (let ((best nil))
+             (loop for (opening closing) in '((#\( #\)) (#\[ #\]) (#\{ #\}))
+                   do (let ((range (%vi-paired-object-range
+                                    buffer cursor opening closing
+                                    line-start line-end)))
+                        (when (and range
+                                   (or (null best)
+                                       (< (- (second range) (first range))
+                                          (- (second best) (first best)))))
+                          (setf best range))))
+             (when best
+               (if around
+                   (values (first best) (second best))
+                   (values (1+ (first best)) (1- (second best)))))))
+          (otherwise
+           (if (and (graphic-char-p object-char)
+                    (not (alphanumericp object-char))
+                    (char/= object-char #\Space))
+               (let ((range (%vi-quote-object-range buffer cursor object-char
+                                                    line-start line-end)))
+                 (when range
+                   (if around
+                       (values (first range) (second range))
+                       (values (1+ (first range)) (1- (second range))))))
+               (values nil nil))))))))

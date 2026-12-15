@@ -292,10 +292,13 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                                    (if (eq operator :c) :insert :vi-command))))
         ((char= ch #\w)
          (%make-vi-operator-edit
-          position (%vi-counted-kill-word-end buffer position count)
+          position
+          (if (eq operator :c)
+              (%vi-change-word-end buffer position count)
+              (%vi-operator-word-end buffer position count))
           position (if (eq operator :c) :insert :vi-command)))
         ((char= ch #\b)
-         (let ((start (%vi-counted-kill-word-start buffer position count)))
+         (let ((start (%vi-counted-word-left-position buffer position count)))
            (%make-vi-operator-edit start position start
                                    (if (eq operator :c) :insert :vi-command))))
         ((char= ch #\e)
@@ -520,12 +523,12 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                (#\$ (if (> line-end line-start)
                         (%vi-previous-position buffer line-end)
                         line-start))
-               (#\w (let ((moved (%vi-counted-word-right state count)))
-                      (%vi-grapheme-floor
-                       buffer (input-state-cursor-pos moved))))
-               (#\b (let ((moved (%vi-counted-word-left state count)))
-                      (%vi-grapheme-floor
-                       buffer (input-state-cursor-pos moved))))
+               (#\w (%vi-grapheme-floor
+                     buffer (%vi-counted-word-right-position
+                             buffer position count)))
+               (#\b (%vi-grapheme-floor
+                     buffer (%vi-counted-word-left-position
+                             buffer position count)))
                (#\e (%vi-counted-word-end-position buffer position count)))))
       (if target
           (values (%vi-command-state state :cursor-pos

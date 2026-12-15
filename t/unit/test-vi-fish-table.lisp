@@ -68,9 +68,7 @@
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("word class: fish ends a word at punctuation and _"
-     "w-underscore" "w-punct" "w-sexp" "b-underscore" "e-count" "e-at-end-of-word" "e-punct" "dw-basic" "dw-count" "dw-on-space" "dw-punct" "db-basic" "cb-basic" "multi-e" "wide-dw")
-    ("bigword motions and backward word-end (W B E ge gE)"
+  '(("bigword motions and backward word-end (W B E ge gE)"
      "W-basic" "W-count" "B-basic" "B-from-mid" "E-basic" "E-second" "ge-basic" "ge-count" "gE-basic" "dW-basic" "dE-basic" "dge-basic" "dgE-basic" "diW" "daW")
     ("line motions: $ and l at a line end, and j/k by line"
      "dollar-multiline" "multi-l-eol" "multi-j" "multi-k" "multi-dj" "multi-dk")
@@ -81,7 +79,7 @@
     ("cursor clamp after x, X, and the Home/End/BSpace/Delete keys in normal mode"
      "x-last" "X-basic" "n-home" "n-end" "n-bspace" "n-delete" "n-ctrl-h")
     ("linewise delete, yank and put; S and Y"
-     "S-basic" "multi-S" "Y-then-p" "yy-p" "multi-dd" "multi-yyp" "yw-p" "yb-P" "p-empty-register")
+     "S-basic" "multi-S" "Y-then-p" "yy-p" "multi-dd" "multi-yyp" "yb-P" "p-empty-register")
     ("o, O and J"
      "o-basic" "O-basic" "multi-o" "multi-O" "J-basic" "multi-J")
     ("text objects ib, ab and i/a with an arbitrary character"
@@ -128,6 +126,11 @@ a row nshell does not reach yet."
            (row "dcaret" "  cdef" 2 "default" t))
      (list "; after f searches from the next character, as in vim; fish stays on the match"
            (row "semicolon-repeat" "a.b.c.d" 3 "default"))
+     (list "db and cb stop before the cursor character, as in vim; fish also removes it"
+           (row "db-basic" "foo baz" 4 "default")
+           (row "cb-basic" "foo xbaz" 5 "insert"))
+     (list "cw on a blank changes only that blank, as in vim; fish also changes the next word"
+           (row "cw-on-space" "fooxbar baz" 4 "insert"))
      (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
            (row "yy-P" (format nil "abc~%abc") 0 "default")
            (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))

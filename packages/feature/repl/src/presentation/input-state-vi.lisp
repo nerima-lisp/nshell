@@ -32,34 +32,115 @@
     (dotimes (_ count current)
       (setf current (funcall step current)))))
 
+(defun %vi-char-class (character)
+  "Classify CHARACTER for vi word motions as fish does: letters and digits form
+a word, every other non-blank character (including _) is punctuation."
+  (cond ((member character '(#\Space #\Tab #\Newline #\Return #\Page)) :space)
+        ((alphanumericp character) :word)
+        (t :punct)))
+
+(defun %vi-class-at (buffer position)
+  (%vi-char-class (char buffer position)))
+
+(defun %vi-word-forward-position (buffer position)
+  "w: the start of the next word, or the buffer end."
+  (let ((length (length buffer))
+        (current position))
+    (when (< current length)
+      (let ((class (%vi-class-at buffer current)))
+        (unless (eq class :space)
+          (loop while (and (< current length)
+                           (eq (%vi-class-at buffer current) class))
+                do (setf current (%vi-next-position buffer current)))))
+      (loop while (and (< current length)
+                       (eq (%vi-class-at buffer current) :space))
+            do (setf current (%vi-next-position buffer current))))
+    current))
+
+(defun %vi-word-backward-position (buffer position)
+  "b: the start of the word before POSITION."
+  (let ((current position))
+    (when (plusp current)
+      (setf current (%vi-previous-position buffer current))
+      (loop while (and (plusp current)
+                       (eq (%vi-class-at buffer current) :space))
+            do (setf current (%vi-previous-position buffer current)))
+      (let ((class (%vi-class-at buffer current)))
+        (loop while (and (plusp current)
+                         (eq class
+                             (%vi-class-at
+                              buffer (%vi-previous-position buffer current))))
+              do (setf current (%vi-previous-position buffer current)))))
+    current))
+
+(defun %vi-word-run-end-position (buffer position)
+  "The last character of the run of one class that contains POSITION."
+  (let ((length (length buffer))
+        (class (%vi-class-at buffer position))
+        (current position))
+    (loop for next = (%vi-next-position buffer current)
+          while (and (< next length) (eq (%vi-class-at buffer next) class))
+          do (setf current next))
+    current))
+
+(defun %vi-word-end-position (buffer position)
+  "e: the last character of the next word end after POSITION."
+  (let* ((length (length buffer))
+         (current (%vi-next-position buffer position)))
+    (loop while (and (< current length)
+                     (eq (%vi-class-at buffer current) :space))
+          do (setf current (%vi-next-position buffer current)))
+    (if (>= current length)
+        position
+        (%vi-word-run-end-position buffer current))))
+
+(defun %vi-counted-word-right-position (buffer position count)
+  (%vi-counted-position position count
+                        (lambda (current)
+                          (%vi-word-forward-position buffer current))))
+
+(defun %vi-counted-word-left-position (buffer position count)
+  (%vi-counted-position position count
+                        (lambda (current)
+                          (%vi-word-backward-position buffer current))))
+
 (defun %vi-counted-word-right (state count)
-  (let ((current state))
-    (dotimes (_ count current)
-      (setf current (move-word-right current)))))
+  (copy-input-state-with
+   state
+   :cursor-pos (%vi-counted-word-right-position
+                (input-state-buffer state) (input-state-cursor-pos state) count)))
 
 (defun %vi-counted-word-left (state count)
-  (let ((current state))
-    (dotimes (_ count current)
-      (setf current (move-word-left current)))))
+  (copy-input-state-with
+   state
+   :cursor-pos (%vi-counted-word-left-position
+                (input-state-buffer state) (input-state-cursor-pos state) count)))
 
 (defun %vi-counted-word-end-position (buffer position count)
-  (%vi-counted-position
-   (%vi-grapheme-floor buffer position)
-   count
-   (lambda (current)
-     (%vi-grapheme-floor
-      buffer
-      (max current (1- (next-kill-word-end buffer current)))))))
-
-(defun %vi-counted-kill-word-end (buffer position count)
-  (%vi-counted-position position count
+  (%vi-counted-position (%vi-grapheme-floor buffer position) count
                         (lambda (current)
-                          (next-kill-word-end buffer current))))
+                          (%vi-word-end-position buffer current))))
 
-(defun %vi-counted-kill-word-start (buffer position count)
-  (%vi-counted-position position count
-                        (lambda (current)
-                          (previous-kill-word-start buffer current))))
+(defun %vi-operator-word-end (buffer position count)
+  "The end of the range dw covers: COUNT words forward, stopping at the end of
+the line when a step would cross a newline."
+  (let ((current position))
+    (dotimes (_ count current)
+      (let ((next (%vi-word-forward-position buffer current)))
+        (when (find #\Newline buffer :start current :end next)
+          (return (max current (%vi-line-end buffer current))))
+        (setf current next)))))
+
+(defun %vi-change-word-end (buffer position count)
+  "The end of the range cw covers: like ce, but a word's last character counts
+as the whole word, and on a blank it changes COUNT blanks, as in vim."
+  (if (eq (%vi-class-at buffer position) :space)
+      (min (%vi-line-end buffer position)
+           (%vi-counted-next-position buffer position count))
+      (let ((last (%vi-word-run-end-position buffer position)))
+        (dotimes (_ (1- count))
+          (setf last (%vi-word-end-position buffer last)))
+        (%vi-next-position buffer last))))
 
 (defun %vi-values-clearing-count (state output)
   (commit-vi-input-transition

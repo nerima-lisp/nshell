@@ -118,7 +118,7 @@
                                       ((pending) :char #\d)
                                       ((deleted) :char #\w))
         (is-input-state deleted
-                        :buffer " three four"
+                        :buffer "three four"
                         :cursor-pos 0
                         :mode :vi-command))))
 
@@ -147,7 +147,7 @@
           :absent (nshell.presentation::make-vi-operator-edit))
       (expect (nshell.presentation::vi-operator-edit-p edit) :to-be-truthy)
       (expect 4 :to-equal (nshell.presentation::vi-operator-edit-start edit))
-      (expect 7 :to-equal (nshell.presentation::vi-operator-edit-end edit))
+      (expect 8 :to-equal (nshell.presentation::vi-operator-edit-end edit))
       (expect 4 :to-equal (nshell.presentation::vi-operator-edit-cursor edit))
       (expect :vi-command :to-be (nshell.presentation::vi-operator-edit-end-mode edit))))
 
@@ -554,7 +554,7 @@ three"
       (with-reduced-input-states state (((pending) :char #\y)
                                         ((yanked) :char #\w))
         (expect "one two" :to-equal (nshell.presentation:input-state-buffer yanked))
-        (expect "ne" :to-equal (first (nshell.presentation:input-state-kill-ring yanked))))
+        (expect "ne " :to-equal (first (nshell.presentation:input-state-kill-ring yanked))))
       (with-reduced-input-states state (((pending) :char #\y)
                                         ((line-yanked) :char #\y)
                                         ((pasted) :char #\p))

@@ -257,10 +257,14 @@ first, as (SOURCE ORIGIN APPROVAL)."
                                                    (input-key-event :char #\P)))))
                  (and (equal expected (nshell.presentation:input-state-buffer put))
                       (%approval-origin put))))))
-      (expect t :to-be (restores-p "rm -rf target" "rm"))
+      (expect t :to-be (restores-p "rm -rf target" "rm "))
       (check-property (:trials 50)
           ((word (gen-shell-variable-name)))
-        (restores-p (format nil "~a tail" word) word))))
+        ;; dw stops at punctuation, so keep to one vi word.
+        (let ((clean (remove-if-not #'alphanumericp word)))
+          (or (zerop (length clean))
+              (restores-p (format nil "~a tail" clean)
+                          (format nil "~a " clean)))))))
 
   ;; Property: history navigation installs the origin recorded for the chosen
   ;; entry, for generated typed and proposal entries.

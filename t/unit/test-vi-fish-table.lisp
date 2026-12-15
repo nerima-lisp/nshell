@@ -72,10 +72,6 @@
      "dh-basic" "dl-basic" "dl-last" "wide-dl" "d-t" "d-F" "d-T" "d-comma" "v-f-d")
     ("cursor clamp after x, X, and the Home/End/BSpace/Delete keys in normal mode"
      "x-last" "X-basic" "n-home" "n-end" "n-bspace" "n-delete" "n-ctrl-h")
-    ("case toggling: ~, g~, gu, gU and the visual forms"
-     "tilde-basic" "tilde-end" "gtilde-w" "gu-w" "gU-w" "wide-tilde" "v-tilde" "v-gu" "v-gU")
-    ("Ctrl-A and Ctrl-X change the number under the cursor"
-     "ctrl-a" "ctrl-a-on-num" "ctrl-x" "ctrl-x-negative")
     ("# comments the line and executes it, so it stays in the history; it uncomments without executing (07, same as fish)"
      "hash-comment" "hash-uncomment" "multi-hash" "v-hash" "ins-alt-hash")
     ("visual mode X, I, s and Ctrl-C"
@@ -97,7 +93,7 @@ a row nshell does not reach yet."
            (row "f-count" "abcabc" 5 "default")
            (row "r-count" "xxxd" 2 "default")
            (row "p-count" "baaa" 3 "default")
-           (row "ctrl-a-count" "a 17 b" 3 "default" t))
+           (row "ctrl-a-count" "a 17 b" 3 "default"))
      (list "nshell keeps the Emacs-style insert keys that fish leaves unbound"
            (row "ins-ctrl-a" "abcdef" 0 "insert")
            (row "ins-ctrl-e" "abcdef" 6 "insert")
@@ -106,7 +102,8 @@ a row nshell does not reach yet."
            (row "ins-ctrl-r" "abcdef" 3 "search"))
      (list "nshell moves by grapheme cluster, fish by code point"
            (row "combining-l" (format nil "e~Ca" (code-char #x301)) 2 "default")
-           (row "combining-x" "a" 0 "default"))
+           (row "combining-x" "a" 0 "default")
+           (row "wide-tilde" (format nil "E~CA" (code-char #x301)) 2 "default"))
      (list "^ and d^ go to the first non-blank character, as in vim; fish goes to column 0"
            (row "caret-motion" "  abc def" 2 "default")
            (row "dcaret" "  cdef" 2 "default" t))
@@ -140,6 +137,13 @@ a row nshell does not reach yet."
            (row "R-backspace" "xbcdef" 1 "replace")
            (row "R-escape" "xycdef" 1 "default")
            (row "r-enter" (format nil "a~%c") 2 "default"))
+     (list "g~, gu and gU leave the cursor at the start of the range, and ~ in visual mode too, as in vim; fish moves it to the end"
+           (row "gtilde-w" "FOO bar" 0 "default")
+           (row "gu-w" "foo BAR" 0 "default")
+           (row "gU-w" "FOO bar" 0 "default")
+           (row "v-tilde" "ABcdef" 0 "default")
+           (row "v-gu" "abCDEF" 0 "default")
+           (row "v-gU" "ABcdef" 0 "default"))
      (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
            (row "yy-P" (format nil "abc~%abc") 0 "default")
            (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))

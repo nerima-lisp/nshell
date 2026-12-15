@@ -226,6 +226,47 @@ buffer and the cursor index, or NIL on the last line."
                              (subseq buffer content))
                 line-end)))))
 
+(defun %vi-transform-case (text kind)
+  "TEXT with each character toggled (:case-toggle), lowered (:case-down) or
+raised (:case-up)."
+  (map 'string
+       (lambda (character)
+         (ecase kind
+           (:case-up (char-upcase character))
+           (:case-down (char-downcase character))
+           (:case-toggle (cond ((upper-case-p character) (char-downcase character))
+                               ((lower-case-p character) (char-upcase character))
+                               (t character)))))
+       text))
+
+(defun %vi-operator-self-char (operator)
+  "The key that repeats OPERATOR to make it act on whole lines."
+  (ecase operator
+    (:d #\d) (:c #\c) (:y #\y)
+    (:case-toggle #\~) (:case-down #\u) (:case-up #\U)))
+
+(defun %vi-number-bounds (buffer position)
+  "The start (including a minus sign) and end of the number at or after
+POSITION on its line, or NIL."
+  (let* ((line-end (%vi-line-end buffer position))
+         (line-start (%vi-line-start buffer position))
+         (digit-p (lambda (index) (and (< index line-end)
+                                       (digit-char-p (char buffer index)))))
+         (first (if (and (< position line-end) (funcall digit-p position))
+                    (loop for index from position above line-start
+                          while (funcall digit-p (1- index))
+                          finally (return index))
+                    (loop for index from position below line-end
+                          when (funcall digit-p index) return index))))
+    (when first
+      (let ((end (loop for index from first
+                       while (funcall digit-p index)
+                       finally (return index))))
+        (values (if (and (> first line-start) (char= (char buffer (1- first)) #\-))
+                    (1- first)
+                    first)
+                end)))))
+
 (defun %vi-values-clearing-count (state output)
   (commit-vi-input-transition
    (vi-input-transition-clearing-count state output)))

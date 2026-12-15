@@ -907,3 +907,43 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
         (expect :search :to-be
                 (nshell.presentation:input-state-mode
                  (nth-value 0 (press t :ctrl-r))))))))
+
+(describe "Alt-Up and Alt-Down search the history for the word at the cursor"
+  (labels ((history ()
+             (history-with-lines "ls foo bar" "echo one two" "git status"))
+           (search-keys (buffer cursor &rest directions)
+             "Press the keys in DIRECTIONS and return the final buffer and cursor."
+             (let ((state (input-state :buffer buffer :cursor-pos cursor :mode :insert)))
+               (dolist (direction directions)
+                 (setf state (nth-value 0 (nshell.presentation::history-token-search-state
+                                           state (history) direction))))
+               (list (nshell.presentation:input-state-buffer state)
+                     (nshell.presentation:input-state-cursor-pos state)))))
+    (it "alt-up-replaces-the-word-with-the-newest-history-word-containing-it"
+      (expect '("one" 3) :to-equal (search-keys "on" 2 :older))
+      (expect '("one" 3) :to-equal (search-keys "ne" 2 :older))
+      (expect '("echo" 4) :to-equal (search-keys "ec" 2 :older)))
+    (it "alt-up-walks-the-history-words-newest-first-and-alt-down-walks-back"
+      (expect '("two" 3) :to-equal (search-keys "o" 1 :older))
+      (expect '("one" 3) :to-equal (search-keys "o" 1 :older :older))
+      (expect '("echo" 4) :to-equal (search-keys "o" 1 :older :older :older))
+      (expect '("two" 3) :to-equal (search-keys "o" 1 :older :older :newer))
+      (expect '("o" 1) :to-equal (search-keys "o" 1 :older :newer)))
+    (it "alt-up-replaces-only-the-word-at-the-cursor"
+      (expect '("x echo" 6) :to-equal (search-keys "x ec" 4 :older))
+      (expect '("echo x" 4) :to-equal (search-keys "ec x" 2 :older))
+      (expect '("x  status" 9) :to-equal (search-keys "x  " 3 :older)))
+    (it "alt-up-leaves-the-line-alone-when-nothing-else-matches"
+      (expect '("ec x" 4) :to-equal (search-keys "ec x" 4 :older))
+      (expect '("echo x" 2) :to-equal (search-keys "echo x" 2 :older))
+      (expect '("abc" 1) :to-equal (search-keys "abc" 1 :older)))
+    (it "alt-down-without-an-earlier-alt-up-does-nothing"
+      (expect '("ec" 2) :to-equal (search-keys "ec" 2 :newer)))
+    (it "alt-up-on-an-empty-line-is-left-to-block-navigation"
+      (expect '("" 0) :to-equal (search-keys "" 0 :older)))
+    (it "alt-up-and-alt-down-ask-the-repl-for-the-history-search"
+      (dolist (case '((:alt-up . :history-token-older) (:alt-down . :history-token-newer)))
+        (expect (cdr case) :to-be
+                (nth-value 1 (nshell.presentation:reduce-input-state
+                              (input-state :buffer "ec" :cursor-pos 2 :mode :insert)
+                              (input-key-event (car case)))))))))

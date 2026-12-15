@@ -16,6 +16,8 @@
     (:history-next (%process-history-next-output-event))
     (:clear-screen (%process-clear-screen-output-event))
     (:insert-last-argument (%process-insert-last-argument-output-event))
+    (:history-token-older (%process-history-token-older-output-event))
+    (:history-token-newer (%process-history-token-newer-output-event))
     (:edit-command (%process-edit-command-output-event))
     (:copy (%process-copy-output-event))
     (:redraw (%process-redraw-output-event))

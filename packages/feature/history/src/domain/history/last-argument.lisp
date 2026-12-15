@@ -239,3 +239,37 @@ pipelines and command lists, the result is scoped to the final command segment."
           (if (zerop index)
               (return argument)
               (decf index)))))))
+
+(defun %history-blank-char-p (character)
+  (member character '(#\Space #\Tab #\Newline #\Return)))
+
+(defun %history-whitespace-words (text)
+  "The blank-separated words of TEXT, in order."
+  (let ((words '())
+        (start nil))
+    (loop for position from 0 to (length text)
+          for blank-p = (or (= position (length text))
+                            (%history-blank-char-p (char text position)))
+          do (cond ((and blank-p start)
+                    (push (subseq text start position) words)
+                    (setf start nil))
+                   ((and (not blank-p) (null start))
+                    (setf start position))))
+    (nreverse words)))
+
+(defun history-token-search-at (history query index)
+  "Return the zero-based INDEX-th distinct word of HISTORY that contains QUERY
+and differs from it, or NIL. Entries are read newest first and the words of an
+entry last to first, the order of fish's history-token-search-backward."
+  (when (and (integerp index) (not (minusp index)))
+    (let ((seen '()))
+      (dolist (entry (history-kit:history-entries history) nil)
+        (dolist (word (reverse (%history-whitespace-words
+                                (history-kit:history-entry-text entry))))
+          (when (and (string/= word query)
+                     (search query word)
+                     (not (member word seen :test #'string=)))
+            (push word seen)
+            (if (zerop index)
+                (return-from history-token-search-at word)
+                (decf index))))))))

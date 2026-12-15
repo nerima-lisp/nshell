@@ -28,7 +28,16 @@
     (let* ((message (nshell.domain.diagnostics:error-diagnostic-message diagnostic))
            (code (nshell.domain.diagnostics:error-diagnostic-code diagnostic))
            (span (nshell.domain.diagnostics:error-diagnostic-span diagnostic))
-           (lines (if (and message (> (%string-visible-width (visible (format nil "✗ ~a  ~a" message code))) (max 1 width))) (append (wrap (format nil "✗ ~a" message)) (wrap code)) (wrap (if message (format nil "✗ ~a  ~a" message code) (format nil "✗ ~a" code))))))
+           (lines
+             (let ((hint-start (and message (search "; use " message))))
+               (if (and hint-start
+                        (> (%string-visible-width
+                            (visible (format nil "✗ ~a  ~a" message code)))
+                           (max 1 width)))
+                   (append (wrap (format nil "✗ ~a;" (subseq message 0 hint-start)))
+                           (wrap (format nil "  ~a" (subseq message (+ hint-start 2))))
+                           (wrap code))
+                   (if (and message (> (%string-visible-width (visible (format nil "✗ ~a  ~a" message code))) (max 1 width))) (append (wrap (format nil "✗ ~a" message)) (wrap code)) (wrap (if message (format nil "✗ ~a  ~a" message code) (format nil "✗ ~a" code))))))))
       (when (and span (<= 0 (first span) (length source)))
         (let* ((start (first span))
                (end (min (length source) (+ start (second span))))

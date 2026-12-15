@@ -9,7 +9,23 @@
 (describe "reader fix" (it "offers a quoted word after a mid-word bar" (with-repl-test-state (with-stable-repl-prompt () (with-fixed-terminal-size (24 80) (with-repl-input-state (:buffer "(echo a|b)" :cursor-pos 10) (capture-process-output-event :execute) (expect (nshell.presentation::input-state-pending-fix nshell.presentation::*input-state*) :to-equal "(echo \"a|b\")")))))))
 (describe "missing command diagnostic" (it "offers the typo fix" (with-repl-test-state (with-temporary-functions (((quote nshell.presentation::%repl-known-command-names) (lambda () (list "git")))) (setf nshell.presentation::*input-state* (nshell.presentation:make-input-state :buffer "gti status" :cursor-pos 10)) (let ((output (with-output-to-string (*error-output*) (capture-process-output-event :execute)))) (expect (search "E_COMMAND_NOT_FOUND" output) :to-be-truthy) (expect (nshell.presentation::input-state-pending-fix nshell.presentation::*input-state*) :to-equal "git status"))))))
 (describe "diagnostic example" (it "shows the example for an incomplete where comparison" (with-repl-test-state (let ((output (with-output-to-string (*standard-output*) (let ((*error-output* *standard-output*)) (nshell.presentation::%execute-command-line "(-> (jobs) (where (< :id)))"))))) (expect (search "E_PARSE" output) :to-be-truthy) (expect (search "例: (where (< :id 3))" output) :to-be-truthy)))))
-(describe "diagnostic rendering example" (it "renders the example label" (let* ((diagnostic (nshell.domain.diagnostics:make-error-diagnostic :code "E_PARSE" :example "(where (< :id 3))")) (lines (nshell.presentation::format-error-diagnostic-lines diagnostic "" 80))) (expect (member "  例: (where (< :id 3))" lines :test (function equal)) :to-be-truthy))))
+(describe "diagnostic rendering example"
+  (it "renders the example label" (let* ((diagnostic (nshell.domain.diagnostics:make-error-diagnostic :code "E_PARSE" :example "(where (< :id 3))")) (lines (nshell.presentation::format-error-diagnostic-lines diagnostic "" 80))) (expect (member "  例: (where (< :id 3))" lines :test (function equal)) :to-be-truthy)))
+  (it "keeps a rewrite hint together when the header wraps"
+    (let* ((diagnostic
+             (nshell.domain.diagnostics:make-error-diagnostic
+              :code "E_PARSE"
+              :message "A bare-line command name cannot be an S-expression; use (| (echo hi) (tr a-z A-Z))."))
+           (lines (nshell.presentation::format-error-diagnostic-lines
+                   diagnostic "" 80)))
+      (expect (list "✗ A bare-line command name cannot be an S-expression;"
+                    "  use (| (echo hi) (tr a-z A-Z))."
+                    "E_PARSE")
+              :to-equal lines)
+      (expect (every (lambda (line)
+                       (<= (nshell.presentation::%string-visible-width line) 80))
+                     lines)
+              :to-be-truthy))))
 (describe "end of line diagnostic" (it "marks an empty span after the last character" (let* ((diagnostic (nshell.domain.diagnostics:make-error-diagnostic :code "E_PARSE" :span (list 3 0))) (lines (nshell.presentation::format-error-diagnostic-lines diagnostic "abc" 80))) (expect lines :to-equal (list "✗ E_PARSE" "  abc" "     ^")))))
 (describe "shared diagnostic fix" (it "returns the same correction in JSON and the REPL" (let* ((input "(echo a|b)") (json-input (first (first (json-fixes (json-command input)))))) (with-repl-test-state (with-stable-repl-prompt () (with-fixed-terminal-size (24 80) (with-repl-input-state (:buffer input :cursor-pos (length input)) (capture-process-output-event :execute) (expect (nshell.presentation::input-state-pending-fix nshell.presentation::*input-state*) :to-equal json-input))))))))
 (describe "multiple missing commands" (it "does not offer Alt-Enter when more than one diagnostic has fixes" (with-repl-test-state (with-temporary-functions (((quote nshell.presentation::%repl-known-command-names) (lambda () (list "git")))) (setf nshell.presentation::*input-state* (nshell.presentation:make-input-state :buffer "gti | gtj" :cursor-pos 9)) (let ((output (with-output-to-string (*error-output*) (capture-process-output-event :execute)))) (expect (nshell.presentation::input-state-pending-fix nshell.presentation::*input-state*) :to-be-null) (progn (expect (search "Alt-Enter" output) :to-be-null) (let ((first (search "did you mean" output))) (expect first :to-be-truthy) (expect (search "did you mean" output :start2 (1+ first)) :to-be-truthy))) (expect (search "gti: command not found" output) :to-be-truthy) (expect (search "gtj: command not found" output) :to-be-truthy))))))

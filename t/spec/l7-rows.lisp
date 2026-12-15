@@ -959,8 +959,16 @@ EOF
 (:probe "pipe-mixed-1"
  :input nil
  ;; A ( at a pipeline stage's command name is E_PARSE (L5.2, L7.1 row 42); the pipeline does not run.
- :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 11) :stdout () :stdout-final-newline nil
-                :contains ("use (| (echo hi) (tr a-z A-Z))"))
+ :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 11)
+ :stdout () :stdout-final-newline nil
+ :contains ("use (| (echo hi) (tr a-z A-Z))")
+ :stderr ("✗ A bare-line command name cannot be an S-expression;"
+          "  use (| (echo hi) (tr a-z A-Z))."
+          "E_PARSE"
+          "  $WORK/case.nsh:1:11"
+          "  echo hi | (tr a-z A-Z)"
+          "            ^^^^^^^^^^^^")
+ :stderr-final-newline t)
        :warning nil
        :owners ()
        :basis ("language/L5-bare-line.org:14"
@@ -1095,7 +1103,34 @@ EOF
 
 (:probe "argv-index-fn" :input nil :v08 (:expect (:exit 0 :stdout ("") :stdout-final-newline t) :warning nil :owners () :basis ("language/L4-values-and-positions.org:31")))
 
-(:probe "set-list-bare" :input nil :v08 (:expect (:exit 127 :stdout ("[a b c]") :stdout-final-newline t :contains ("count")) :warning (:code "W_LIST_SPLICE" :rewrite nil) :owners () :basis ("language/L7-diff-and-migration.org:56"))))))
+(:probe "set-list-bare"
+ :input nil
+ :v08 (:expect (:exit 127
+                :stdout ("[a b c]")
+                :stdout-final-newline t
+                :error "E_COMMAND_NOT_FOUND"
+                :position (1 1)
+                :stderr ("✗ count: command not found  E_COMMAND_NOT_FOUND"
+                         "  count $ys"
+                         "  ^^^^^"
+                         "  $WORK/case.nsh:1:1")
+                :stderr-final-newline t)
+       :warning (:code "W_LIST_SPLICE" :rewrite nil)
+       :owners ()
+       :basis ("language/L7-diff-and-migration.org:56")))
+(:probe "err-unknown"
+ :input nil
+ :v08 (:expect (:exit 0 :stdout ("after") :stdout-final-newline t
+                :error "E_COMMAND_NOT_FOUND" :position (1 2)
+                :stderr ("✗ nosuchcmd-xyz: command not found  E_COMMAND_NOT_FOUND"
+                         "  (nosuchcmd-xyz)"
+                         "   ^^^^^^^^^^^^^"
+                         "  $WORK/case.nsh:1:2")
+                :stderr-final-newline t)
+       :warning nil
+       :owners ()
+       :basis ("language/L6-execution-and-errors.org:50"
+               "ux/U2-errors.org:16"))))))
 
 ;;; Probes whose run must not write a crash log. An owner marks a known crash.
 (defparameter *crash-probes*

@@ -112,10 +112,40 @@ depend on one stable feature package.")
      #:assistant-model-event-kind
      #:assistant-model-event-payload
      #:make-assistant-model-error-event
+     #:make-assistant-model-event
      #:next-assistant-turn-generation
      #:make-assistant-user-payload
      #:assistant-system-init-safe-p
      #:make-assistant-sidecar-boundary
      #:assistant-sidecar-command-arguments
      #:+assistant-sidecar-response-timeout-seconds+
-     #:make-assistant-fixture-boundary)))
+     #:make-assistant-fixture-boundary
+     #:+assistant-providers+
+     #:+assistant-default-provider+
+     #:+assistant-codex-risk-notice+
+     #:assistant-provider-from-name
+     #:assistant-provider-name
+     #:assistant-provider-label
+     #:assistant-provider-destination
+     #:assistant-provider-isolation-text
+     #:assistant-provider-destination-text
+     #:assistant-provider-notice
+     #:assistant-provider-switch-notice
+     #:assistant-provider-check
+     #:assistant-selected-provider
+     #:assistant-ollama-host-local-p
+     #:assistant-ollama-host-name
+     #:assistant-proposal-from-text
+     #:assistant-codex-arguments
+     #:assistant-codex-arguments-safe-p
+     #:assistant-codex-event-classify
+     #:assistant-ollama-response-proposal
+     #:assistant-ollama-model-installed-p
+     #:assistant-claude-arguments-safe-p
+     #:make-assistant-provider-boundary
+     #:make-assistant-codex-boundary
+     #:make-assistant-ollama-boundary
+     #:make-assistant-configured-codex-boundary
+     #:make-assistant-configured-ollama-boundary
+     #:make-assistant-oneshot-boundary
+     #:*assistant-announced-providers*)))

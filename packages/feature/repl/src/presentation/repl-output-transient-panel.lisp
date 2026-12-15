@@ -130,7 +130,11 @@
          (terminal-rows (%transient-panel-terminal-rows))
          (max-rows (max 0 (- terminal-rows *prompt-rendered-lines* 1)))
          (width (max 2 terminal-width))
-         (visible-lines (%transient-panel-visible-lines lines max-rows)))
+         (visible-lines (if (and *input-state*
+                                (member (input-state-mode *input-state*)
+                                        (quote (:ai-panel :ai-panel-details))))
+                           (subseq lines 0 (min (length lines) (max 0 (- max-rows 2))))
+                           (%transient-panel-visible-lines lines max-rows))))
     (when (and lines (>= max-rows 2))
       (setf *transient-panel-rendered-lines*
             (%render-transient-output-below-prompt
@@ -157,3 +161,37 @@ than another transient redraw."
 
 (defun update-transient-panel (content &key (terminal-width (terminal-width)))
   (render-transient-panel content :terminal-width terminal-width))
+
+(defun %ai-panel-wrap-line (line width)
+  (let ((rows nil) (parts nil) (used 0) (limit (max 1 width)))
+    (dolist (grapheme (cl-tty-kit:string-graphemes line))
+      (let ((size (%grapheme-visible-width grapheme)))
+        (when (and parts (> (+ used size) limit))
+          (push (apply (function concatenate) (quote string) (nreverse parts)) rows)
+          (setf parts nil used 0))
+        (push grapheme parts)
+        (incf used size)))
+    (when (or parts (null rows))
+      (push (apply (function concatenate) (quote string) (nreverse parts)) rows))
+    (nreverse rows)))
+
+(defun ai-panel-lines (title proposal classification effects rule reason details-p width)
+  (loop for line in (if proposal
+                        (append (list (format nil "~a · ~(~a~)" title classification)
+                                      proposal
+                                      (format nil "effects: ~a" effects)
+                                      (format nil "rule: ~a" rule))
+                                (when details-p (list (format nil "why: ~a" reason)))
+                                (list "Enter run · Alt-E edit · Tab details · Esc discard · Ctrl-C cancel"))
+                        (list title reason "Esc discard · Ctrl-C cancel"))
+        append (loop for part in (%transient-panel-lines line)
+                     append (%ai-panel-wrap-line
+                             (map (quote string)
+                                  (lambda (char)
+                                    (let ((code (char-code char)))
+                                      (cond ((< code 32) (code-char (+ #x2400 code)))
+                                            ((= code 127) (code-char #x2421))
+                                            ((<= 128 code 159) (code-char #xfffd))
+                                            (t char))))
+                                  part)
+                             width))))

@@ -54,4 +54,5 @@ Directory: $XDG_STATE_HOME/nshell/crash/
 - cl-concurrent-kit: <normalized>
 - cl-json-kit: <normalized>
 - cl-regex-kit: <normalized>
+- cl-http-kit/network: <normalized>
 - cl-ollama-kit: <normalized>

@@ -333,12 +333,9 @@ right kind and content."
 (describe "machine-envelope-schema-rejections"
   ;; Regression example: exact additionalProperties acceptance behavior.
   (it "unknown-top-level-keys-are-accepted"
-    "additionalProperties is true at the top level, as for U7's approval."
-    (let ((parsed (machine-envelope-parse (machine-envelope-sample :error)))
-          (approval (make-hash-table :test #'equal)))
-      (setf (gethash "id" approval) "ap_7f3a09c4e1b2d658"
-            (gethash "approval" parsed) approval
-            (gethash "x_future" parsed) 1)
+    "additionalProperties is true at the top level, so a key the schema does not name passes."
+    (let ((parsed (machine-envelope-parse (machine-envelope-sample :error))))
+      (setf (gethash "x_future" parsed) 1)
       (expect (machine-envelope-failures parsed) :to-be-null)))
 
   ;; Regression example: exact rejection paths for each required key.
@@ -508,3 +505,40 @@ writing JSON the schema would reject."
     (expect (lambda ()
               (nshell.feature.machine:build-envelope-response :stream))
             :to-throw 'nshell.feature.machine:invalid-envelope)))
+
+(describe "envelope approval"
+  (it "writes the id and its lifetime after the safety and state of E_NEEDS_APPROVAL"
+    (let* ((envelope (apply #'nshell.feature.machine:error-envelope "E_NEEDS_APPROVAL"
+                            :approval (nshell.feature.machine:make-envelope-approval
+                                       :id "ap_7f3a09c4e1b2d658" :expires-in-s 120)
+                            (machine-envelope-parts)))
+           (parsed (machine-envelope-parse envelope))
+           (approval (gethash "approval" parsed)))
+      (expect "ap_7f3a09c4e1b2d658" :to-equal (gethash "id" approval))
+      (expect 120 :to-equal (gethash "expires_in_s" approval))
+      (expect nil :to-be (machine-envelope-failures parsed))))
+
+  (it "is absent when no one can approve"
+    (let ((parsed (machine-envelope-parse
+                   (apply #'nshell.feature.machine:error-envelope "E_NEEDS_APPROVAL"
+                          (machine-envelope-parts)))))
+      (expect nil :to-be (nth-value 1 (gethash "approval" parsed)))))
+
+  (it "is refused on an envelope that is not E_NEEDS_APPROVAL"
+    (expect (lambda ()
+              (nshell.feature.machine:envelope-to-json
+               (apply #'nshell.feature.machine:error-envelope "E_TIMEOUT"
+                      :approval (nshell.feature.machine:make-envelope-approval
+                                 :id "ap_7f3a09c4e1b2d658" :expires-in-s 120)
+                      (machine-envelope-parts))))
+            :to-throw 'nshell.feature.machine:invalid-envelope))
+
+  (it "rejects an id that is not ap_ and sixteen lowercase hex digits"
+    (dolist (id '("ap_7F3A09C4E1B2D658" "ap_7f3a09c4e1b2d65" "x_7f3a09c4e1b2d658" ""))
+      (expect (lambda ()
+                (nshell.feature.machine:envelope-to-json
+                 (apply #'nshell.feature.machine:error-envelope "E_NEEDS_APPROVAL"
+                        :approval (nshell.feature.machine:make-envelope-approval
+                                   :id id :expires-in-s 120)
+                        (machine-envelope-parts))))
+              :to-throw 'nshell.feature.machine:invalid-envelope))))

@@ -57,6 +57,7 @@ permitted to know both the domain and infrastructure.")
             #:evaluated-command-stage-binding
             #:evaluated-command-stage-arguments
             #:evaluated-command-stage-redirect-target-values
+            #:run-shell-query #:query-limit-exceeded #:query-limit-exceeded-reason
             #:classify-sexp-head #:evaluate-reader-result-in-context #:evaluate-reader-result-with-diagnostics
             #:evaluate-command-stage-in-context
             #:shell-function-binding #:shell-function-binding-p
@@ -126,7 +127,8 @@ permitted to know both the domain and infrastructure.")
             #:format-job-listing
             #:export-assistant-transcript #:export-assistant-snapshot
             #:fg #:bg #:jobs #:disown #:wait-for-job
-            #:history-suggestion #:search-history-use-case
+            #:history-suggestion #:history-directory-scores
+            #:search-history-use-case
             #:interactive-history-search-use-case
             #:+agent-default-max-steps+
             #:agent-step #:agent-step-p #:make-agent-step

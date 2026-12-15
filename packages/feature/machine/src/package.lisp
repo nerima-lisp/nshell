@@ -41,6 +41,8 @@ of ux/U6, its builders, and its JSON serialization.")
              #:make-envelope-warning #:envelope-warning-p
              #:envelope-warning-code #:envelope-warning-message
              #:envelope-warning-span #:envelope-warning-fixes
+             #:make-envelope-approval #:envelope-approval-p
+             #:envelope-approval-id #:envelope-approval-expires-in-s
              #:make-envelope-form #:envelope-form-p
              #:envelope-form-text #:envelope-form-kind
              #:envelope-form-rule #:envelope-form-path
@@ -51,7 +53,7 @@ of ux/U6, its builders, and its JSON serialization.")
              #:envelope-value #:envelope-value-present-p
              #:envelope-error #:envelope-warnings #:envelope-forms
              #:envelope-effects #:envelope-safety #:envelope-state
-             #:envelope-session #:envelope-seq
+             #:envelope-session #:envelope-seq #:envelope-approval
              #:envelope-ok-p
              #:result-envelope
              #:error-envelope
@@ -71,6 +73,14 @@ of ux/U6, its builders, and its JSON serialization.")
              #:full-screen-program-kind
              #:full-screen-program-replacement
              #:make-alternate-screen-scanner
+             ;; Approval ids
+             #:+approval-ttl-seconds+
+             #:make-approval-ledger
+             #:approval-issue #:approval-resolve #:approval-redeem
+             #:approval-pending
+             #:approval-request #:approval-request-p
+             #:approval-request-id #:approval-request-session
+             #:approval-request-input #:approval-request-cwd
              ;; Output store
              #:output-store-root
              #:output-session #:output-session-p
@@ -98,4 +108,12 @@ of ux/U6, its builders, and its JSON serialization.")
              #:+mcp-supported-protocol-versions+
              #:mcp-tool-descriptors
              #:run-mcp-server
-             #:run-serve-server)))
+             #:run-serve-server
+             #:session-socket-path #:session-socket-prepare-directory
+             #:session-socket-listen #:session-socket-accept
+             #:session-socket-connect #:session-socket-close
+             #:session-socket-discover #:session-socket-peer-uid
+             #:shared-session-start #:shared-session-stop #:shared-session-poll
+             #:shared-session-handle-key #:shared-session-attached-p
+             #:shared-session-path
+             #:attach-target-path #:run-attach-proxy)))

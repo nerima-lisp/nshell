@@ -1,5 +1,17 @@
 (in-package #:nshell/test)
 
+(describe "AI panel approval integration"
+  (it "opens the same panel when confirmation is needed"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :insert :buffer "echo panel-test" :cursor-pos 15)
+        (let ((rendered nil))
+          (with-temporary-functions
+              (((quote nshell.presentation::clear-rendered-transient-panel) (lambda () nil))
+               ((quote nshell.presentation::%render-ai-panel) (lambda () (setf rendered t))))
+            (nshell.presentation::%confirm-assistant-proposal :pending))
+          (expect :ai-panel :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+          (expect t :to-be rendered))))))
+
 ;;; D-P1-5 3.1: the proposal origin travels with the input state, and an
 ;;; approval is a one-shot (TEXT . LEVEL) record checked again at the gate.
 
@@ -73,8 +85,7 @@ first, as (SOURCE ORIGIN APPROVAL)."
              (lambda () nil)))
          ,@body))))
 
-(defun %approval-press-enter ()
-  (capture-process-output-event :execute))
+(defun %approval-press-enter () (capture-standard-output (nshell.presentation::%process-input-event (input-key-event :enter))))
 
 (defun %approval-buffer ()
   (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
@@ -430,7 +441,7 @@ first, as (SOURCE ORIGIN APPROVAL)."
                    (let ((pending (and (null executed)
                                        (equal (cons text :pending)
                                               nshell.presentation::*assistant-command-approval*)
-                                       (search "confirmation" (first panel)))))
+                                       (search "confirm" (first panel)))))
                      (%approval-press-enter)
                      (and pending
                           (equal (list (list text :proposal :confirm)) executed)
@@ -481,7 +492,7 @@ first, as (SOURCE ORIGIN APPROVAL)."
                      (nshell.presentation::*input-state* (%approval-proposal-state text)))
                  (with-approval-execution (executed)
                    (%approval-press-enter)
-                   (%approval-send-keys (input-key-event :char #\2))
+                   (nshell.presentation::%process-ai-panel-output-event :panel-edit) (%approval-send-keys (input-key-event :char (code-char 50)))
                    (let ((cleared-p (null nshell.presentation::*assistant-command-approval*)))
                      (when cleared-p (%approval-press-enter))
                      (and cleared-p

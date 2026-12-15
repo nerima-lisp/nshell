@@ -47,7 +47,7 @@
     },
     {
       "type": "wait",
-      "contains": "AI proposal",
+      "contains": "rule: classify/unknown-command",
       "timeout_seconds": 10
     },
     {
@@ -63,15 +63,6 @@
           "exists": false
         }
       ]
-    },
-    {
-      "type": "key",
-      "key": "Enter"
-    },
-    {
-      "type": "wait",
-      "contains": "AI proposal requires confirmation; press Enter again to execute.",
-      "timeout_seconds": 10
     },
     {
       "type": "key",
@@ -107,7 +98,7 @@
   "expected": {
     "stream": {
       "contains": [
-        "AI proposal",
+        "rule: classify/unknown-command",
         "(^touch S02_APPROVED)",
         "Goodbye!",
         "S02_PROPOSAL_COMMAND_FINISHED status=0"

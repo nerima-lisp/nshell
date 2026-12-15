@@ -19,7 +19,7 @@ exported predicates below are goals callers may query directly.")
              #:kb-command-exclusive-options
              #:kb-command-description
              #:kb-resolve-command-path #:knowledge-base-option-value-kind
-             #:kb-grammar-filter-tokens #:value-pipeline-complete
+             #:kb-grammar-filter-tokens #:kb-query-rows #:value-pipeline-complete
              #:make-fact #:make-rule #:fact-p #:rule-p
              #:assert-fact! #:assert-rule! #:prove #:prove-all
              #:completion-rulebase

@@ -251,60 +251,43 @@
         (expect 1 :to-equal committed)
         (expect :explain :to-be nshell.presentation::*assistant-request-kind*))))
 
-  (it "read-key-cont-commits-an-explain-candidate-panel-on-v"
-    "The physical v key commits an explain panel without installing a candidate."
+  (it "read-key-cont-keeps-a-modal-panel-on-v"
     (with-repl-test-state
-      (let ((committed 0))
-        (setf nshell.presentation::*assistant-explain-candidates* '("ls")
-              nshell.presentation::*transient-panel-rendered-lines* 1
-              nshell.presentation::*transient-panel-content* '("candidate panel"))
-        (with-temporary-functions
-            (('nshell.infrastructure.acl:consume-terminal-resize-p
-              (lambda () nil))
-             ('nshell.infrastructure.terminal:read-key-event
-              (lambda (&key interrupt-predicate)
-                (declare (ignore interrupt-predicate))
-                (input-key-event :char #\v)))
-             ('nshell.presentation::commit-transient-panel-to-scrollback
-              (lambda () (incf committed)))
-             ('nshell.presentation::reset-rendered-prompt-state
-              (lambda () nil))
-             ('nshell.presentation::render-prompt-cont
-              (lambda () nil)))
-          (funcall (nshell.presentation::read-key-cont)))
-        (expect 1 :to-equal committed)
-        (expect '("ls") :to-equal
-                nshell.presentation::*assistant-explain-candidates*))))
+      (with-repl-input-state (:mode :ai-panel :buffer "keep" :cursor-pos 4 :panel-proposal "ls")
+        (let ((committed 0))
+          (setf nshell.presentation::*transient-panel-rendered-lines* 1
+                nshell.presentation::*transient-panel-content* (quote ("candidate panel")))
+          (with-temporary-functions
+              (((quote nshell.infrastructure.acl:consume-terminal-resize-p) (lambda () nil))
+               ((quote nshell.infrastructure.terminal:read-key-event)
+                (lambda (&key interrupt-predicate) (declare (ignore interrupt-predicate)) (input-key-event :char (code-char 118))))
+               ((quote nshell.presentation::commit-transient-panel-to-scrollback) (lambda () (incf committed)))
+               ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
+            (funcall (nshell.presentation::read-key-cont)))
+          (expect 0 :to-equal committed)
+          (expect "keep" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+          (expect "ls" :to-equal (nshell.presentation::input-state-panel-proposal nshell.presentation::*input-state*))))))
 
-  (it "read-key-cont-commits-an-agent-step-panel-on-v"
-    "The physical v key commits an agent step without changing its session."
+  (it "read-key-cont-keeps-a-modal-agent-panel-on-v"
     (with-repl-test-state
-      (let ((committed 0)
-            (session (nshell.application:make-agent-session "list files"
-                                                             :max-steps 1)))
-        (nshell.application:agent-session-propose-step session "ls")
-        (setf nshell.presentation::*agent-session* session
-              nshell.presentation::*transient-panel-rendered-lines* 1
-              nshell.presentation::*transient-panel-content* '("agent panel"))
-        (with-temporary-functions
-            (('nshell.infrastructure.acl:consume-terminal-resize-p
-              (lambda () nil))
-             ('nshell.infrastructure.terminal:read-key-event
-              (lambda (&key interrupt-predicate)
-                (declare (ignore interrupt-predicate))
-                (input-key-event :char #\v)))
-             ('nshell.presentation::commit-transient-panel-to-scrollback
-              (lambda () (incf committed)))
-             ('nshell.presentation::reset-rendered-prompt-state
-              (lambda () nil))
-             ('nshell.presentation::render-prompt-cont
-              (lambda () nil)))
-          (funcall (nshell.presentation::read-key-cont)))
-        (expect 1 :to-equal committed)
-        (expect session :to-be nshell.presentation::*agent-session*)
-        (expect :awaiting-approval :to-equal
-                (nshell.application:agent-step-status
-                 (nshell.application:agent-session-current-step session))))))
+      (with-repl-input-state (:mode :ai-panel :buffer "task" :cursor-pos 4 :panel-proposal "ls")
+        (let ((committed 0)
+              (session (nshell.application:make-agent-session "list files" :max-steps 1)))
+          (nshell.application:agent-session-propose-step session "ls")
+          (setf nshell.presentation::*agent-session* session
+                nshell.presentation::*transient-panel-rendered-lines* 1
+                nshell.presentation::*transient-panel-content* (quote ("agent panel")))
+          (with-temporary-functions
+              (((quote nshell.infrastructure.acl:consume-terminal-resize-p) (lambda () nil))
+               ((quote nshell.infrastructure.terminal:read-key-event)
+                (lambda (&key interrupt-predicate) (declare (ignore interrupt-predicate)) (input-key-event :char (code-char 118))))
+               ((quote nshell.presentation::commit-transient-panel-to-scrollback) (lambda () (incf committed)))
+               ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
+            (funcall (nshell.presentation::read-key-cont)))
+          (expect 0 :to-equal committed)
+          (expect session :to-be nshell.presentation::*agent-session*)
+          (expect :awaiting-approval :to-equal
+                  (nshell.application:agent-step-status (nshell.application:agent-session-current-step session)))))))
 
   (it "read-key-cont-stops-after-end-of-input"
     "End of input stops the REPL when no resize notification is pending."

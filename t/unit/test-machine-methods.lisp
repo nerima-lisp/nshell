@@ -609,3 +609,70 @@ of the same input differ only in how long they took."
       (expect write :to-be-truthy)
       (expect nil :to-equal (gethash "path" write))
       (expect "confirm" :to-equal (gethash "level" (gethash "safety" parsed))))))
+
+(describe "machine query method"
+  (flet ((query (text &key limit)
+           (let* ((context (make-test-shell-context))
+                  (history (nshell.application:shell-context-history context)))
+             (history-kit:history-add history "make test")
+             (history-kit:history-add history "ls")
+             (history-kit:history-add history "make lint")
+             (%machine-parsed
+              (nshell.feature.machine:query-envelope context text :limit limit :cwd "/tmp")))))
+    (it "answers the records of a query as JSON objects, unbound variables as null"
+      (let* ((parsed (query "(?- (history ?cmd :cwd ?dir) (prefix ?cmd \"make\"))"))
+             (records (%machine-list (gethash "value" parsed))))
+        (expect (gethash "ok" parsed) :to-be t)
+        (expect (sort (mapcar (lambda (record) (gethash "cmd" record)) records) #'string<)
+                :to-equal '("make lint" "make test"))
+        (expect (every (lambda (record) (nth-value 1 (gethash "dir" record))) records)
+                :to-be-truthy)))
+
+    (it "returns at most limit records"
+      (expect (length (%machine-list
+                       (gethash "value" (query "(?- (history ?cmd :cwd ?_))" :limit 2))))
+              :to-equal 2))
+
+    (it "rejects text that is not one (?- ...) form with E_PROTOCOL or E_PARSE"
+      (dolist (case '(("(echo hi)" "E_PROTOCOL")
+                      ("(?- (shell \"touch x\"))" "E_PROTOCOL")
+                      ("(?- (findall ?x (history ?x :cwd ?_) ?l))" "E_PROTOCOL")
+                      ("(?- (history ?a :cwd ?_)) (?- (history ?b :cwd ?_))" "E_PROTOCOL")
+                      ("(?- (history" "E_PARSE")))
+        (expect (list (first case) (second case))
+                :to-equal (list (first case)
+                                (gethash "code" (gethash "error" (query (first case))))))))
+
+    (it "rejects a limit that is not a positive integer"
+      (dolist (limit '(0 -1))
+        (expect "E_PROTOCOL"
+                :to-equal (gethash "code"
+                                   (gethash "error"
+                                            (query "(?- (history ?c :cwd ?_))"
+                                                   :limit limit))))))
+
+    (it "answers E_QUERY_LIMIT and no records when a budget runs out"
+      (let ((nshell.feature.kb:*classify-max-inferences* 2))
+        (let ((parsed (query "(?- (history ?a :cwd ?_) (history ?b :cwd ?_) (history ?c :cwd ?_))")))
+          (expect (gethash "code" (gethash "error" parsed)) :to-equal "E_QUERY_LIMIT")
+          (expect (gethash "value" parsed) :to-be-null))))))
+
+(describe "explain of a logic query"
+  (flet ((explained (text)
+           (%machine-parsed
+            (nshell.feature.machine:explain-input (make-test-shell-context) text
+                                                  :cwd "/tmp"))))
+    (it "classifies an accepted (?- ...) form as safe and a rejected one as not safe"
+      (dolist (case '(("(?- (history ?c :cwd ?_))" "safe")
+                      ("(?- (history ?c :cwd ?_) (prefix ?c \"make\"))" "safe")
+                      ("(?- (shell \"touch x\"))" "confirm")
+                      ("(?- (history ?c :cwd ?_)) (rm -f x)" "confirm")))
+        (expect (list (first case) (second case))
+                :to-equal (list (first case)
+                                (gethash "level" (gethash "safety" (explained (first case))))))))
+
+    (it "lists an accepted query as a Lisp form"
+      (expect "lisp"
+              :to-equal (gethash "kind"
+                                 (aref (gethash "forms" (explained "(?- (history ?c :cwd ?_))"))
+                                       0))))))

@@ -70,6 +70,7 @@
 (defun %run-external-editor (argv path)
   (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
   (nshell.infrastructure.terminal:ansi-disable-bracketed-paste)
+  (nshell.infrastructure.terminal:ansi-disable-focus-reporting)
   (nshell.infrastructure.terminal:restore-terminal-mode)
   (unwind-protect
        (progn
@@ -82,4 +83,5 @@
         (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
         (finish-output)))
     (ignore-errors (nshell.infrastructure.terminal:enable-raw-mode))
-    (ignore-errors (nshell.infrastructure.terminal:ansi-enable-bracketed-paste))))
+    (ignore-errors (nshell.infrastructure.terminal:ansi-enable-bracketed-paste))
+    (ignore-errors (nshell.infrastructure.terminal:ansi-enable-focus-reporting))))

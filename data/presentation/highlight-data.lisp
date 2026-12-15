@@ -3,7 +3,7 @@
 (in-package #:nshell.presentation)
 
 (defvar *builtin-commands*
-  '("echo" "printf" "pwd" "cd" "exit" "fg" "bg" "jobs" "disown" "agent" "ai"
+  '("echo" "printf" "pwd" "cd" "exit" "fg" "bg" "jobs" "disown" "agent" "ai" "ai-provider"
     "set" "export" "unset" "alias" "abbr" "source" "exec"
     "true" "false" "test" "type" "which" "history" "help")
   "Commands built into nshell that get distinct highlighting.")
@@ -24,4 +24,7 @@
     (:quote . "~C[33m")
     (:variable . "~C[32m")
     (:path . "~C[4m")
+    (:bracket-1 . "~C[33m")
+    (:bracket-2 . "~C[35m")
+    (:bracket-3 . "~C[36m")
     (:normal . "~C[0m")))

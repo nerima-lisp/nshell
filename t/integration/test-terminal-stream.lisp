@@ -114,6 +114,23 @@
       (expect (cdr case) :to-be
               (nshell.infrastructure.terminal:key-event-type event)))))
 
+  (it "terminal-stream-reads-focus-reports-without-inserting-characters"
+    "ESC [ I and ESC [ O update the focus state and never reach the input buffer."
+    (let ((nshell.infrastructure.terminal:*terminal-focus-state* :unknown))
+      (let* ((events (read-key-events-from-string
+                      (concatenate 'string (esc-sequence "[O") "a")))
+             (state (apply-key-events-to-input-state (input-state) events)))
+        (expect :unfocused :to-be
+                nshell.infrastructure.terminal:*terminal-focus-state*)
+        (expect :ignore :to-be
+                (nshell.infrastructure.terminal:key-event-type (first events)))
+        (expect (nshell.presentation:input-state-buffer state) :to-equal "a"))
+      (let* ((events (read-key-events-from-string (esc-sequence "[I")))
+             (state (apply-key-events-to-input-state (input-state) events)))
+        (expect :focused :to-be
+                nshell.infrastructure.terminal:*terminal-focus-state*)
+        (expect (nshell.presentation:input-state-buffer state) :to-equal ""))))
+
   (it "terminal-stream-ignores-cursor-report-without-consuming-following-input"
     "A numeric cursor report is ignored while later typed input is applied."
     (let* ((events (read-key-events-from-string

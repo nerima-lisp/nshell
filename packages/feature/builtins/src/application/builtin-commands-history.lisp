@@ -100,10 +100,13 @@
                                             (values value t)
                                           (values nil nil)))
                                  (:origin
-                                  (if (member value (list "typed" "proposal" "agent")
-                                              :test (function string=))
-                                      (values (intern (string-upcase value) :keyword) t)
-                                    (values nil nil)))
+                                  (cond
+                                    ((string= value "ai")
+                                     (values (list :ai :proposal :agent) t))
+                                    ((member value (list "typed" "proposal" "agent")
+                                             :test (function string=))
+                                     (values (intern (string-upcase value) :keyword) t))
+                                    (t (values nil nil))))
                                  (otherwise
                                   (let ((number (ignore-errors
                                                  (parse-integer value :junk-allowed nil))))

@@ -806,7 +806,7 @@ CL EVAL in NSHELL.USER.")
 
   (it "signals E_NOT_IMPLEMENTED for future value forms"
     (let ((context (make-test-shell-context)))
-      (dolist (source '("(out)" "(view)" "(clip)" "(?-)"))
+      (dolist (source '("(out)" "(view)" "(clip)"))
         (expect (handler-case
                     (progn (nshell.application:evaluate-reader-result-in-context
                             context (first (nshell.domain.parsing:read-submission

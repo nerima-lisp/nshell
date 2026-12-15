@@ -1,5 +1,86 @@
 (in-package #:nshell/test)
 
+(describe "AI panel explanation integration"
+  (it "opens the suggested next step in the panel"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ask-waiting :buffer "question" :cursor-pos 8)
+        (let ((event (nshell.feature.assistant::make-assistant-model-event
+                      1 :result (quote (("explanation" . "A diagnostic") ("structured_output" . (("next_steps" . ("echo panel-test")))))))))
+          (with-temporary-functions
+              (((quote nshell.presentation::render-transient-panel) (lambda (&rest args) (declare (ignore args))))
+               ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
+            (nshell.presentation::%handle-explain-result event))
+          (expect :ai-panel :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+          (progn (expect "question" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)) (expect "echo panel-test" :to-equal (nshell.presentation::input-state-panel-proposal nshell.presentation::*input-state*))))))))
+
+(describe "AI panel actions"
+  (it "moves a proposal to the editable input on Alt-E"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ai-panel :buffer "original" :cursor-pos 8 :panel-proposal "echo panel-test")
+        (with-temporary-functions
+            (((quote nshell.presentation::clear-rendered-transient-panel) (lambda () nil))
+             ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
+          (nshell.presentation::%process-ai-panel-output-event :panel-edit))
+        (expect :insert :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+        (expect "echo panel-test" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))))
+  (it "executes the displayed proposal on Enter"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ai-panel :buffer "original" :cursor-pos 8 :panel-proposal "echo panel-test")
+        (let ((executed nil)
+              (nshell.presentation::*ai-panel-snapshot*
+                (nshell.presentation::%ai-panel-assessment-snapshot "echo panel-test")))
+          (with-temporary-functions
+              (((quote nshell.presentation::clear-rendered-transient-panel) (lambda () nil))
+               ((quote nshell.presentation::%execute-command-line) (lambda (text) (setf executed text))))
+            (nshell.presentation::%process-ai-panel-output-event :panel-execute))
+          (expect "echo panel-test" :to-equal executed)))))
+  (it "redisplays a proposal when its assessment changed"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ai-panel :buffer "original" :cursor-pos 8 :panel-proposal "echo panel-test")
+        (let ((executed nil) (redrawn nil) (nshell.presentation::*ai-panel-snapshot* (list :outdated)))
+          (with-temporary-functions
+              (((quote nshell.presentation::%render-ai-panel) (lambda () (setf redrawn t)))
+               ((quote nshell.presentation::%execute-command-line) (lambda (text) (declare (ignore text)) (setf executed t))))
+            (nshell.presentation::%process-ai-panel-output-event :panel-execute))
+          (expect nil :to-be executed)
+          (expect t :to-be redrawn)))))
+  (it "keeps blocked explanation candidates out of the input on Alt-E"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ask-waiting :buffer "keep" :cursor-pos 4)
+        (let ((redraws 0))
+          (with-temporary-functions
+              (((quote nshell.presentation::render-transient-panel)
+                (lambda (&rest args) (declare (ignore args)) (incf redraws)))
+               ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
+            (nshell.presentation::%handle-explain-result
+             (nshell.feature.assistant::make-assistant-model-event
+              1 :result (quote (("explanation" . "diagnostic")
+                                ("structured_output" . (("next_steps" . ("("))))))))
+            (expect :block :to-be
+                    (second (nshell.presentation::%ai-panel-assessment-snapshot
+                             (nshell.presentation::input-state-panel-proposal
+                              nshell.presentation::*input-state*))))
+            (nshell.presentation::%process-ai-panel-output-event :panel-edit)
+            (expect :ai-panel :to-be
+                    (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+            (expect "keep" :to-equal
+                    (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (expect 2 :to-equal redraws)))))))
+
+(describe "AI panel proposal integration"
+  (it "opens a modal panel without replacing the input"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ask-waiting :buffer "question" :cursor-pos 8 :ask-original-buffer "unfinished" :ask-original-cursor 10)
+        (let ((event (nshell.feature.assistant::make-assistant-model-event
+                      1 :result (quote (("structured_output" . (("command" . "echo panel-test"))))))))
+          (with-temporary-functions
+              (((quote nshell.presentation::render-transient-panel) (lambda (&rest args) (declare (ignore args))))
+               ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
+            (nshell.presentation::%handle-ask-model-event event))
+          (expect :ai-panel :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+          (expect "unfinished" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+          (expect "echo panel-test" :to-equal (nshell.presentation::input-state-panel-proposal nshell.presentation::*input-state*)))))))
+
 (describe "repl-proposal-edit-regressions"
   (it "invalidates-approval-when-the-command-buffer-changes"
     (with-repl-test-state
@@ -174,68 +255,22 @@
                   nshell.presentation::*assistant-turn-started-at*))))))
 
 (describe "repl-ask-proposal-tests"
-  (it "installs-a-safe-result-and-keeps-one-undo-step"
-    (with-repl-test-state
-      (with-repl-input-state (:mode :ask-waiting
-                              :buffer "question"
-                              :cursor-pos 8)
-        (let ((event
-                (nshell.feature.assistant::make-assistant-model-event
-                 1 :result
-                  '(("structured_output" .
-                     (("command" . "ls"))))))
-              (panel nil))
-          (with-temporary-functions
-              (('nshell.presentation::render-transient-panel
-                (lambda (content &rest arguments)
-                  (declare (ignore arguments))
-                  (setf panel content)))
-               ('nshell.presentation::render-prompt-cont
-                (lambda () nil)))
-            (nshell.presentation::%handle-ask-model-event event))
-          (expect :insert :to-be
-                  (nshell.presentation:input-state-mode
-                   nshell.presentation::*input-state*))
-          (expect "ls" :to-equal
-                  (nshell.presentation:input-state-buffer
-                   nshell.presentation::*input-state*))
-          (expect t :to-be
-                  (nshell.presentation::input-state-proposal-origin
-                   nshell.presentation::*input-state*))
-          (expect nil :to-be
-                  nshell.presentation::*assistant-command-approval*)
-          (multiple-value-bind (restored output)
-              (nshell.presentation::undo-input-state
-               nshell.presentation::*input-state*)
-            (declare (ignore output))
-            (expect "question" :to-equal
-                    (nshell.presentation:input-state-buffer restored)))
-          (expect (search "safe" (first panel)) :to-be-truthy)))))
+  (it "moves-a-safe-result-and-keeps-one-undo-step" (with-repl-test-state (with-repl-input-state (:mode :ask-waiting :buffer "question" :cursor-pos 8) (let ((event (nshell.feature.assistant::make-assistant-model-event 1 :result (quote (("structured_output" . (("command" . "ls")))))))) (with-temporary-functions (((quote nshell.presentation::render-transient-panel) (lambda (&rest args) (declare (ignore args)))) ((quote nshell.presentation::render-prompt-cont) (lambda () nil)) ((quote nshell.presentation::clear-rendered-transient-panel) (lambda () nil))) (nshell.presentation::%handle-ask-model-event event) (expect "question" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)) (nshell.presentation::%process-ai-panel-output-event :panel-edit)) (expect "ls" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)) (expect t :to-be (nshell.presentation::input-state-proposal-origin nshell.presentation::*input-state*)) (multiple-value-bind (restored output) (nshell.presentation::undo-input-state nshell.presentation::*input-state*) (declare (ignore output)) (expect "question" :to-equal (nshell.presentation:input-state-buffer restored)))))))
 
-  (it "installs-a-confirm-result-without-marking-it-confirmed"
+  (it "shows-a-confirm-result-without-marking-it-confirmed"
     (with-repl-test-state
-      (with-repl-input-state (:mode :ask-waiting
-                              :buffer "question"
-                              :cursor-pos 8)
-        (let ((event
-                (nshell.feature.assistant::make-assistant-model-event
-                 1 :result
-                  '(("structured_output" .
-                     (("command" . "rm file"))))))
-              (panel nil))
+      (with-repl-input-state (:mode :ask-waiting :buffer "question" :cursor-pos 8)
+        (let ((panel nil)
+              (event (nshell.feature.assistant::make-assistant-model-event
+                      1 :result (quote (("structured_output" . (("command" . "rm file"))))))))
           (with-temporary-functions
-              (('nshell.presentation::render-transient-panel
-                (lambda (content &rest arguments)
-                  (declare (ignore arguments))
-                  (setf panel content)))
-               ('nshell.presentation::render-prompt-cont
-                (lambda () nil)))
+              (((quote nshell.presentation::render-transient-panel)
+                (lambda (content &rest args) (declare (ignore args)) (setf panel content)))
+               ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
             (nshell.presentation::%handle-ask-model-event event))
-          (expect "rm file" :to-equal
-                  (nshell.presentation:input-state-buffer
-                   nshell.presentation::*input-state*))
-          (expect nil :to-be
-                  nshell.presentation::*assistant-command-approval*)
+          (expect "question" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+          (expect "rm file" :to-equal (nshell.presentation::input-state-panel-proposal nshell.presentation::*input-state*))
+          (expect nil :to-be nshell.presentation::*assistant-command-approval*)
           (expect (search "confirm" (first panel)) :to-be-truthy)))))
 
   (it "does-not-install-a-blocked-result-in-the-buffer"
@@ -310,7 +345,7 @@
               '(("explanation" . "説明本文をここに表示")
                 ("structured_output" .
                  (("next_steps" . ("ls"))))))))
-          (expect (search "説明本文をここに表示" (first panel)) :to-be-truthy)
+          (expect (search "説明本文をここに表示" nshell.presentation::*ai-panel-context*) :to-be-truthy)
           (expect "keep this input"
                   :to-equal
                   (nshell.presentation:input-state-buffer
@@ -320,90 +355,7 @@
                           (nshell.presentation:input-state-buffer
                            nshell.presentation::*input-state*)))))))
 
-  (it "gates-tab-candidates-by-classify-ast-and-proposal-origin"
-    (with-repl-test-state
-      (with-repl-input-state (:mode :ask-waiting
-                              :buffer "original input"
-                              :cursor-pos 14)
-        (let ((panel nil)
-              (classification-count 0)
-              (prompt-redraw-count 0)
-              (original-classify
-                (symbol-function 'nshell.feature.assistant:classify-ast)))
-          (setf nshell.presentation::*assistant-request-kind* :explain)
-          (with-temporary-functions
-              (('nshell.presentation::render-transient-panel
-                (lambda (content &rest arguments)
-                  (declare (ignore arguments))
-                  (setf panel content)))
-               ('nshell.presentation::render-prompt-cont
-                (lambda ()
-                  (incf prompt-redraw-count)
-                  (setf nshell.presentation::*preserve-transient-panel-on-next-prompt-p*
-                        nil)
-                  (lambda () :next-key)))
-               ('nshell.feature.assistant:classify-ast
-                (lambda (ast &rest options)
-                  (when (and (consp ast)
-                             (every #'nshell.domain.parsing:reader-result-p ast))
-                    (incf classification-count))
-                  (apply original-classify ast options))))
-            (labels ((process-tab ()
-                       (let ((redraw-count prompt-redraw-count)
-                             (continuation
-                               (nshell.presentation::%process-explain-panel-event
-                                (input-key-event :tab))))
-                         (expect t :to-be (functionp continuation))
-                         (let ((next-continuation (funcall continuation)))
-                           (expect (1+ redraw-count)
-                                   :to-equal prompt-redraw-count)
-                           (expect t :to-be (functionp next-continuation))))))
-              (nshell.presentation::%handle-ask-model-event
-               (nshell.feature.assistant::make-assistant-model-event
-                1 :result
-                '(("explanation" . "説明")
-                  ("structured_output" .
-                   (("next_steps" . ("ls" "rm file" "rm -rf /")))))))
-              (process-tab)
-              (expect "ls"
-                      :to-equal
-                      (nshell.presentation:input-state-buffer
-                       nshell.presentation::*input-state*))
-              (expect t :to-be
-                      (nshell.presentation::input-state-proposal-origin
-                       nshell.presentation::*input-state*))
-              (expect nil :to-be
-                      nshell.presentation::*assistant-command-approval*)
-              (process-tab)
-              (expect "rm file"
-                      :to-equal
-                      (nshell.presentation:input-state-buffer
-                       nshell.presentation::*input-state*))
-              (expect t :to-be
-                      (nshell.presentation::input-state-proposal-origin
-                       nshell.presentation::*input-state*))
-              (expect nil :to-be
-                      nshell.presentation::*assistant-command-approval*)
-              (process-tab)
-              (expect "rm file"
-                      :to-equal
-                      (nshell.presentation:input-state-buffer
-                       nshell.presentation::*input-state*))
-              (expect nil :to-be
-                      (search "rm -rf /"
-                              (nshell.presentation:input-state-buffer
-                               nshell.presentation::*input-state*)))
-              (expect (search "block" (first panel)) :to-be-truthy)
-              (setf nshell.presentation::*assistant-explain-candidates*
-                    '("unterminated '")
-                    nshell.presentation::*assistant-explain-candidate-index* 0)
-              (process-tab)
-              (expect "rm file"
-                      :to-equal
-                      (nshell.presentation:input-state-buffer
-                       nshell.presentation::*input-state*))
-              (expect (search "解釈できない提案" (first panel)) :to-be-truthy)
-              (expect 3 :to-be classification-count))))))))
+  (it "shows-details-and-edits-only-on-Alt-E" (with-repl-test-state (with-repl-input-state (:mode :ask-waiting :buffer "original input" :cursor-pos 14) (let ((panel nil)) (setf nshell.presentation::*assistant-request-kind* :explain) (with-temporary-functions (((quote nshell.presentation::render-transient-panel) (lambda (lines &rest args) (declare (ignore args)) (setf panel lines))) ((quote nshell.presentation::render-prompt-cont) (lambda () nil)) ((quote nshell.presentation::clear-rendered-transient-panel) (lambda () nil))) (nshell.presentation::%handle-ask-model-event (nshell.feature.assistant::make-assistant-model-event 1 :result (quote (("explanation" . "diagnostic") ("structured_output" . (("next_steps" . ("echo panel-test" "echo alternative")))))))) (multiple-value-bind (state output) (nshell.presentation:reduce-input-state nshell.presentation::*input-state* (input-key-event :tab)) (setf nshell.presentation::*input-state* state) (nshell.presentation::%process-ai-panel-output-event output)) (expect (some (lambda (line) (search "diagnostic" line)) panel) :to-be-truthy) (expect "original input" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)) (nshell.presentation::%process-ai-panel-output-event :panel-edit) (expect "echo panel-test" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)) (expect t :to-be (nshell.presentation::input-state-proposal-origin nshell.presentation::*input-state*))))))))
 
 (describe "repl-ask-confirmation-tests"
   (it "does-not-execute-a-confirm-proposal-before-the-second-enter"
@@ -427,12 +379,12 @@
                   (setf panel content)))
                ('nshell.presentation::render-prompt-cont
                 (lambda () nil)))
-            (capture-process-output-event :execute)
+            (capture-standard-output (nshell.presentation::process-output-event :execute))
             (expect 0 :to-be execute-count)
             (expect '("rm file" . :pending) :to-equal
                     nshell.presentation::*assistant-command-approval*)
-            (expect (search "confirmation" (first panel)) :to-be-truthy)
-            (capture-process-output-event :execute)
+            (expect (search "confirm" (first panel)) :to-be-truthy)
+            (capture-standard-output (nshell.presentation::%process-ai-panel-output-event :panel-execute))
             (expect 1 :to-be execute-count)))))))
 
 (defun %send-proposal-test-keys (&rest events)
@@ -481,29 +433,23 @@
             (expect nil :to-be panel))))))
   (it "s02-proposal-awaits-approval-and-cancels"
     (with-repl-test-state
-      (with-repl-input-state (:mode :ask-waiting :buffer "Create a file named S02_APPROVED")
+      (with-repl-input-state (:mode :ask-waiting :buffer "question")
         (let ((panel nil) (execute-count 0))
           (with-temporary-functions
-              (('nshell.application:evaluate-reader-result-in-context
+              (((quote nshell.application:evaluate-reader-result-in-context)
                 (lambda (context result) (declare (ignore context result)) (incf execute-count) 0))
-               ('nshell.presentation::render-transient-panel
+               ((quote nshell.presentation::render-transient-panel)
                 (lambda (content &rest args) (declare (ignore args)) (setf panel content)))
-               ('nshell.presentation::render-prompt-cont (lambda () nil)))
+               ((quote nshell.presentation::render-prompt-cont) (lambda () nil)))
             (nshell.presentation::%handle-ask-model-event
              (nshell.feature.assistant::make-assistant-model-event
-              1 :result '(("structured_output" . (("command" . "(^touch S02_APPROVED)")
-                                                   ("reason" . "S02 local fixture")
-                                                   ("risk" . "low"))))))
-            (expect (and (first panel) (uiop:string-prefix-p "AI proposal [" (first panel))) :to-be-truthy)
-            (expect "(^touch S02_APPROVED)" :to-equal
-                    (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+              1 :result (quote (("structured_output" . (("command" . "echo panel-test")))))))
+            (expect (search "proposal" (first panel)) :to-be-truthy)
+            (expect "echo panel-test" :to-equal (nshell.presentation::input-state-panel-proposal nshell.presentation::*input-state*))
             (expect 0 :to-be execute-count)
-            (let ((continuation
-                    (nshell.presentation::%process-input-event
-                     (input-key-event :ctrl-c))))
-              (when (functionp continuation)
-                (funcall continuation)))
-            (expect "" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (let ((continuation (nshell.presentation::%process-input-event (input-key-event :ctrl-c))))
+              (when (functionp continuation) (funcall continuation)))
+            (expect "question" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
             (expect 0 :to-be execute-count))))))
   (it "resets-the-proposal-origin-when-ctrl-c-clears-in-vi-command-mode"
     (with-repl-test-state
@@ -683,36 +629,7 @@
                   (nshell.presentation:input-state-buffer
                    nshell.presentation::*input-state*))))))
 
-  (it "renders-explain-text-without-replacing-the-edit-buffer"
-    (with-repl-test-state
-      (with-repl-input-state (:mode :ask-waiting
-                              :buffer "keep this"
-                              :cursor-pos 9)
-        (let ((panel nil)
-              (event
-                (nshell.feature.assistant::make-assistant-model-event
-                 1 :result
-                 '(("text" . "The command failed because the file is missing.")
-                   ("next_steps" .
-                    ((("command" . "ls"))
-                     (("command" . "rm -rf /"))))))))
-          (setf nshell.presentation::*assistant-request-kind* :explain)
-          (with-temporary-functions
-              (('nshell.presentation::render-prompt-cont
-                (lambda () nil))
-               ('nshell.presentation::render-transient-panel
-                (lambda (content &rest arguments)
-                  (declare (ignore arguments))
-                  (setf panel content))))
-            (nshell.presentation::%handle-ask-model-event event))
-          (expect "keep this" :to-equal
-                  (nshell.presentation:input-state-buffer
-                   nshell.presentation::*input-state*))
-          (expect :insert :to-be
-                  (nshell.presentation:input-state-mode
-                   nshell.presentation::*input-state*))
-          (expect (search "The command failed" (first panel)) :to-be-truthy)
-          (expect (search "1. ls" (third panel)) :to-be-truthy)))))
+  (it "renders-explain-text-without-replacing-the-edit-buffer" (with-repl-test-state (with-repl-input-state (:mode :ask-waiting :buffer "keep this" :cursor-pos 9) (let ((event (nshell.feature.assistant::make-assistant-model-event 1 :result (quote (("text" . "The command failed because the file is missing.") ("next_steps" . ((("command" . "ls")) (("command" . "echo alternative"))))))))) (setf nshell.presentation::*assistant-request-kind* :explain) (with-temporary-functions (((quote nshell.presentation::render-prompt-cont) (lambda () nil)) ((quote nshell.presentation::render-transient-panel) (lambda (&rest args) (declare (ignore args))))) (nshell.presentation::%handle-ask-model-event event)) (expect "keep this" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)) (expect :ai-panel :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*)) (expect "ls" :to-equal (nshell.presentation::input-state-panel-proposal nshell.presentation::*input-state*)) (expect (search "The command failed" nshell.presentation::*ai-panel-context*) :to-be-truthy) (expect (search "echo alternative" nshell.presentation::*ai-panel-context*) :to-be-truthy)))))
   (it "s03-explain-cancel-keeps-shell-usable"
     (with-repl-test-state
       (with-repl-input-state (:mode :ask-waiting :buffer "" :cursor-pos 0)
@@ -736,10 +653,10 @@
              (nshell.feature.assistant::make-assistant-model-event
               1 :result '(("explanation" . "The last command was false; it exited with status 1.")
                            ("structured_output" . (("next_steps" . ((("command" . "touch S03_UNAPPROVED")))))))))
-            (expect (some (lambda (line) (search "The last command was false; it exited with status 1." line)) panel) :to-be-truthy)
-            (expect (some (lambda (line) (search "1. touch S03_UNAPPROVED" line)) panel) :to-be-truthy)
+            (expect (search "The last command was false; it exited with status 1." nshell.presentation::*ai-panel-context*) :to-be-truthy)
+            (expect (some (lambda (line) (search "touch S03_UNAPPROVED" line)) panel) :to-be-truthy)
             (funcall (nshell.presentation::read-key-cont))
-            (expect nil :to-be nshell.presentation::*assistant-explain-candidates*)
+            (expect :insert :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
             (expect nil :to-be executed)
             (loop for char across "printf S03_SHELL_ALIVE"
                   do (nshell.presentation::%process-input-event (input-key-event :char char)))
@@ -766,8 +683,7 @@
              (nshell.feature.assistant::make-assistant-model-event
               1 :result
               '(("content" . ((("text" . "content block explanation"))))))))
-          (expect (search "content block explanation" (first panel))
-                  :to-be-truthy)))))
+          (expect (some (lambda (line) (search "content block explanation" line)) panel) :to-be-truthy)))))
 
   (it "sends-only-redacted-explain-context-to-the-model-and-audit"
     (with-repl-test-state
@@ -832,36 +748,22 @@
                 (expect nil :to-be
                         (search "sk-12345678901234567890" audit)))))))))
 
-  (it "gates-tab-candidates-with-classify-ast-and-rejects-blocked-commands"
+  (it "does-not-execute-a-blocked-panel-proposal"
     (with-repl-test-state
-      (with-repl-input-state (:mode :insert :buffer "keep" :cursor-pos 4)
-        (setf nshell.presentation::*assistant-explain-candidates* '("ls")
-              nshell.presentation::*assistant-explain-candidate-index* 0)
-        (with-temporary-function
-            ('nshell.presentation::render-transient-panel
-             (lambda (content &rest arguments)
-               (declare (ignore content arguments))))
-          (nshell.presentation::%process-explain-panel-event
-           (input-key-event :tab)))
-        (expect "ls" :to-equal
-                (nshell.presentation:input-state-buffer
-                 nshell.presentation::*input-state*))
-        (expect t :to-be
-                (nshell.presentation::input-state-proposal-origin
-                 nshell.presentation::*input-state*))
-        (expect nil :to-be nshell.presentation::*assistant-command-approval*))
-      (with-repl-input-state (:mode :insert :buffer "keep" :cursor-pos 4)
-        (setf nshell.presentation::*assistant-explain-candidates* '("rm -rf /")
-              nshell.presentation::*assistant-explain-candidate-index* 0)
-        (with-temporary-function
-            ('nshell.presentation::render-transient-panel
-             (lambda (content &rest arguments)
-               (declare (ignore content arguments))))
-          (nshell.presentation::%process-explain-panel-event
-           (input-key-event :tab)))
-        (expect "keep" :to-equal
-                (nshell.presentation:input-state-buffer
-                 nshell.presentation::*input-state*))
-        (expect nil :to-be
-                (nshell.presentation::input-state-proposal-origin
-                 nshell.presentation::*input-state*))))))
+      (with-repl-input-state (:mode :ai-panel :buffer "keep" :cursor-pos 4
+                              :panel-proposal "echo panel-test")
+        (let ((executed nil)
+              (redrawn nil)
+              (nshell.presentation::*ai-panel-snapshot*
+                (list "echo panel-test" :block "test-rule" "test" nil)))
+          (with-temporary-functions
+              (((quote nshell.presentation::%ai-panel-assessment-snapshot)
+                (lambda (text) (list text :block "test-rule" "test" nil)))
+               ((quote nshell.presentation::%render-ai-panel) (lambda () (setf redrawn t)))
+               ((quote nshell.presentation::%execute-command-line)
+                (lambda (text) (declare (ignore text)) (setf executed t))))
+            (nshell.presentation::%process-ai-panel-output-event :panel-execute))
+          (expect nil :to-be executed)
+          (expect t :to-be redrawn)
+          (expect "keep" :to-equal
+                  (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))))))

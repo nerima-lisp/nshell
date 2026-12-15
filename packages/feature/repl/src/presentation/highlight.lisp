@@ -167,14 +167,18 @@ when reading past a comment #."
         (when span (push span spans))))
     (nreverse spans)))
 
-(defun %scanner-delimiter-role (token matching-spans unmatched-spans)
+(defparameter +bracket-depth-roles+ '(:bracket-1 :bracket-2 :bracket-3)
+  "Highlight roles that the nesting levels of delimiters cycle through.")
+
+(defun %scanner-delimiter-role (token matching-spans unmatched-spans depth)
   (let ((token-span (nshell.domain.parsing:scan-token-span token)))
     (cond
       ((gethash token-span matching-spans) :matching-delimiter)
       ((and (eq (nshell.domain.parsing:scan-token-kind token) :delimiter-open)
             (gethash token-span unmatched-spans))
        :error)
-      (t :normal))))
+      (t (nth (mod depth (length +bracket-depth-roles+))
+              +bracket-depth-roles+)))))
 (defun %scanner-token-highlight-role (token)
   (let ((kind (nshell.domain.parsing:scan-token-kind token))
         (text (nshell.domain.parsing:scan-token-text token))
@@ -199,6 +203,7 @@ when reading past a comment #."
   (let ((line-end (+ absolute-start (length input)))
         (matching-spans (make-hash-table :test #'equal))
         (unmatched-spans (make-hash-table :test #'equal))
+        (depth 0)
         (spans nil))
     (when (integerp cursor-position)
       (dolist (pair (nshell.domain.parsing:scan-result-delimiter-pairs scan-result))
@@ -207,7 +212,8 @@ when reading past a comment #."
               (close-span
                (nshell.domain.parsing:delimiter-pair-close-span pair)))
           (when (or (= cursor-position (first open-span))
-                    (= cursor-position (first close-span)))
+                    (= cursor-position (first close-span))
+                    (= cursor-position (second close-span)))
             (setf (gethash open-span matching-spans) t
                   (gethash close-span matching-spans) t)))))
     (dolist (frame (nshell.domain.parsing:scan-result-open-delimiters scan-result))
@@ -219,7 +225,12 @@ when reading past a comment #."
       (let* ((token-span (nshell.domain.parsing:scan-token-span token))
              (start (max absolute-start (first token-span)))
              (end (min line-end (second token-span)))
-             (kind (nshell.domain.parsing:scan-token-kind token)))
+             (kind (nshell.domain.parsing:scan-token-kind token))
+             (token-depth
+               (case kind
+                 (:delimiter-open (prog1 depth (incf depth)))
+                 (:delimiter-close (setf depth (max 0 (1- depth))))
+                 (t depth))))
         (when (and (< start end)
                    (not (member kind '(:whitespace :here-doc-body) :test #'eq)))
           (push (%make-highlight-span
@@ -227,7 +238,7 @@ when reading past a comment #."
                  (- end absolute-start)
                  (if (member kind '(:delimiter-open :delimiter-close) :test #'eq)
                      (%scanner-delimiter-role
-                      token matching-spans unmatched-spans)
+                      token matching-spans unmatched-spans token-depth)
                    (%scanner-token-highlight-role token)))
                 spans))))
     (sort spans #'< :key #'highlight-span-start)))

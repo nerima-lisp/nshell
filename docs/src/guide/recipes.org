@@ -45,7 +45,29 @@ string match -r "^[a-z]+$" nshell
 It prints =nshell= when the expression matches.
 
 * Use the assistant
-The assistant requires the =claude= CLI on =PATH= and a completed provider login. Follow the [[https://docs.anthropic.com/en/docs/claude-code/getting-started][Claude Code setup guide]] to install and authenticate it. nshell starts the CLI in print mode with streaming JSON input and output, an empty tool list, and strict MCP configuration. Set =NSHELL_AI_COMMAND= to select another executable that accepts the same arguments and streaming protocol. =NSHELL_AI_DISABLE= disables the assistant.
+The assistant talks to one of three providers: =claude-code= (the default), =codex=, or =ollama=. Whichever you choose, the proposal has the same shape, and every command still waits for your Enter and the safety label. With =claude-code= and =ollama= the model gets no tools and no MCP servers, and nshell checks that when the provider starts. =codex= runs in a read-only sandbox instead: nshell detects a tool use and aborts the turn, but cannot prevent it (see the codex entry below). nshell never switches to another provider on its own, because that would change where your data goes; when a provider is unavailable it prints the reason and how to fix it.
+
+| Provider | Needs | Data goes to |
+|----------+-------+--------------|
+| =claude-code= | the =claude= CLI on =PATH= and a completed login ([[https://docs.anthropic.com/en/docs/claude-code/getting-started][setup guide]]) | Anthropic |
+| =codex= | the =codex= CLI on =PATH= and its login | OpenAI |
+| =ollama= | a running Ollama server and an installed model | the Ollama host (this machine unless =OLLAMA_HOST= says otherwise) |
+
+Choose a provider for the session with =ai set provider codex=, for every session with =NSHELL_AI_PROVIDER=codex=, or in =init.lisp=:
+
+#+begin_src text
+(ai-provider :ollama :model "qwen3" :host "http://localhost:11434")
+#+end_src
+
+=ai set provider= prints the destination of the new provider, and the first turn of a provider in a session shows it again above the waiting panel. The prompt's AI segment starts with the provider's initials: =cc=, =cx=, or =ol=. =ai status= shows the provider, its destination, and whether the startup check has passed; =ai check= probes the provider now (executable, arguments, and for Ollama the server version and the model list).
+
+*claude-code* starts the CLI in print mode with streaming JSON input and output, an empty tool list, and strict MCP configuration. Set =NSHELL_AI_COMMAND= to select another executable that accepts the same arguments and streaming protocol. At startup the assistant must list its tools and MCP servers: it may list no tools or only =StructuredOutput=, and no MCP servers. Later messages do not change this startup requirement.
+
+*codex* runs =codex exec --json --ephemeral --sandbox read-only= once per turn, in an empty temporary directory, without reading your =config.toml= (so none of your MCP servers load). If codex reports anything but an =agent_message= or =reasoning= item (a command, a file change, an MCP or collaboration call, a web search, a to-do list), nshell kills the process and shows the turn as failed; =turn.failed= and =error= events also fail the turn. *Remaining risk:* the read-only sandbox lets codex read files before nshell stops a turn that tries to run a command, so file contents can reach OpenAI. Use =claude-code= or =ollama= when that matters. =ai set model= is passed to codex as =-m=.
+
+*ollama* sends =/api/chat= through cl-ollama-kit without a =tools= field and rejects any reply that contains =tool_calls=. At startup nshell reads =/api/version= and =/api/tags=; =ai set model NAME= is required and must be installed (=ollama pull NAME=). =OLLAMA_HOST= (or =ai set host URL=) selects another server, and nshell then shows that the data leaves this machine.
+
+If a reply does not match the proposal schema, nshell asks once more and then shows the failure. =NSHELL_AI_DISABLE= disables the assistant.
 
 Start an interactive assistant task from an nshell terminal:
 
@@ -61,12 +83,14 @@ Before command approval, the assistant receives your task and context: the last 
 
 At the review panel, press =e= to edit, =s= to skip the proposal, or =q= to cancel the task. While editing, =q= and =s= insert text; Ctrl-C cancels the task. Enter reclassifies the edited command and approves it for execution if it is not blocked.
 
-At startup, the assistant must list its tools and MCP servers. It may list no tools or only =StructuredOutput=, and it must list no MCP servers. Later messages do not change this startup requirement.
+At startup, the =claude-code= assistant must list its tools and MCP servers. It may list no tools or only =StructuredOutput=, and it must list no MCP servers. Later messages do not change this startup requirement.
 
 Inspect assistant state and configure the session with =ai=:
 
 #+begin_src sh
 ai status
+ai check
+ai set provider ollama
 ai set effort medium
 ai set max-steps 20
 ai log 10
@@ -76,7 +100,21 @@ ai log 10
 
 =ai set budget 1.50= sets a US-dollar reference amount for the usage display. It does *not* enforce a spending limit or stop provider requests.
 
-=ai set= changes the current session. The corresponding environment variables are =NSHELL_AI_EFFORT=, =NSHELL_AI_MODEL=, =NSHELL_AI_MAX_STEPS=, and =NSHELL_AI_BUDGET_USD=.
+=ai set= changes the current session. The corresponding environment variables are =NSHELL_AI_PROVIDER=, =NSHELL_AI_EFFORT=, =NSHELL_AI_MODEL=, =NSHELL_AI_MAX_STEPS=, =NSHELL_AI_BUDGET_USD=, and =OLLAMA_HOST= (for =ai set host=). =effort= and =budget= apply to =claude-code= only; the other providers ignore them.
+
+* Let an AI client join your terminal
+
+An interactive nshell listens on a user-only socket. =nshell --serve --attach= (or =--mcp --attach=) connects an AI client's JSON Lines or MCP session to that shell, so the client shares your working directory, variables, and jobs.
+
+#+begin_src sh
+nshell --serve --attach             # uses $NSHELL_SESSION_SOCKET, else the only open session
+nshell --serve --attach s_4b1x9a    # a session id
+nshell --mcp --attach /run/user/1000/nshell/s_4b1x9a.sock
+#+end_src
+
+Every request the client makes appears in your terminal as =ai ❯ COMMAND=, and Ctrl-C stops it. A command that needs approval answers =E_NEEDS_APPROVAL= with an id that is valid for 120 seconds, once, for that session, input, and directory. While you are at the prompt with nothing typed, a panel asks you: Enter approves, Esc denies, Tab explains. The client then repeats the request with the id. If nobody is attached, or the id has expired, nothing runs.
+
+The socket is =$XDG_RUNTIME_DIR/nshell/SESSION.sock=, or under =${TMPDIR:-/tmp}/nshell-UID/= without it. The directory is mode 0700 and the socket 0600, and both sides refuse a peer with another user id. Child processes of your shell get the path in =NSHELL_SESSION_SOCKET=. Without =--attach=, =--serve= starts its own AI-only session. Commands the client runs are saved to your history with origin =ai=; search them with =origin:ai= in Ctrl-R, which also matches the older origins =proposal= and =agent=.
 
 * Run the test suite
 To run the hermetic gate used by CI, covering both suites plus formatting and documentation:

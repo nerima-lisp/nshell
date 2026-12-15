@@ -55,6 +55,7 @@
             "E_REDIRECT_TARGET",
             "E_LISP_ERROR",
             "E_NOT_IMPLEMENTED",
+            "E_QUERY_LIMIT",
             "E_COMMAND_FAILED",
             "E_COMMAND_NOT_FOUND",
             "E_PERMISSION",
@@ -191,6 +192,14 @@
         "env_changed": { "type": "array", "items": { "type": "string" } },
         "jobs": { "type": "array", "items": { "type": "object" } },
         "last_status": { "type": "integer" }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "required": ["id", "expires_in_s"],
+      "properties": {
+        "id": { "type": "string" },
+        "expires_in_s": { "type": "integer" }
       }
     },
     "session": { "type": "string" },

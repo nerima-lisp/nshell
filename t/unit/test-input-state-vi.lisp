@@ -122,6 +122,26 @@
                         :cursor-pos 0
                         :mode :vi-command))))
 
+  (it "vi-d-percent-deletes-through-the-matching-bracket"
+    (with-vi-command-state (cmd (input-state :buffer "x(a b)y" :cursor-pos 2))
+      (with-reduced-input-states cmd (((pending) :char #\d)
+                                      ((deleted) :char #\%))
+        (is-input-state deleted :buffer "xy" :cursor-pos 1 :mode :vi-command))))
+
+  (it "vi-cc-keeps-the-line-break-and-J-joins-with-one-space"
+    (with-vi-command-state (cmd (input-state :buffer (format nil "abc~%def~%ghi")
+                                              :cursor-pos 5))
+      (with-reduced-input-states cmd (((pending) :char #\c)
+                                      ((changed) :char #\c))
+        (is-input-state changed :buffer (format nil "abc~%~%ghi") :cursor-pos 4
+                                :mode :insert)))
+    (with-vi-command-state (cmd (input-state :buffer (format nil "abc~%  def~%ghi")
+                                              :cursor-pos 1))
+      (with-reduced-input-states cmd (((counted) :char #\3)
+                                      ((joined) :char #\J))
+        (is-input-state joined :buffer "abc def ghi" :cursor-pos 7
+                               :mode :vi-command))))
+
   (it "vi-cW-changes-up-to-the-end-of-a-bigword"
     (with-vi-command-state (cmd (input-state :buffer "a.b c" :cursor-pos 0))
       (with-reduced-input-states cmd (((pending) :char #\c)
@@ -565,8 +585,7 @@ three"
                                         ((line-yanked) :char #\y)
                                         ((pasted) :char #\p))
         (expect "one two
-one two
-" :to-equal (nshell.presentation:input-state-buffer pasted)))
+one two" :to-equal (nshell.presentation:input-state-buffer pasted)))
       (with-reduced-input-states state (((pending) :char #\y)
                                         ((line-yanked) :char #\y)
                                         ((before) :char #\P))

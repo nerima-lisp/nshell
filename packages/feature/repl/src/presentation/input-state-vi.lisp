@@ -164,6 +164,68 @@ as the whole word, and on a blank it changes COUNT blanks, as in vim."
           (setf last (%vi-word-end-position buffer last big)))
         (%vi-next-position buffer last))))
 
+(defun %vi-matching-bracket-position (buffer position)
+  "The position of the bracket that pairs with the first bracket at or after
+POSITION on its line, or NIL when there is none."
+  (let* ((line-end (%vi-line-end buffer position))
+         (start (position-if (lambda (character) (find character "()[]{}"))
+                             buffer :start (min position line-end)
+                                    :end line-end)))
+    (when start
+      (let* ((open (char buffer start))
+             (pair (ecase open
+                     (#\( #\)) (#\[ #\]) (#\{ #\})
+                     (#\) #\() (#\] #\[) (#\} #\{)))
+             (forward-p (find open "([{"))
+             (depth 0))
+        (loop for index = start then (if forward-p (1+ index) (1- index))
+              while (< -1 index (length buffer))
+              do (let ((character (char buffer index)))
+                   (cond ((char= character open) (incf depth))
+                         ((char= character pair)
+                          (decf depth)
+                          (when (zerop depth) (return index))))))))))
+
+(defun %vi-vertical-position (buffer position delta)
+  "The cursor index after moving DELTA lines (positive is down) while keeping
+the column, or NIL when no line lies that way."
+  (let* ((starts (%vi-line-starts buffer))
+         (line (count #\Newline buffer :end (min position (length buffer))))
+         (target (+ line delta)))
+    (when (< -1 target (length starts))
+      (let* ((column (- position (nth line starts)))
+             (target-start (nth target starts))
+             (length (- (%vi-line-end buffer target-start) target-start)))
+        (+ target-start (min column (max 0 (1- length))))))))
+
+(defun %vi-counted-vertical-position (buffer position count delta)
+  "Move up to COUNT lines; NIL when not even one step is possible."
+  (let ((current nil))
+    (dotimes (_ count current)
+      (let ((next (%vi-vertical-position buffer (or current position) delta)))
+        (if next (setf current next) (return current))))))
+
+(defun %vi-join-line-position (buffer position)
+  "Join the line at POSITION with the next one as J does. Returns the new
+buffer and the cursor index, or NIL on the last line."
+  (let ((line-end (%vi-line-end buffer position)))
+    (when (< line-end (length buffer))
+      (let* ((next-start (1+ line-end))
+             (next-end (%vi-line-end buffer next-start))
+             (content (or (position-if-not
+                           (lambda (character) (member character '(#\Space #\Tab)))
+                           buffer :start next-start :end next-end)
+                          next-end))
+             (blank-end-p (or (= line-end (%vi-line-start buffer position))
+                              (member (char buffer (1- line-end)) '(#\Space #\Tab))))
+             (separator (if (or blank-end-p (= content next-end)
+                                (char= (char buffer content) #\)))
+                            ""
+                            " ")))
+        (values (concatenate 'string (subseq buffer 0 line-end) separator
+                             (subseq buffer content))
+                line-end)))))
+
 (defun %vi-values-clearing-count (state output)
   (commit-vi-input-transition
    (vi-input-transition-clearing-count state output)))

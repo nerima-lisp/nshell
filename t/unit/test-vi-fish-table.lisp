@@ -68,18 +68,10 @@
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("line motions: $ and l at a line end, and j/k by line"
-     "dollar-multiline" "multi-l-eol" "multi-j" "multi-k" "multi-dj" "multi-dk")
-    ("% jumps to the matching bracket"
-     "percent-paren" "percent-inner" "percent-bracket" "v-percent")
-    ("operators with h, l and find motions"
+  '(("operators with h, l and find motions"
      "dh-basic" "dl-basic" "dl-last" "wide-dl" "d-t" "d-F" "d-T" "d-comma" "v-f-d")
     ("cursor clamp after x, X, and the Home/End/BSpace/Delete keys in normal mode"
      "x-last" "X-basic" "n-home" "n-end" "n-bspace" "n-delete" "n-ctrl-h")
-    ("linewise delete, yank and put; S and Y"
-     "S-basic" "multi-S" "Y-then-p" "yy-p" "multi-dd" "multi-yyp" "yb-P" "p-empty-register")
-    ("o, O and J"
-     "o-basic" "O-basic" "multi-o" "multi-O" "J-basic" "multi-J")
     ("text objects ib, ab and i/a with an arbitrary character"
      "dib-paren" "dab-paren" "dib-inner" "cib-paren" "dib-bracket" "di-comma" "da-comma" "ci-comma" "di-paren-char" "di-slash")
     ("replace mode R and r followed by Enter"
@@ -129,6 +121,23 @@ a row nshell does not reach yet."
            (row "cb-basic" "foo xbaz" 5 "insert"))
      (list "cw on a blank changes only that blank, as in vim; fish also changes the next word"
            (row "cw-on-space" "fooxbar baz" 4 "insert"))
+     (list "$ and l stop on the last character of a line, as in vim; fish moves onto the newline"
+           (row "dollar-multiline" (format nil "abc~%def") 2 "default")
+           (row "multi-l-eol" (format nil "abc~%def") 2 "default"))
+     (list "dj, dk and dd on the last line delete whole lines, as in vim; fish deletes characters or leaves the newline"
+           (row "multi-dj" "" 0 "default")
+           (row "multi-dk" "" 0 "default")
+           (row "multi-dd" "abc" 0 "default"))
+     (list "yy and Y then p put the line below the cursor line, as in vim; fish appends the text"
+           (row "Y-then-p" (format nil "abc~%abc") 4 "default")
+           (row "yy-p" (format nil "abc~%abc") 4 "default")
+           (row "multi-yyp" (format nil "abc~%abc~%def") 4 "default"))
+     (list "p after yb and with an empty register acts as in vim; fish moves the cursor one further"
+           (row "yb-P" "foo barfoo " 10 "default")
+           (row "p-empty-register" "abc" 1 "default"))
+     (list "J joins with one space and does nothing on the last line, as in vim; fish joins without a space and deletes a character"
+           (row "J-basic" "abc" 1 "default")
+           (row "multi-J" "abc def" 3 "default"))
      (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
            (row "yy-P" (format nil "abc~%abc") 0 "default")
            (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))

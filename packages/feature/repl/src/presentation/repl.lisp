@@ -42,6 +42,7 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
 
 (defun %transient-panel-expand-event-p (event)
   (and (transient-panel-displayed-p)
+       *transient-panel-content*
        (nshell.domain.input:key-event-p event)
        (eq :char (nshell.domain.input:key-event-type event))
        (char= #\v (nshell.domain.input:key-event-char event))))
@@ -92,6 +93,8 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
 
 (defun %process-input-event (event)
   (let ((input-state-before *input-state*))
+    (unless (eq (nshell.domain.input:key-event-type event) :enter)
+      (setf *human-block-confirmation* nil))
     (call-with-crash-capture
      (lambda ()
           (when (%suggestion-acceptance-key-event-p event)

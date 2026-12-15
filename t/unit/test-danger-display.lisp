@@ -96,7 +96,7 @@
               (let ((nshell.presentation::*human-danger-cache* nil)
                     (calls 0))
                 (with-temporary-functions
-                    (((quote nshell.presentation::%assistant-proposal-assessment)
+                    (((quote nshell.presentation::%human-display-assessment)
                       (lambda (text)
                         (declare (ignore text))
                         (incf calls)
@@ -132,4 +132,144 @@
          (nshell.presentation::%human-block-confirmation-required-p
           "echo panel-test")
          :to-be-truthy)
-        (expect cache-seen :to-be-null)))))
+        (expect cache-seen :to-be-null))))
+  (it "classifies typed input without the filesystem-aware resolver"
+    (with-repl-test-state
+      (let ((nshell.presentation::*human-danger-cache* nil))
+        (with-temporary-functions
+            (((quote nshell.application:assistant-command-resolver)
+              (lambda (&rest arguments)
+                (declare (ignore arguments))
+                (error "filesystem-aware resolver called"))))
+          (expect :safe :to-be
+                  (nshell.presentation::%human-danger-assessment "echo panel-test"))))))
+  (it "rechecks the actual classification on every Enter"
+    (with-repl-test-state
+      (let ((nshell.presentation::*human-danger-cache* nil)
+            (nshell.presentation::*human-block-confirmation* nil)
+            (final-calls 0))
+        (with-temporary-functions
+            (((quote nshell.presentation::%human-display-assessment)
+              (lambda (text)
+                (declare (ignore text))
+                (values :classified
+                        (nshell.feature.assistant::make-assistant-safety-result
+                         :classification :safe)
+                        nil)))
+             ((quote nshell.presentation::%assistant-proposal-assessment)
+              (lambda (text)
+                (declare (ignore text))
+                (incf final-calls)
+                (values :classified
+                        (nshell.feature.assistant::make-assistant-safety-result
+                         :classification :block)
+                        nil))))
+          (expect :safe :to-be
+                  (nshell.presentation::%human-danger-assessment "echo panel-test"))
+          (expect (nshell.presentation::%human-block-confirmation-required-p
+                   "echo panel-test")
+                  :to-be-truthy)
+          (expect (nshell.presentation::%human-block-confirmation-required-p
+                   "echo panel-test")
+                  :to-be-null)
+          (expect 2 :to-equal final-calls)))))
+  (it "classifies an in-memory alias using its expanded command"
+    (with-repl-test-state
+      (let ((nshell.presentation::*human-danger-cache* nil))
+        (setf (gethash "review-alias" nshell.presentation::*aliases*)
+              "echo panel-test")
+        (expect :safe :to-be
+                (nshell.presentation::%human-danger-assessment "review-alias"))
+        (expect :confirm :to-be
+                (nshell.presentation::%human-danger-assessment
+                 "(^review-alias)")))))
+  (it "renders the danger indicator below the prompt without a panel border"
+    (let ((nshell.presentation::*prompt-rendered-lines* 1)
+          (nshell.presentation::*transient-panel-rendered-lines* 0))
+      (with-temporary-functions
+          (((quote nshell.presentation::%transient-panel-terminal-rows)
+            (lambda () 24))
+           ((quote nshell.presentation::%render-transient-output-below-prompt)
+            (lambda (renderer) (funcall renderer)))
+           ((quote nshell.presentation::%write-styled)
+            (lambda (text role theme)
+              (declare (ignore role theme))
+              (write-string text))))
+        (let ((output
+                (with-output-to-string (*standard-output*)
+                  (nshell.presentation::%render-human-danger-lines
+                   (list "● safe  allowed") :safe nil))))
+          (expect output :to-equal (format nil "~c~%  ● safe  allowed~%" #\Return))
+          (expect 1 :to-equal nshell.presentation::*transient-panel-rendered-lines*)))))
+  (it "does not indent the indicator past a one-column terminal"
+    (let ((nshell.presentation::*prompt-rendered-lines* 1)
+          (nshell.presentation::*transient-panel-rendered-lines* 0))
+      (with-temporary-functions
+          (((quote nshell.presentation::%transient-panel-terminal-rows)
+            (lambda () 24))
+           ((quote nshell.presentation::terminal-width)
+            (lambda () 1))
+           ((quote nshell.presentation::%render-transient-output-below-prompt)
+            (lambda (renderer) (funcall renderer)))
+           ((quote nshell.presentation::%write-styled)
+            (lambda (text role theme)
+              (declare (ignore role theme))
+              (write-string text))))
+        (let ((output
+                (with-output-to-string (*standard-output*)
+                  (nshell.presentation::%render-human-danger-lines
+                   (list "●") :safe nil))))
+          (expect output :to-equal (format nil "~c~%●~%" #\Return))))))
+  (it "does not require a second Enter for an eval with a variable"
+    (with-repl-test-state
+      (multiple-value-bind (status classification)
+          (nshell.presentation::%assistant-proposal-assessment
+           "eval \"$SCENARIO_COMMAND\"")
+        (expect status :to-be :classified)
+        (expect (nshell.feature.assistant:assistant-safety-result-classification
+                 classification)
+                :to-be :confirm))))
+  (it "shows the final block reason when the display estimate was safe"
+    (with-repl-test-state
+      (let ((nshell.presentation::*human-danger-cache* nil)
+            (nshell.presentation::*human-block-confirmation* nil))
+        (with-temporary-functions
+            (((quote nshell.presentation::%human-display-assessment)
+              (lambda (text)
+                (declare (ignore text))
+                (values :classified
+                        (nshell.feature.assistant::make-assistant-safety-result
+                         :classification :safe)
+                        nil)))
+             ((quote nshell.presentation::%assistant-proposal-assessment)
+              (lambda (text)
+                (declare (ignore text))
+                (values :classified
+                        (nshell.feature.assistant::make-assistant-safety-result
+                         :classification :block :reason "blocked by final check")
+                        nil))))
+          (expect :safe :to-be
+                  (nshell.presentation::%human-danger-assessment "echo panel-test"))
+          (expect (nshell.presentation::%human-block-confirmation-required-p
+                   "echo panel-test")
+                  :to-be-truthy)
+          (multiple-value-bind (lines level)
+              (nshell.presentation::%human-danger-lines "echo panel-test" 80)
+            (expect level :to-be :block)
+            (expect (search "blocked by final check" (format nil "~{~a~}" lines))
+                    :to-be-truthy)
+            (expect (search "もう一度 Enter" (format nil "~{~a~}" lines))
+                    :to-be-truthy))))))
+  (it "keeps the indicator visible with completion candidates"
+    (with-repl-test-state
+      (with-stable-repl-prompt ()
+        (with-fixed-terminal-size (24 80)
+          (with-repl-input-state (:buffer "echo panel-test"
+                                  :cursor-pos 15
+                                  :completion-index 0
+                                  :last-candidates (list "panel-test" "panel-two"))
+            (let ((output
+                    (capture-standard-output
+                      (nshell.presentation::render-prompt-cont))))
+              (expect (search "● safe" output) :to-be-truthy)
+              (expect (search "panel-two" output) :to-be-truthy))))))))

@@ -41,6 +41,8 @@
          (nshell.presentation::*command-not-found-command* nil)
          (nshell.feature.assistant:*assistant-boundaries* nil)
          (nshell.presentation::*completion-rendered-lines* 0)
+         (nshell.presentation::*human-danger-cache* nil)
+         (nshell.presentation::*human-block-confirmation* nil)
          (nshell.presentation::*transient-panel-rendered-lines* 0)
          (nshell.presentation::*transient-panel-content* nil)
          (nshell.presentation::*preserve-transient-panel-on-next-prompt-p* nil)

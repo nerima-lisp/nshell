@@ -7,7 +7,9 @@
 (defstruct (machine-session
              (:constructor %make-machine-session
                  (&key session-id output-session (server-name "machine")
-                       approval-function)))
+                       approval-function
+                       (approval-ledger (make-approval-ledger))
+                       human-attached-p)))
   session-id
   ;; The output store session cut output is saved in, or NIL when the store
   ;; could not be created safely.
@@ -16,6 +18,12 @@
   ;; Called with INPUT and its VERDICT when INPUT classifies :confirm; returns
   ;; :approved or NIL.  NIL means no one can approve here.
   approval-function
+  ;; The ids issued to the person attached to this session (ux/U7).
+  approval-ledger
+  ;; A function of no arguments, true while a person is attached to the shared
+  ;; session and sees its approval requests; NIL when none can be.  The
+  ;; attached person comes before APPROVAL-FUNCTION.
+  human-attached-p
   ;; True once a run's worker outlived its deadline.
   (poisoned-p nil)
   (seq 0)
@@ -67,21 +75,62 @@ the envelope shows only by the missing path."
       (finish-output *error-output*)
       (return))))
 
+(defun %machine-approval-outcome (session input verdict cwd id)
+  "Decide how the :confirm INPUT is approved.  Return :APPROVED, or
+(:ISSUED id expires-in) for a new id the attached person will answer,
+(:PENDING id expires-in) when ID is still waiting for that person, (:DENIED)
+when they declined ID, or NIL when no one can approve.  ID is the id the
+caller repeated the run with, or NIL."
+  (let ((ledger (machine-session-approval-ledger session))
+        (session-id (machine-session-session-id session))
+        (attached (machine-session-human-attached-p session))
+        (function (machine-session-approval-function session)))
+    (multiple-value-bind (redeemed remaining)
+        (if id
+            (approval-redeem ledger id :session session-id :input input :cwd cwd)
+            :none)
+      (case redeemed
+        (:ok :approved)
+        (:pending (list :pending id remaining))
+        (:denied (list :denied))
+        (t
+         (cond
+           ((and attached (funcall attached))
+            (multiple-value-bind (new expires-in)
+                (approval-issue ledger :session session-id :input input :cwd cwd)
+              (list :issued new expires-in)))
+           (function (funcall function input verdict))
+           (t nil)))))))
+
+(defun %machine-annotate-refusal (envelope outcome)
+  "Say in the E_NEEDS_APPROVAL ENVELOPE what OUTCOME of the approval decided."
+  (let ((error (envelope-error envelope)))
+    (when (and error (string= "E_NEEDS_APPROVAL" (envelope-error-code error)))
+      (ecase (first outcome)
+        ((:issued :pending)
+         (setf (envelope-approval envelope)
+               (make-envelope-approval :id (second outcome)
+                                       :expires-in-s (third outcome))))
+        (:denied
+         (setf (envelope-error-message error)
+               "approval declined by the person at the session"))))))
+
 (defun %machine-run (session arguments)
   (let ((input (%machine-argument arguments "input" :string t))
         (timeout (or (%machine-argument arguments "timeout" :number)
                      +json-default-timeout-seconds+))
-        (approval-function (machine-session-approval-function session)))
+        (approval-id (%machine-argument arguments "approval" :string)))
     (unless (%valid-json-timeout-p timeout)
       (error '%machine-invalid-arguments
              :message "timeout must be a positive number of seconds"))
     ;; exit in an earlier run ends that run only.
     (setf nshell.presentation::*running* t)
     (multiple-value-bind (verdict readable-p) (%classify-input input)
-      (let ((answer (and approval-function
-                         readable-p
-                         (eq (first verdict) :confirm)
-                         (funcall approval-function input verdict))))
+      (let* ((outcome (and readable-p
+                           (eq (first verdict) :confirm)
+                           (%machine-approval-outcome
+                            session input verdict (%current-directory) approval-id)))
+             (answer (and (eq outcome :approved) :approved)))
         (let ((seq (incf (machine-session-seq session))))
           (multiple-value-bind (json status envelope worker-alive-p)
               (run-json-command input :timeout timeout
@@ -94,6 +143,8 @@ the envelope shows only by the missing path."
                                       :output-session (machine-session-output-session session)
                                       :seq seq)
             (declare (ignore json))
+            (when (consp outcome)
+              (%machine-annotate-refusal envelope outcome))
             (when worker-alive-p
               (setf (machine-session-poisoned-p session) t))
             (when (machine-session-output-session session)

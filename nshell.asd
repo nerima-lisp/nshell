@@ -683,6 +683,7 @@
    (:file "unit/test-machine-mcp")
    (:file "unit/test-machine-serve")
    (:file "unit/test-machine-approval")
+   (:file "unit/test-machine-approval-run")
    (:file "unit/test-util-strings")
    (:file "unit/test-raw-byte-output")
    (:file "unit/static-check-allowlist")

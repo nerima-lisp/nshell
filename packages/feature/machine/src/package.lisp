@@ -41,6 +41,8 @@ of ux/U6, its builders, and its JSON serialization.")
              #:make-envelope-warning #:envelope-warning-p
              #:envelope-warning-code #:envelope-warning-message
              #:envelope-warning-span #:envelope-warning-fixes
+             #:make-envelope-approval #:envelope-approval-p
+             #:envelope-approval-id #:envelope-approval-expires-in-s
              #:make-envelope-form #:envelope-form-p
              #:envelope-form-text #:envelope-form-kind
              #:envelope-form-rule #:envelope-form-path
@@ -51,7 +53,7 @@ of ux/U6, its builders, and its JSON serialization.")
              #:envelope-value #:envelope-value-present-p
              #:envelope-error #:envelope-warnings #:envelope-forms
              #:envelope-effects #:envelope-safety #:envelope-state
-             #:envelope-session #:envelope-seq
+             #:envelope-session #:envelope-seq #:envelope-approval
              #:envelope-ok-p
              #:result-envelope
              #:error-envelope

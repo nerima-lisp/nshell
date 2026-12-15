@@ -88,7 +88,7 @@ keeps what it had."
 
 (defun approval-redeem (ledger id &key session input cwd)
   "Try to run INPUT in SESSION and CWD under ID.  Return :OK and use the id up,
-:PENDING when no one has answered, :DENIED (once), :EXPIRED (once), :MISMATCH
+:PENDING when no one has answered (the seconds left come second), :DENIED (once), :EXPIRED (once), :MISMATCH
 when the id belongs to another session, input or directory, or :UNKNOWN."
   (sb-thread:with-mutex ((approval-ledger-lock ledger))
     (let* ((entries (approval-ledger-entries ledger))
@@ -106,7 +106,10 @@ when the id belongs to another session, input or directory, or :UNKNOWN."
                         (equalp (%approval-octets input)
                                 (%approval-entry-octets entry))))
               :mismatch)
-             ((eq :pending (%approval-entry-state entry)) :pending)
+             ((eq :pending (%approval-entry-state entry))
+              (values :pending
+                      (ceiling (- (%approval-entry-expires-at entry)
+                                  (funcall (approval-ledger-clock ledger))))))
              (t
               (remhash id entries)
               (if (eq :approved (%approval-entry-state entry)) :ok :denied)))))))))

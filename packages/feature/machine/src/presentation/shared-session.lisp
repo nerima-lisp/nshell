@@ -34,7 +34,8 @@
                       (setf (shared-session-jobs session)
                             (append (shared-session-jobs session)
                                     (list (%make-shared-job stream line))))))
-         (error () nil))
+         (error (condition)
+           (format *error-output* "~&shared session read: ~A~%" condition)))
     (sb-thread:with-mutex ((shared-session-lock session))
       (decf (shared-session-clients session)))))
 
@@ -42,7 +43,10 @@
   (loop
     (when (shared-session-stopped-p session) (return))
     (let ((stream (handler-case (session-socket-accept (shared-session-listener session))
-                    (error () (return)))))
+                    (error (condition)
+                      (unless (shared-session-stopped-p session)
+                        (format *error-output* "~&shared session accept: ~A~%" condition))
+                      (return)))))
       (when stream
         (sb-thread:with-mutex ((shared-session-lock session))
           (incf (shared-session-clients session)))

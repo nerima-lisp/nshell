@@ -46,4 +46,4 @@
    (redo-stack nil)
    (vi-session nil)
    (proposal-origin nil)
-   (proposal-kills nil)))
+   (proposal-kills nil) (panel-proposal nil)))

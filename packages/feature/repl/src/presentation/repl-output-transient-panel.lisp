@@ -172,11 +172,13 @@ than another transient redraw."
     (nreverse rows)))
 
 (defun ai-panel-lines (title proposal classification effects rule reason details-p width)
-  (loop for line in (append
-                     (list (format nil "~a · ~a" title classification) proposal
-                           (format nil "effects: ~a" effects)
-                           (format nil "rule: ~a" rule))
-                     (when details-p (list (format nil "why: ~a" reason)))
-                     (list "Enter run · Alt-E edit · Tab details · Esc discard · Ctrl-C cancel"))
+  (loop for line in (if proposal
+                        (append (list (format nil "~a · ~(~a~)" title classification)
+                                      proposal
+                                      (format nil "effects: ~a" effects)
+                                      (format nil "rule: ~a" rule))
+                                (when details-p (list (format nil "why: ~a" reason)))
+                                (list "Enter run · Alt-E edit · Tab details · Esc discard · Ctrl-C cancel"))
+                        (list title reason "Esc discard · Ctrl-C cancel"))
         append (loop for part in (%transient-panel-lines line)
                      append (%ai-panel-wrap-line part width))))

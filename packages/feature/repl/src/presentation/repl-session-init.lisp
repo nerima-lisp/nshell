@@ -238,9 +238,9 @@ skipped, while history still follows HISTORY-P."
         *assistant-last-cancel-at* nil
         *last-assistant-model-event* nil
         *assistant-model-event-handler* nil
+        *ai-panel-snapshot* nil
+        *ai-panel-context* nil
         *assistant-request-kind* nil
-        *assistant-explain-candidates* nil
-        *assistant-explain-candidate-index* 0
         *agent-session* nil
         *assistant-session-id* (unless private-p (%new-assistant-session-id))
         *assistant-pending-transcript* nil

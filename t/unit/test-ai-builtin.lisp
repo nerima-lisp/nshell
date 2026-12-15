@@ -65,7 +65,7 @@
                 nshell.presentation::*assistant-model-event-handler*
                 (lambda (event) event)
                 nshell.presentation::*assistant-request-kind* :ask
-                nshell.presentation::*assistant-explain-candidates* '("stale")
+                nshell.presentation::*ai-panel-context* '("stale")
                 nshell.presentation::*assistant-command-approval* '("stale" . 2)
                 nshell.presentation::*agent-session* :stale)
           (nshell.feature.assistant:record-assistant-result-usage
@@ -87,7 +87,7 @@
                      (null nshell.presentation::*last-assistant-model-event*)
                      (null nshell.presentation::*assistant-model-event-handler*)
                      (null nshell.presentation::*assistant-request-kind*)
-                     (null nshell.presentation::*assistant-explain-candidates*)
+                     (null nshell.presentation::*ai-panel-context*)
                      (null nshell.presentation::*assistant-command-approval*)
                      (null nshell.presentation::*agent-session*)
                      ;; The reset handler reports success with a true return.

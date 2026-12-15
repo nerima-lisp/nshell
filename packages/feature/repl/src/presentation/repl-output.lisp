@@ -3,6 +3,7 @@
 
 (defun process-output-event (output-event)
   (case output-event
+    ((:panel-execute :panel-edit :panel-explain :panel-discard :panel-cancel) (%process-ai-panel-output-event output-event))
     (:execute (%process-execute-output-event))
     (:quit (%process-quit-output-event))
     (:complete (%process-complete-output-event))

@@ -55,7 +55,7 @@ operator-pending states after pressing d or c in normal mode."
                                             (redo-stack nil)
                                             (vi-session nil)
                                             (proposal-origin nil)
-                                            (proposal-kills nil))))
+                                            (proposal-kills nil) (panel-proposal nil))))
   "Pure line editor state.
 
 BUFFER is the current editable text. CURSOR-POS is an index between 0 and
@@ -106,4 +106,4 @@ COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
   (redo-stack nil :type list)
   (vi-session nil :type list)
   (proposal-origin nil :type boolean)
-  (proposal-kills nil :type list))
+  (proposal-kills nil :type list) (panel-proposal nil :type (or null string)))

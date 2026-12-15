@@ -109,6 +109,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | Ctrl-Y Alt-Y Ctrl-U Ctrl-K Ctrl-W Ctrl-L Ctrl-D | [あり] |                                |
 | Alt-. Alt-S Alt-E Ctrl-R                        | [あり] |                                |
 | Alt-#                                           | [追加] | コメント化                     |
+| Alt-F Alt-B Alt-← Alt-→ / Ctrl-← Ctrl-→          | [変更] | vi モードでは fish と同じ区切りで動く。Alt 系は英数字の連続・記号の連続・空白で区切った語の末尾 (Alt-B は先頭) へ、Ctrl 系は空白で区切った bigword の末尾 (Ctrl-← は先頭) へ。vi を使わないときは従来どおりシェルのトークン単位で、引用符やエスケープの中の空白は語に含める |
 | Space ; \vert{} & > で abbr 展開                      | [あり] |                                |
 
 Alt-↑ と Alt-↓ も fish と同じにする。入力中はカーソル位置の語で履歴を検索し、入力欄が空のときだけブロック間を移動する (U9)。

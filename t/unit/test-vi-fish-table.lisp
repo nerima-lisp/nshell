@@ -68,9 +68,7 @@
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("insert-mode word keys use the fish word class"
-     "ins-alt-f" "ins-ctrl-right")
-)
+  '()
   "Rows the reducer does not match yet, grouped as (REASON ID...). A row that starts passing fails its test until it is removed here.")
 
 (defun fish-vi-nshell-row (id buffer cursor mode &optional pending)

@@ -679,7 +679,7 @@ path must be converted from a pathname before being appended."
                                 (nshell.presentation::process-output-event :execute)))
                           (when continuation
                             (funcall continuation)))))))
-              (progn (expect (search "✗" output) :to-be-truthy) (expect (search "E_PARSE" output) :to-be-truthy) (expect (search "^" output) :to-be-truthy))
+              (progn (expect (search "✗" output) :to-be-truthy) (expect (search "E_PARSE" output) :to-be-truthy) (expect (search (format nil "  (echo ) ) (~%          ^") output) :to-be-truthy))
               (expect 2 :to-equal nshell.presentation::*last-exit-code*)
               (is-input-state nshell.presentation::*input-state*
                               :buffer ""

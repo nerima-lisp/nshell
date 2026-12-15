@@ -423,10 +423,7 @@
 (describe "scenario-catalog-completion-tests"
   (it "completes scenario catalog subcommands"
     (with-seeded-completion-knowledge-base (kb)
-      (dolist (case '(("git st" "status") ("jj st" "status")
-                      ("nix b" "build") ("cargo b" "build")
-                      ("docker p" "ps") ("kubectl g" "get")
-                      ("npm i" "install") ("pnpm i" "install")))
+      (dolist (case '(("git st" "status") ("jj st" "status") ("nix b" "build") ("cargo b" "build") ("docker p" "ps") ("kubectl g" "get") ("npm i" "install") ("pnpm i" "install") ("ai wh" "why") ("ai ex" "explain")))
         (expect (member (second case)
                         (completion-texts (nshell.domain.completion:complete kb (first case)))
                         :test #'string=) :to-be-truthy))

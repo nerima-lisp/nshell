@@ -7,6 +7,8 @@
 
 (defvar *foreground-terminal-runner* nil)
 
+(defun last-command-output-tail () nil)
+
 (defvar *safe-mode-p* nil
   "True when the process runs in safe mode (--safe or NSHELL_SAFE).
 MAIN assigns the global value once at startup, before any session or thread

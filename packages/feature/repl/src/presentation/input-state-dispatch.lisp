@@ -65,6 +65,8 @@
             (input-state-cursor-pos prepared-state)
             reader-context)))
     (cond
+      ((%question-input-p (input-state-buffer prepared-state))
+       (values prepared-state :execute))
       ((eq (nshell.domain.parsing:scan-result-status result) :incomplete)
        (insert-newline-at-cursor
         prepared-state

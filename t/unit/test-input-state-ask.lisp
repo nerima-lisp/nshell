@@ -1,7 +1,6 @@
 (in-package #:nshell/test)
 
-(describe "AI panel input"
-  (it "routes panel keys without editing the proposal"
+(describe "AI panel input" (it "routes panel keys without editing the proposal"
     (dolist (case (list (list :enter :panel-execute) (list :alt-e :panel-edit) (list :tab :panel-explain) (list :escape :panel-discard) (list :ctrl-c :panel-cancel) (list :char :none)))
       (let ((state (input-state :mode :ai-panel :buffer "echo hi" :cursor-pos 7)))
         (multiple-value-bind (next output) (reduce-once state (first case) (when (eq (first case) :char) #\q))
@@ -14,7 +13,18 @@
         (expect :ai-panel-details :to-be (nshell.presentation:input-state-mode open))
         (multiple-value-bind (closed next-event) (reduce-once open :tab)
           (expect :panel-explain :to-be next-event)
-          (expect :ai-panel :to-be (nshell.presentation:input-state-mode closed)))))))
+          (expect :ai-panel :to-be (nshell.presentation:input-state-mode closed)))))) (it "leaves the output tail unavailable until the output store is connected"
+    (expect nil :to-be (nshell.application::last-command-output-tail)))
+  (it "recognizes only a question mark followed by a space at the start"
+    (expect t :to-be (nshell.presentation::%question-input-p "? count files"))
+    (dolist (text (list "?foo" "?" " ? count" "echo ? value"))
+      (expect nil :to-be (nshell.presentation::%question-input-p text))))
+  (it "submits natural language even when its quotes are incomplete shell syntax"
+    (let ((text "? explain the quote \""))
+      (multiple-value-bind (state event)
+          (reduce-once (input-state :buffer text :cursor-pos (length text)) :enter)
+        (declare (ignore state))
+        (expect :execute :to-be event)))))
 
 (describe "input-state-ask-mode-tests"
   ;; Property: Entering ask mode preserves the editable buffer for arbitrary input.

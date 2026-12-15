@@ -72,8 +72,9 @@
          :synopsis "agent TASK"
          :description "run approved AI steps")
    (list :command "ai"
-         :synopsis "ai status|check|reset|log [N]|set [KEY VALUE]"
-         :description "inspect and configure AI")
+      :synopsis "ai status|check|reset|log [N]|set [KEY VALUE]|why|explain [COMMAND]"
+      :description "inspect and configure AI"
+      :subcommands (quote ("status" "check" "reset" "log" "set" "why" "explain")))
    (list :command "ai-provider"
          :synopsis "ai-provider PROVIDER [:model NAME] [:host URL]"
          :description "choose the AI provider")

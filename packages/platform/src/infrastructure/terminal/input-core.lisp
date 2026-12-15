@@ -38,8 +38,7 @@
   (13 . :alt-enter)
   (127 . :alt-backspace))
 
-(define-key-event-specs +meta-char-specs+
-  (#\b . :alt-b)
+(define-key-event-specs +meta-char-specs+ (#\b . :alt-b)
   (#\c . :alt-c)
   (#\f . :alt-f)
   (#\d . :alt-d)
@@ -50,7 +49,7 @@
   (#\s . :alt-s)
   (#\t . :alt-t)
   (#\u . :alt-u)
-  (#\y . :alt-y))
+  (#\y . :alt-y) (#\w . :alt-w))
 
 (define-key-event-specs +csi-arrow-specs+
   (#\A . :up)

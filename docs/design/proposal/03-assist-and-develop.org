@@ -58,6 +58,8 @@ make: *** No rule to make target 'tset'.  Stop.
 | [残す]   | agent TASK                  | 複数ステップの提案と承認。表示を簡素化し、explain / safety を --serve と共有。                                              |
 | [残す]   | redaction・audit・--private | 秘匿化、監査ログ、記録しないモードはそのまま。                                                                              |
 
+stderr 末尾は P5-5（対話出力の収集）で接続する。
+
 * B. AI が開発しやすいリポジトリ
 エージェントが「どこを触り、どう確かめるか」を迷わない構成にします。
 

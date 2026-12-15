@@ -114,6 +114,7 @@ nshell profile
 追加
 
 各コマンドの出力を上限つきで保持し、(out) や (out -2) で (:line :text) のレコードとして取り出す。--private では保存しない。ai why もここを読む。
+stderr 末尾は P5-5（対話出力の収集）で ai why に接続する。
 
 表の自動表示と (view)
 

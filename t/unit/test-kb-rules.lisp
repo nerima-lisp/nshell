@@ -361,6 +361,25 @@
              :known-commands nil)
             :to-equal nil)))
 
+(describe "knowledge-base failure diagnosis"
+  (it "uses status facts without captured output"
+    (dolist (case (list (list 126 "diagnose/not-executable") (list 127 "diagnose/not-found") (list 130 "diagnose/interrupted")))
+      (expect (second case) :to-equal
+              (getf (nshell.feature.kb:diagnose-failure :status (first case) :output nil) :rule)))
+    (expect nil :to-be (nshell.feature.kb:diagnose-failure :status 1 :output nil)))
+  (it "diagnoses a known syntax error without output"
+    (expect "diagnose/syntax" :to-equal
+            (getf (nshell.feature.kb:diagnose-failure :status 2 :output nil :syntax-error-p t) :rule)))
+  (it "diagnoses an observed missing path without output"
+    (expect "diagnose/missing-path" :to-equal
+            (getf (nshell.feature.kb:diagnose-failure :status 1 :output nil :missing-path-p t) :rule)))
+  (it "requires output for non-fast-forward diagnosis"
+    (expect nil :to-be (nshell.feature.kb:diagnose-failure :status 1 :input "git push" :output nil))
+    (expect nil :to-be (nshell.feature.kb:diagnose-failure :status 0 :input "git push" :output "non-fast-forward"))
+    (expect nil :to-be (nshell.feature.kb:diagnose-failure :status 1 :input "git pushy" :output "non-fast-forward"))
+    (expect "diagnose/non-fast-forward" :to-equal
+            (getf (nshell.feature.kb:diagnose-failure :status 1 :input "git push" :output "non-fast-forward") :rule))))
+
 (defun %kb-read-line (line)
   (etypecase line
     (string (nshell.domain.parsing:read-submission

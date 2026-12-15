@@ -3,6 +3,11 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (require :sb-posix))
 
+(defun missing-path-p (path)
+  (handler-case (progn (sb-posix:stat path) nil)
+    (sb-posix:syscall-error (condition)
+      (not (null (member (sb-posix:syscall-errno condition) (list sb-posix:enoent sb-posix:enotdir)))))))
+
 ;;; Completion lists a directory on every keystroke, so a directory with
 ;;; thousands of entries (a busy /tmp) costs a full listing per character. The
 ;;; cache below keys on the directory's identity and subsecond mtime and ctime.

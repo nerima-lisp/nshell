@@ -12,7 +12,7 @@ permitted to know both the domain and infrastructure.")
   (:use #:cl)
   (:export #:assistant-command-resolver #:classify-sexp-head-v09 #:reader-result-head-source #:*migration-warning-handler* #:reader-result-user-definition #:user-definition-history #:reserved-definition-name-p #:value-position-find-collision-p)
   (:export #:reader-result-form-kind #:reader-result-command-ast
-           #:context-current-directory)
+           #:context-current-directory #:last-command-output-tail)
   (:import-from #:nshell.util #:define-value-struct #:string-prefix-p)
   (:export #:*job-monitor* #:*shell-pgid* #:*foreground-job-pgid*
             ;; Shared S-expression transition contracts; each stub signals

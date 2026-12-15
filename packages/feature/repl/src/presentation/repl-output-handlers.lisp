@@ -147,8 +147,9 @@ wrapped line's other rows on screen as stale duplicates."
       fallback))
 
 (defun %assistant-last-command-context ()
-  (let ((entry (first (history-kit:history-entries *history*))))
-    (and entry (history-kit:history-entry-text entry))))
+  (or *last-command-text*
+      (let ((entry (first (history-kit:history-entries *history*))))
+        (and entry (history-kit:history-entry-text entry)))))
 
 (defun %assistant-git-context ()
   (multiple-value-bind (branch dirty-p)
@@ -167,7 +168,7 @@ wrapped line's other rows on screen as stale duplicates."
      :duration-ms *last-command-duration-ms*
      :cwd (boundary-current-directory)
      :git-status (%assistant-git-context)
-     :last-output *last-command-output*
+     :last-output (if (eq *assistant-request-kind* :why) (nshell.application:last-command-output-tail) *last-command-output*)
      :environment-names
      (mapcar #'nshell.domain.environment:env-binding-name bindings)
      :denylist-paths
@@ -514,7 +515,7 @@ wrapped line's other rows on screen as stale duplicates."
       (return-from %handle-ask-model-event nil))
     (cond
       ((eq *assistant-request-kind* :agent) (%handle-agent-model-event event))
-      ((eq *assistant-request-kind* :explain) (%handle-explain-model-event event))
+      ((member *assistant-request-kind* (quote (:explain :why))) (%handle-explain-model-event event))
       (t
        (case kind
          (:result
@@ -553,7 +554,7 @@ wrapped line's other rows on screen as stale duplicates."
 
 (defun %process-ask-submit-output-event ()
   (clear-rendered-completions)
-  (let* ((text (if (eq *assistant-request-kind* :explain)
+  (let* ((text (if (member *assistant-request-kind* (quote (:explain :why)))
                    "Explain the last failed command and suggest up to three next steps."
                    (input-state-buffer *input-state*)))
          (generation
@@ -1020,10 +1021,94 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                  (%end-session-after-crash)
                  (with-reset-rendered-prompt-state-and-prompt-cont)))))))
 
+  (defun %question-input-p (text)
+    (and (>= (length text) 2) (char= (char text 0) #\?) (char= (char text 1) #\Space)))
+
+  (defun %diagnose-repl-typo (text status)
+    (when (and (stringp text) (eql status 127)
+               (not (find-if (lambda (ch) (find ch (list #\| #\; #\& #\Newline))) text)))
+      (let* ((start (position-if-not (lambda (ch) (find ch (list #\Space #\Tab))) text))
+             (end (and start (or (position-if (lambda (ch) (find ch (list #\Space #\Tab))) text :start start) (length text))))
+             (name (and start (subseq text start end)))
+             (known (and name (%repl-known-command-names))))
+        (when (and name (plusp (length name))
+                   (not (member name known :test (function string=)))
+                   (every (lambda (ch) (or (alphanumericp ch) (find ch "_-+."))) name))
+          (first (nshell.feature.kb:diagnose-typo :input text :status status
+                                                  :command-start start :command-end end
+                                                  :known-commands known))))))
+
+  (defun %repl-syntax-error-p (text status)
+    (and (stringp text) (eql status 2)
+         (handler-case
+             (progn (nshell.domain.parsing:read-submission
+                     text :reader-context (%repl-reader-context-for-source text)) nil)
+           (nshell.domain.parsing:sexp-reader-error () t))))
+
+  (defun %repl-missing-command-path-p (text status)
+    (and (eql status 127) (stringp text) (plusp (length text))
+         (char= (char text 0) #\/)
+         (every (lambda (ch) (or (alphanumericp ch) (find ch "/._-+"))) text)
+         (nshell.infrastructure.acl:missing-path-p text)))
+
+  (defun %start-ai-why ()
+  (setf *assistant-command-approval* nil
+        *failure-explain-available-p* nil
+        *command-not-found-fallback-text* nil)
+  (if (or (not (integerp *last-exit-code*)) (zerop *last-exit-code*))
+      (progn
+        (%open-ai-panel nil :context "直前の失敗がありません")
+        (lambda () (read-key-cont)))
+      (let ((fix (%diagnose-repl-typo *last-command-text* *last-exit-code*))
+            (diagnosis (nshell.feature.kb:diagnose-failure
+                        :input *last-command-text* :status *last-exit-code*
+                        :syntax-error-p (%repl-syntax-error-p *last-command-text* *last-exit-code*)
+                        :missing-path-p (%repl-missing-command-path-p *last-command-text* *last-exit-code*)
+                        :output (nshell.application:last-command-output-tail))))
+        (cond
+          (fix (%open-ai-panel (getf fix :input) :context (format nil "~a: ~a" (getf fix :rule) (getf fix :why)))
+               (lambda () (read-key-cont)))
+          (diagnosis (%open-ai-panel (getf diagnosis :input) :context (format nil "~a: ~a" (getf diagnosis :rule) (getf diagnosis :message)))
+                     (lambda () (read-key-cont)))
+          (t (setf *assistant-request-kind* :why
+                   *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
+             (process-output-event :ask-submit))))))
+
+  (defun %start-ai-explain (text)
+  (multiple-value-bind (status classification reason effects)
+      (%assistant-proposal-assessment text)
+    (%open-ai-panel nil
+                    :context (if (eq status :classified)
+                                 (format nil "Input: ~a~%Forms: ~s~%Effects: ~{~a~^, ~}~%Risk: ~(~a~)~%Rule: ~a~%Reason: ~a"
+                                         text
+                                         (mapcar (function nshell.domain.parsing:reader-result-form)
+                                                 (nshell.domain.parsing:read-submission
+                                                  text :reader-context (%repl-reader-context-for-source text)))
+                                         effects
+                                         (nshell.feature.assistant:assistant-safety-result-classification classification)
+                                         (nshell.feature.assistant:assistant-safety-result-rule-name classification)
+                                         (nshell.feature.assistant:assistant-safety-result-reason classification))
+                                 reason))
+    (lambda () (read-key-cont))))
+
   (defun %process-execute-output-event ()
-    (clear-rendered-completions)
-    (clear-rendered-search-results)
-    (%execute-command-line (input-state-buffer *input-state*)))
+  (clear-rendered-completions)
+  (clear-rendered-search-results)
+  (let* ((text (input-state-buffer *input-state*))
+         (trimmed (string-right-trim (list #\Space #\Tab) text)))
+    (cond
+      ((string= trimmed "ai why") (%start-ai-why))
+      ((string= trimmed "ai explain") (%start-ai-explain ""))
+      ((and (>= (length text) 11) (string= text "ai explain " :end1 11))
+       (%start-ai-explain (subseq text 11)))
+      ((%question-input-p text)
+       (setf *assistant-request-kind* :ask
+             *assistant-command-approval* nil
+             *input-state* (copy-input-state-with *input-state* :buffer (subseq text 2)
+                           :cursor-pos (- (length text) 2) :mode :ask-waiting
+                           :ask-original-buffer "" :ask-original-cursor 0))
+       (process-output-event :ask-submit))
+      (t (%execute-command-line text)))))
 
   (define-output-event-handler %process-complete-output-event
     with-cleared-rendered-completions-and-prompt-cont

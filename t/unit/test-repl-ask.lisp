@@ -704,11 +704,9 @@
                 (lambda () (setf submitted-p t))))
             (nshell.presentation::%process-failure-explain-event
              (input-key-event :ctrl-right-bracket)))
-          (expect nil :to-be submitted-p)
-          (expect :ask :to-be nshell.presentation::*assistant-request-kind*)
-          (expect :ask :to-be
-                  (nshell.presentation:input-state-mode
-                   nshell.presentation::*input-state*)))
+          (expect t :to-be submitted-p)
+          (expect :explain :to-be nshell.presentation::*assistant-request-kind*)
+          (expect :ask-waiting :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*)))
         (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)
           (setf nshell.presentation::*failure-explain-available-p* t)
           (nshell.presentation::%process-failure-explain-event

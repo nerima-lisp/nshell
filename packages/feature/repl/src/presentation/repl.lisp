@@ -47,13 +47,20 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
        (char= #\v (nshell.domain.input:key-event-char event))))
 
 (defun %process-failure-explain-event (event)
-  (setf *failure-explain-available-p* nil
-        *assistant-request-kind* nil)
+  (setf *failure-explain-available-p* nil)
   (clear-rendered-transient-panel)
-  (multiple-value-bind (new-state output-event)
-      (reduce-input-state *input-state* event)
-    (setf *input-state* new-state)
-    (process-output-event output-event)))
+  (if (eq :ctrl-right-bracket (nshell.domain.input:key-event-type event))
+      (progn
+        (setf *assistant-request-kind* :explain
+              *assistant-command-approval* nil
+              *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
+        (process-output-event :ask-submit))
+      (progn
+        (setf *assistant-request-kind* nil)
+        (multiple-value-bind (new-state output-event)
+            (reduce-input-state *input-state* event)
+          (setf *input-state* new-state)
+          (process-output-event output-event)))))
 
 (defun %process-command-not-found-fallback-event (event)
   (let ((text *command-not-found-fallback-text*))

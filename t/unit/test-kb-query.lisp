@@ -150,6 +150,31 @@
                   (nshell.feature.kb:logic-query-limit-error-reason condition)))
               :to-be :deadline)))
 
+  (it "counts the time a source takes to answer against the wall-clock deadline"
+    (let ((slow (nshell.feature.kb:make-query-source
+                 :name "history"
+                 :rows (lambda () (sleep 1.2) '(("make test" "/a" 1 10))))))
+      (expect (handler-case
+                  (let ((nshell.feature.kb:*classify-deadline-seconds* 1))
+                    (nshell.feature.kb:run-logic-query '((history ?c ?d ?s ?m))
+                                                       :sources (list slow))
+                    :answered)
+                (nshell.feature.kb:logic-query-limit-error (condition)
+                  (nshell.feature.kb:logic-query-limit-error-reason condition)))
+              :to-be :deadline)))
+
+  (it "reserves names starting with ?_ for the anonymous variable"
+    (dolist (name '("?_1" "?_a" "?__"))
+      (expect (list name t)
+              :to-equal (list name
+                              (%query-error-p
+                               (list (list 'history (intern name) '?cwd '?s '?m))
+                               (list (%history-source))))))
+    (expect nil :to-equal (nshell.feature.kb:logic-query-valid-p
+                           (list (intern "?-") (list 'history '?_1 '?_ '?_ '?_))))
+    (expect '((:c "make test") (:c "make build") (:c "ls") (:c "make lint"))
+            :to-equal (%run-query '((history ?c ?_ ?_ ?_)) (list (%history-source)))))
+
   (it "recognises the query form by its head"
     (expect t :to-be (nshell.feature.kb:logic-query-form-p '(?- (history ?c ?d ?s ?m))))
     (expect nil :to-be (nshell.feature.kb:logic-query-form-p '(history ?c)))

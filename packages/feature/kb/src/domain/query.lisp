@@ -84,6 +84,9 @@ the named variables in order of first appearance."
            ((string= (%query-symbol-name term) "?_") (%query-fresh-variable))
            ((%variable-symbol-p term)
             (let ((name (string-upcase (subseq (%query-symbol-name term) 1))))
+              (when (char= (char name 0) #\_)
+                (%query-fail "A name starting with ?_ is reserved for the anonymous variable: ~a"
+                             (%query-symbol-name term)))
               (pushnew name (car variables) :test #'string=)
               (intern (concatenate 'string "?" name) '#:nshell.feature.kb)))
            (t (string-downcase (%query-symbol-name term)))))
@@ -225,12 +228,12 @@ existence error."
                          nil
                          value))))
 
-(defun %prove-query (rulebase goals)
+(defun %prove-query (rulebase goals deadline)
   (handler-case
       (cl-prolog-kit:query-prolog
        rulebase goals
        :max-inferences *classify-max-inferences*
-       :deadline (cl-prolog-kit:prolog-deadline-after *classify-deadline-seconds*))
+       :deadline deadline)
     (cl-prolog-kit:prolog-resource-error (condition)
       (error 'logic-query-limit-error
              :reason (typecase condition
@@ -247,10 +250,12 @@ named like each variable of the query to its value, or to NIL when the query
 leaves it unbound.  SOURCES is a list of QUERY-SOURCE; a source is read only
 when a goal calls its predicate.  LIMIT stops the list after that many
 records.  The inference and wall-clock budgets are *CLASSIFY-MAX-INFERENCES*
-and *CLASSIFY-DEADLINE-SECONDS*: a query that exceeds one signals
+and *CLASSIFY-DEADLINE-SECONDS*; the clock starts before the first source is
+read, so a slow source counts.  A query that exceeds one signals
 LOGIC-QUERY-LIMIT-ERROR and returns no partial answer."
   (multiple-value-bind (translated variables used) (%plan-query goals)
-    (let* ((clauses
+    (let* ((deadline (cl-prolog-kit:prolog-deadline-after *classify-deadline-seconds*))
+           (clauses
              (append (%condition-rules)
                      (loop for name in used
                            for source = (find name sources :key #'query-source-name
@@ -258,10 +263,13 @@ LOGIC-QUERY-LIMIT-ERROR and returns no partial answer."
                            when source
                              append (%query-fact-clauses
                                      name (funcall (query-source-rows source))))))
-           (rulebase (cl-prolog-kit:make-rulebase :clauses clauses))
+           (rulebase (progn
+                       (when (>= (get-internal-real-time) deadline)
+                         (error 'logic-query-limit-error :reason :deadline))
+                       (cl-prolog-kit:make-rulebase :clauses clauses)))
            (seen (make-hash-table :test #'equal))
            (records '()))
-      (dolist (solution (%prove-query rulebase translated))
+      (dolist (solution (%prove-query rulebase translated deadline))
         (let ((record (%query-record variables solution)))
           (unless (gethash record seen)
             (setf (gethash record seen) t)

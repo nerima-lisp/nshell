@@ -299,8 +299,8 @@
              (expect 127 :to-equal code)
              (expect 127 :to-equal nshell.presentation::*last-exit-code*)
              (expect "" :to-equal stdout)
-             (expect t :to-be (appears-once-p "nshell: gti: command not found"))
-             (expect t :to-be (appears-once-p "nshell: did you mean: git"))
+             (progn (expect t :to-be (appears-once-p "gti: command not found")) (expect t :to-be (appears-once-p "E_COMMAND_NOT_FOUND")))
+             (expect t :to-be (appears-once-p "did you mean git"))
              (expect 0 :to-equal spawn-count)))))))
 (describe "o07-restart-scenario-tests"
   (it "O07 displays the restart menu and continues the nested function"

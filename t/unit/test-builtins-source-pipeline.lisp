@@ -169,7 +169,7 @@
         (%crash-cause-run-script (format nil "echo before~%read captured << EOF~%inline-doc~%EOF~%"))
       (expect status :to-equal 2)
       (expect output :to-equal "")
-      (expect (search "case.nsh:2:15:" errors) :to-be-truthy)))
+      (expect (search (format nil "case.nsh:2:15~%") errors) :to-be-truthy)))
 
   (it "source-pipeline-input-redirect-overrides-pipe-input"
     "source applies an input redirect to a S-expression pipeline stage."

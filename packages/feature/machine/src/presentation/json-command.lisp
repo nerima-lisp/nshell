@@ -320,20 +320,7 @@ only a span into INPUT itself, the string the batch run reads, is one."
     (values (nshell.domain.parsing:text-span-start name-span)
             (nshell.domain.parsing:text-span-end name-span))))
 
-(defun %input-fix-range (input name-span)
-  "Return the start and end in INPUT of the command name NAME-SPAN covers
-when a fix may replace it there: NAME-SPAN is a position in INPUT (see
-%INPUT-NAME-SPAN) and not an alias word, whose expansion is not in INPUT, so
-no rewrite of INPUT runs another command in its place.  A ^ marker the parser
-read in front of the name stays out of the range, so the fix still skips
-builtins, functions and aliases."
-  (multiple-value-bind (start end) (%input-name-span input name-span)
-    (when (and start
-               (not (nshell.domain.parsing:text-span-alias-word-p name-span)))
-      (values (if (nshell.domain.parsing:text-span-forced-external-p name-span)
-                  (1+ start)
-                  start)
-              end))))
+(defun %input-fix-range (input name-span) (nshell.presentation::diagnostic-input-fix-range input name-span))
 
 (defun %full-screen-program-fixes (input program start end)
   "The fixes for the full-screen PROGRAM, (COMMAND ARGUMENTS NAME-SPAN), refused
@@ -439,12 +426,7 @@ did."
               (word-end (second word-span)))
          (values code nil (%condition-line condition)
                  (and start end (%input-span input start (- end start)))
-                 (when (and word-start word-end (<= 0 word-start word-end (length input)))
-                   (list (make-envelope-fix
-                          :input (concatenate 'string (subseq input 0 word-start)
-                                              (nshell.domain.parsing:mid-word-bar-error-rewrite condition)
-                                              (subseq input word-end))
-                          :why "quote the word"))))))
+                 (mapcar (lambda (fix) (make-envelope-fix :input (nshell.domain.diagnostics:diagnostic-fix-input fix) :why (nshell.domain.diagnostics:diagnostic-fix-why fix) :rule (nshell.domain.diagnostics:diagnostic-fix-rule fix))) (nshell.presentation::condition-diagnostic-fixes condition input)))))
       ((equal code "E_PARSE")
        (values code nil "the input could not be parsed"))
       ((and code (string/= code "E_COMMAND_FAILED"))
@@ -460,12 +442,7 @@ did."
               (end (second span)))
          (values code nil (or (%condition-line condition) message)
                  (and start end (%input-span input start (- end start)))
-                 (when (and (typep condition (quote nshell.application:command-argument-source-error))
-                            (nshell.application:command-argument-source-error-rewrite condition)
-                            start end (< 0 start end) (<= end (length input)))
-                   (list (make-envelope-fix
-                          :input (concatenate (quote string) (subseq input 0 start) "@" (subseq input start))
-                          :why "splice the list into separate arguments"))))))
+                 (mapcar (lambda (fix) (make-envelope-fix :input (nshell.domain.diagnostics:diagnostic-fix-input fix) :why (nshell.domain.diagnostics:diagnostic-fix-why fix) :rule (nshell.domain.diagnostics:diagnostic-fix-rule fix))) (nshell.presentation::condition-diagnostic-fixes condition input)))))
       ((and condition (not code))
        (values (if (json-run-user-code-p run) "E_LISP_ERROR" "E_INTERNAL")
                nil

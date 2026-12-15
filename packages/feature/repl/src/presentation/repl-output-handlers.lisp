@@ -791,9 +791,9 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
          (origin (%current-execution-origin))
          (approval-text (and *input-state* (input-state-buffer *input-state*)))
          (nshell.application:*execution-gate-stopped-p* nil)
-         (exit-code nil) (pending-diagnostic-fix nil)) (unwind-protect
+         (exit-code nil) (pending-diagnostic-fix nil) (missing-diagnostics (list nil (sb-thread:make-mutex)))) (unwind-protect
          (let ((nshell.infrastructure.acl:*command-not-found-hook*
-                (lambda (command) (setf *command-not-found-command* command) (nshell.application:run-shell-hooks :command-not-found command) (unless *agent-session* (let* ((name-span nshell.infrastructure.acl:*external-command-span*) (start (and name-span (eq (nshell.domain.parsing:text-span-text name-span) text) (nshell.domain.parsing:text-span-start name-span))) (end (and start (nshell.domain.parsing:text-span-end name-span))) (fix-start (and start (not (nshell.domain.parsing:text-span-alias-word-p name-span)) (if (nshell.domain.parsing:text-span-forced-external-p name-span) (1+ start) start))) (fixes (and fix-start (mapcar (lambda (fix) (nshell.domain.diagnostics:make-diagnostic-fix :input (getf fix :input) :why (getf fix :why) :rule (getf fix :rule))) (nshell.feature.kb:diagnose-typo :input text :status 127 :command-start fix-start :command-end end :known-commands (%repl-known-command-names))))) (diagnostic (nshell.domain.diagnostics:make-error-diagnostic :code "E_COMMAND_NOT_FOUND" :message (format nil "~a: command not found" command) :span (and start (list start (- end start))) :fixes fixes))) (setf pending-diagnostic-fix (and (= (length fixes) 1) (nshell.domain.diagnostics:diagnostic-fix-input (first fixes)))) (values (format nil "~{~a~%~}" (format-error-diagnostic-lines diagnostic text (terminal-width))) t)))))
+                (lambda (command) (setf *command-not-found-command* command) (nshell.application:run-shell-hooks :command-not-found command) (unless *agent-session* (let ((diagnostic (missing-command-diagnostic command text nshell.infrastructure.acl:*external-command-span* (%repl-known-command-names)))) (sb-thread:with-mutex ((second missing-diagnostics)) (push diagnostic (first missing-diagnostics))) (values "" t)))))
                (nshell.application:*execution-origin* origin)
                (nshell.application:*execution-approval*
                 (%current-execution-approval)))
@@ -807,22 +807,22 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
               (handler-case
                   (funcall evaluator)
                 (nshell.domain.parsing:sexp-reader-error (condition)
-                  (progn (let ((fixes (nshell.domain.diagnostics:error-diagnostic-fixes (condition-error-diagnostic condition text)))) (setf pending-diagnostic-fix (and (= (length fixes) 1) (nshell.domain.diagnostics:diagnostic-fix-input (first fixes))))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
+                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
                   (%set-command-failure-state 2)
                   2)
                 (nshell.application:sexp-evaluation-syntax-error (condition)
-                  (progn (let ((fixes (nshell.domain.diagnostics:error-diagnostic-fixes (condition-error-diagnostic condition text)))) (setf pending-diagnostic-fix (and (= (length fixes) 1) (nshell.domain.diagnostics:diagnostic-fix-input (first fixes))))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
+                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
                   1)
                 (nshell.application:lisp-evaluation-error (condition)
-                  (progn (let ((fixes (nshell.domain.diagnostics:error-diagnostic-fixes (condition-error-diagnostic condition text)))) (setf pending-diagnostic-fix (and (= (length fixes) 1) (nshell.domain.diagnostics:diagnostic-fix-input (first fixes))))) (format *standard-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
+                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (format *standard-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
                   1)
                 (nshell.application:command-macro-expansion-error (condition)
-                  (progn (let ((fixes (nshell.domain.diagnostics:error-diagnostic-fixes (condition-error-diagnostic condition text)))) (setf pending-diagnostic-fix (and (= (length fixes) 1) (nshell.domain.diagnostics:diagnostic-fix-input (first fixes))))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
+                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
                   1))
               (execute-ast ast))
           0))
        cwd text :enabled (not *agent-session*))))
-       (let ((recorded-exit-code (if (integerp exit-code) exit-code 1)))
+       (let ((recorded-exit-code (progn (let* ((diagnostics (nreverse (first missing-diagnostics))) (with-fixes (remove-if-not (lambda (diagnostic) (nshell.domain.diagnostics:error-diagnostic-fixes diagnostic)) diagnostics))) (when diagnostics (setf pending-diagnostic-fix (and (= (length with-fixes) 1) (single-diagnostic-fix-input (first with-fixes)))) (dolist (diagnostic diagnostics) (format *error-output* "~{~a~%~}" (format-error-diagnostic-lines diagnostic text (terminal-width) :offer-apply-p (= (length with-fixes) 1)))))) (if (integerp exit-code) exit-code 1))))
          (let ((duration-ms (%elapsed-command-duration-ms
                              start-time
                              (boundary-monotonic))))
@@ -838,11 +838,9 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
            (if (and (= recorded-exit-code 127)
                     *command-not-found-command*
                     (not *agent-session*))
-               (progn
-                 nil
-                 (setf *command-not-found-fallback-text* text
+               (setf *command-not-found-fallback-text* text
                        *preserve-transient-panel-on-next-prompt-p* t
-                       *transient-panel-content* '("⌃] で AI に聞く")))
+                       *transient-panel-content* '("⌃] で AI に聞く"))
              (progn
                (when (and *agent-session*
                           (= recorded-exit-code 127)

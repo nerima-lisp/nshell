@@ -70,23 +70,20 @@ nshell's own output has no color. The interactive shell never reads it.")
 
 (defun %run-batch-source-lines (lines)
   (let ((command-not-found-command nil)
+        (json-output-p (not (null *batch-outcome-observer*)))
         (command-not-found-span nil))
     (call-with-crash-capture
      (lambda ()
         (multiple-value-bind (output code)
             (let ((nshell.infrastructure.acl:*command-not-found-hook*
-                    (lambda (command)
-                      (setf command-not-found-command command
-                            command-not-found-span
-                            nshell.infrastructure.acl:*external-command-span*))))
+                    (lambda (command) (setf command-not-found-command command command-not-found-span nshell.infrastructure.acl:*external-command-span*) (unless json-output-p (values (noninteractive-missing-command-message command command-not-found-span) t)))))
               (%with-repl-shell-context (context)
                 (handler-case
                     (nshell.application:source-lines-to-stream context lines)
                   (nshell.domain.parsing:sexp-reader-error (condition)
                     (%observe-batch-outcome :reader-error condition)
                     (format *error-output* "~a~%"
-                            (format-sexpr-source-diagnostic-for-input
-                             condition (format nil "~{~a~^~%~}" lines)))
+                            (if *batch-outcome-observer* (format-sexpr-source-diagnostic-for-input condition (format nil "~{~a~^~%~}" lines)) (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition (format nil "~{~a~^~%~}" lines) (terminal-width) nil nil))))
                     (values nil 2))
                   ((or nshell.application:sexp-evaluation-syntax-error
                        nshell.application:lisp-evaluation-error
@@ -94,8 +91,7 @@ nshell's own output has no color. The interactive shell never reads it.")
                       (condition)
                     (%observe-batch-outcome :source-error condition)
                     (format *error-output* "~a~%"
-                            (format-sexpr-source-diagnostic-for-input
-                             condition (format nil "~{~a~^~%~}" lines)))
+                            (if *batch-outcome-observer* (format-sexpr-source-diagnostic-for-input condition (format nil "~{~a~^~%~}" lines)) (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition (format nil "~{~a~^~%~}" lines) (terminal-width) nil nil))))
                     (values nil (%source-diagnostic-exit-code condition)))
                   (nshell.application:command-failed (condition)
                     (%observe-batch-outcome :command-failed condition)
@@ -111,8 +107,7 @@ nshell's own output has no color. The interactive shell never reads it.")
           (when command-not-found-command
             (%observe-batch-outcome :missing-command command-not-found-command
                                    command-not-found-span))
-          (when (and (= *last-exit-code* 127)
-                     command-not-found-command)
+          (when (and json-output-p (= *last-exit-code* 127) command-not-found-command)
             (let ((corrections
                     (%repl-command-corrections command-not-found-command)))
               (when corrections
@@ -182,8 +177,7 @@ the code has no fixed status."
   ;; The condition can come from another file, such as an autoloaded
   ;; function file; locate it in the text of the file it names.
   (format *error-output* "~a~%"
-          (format-sexpr-source-diagnostic-for-input
-           condition (%read-repl-script-source-text path)))
+          (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition (%read-repl-script-source-text path) (terminal-width) path nil)))
   (setf *last-exit-code* (%source-diagnostic-exit-code condition)))
 
 (deftype repl-script-diagnostic-condition ()
@@ -202,7 +196,7 @@ script as $argv. Returns the exit status of the last command."
   (handler-case
       (call-with-crash-capture
        (lambda ()
-         (let ((nshell.domain.expansion:*positional-args* script-args))
+         (let ((nshell.domain.expansion:*positional-args* script-args) (nshell.infrastructure.acl:*command-not-found-hook* (lambda (command) (values (noninteractive-missing-command-message command nshell.infrastructure.acl:*external-command-span* path) t))))
            (multiple-value-bind (output code)
                (%with-repl-shell-context (context)
                  (call-with-crash-capture

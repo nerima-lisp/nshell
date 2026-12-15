@@ -330,9 +330,9 @@ echo $(echo |)" 21)
                             status
                             output
                             (%unsupported-occurrences "E_UNSUPPORTED_SYNTAX" error-output)
-                            (%unsupported-occurrences text error-output)
+                            (%unsupported-occurrences text (remove #\Newline error-output))
                             (%unsupported-occurrences
-                             (format nil "case.nsh:2:~d:" column) error-output)
+                             (format nil "case.nsh:2:~d~%" column) error-output)
                             crash-logs
                             (probe-file marker))
                       :to-equal (list input 2 "" 1 1 1 0 nil)))))))))
@@ -425,7 +425,7 @@ echo $(echo |)" 21)
                 (expect (list line status output
                               (%unsupported-occurrences "E_UNSUPPORTED_SYNTAX" error-output)
                               (%unsupported-occurrences
-                               (format nil "case.nsh:1:~d:" (1+ (search head line)))
+                               (format nil "case.nsh:1:~d~%" (1+ (search head line)))
                                error-output)
                               crash-logs
                               (probe-file marker))
@@ -489,7 +489,7 @@ echo $(echo |)" 21)
     (multiple-value-bind (status output error-output crash-logs)
         (%crash-cause-run-script (format nil "alias a 'alias b \"echo |\"'~%"))
       (expect (list status output crash-logs
-                    (%unsupported-occurrences "case.nsh:1:25: syntax error [24,24)"
+                    (%unsupported-occurrences "case.nsh:1:25"
                                               error-output))
               :to-equal (list 2 "" 0 1))))
 

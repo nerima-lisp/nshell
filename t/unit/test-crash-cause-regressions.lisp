@@ -64,8 +64,7 @@ Return the exit status, the error output, and the crash log count."
       (expect 0 :to-equal crash-logs)
       (expect 2 :to-equal status)
       (expect "" :to-equal output)
-      (expect (search "case.nsh:1:11: syntax error [10,11)" error-output)
-              :to-be-truthy)
+      (progn (expect (search "case.nsh:1:11" error-output) :to-be-truthy) (expect (search "E_PARSE" error-output) :to-be-truthy) (expect (search (format nil "  (echo hi) | tr a-z A-Z~%            ^") error-output) :to-be-truthy))
       (expect (search "crash log" error-output) :to-be-null)))
 
   (it "a-function-form-in-a-value-is-lisp-without-a-crash-log"
@@ -157,20 +156,18 @@ Return the exit status, the error output, and the crash log count."
           (expect 0 :to-equal crash-logs)
           (expect 2 :to-equal status)
           (expect "" :to-equal output)
-          (expect (search (format nil "~a:1:1: syntax error [0,1): E_PARSE:" (namestring function-file))
-                          error-output)
-                  :to-be-truthy)
+          (progn (expect (search (format nil "~a:1:1" (namestring function-file)) error-output) :to-be-truthy) (expect (search "E_PARSE" error-output) :to-be-truthy) (expect (search (format nil "  (defun bug1_incomplete_fn ()~%  ^") error-output) :to-be-truthy))
           (expect (search "crash log" error-output) :to-be-null)))))
 
   (it "a-reader-error-in-batch-mode-reports-its-message-and-location"
-    (dolist (case (list (list "(echo hi" "<input>:1:1: syntax error [0,8): E_PARSE:")))
+    (dolist (case (list (list "(echo hi" (format nil "  (echo hi~%  ^^^^^^^^"))))
       (destructuring-bind (line expected) case
         (multiple-value-bind (status error-output crash-logs)
             (%crash-cause-run-batch line)
           (expect 0 :to-equal crash-logs)
           (expect 2 :to-equal status)
-          (expect (search expected error-output) :to-be-truthy)
-          (expect 1 :to-equal (count #\Newline error-output))
+          (progn (expect (search expected error-output) :to-be-truthy) (expect (search "E_PARSE" error-output) :to-be-truthy))
+          (expect 1 :to-equal (count #\✗ error-output))
           (expect (search "was signalled" error-output) :to-be-null))))))
 
 (describe "value redirect regression"
@@ -195,7 +192,7 @@ Return the exit status, the error output, and the crash log count."
          (format nil "(echo before)~%(echo hi > ,(list 1 2))~%"))
       (expect 1 :to-equal status)
       (expect (format nil "before~%") :to-equal output)
-      (expect (search "case.nsh:2:12:" error-output) :to-be-truthy)
+      (expect (search (format nil "case.nsh:2:12~%") error-output) :to-be-truthy)
       (expect (search "E_REDIRECT_TARGET" error-output) :to-be-truthy)
-      (expect 1 :to-equal (count #\Newline error-output))
+      (expect 1 :to-equal (count #\✗ error-output))
       (expect 0 :to-equal crash-logs))))

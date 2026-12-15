@@ -615,7 +615,7 @@ binds, so no production command line can reach it."
                   (let ((*standard-output* (make-broadcast-stream)))
                     (expect 1 :to-equal
                             (nshell.presentation::run-repl-batch :line "(car 1)"))))))
-          (expect (search "nshell error: The value" error-output) :to-be-truthy)
+          (expect (search "✗ The value" error-output) :to-be-truthy)
           (expect (search "crash log" error-output) :to-be-null))
         (host-kit:with-temporary-directory (root)
           (let ((script (namestring (merge-pathnames "user-error.nsh" root))))

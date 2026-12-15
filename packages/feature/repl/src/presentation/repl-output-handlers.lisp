@@ -1052,20 +1052,27 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
          (nshell.infrastructure.acl:missing-path-p text)))
 
   (defun %start-ai-why ()
-    (let ((fix (%diagnose-repl-typo *last-command-text* *last-exit-code*))
-          (diagnosis (nshell.feature.kb:diagnose-failure
-                      :input *last-command-text* :status *last-exit-code*
-                      :syntax-error-p (%repl-syntax-error-p *last-command-text* *last-exit-code*)
-                      :missing-path-p (%repl-missing-command-path-p *last-command-text* *last-exit-code*)
-                      :output (nshell.application:last-command-output-tail))))
-      (setf *assistant-command-approval* nil
-            *failure-explain-available-p* nil
-            *command-not-found-fallback-text* nil)
-      (cond
-        (fix (progn (%open-ai-panel (getf fix :input) :context (format nil "~a: ~a" (getf fix :rule) (getf fix :why))) (lambda () (read-key-cont))))
-        (diagnosis (progn (%open-ai-panel (getf diagnosis :input) :context (format nil "~a: ~a" (getf diagnosis :rule) (getf diagnosis :message))) (lambda () (read-key-cont))))
-        (t (setf *assistant-request-kind* :why *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
-           (process-output-event :ask-submit)))))
+  (setf *assistant-command-approval* nil
+        *failure-explain-available-p* nil
+        *command-not-found-fallback-text* nil)
+  (if (or (not (integerp *last-exit-code*)) (zerop *last-exit-code*))
+      (progn
+        (%open-ai-panel nil :context "直前の失敗がありません")
+        (lambda () (read-key-cont)))
+      (let ((fix (%diagnose-repl-typo *last-command-text* *last-exit-code*))
+            (diagnosis (nshell.feature.kb:diagnose-failure
+                        :input *last-command-text* :status *last-exit-code*
+                        :syntax-error-p (%repl-syntax-error-p *last-command-text* *last-exit-code*)
+                        :missing-path-p (%repl-missing-command-path-p *last-command-text* *last-exit-code*)
+                        :output (nshell.application:last-command-output-tail))))
+        (cond
+          (fix (%open-ai-panel (getf fix :input) :context (format nil "~a: ~a" (getf fix :rule) (getf fix :why)))
+               (lambda () (read-key-cont)))
+          (diagnosis (%open-ai-panel (getf diagnosis :input) :context (format nil "~a: ~a" (getf diagnosis :rule) (getf diagnosis :message)))
+                     (lambda () (read-key-cont)))
+          (t (setf *assistant-request-kind* :why
+                   *input-state* (copy-input-state-with *input-state* :mode :ask-waiting))
+             (process-output-event :ask-submit))))))
 
   (defun %start-ai-explain (text)
   (multiple-value-bind (status classification reason effects)
@@ -1085,21 +1092,23 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
     (lambda () (read-key-cont))))
 
   (defun %process-execute-output-event ()
-    (clear-rendered-completions)
-    (clear-rendered-search-results)
-    (let ((text (input-state-buffer *input-state*)))
-      (cond
-        ((string= text "ai why") (%start-ai-why))
-        ((and (>= (length text) 11) (string= text "ai explain " :end1 11))
-         (%start-ai-explain (subseq text 11)))
-        ((%question-input-p text)
-         (setf *assistant-request-kind* :ask
-               *assistant-command-approval* nil
-               *input-state* (copy-input-state-with *input-state* :buffer (subseq text 2)
-                             :cursor-pos (- (length text) 2) :mode :ask-waiting
-                             :ask-original-buffer "" :ask-original-cursor 0))
-         (process-output-event :ask-submit))
-        (t (%execute-command-line text)))))
+  (clear-rendered-completions)
+  (clear-rendered-search-results)
+  (let* ((text (input-state-buffer *input-state*))
+         (trimmed (string-right-trim (list #\Space #\Tab) text)))
+    (cond
+      ((string= trimmed "ai why") (%start-ai-why))
+      ((string= trimmed "ai explain") (%start-ai-explain ""))
+      ((and (>= (length text) 11) (string= text "ai explain " :end1 11))
+       (%start-ai-explain (subseq text 11)))
+      ((%question-input-p text)
+       (setf *assistant-request-kind* :ask
+             *assistant-command-approval* nil
+             *input-state* (copy-input-state-with *input-state* :buffer (subseq text 2)
+                           :cursor-pos (- (length text) 2) :mode :ask-waiting
+                           :ask-original-buffer "" :ask-original-cursor 0))
+       (process-output-event :ask-submit))
+      (t (%execute-command-line text)))))
 
   (define-output-event-handler %process-complete-output-event
     with-cleared-rendered-completions-and-prompt-cont

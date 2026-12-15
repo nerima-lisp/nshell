@@ -71,12 +71,17 @@ IDLE-PREDICATE, when given, is polled only while no key is pending."
           *transient-panel-content* nil
           *assistant-command-approval* nil)
     (clear-rendered-transient-panel)
-    (setf *input-state* (make-repl-input-state
-                         :buffer (if (eq :ctrl-right-bracket (nshell.domain.input:key-event-type event)) text "")))
-    (multiple-value-bind (new-state output-event)
-        (reduce-input-state *input-state* event)
-      (setf *input-state* new-state)
-      (process-output-event output-event))))
+    (if (eq :ctrl-right-bracket (nshell.domain.input:key-event-type event))
+        (progn
+          (setf *assistant-request-kind* :ask
+                *input-state* (copy-input-state-with (make-repl-input-state :buffer text) :mode :ask-waiting))
+          (process-output-event :ask-submit))
+        (progn
+          (setf *input-state* (make-repl-input-state))
+          (multiple-value-bind (new-state output-event)
+              (reduce-input-state *input-state* event)
+            (setf *input-state* new-state)
+            (process-output-event output-event))))))
 
 (defun %history-search-replacement-p (state-before state-after)
   "True when STATE-AFTER ended a history search on a recalled entry."
@@ -242,7 +247,11 @@ It returns true when it consumed the key.")
             (reset-rendered-prompt-state)
             (render-prompt-cont)))
          ((and event (eq :alt-w (nshell.domain.input:key-event-type event)))
-          (lambda () (%start-ai-why)))
+          (lambda ()
+  (if (or *assistant-model-event-handler* *agent-session*
+          (and *input-state* (eq :ask-waiting (input-state-mode *input-state*))))
+      (read-key-cont)
+      (%start-ai-why))))
          ((and event *command-not-found-fallback-text*)
           (lambda () (%process-command-not-found-fallback-event event)))
          ((and event (%transient-panel-expand-event-p event))

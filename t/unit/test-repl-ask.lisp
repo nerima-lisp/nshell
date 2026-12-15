@@ -12,7 +12,7 @@
           (expect :ai-panel :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
           (progn (expect "question" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)) (expect "echo panel-test" :to-equal (nshell.presentation::input-state-panel-proposal nshell.presentation::*input-state*)))))))
   (it "routes ai why and ai explain to their entry handlers"
-    (dolist (case (list (list "ai why" :why) (list "ai explain echo hi" :explain)))
+    (dolist (case (list (list "ai why" :why) (list "ai why " :why) (list "ai explain" :explain) (list "ai explain echo hi" :explain)))
       (with-repl-test-state
         (with-repl-input-state (:mode :insert :buffer (first case) :cursor-pos (length (first case)))
           (let ((entry nil))
@@ -33,14 +33,25 @@
             (expect (functionp (nshell.presentation::%start-ai-why)) :to-be-truthy))
           (expect nil :to-be submitted)
           (expect (search "diagnose/not-found" panel) :to-be-truthy)))))
+  (progn
   (it "sends unmatched failures to the provider"
     (with-repl-test-state
       (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)
-        (let ((submitted nil) (nshell.presentation::*last-exit-code* 1))
-          (with-temporary-functions
-              (((quote nshell.presentation::process-output-event) (lambda (event) (setf submitted event))))
+        (let ((submitted nil) (nshell.presentation::*last-exit-code* 1)
+              (nshell.presentation::*last-command-text* "false"))
+          (with-temporary-functions (((quote nshell.presentation::process-output-event) (lambda (event) (setf submitted event))))
             (nshell.presentation::%start-ai-why))
           (expect :ask-submit :to-be submitted)))))
+  (it "reports no failure without contacting the provider"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)
+        (let ((panel nil) (submitted nil) (nshell.presentation::*last-exit-code* 0)
+              (nshell.presentation::*last-command-text* "true"))
+          (with-temporary-functions (((quote nshell.presentation::%open-ai-panel) (lambda (text &key context) (declare (ignore text)) (setf panel context)))
+                                     ((quote nshell.presentation::process-output-event) (lambda (event) (setf submitted event))))
+            (nshell.presentation::%start-ai-why))
+          (expect nil :to-be submitted)
+          (expect (search "直前の失敗がありません" panel) :to-be-truthy))))))
   (it "offers the typo fix as a panel proposal"
     (with-repl-test-state
       (with-repl-input-state (:mode :insert :buffer "" :cursor-pos 0)
@@ -98,8 +109,24 @@
               (nshell.presentation::%process-execute-output-event))
             (expect (second case) :to-be kind)
             (expect (third case) :to-equal value))))))
+  (progn
   (it "decodes Alt-W"
-    (expect :alt-w :to-be (nshell.domain.input:key-event-type (nshell.infrastructure.terminal::decode-meta-key #\w)))))
+    (expect :alt-w :to-be (nshell.domain.input:key-event-type (nshell.infrastructure.terminal::decode-meta-key #\w))))
+  (it "ignores Alt-W while an agent request is active"
+    (with-repl-test-state
+      (with-repl-input-state (:mode :ask-waiting :buffer "" :cursor-pos 0)
+        (let ((called nil) (events (list (input-key-event :alt-w)))
+              (handler (lambda (event) (declare (ignore event)))))
+          (setf nshell.presentation::*running* t
+                nshell.presentation::*assistant-request-kind* :agent
+                nshell.presentation::*assistant-model-event-handler* handler)
+          (with-temporary-functions (((quote nshell.infrastructure.acl:consume-terminal-resize-p) (lambda () nil))
+                                     ((quote nshell.presentation::%read-key-event-for-current-mode) (lambda (&rest args) (declare (ignore args)) (pop events)))
+                                     ((quote nshell.presentation::%start-ai-why) (lambda () (setf called t))))
+            (funcall (nshell.presentation::read-key-cont)))
+          (expect nil :to-be called)
+          (expect :agent :to-be nshell.presentation::*assistant-request-kind*)
+          (expect handler :to-be nshell.presentation::*assistant-model-event-handler*)))))))
 
 (describe "AI panel actions"
   (it "moves a proposal to the editable input on Alt-E"
@@ -659,10 +686,7 @@
                     (declare (ignore started-at))
                     nil)))
               (let ((event (input-key-event :ctrl-right-bracket)))
-                (progn
-                  (nshell.presentation::%process-command-not-found-fallback-event event)
-                  (expect :ask :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
-                  (nshell.presentation::%process-input-event (input-key-event :enter)))))
+                (nshell.presentation::%process-command-not-found-fallback-event event)))
             (let ((message (cdr (assoc "message" request-payload
                                        :test #'string=))))
               (expect "mystery command" :to-equal

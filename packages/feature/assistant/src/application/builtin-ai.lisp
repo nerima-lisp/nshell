@@ -3,7 +3,7 @@
 (defvar *ai-reset-handler* nil)
 
 (defun %builtin-ai-usage ()
-  (%builtin-usage "ai" "ai status|check|reset|log [N]|set [KEY VALUE]" 2))
+  (%builtin-usage "ai" "ai status|check|reset|log [N]|set [KEY VALUE]|why|explain [COMMAND]" 2))
 
 (defun %ai-display-value (value)
   (if (or (null value) (equal "" value))

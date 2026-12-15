@@ -395,8 +395,7 @@ does not list as an error, or NIL when it carries none."
       (format nil "~D" seconds)
       (string-right-trim "." (string-right-trim "0" (format nil "~,6F" seconds)))))
 
-(defun %failure (run input status stderr-text timeout)
-  "Return the error code, the status to give ERROR-ENVELOPE, the message, the
+(defun %failure-fields (run input status stderr-text timeout) "Return the error code, the status to give ERROR-ENVELOPE, the message, the
 span and the fixes of a run that did not end with status 0, or NIL when it
 did."
   (let* ((condition (json-run-condition run))
@@ -486,6 +485,24 @@ did."
       (t
        (values "E_COMMAND_FAILED" status
                (or message (format nil "the command exited with status ~D" status)))))))
+(defun %failure (run input status stderr-text timeout)
+  (multiple-value-bind (code code-status message span fixes)
+      (%failure-fields run input status stderr-text timeout)
+    (values (when code
+              (nshell.domain.diagnostics:make-error-diagnostic
+               :code code :message message
+               :span (when span
+                       (let ((line-start (loop with position = 0
+                                               repeat (1- (envelope-span-line span))
+                                               do (setf position (1+ (position #\Newline input :start position)))
+                                               finally (return position))))
+                         (list (+ line-start (1- (envelope-span-column span)))
+                               (- (envelope-span-end span) (envelope-span-column span)))))
+               :fixes (mapcar (lambda (fix)
+                                (nshell.domain.diagnostics:make-diagnostic-fix
+                                 :input (envelope-fix-input fix) :why (envelope-fix-why fix)
+                                 :rule (envelope-fix-rule fix))) fixes)))
+            code-status)))
 
 (defun %store-full-output (stdout stderr out-text err-text &key session (seq 1))
   "Save the cleaned full text of each cut output as the files of run SEQ in
@@ -642,12 +659,22 @@ run SEQ."
                               :session (or session (and saved (output-session-id saved)))
                               :seq (cond (session seq) (saved 1))))
                  (envelope
-                   (multiple-value-bind (code code-status message span fixes)
-                       (%failure run input status (clean-output-text err-text) timeout)
-                     (if code
-                         (apply #'error-envelope code :status code-status
-                                                      :message message :span span
-                                                      :fixes fixes parts)
-                         (apply #'result-envelope :status 0 parts)))))
+                   (multiple-value-bind (diagnostic code-status)
+    (%failure run input status (clean-output-text err-text) timeout)
+  (if diagnostic
+      (let ((span (nshell.domain.diagnostics:error-diagnostic-span diagnostic)))
+        (apply (function error-envelope)
+               (nshell.domain.diagnostics:error-diagnostic-code diagnostic)
+               :status code-status
+               :message (nshell.domain.diagnostics:error-diagnostic-message diagnostic)
+               :span (when span (%input-span input (first span) (second span)))
+               :fixes (mapcar (lambda (fix)
+                                (make-envelope-fix
+                                 :input (nshell.domain.diagnostics:diagnostic-fix-input fix)
+                                 :why (nshell.domain.diagnostics:diagnostic-fix-why fix)
+                                 :rule (nshell.domain.diagnostics:diagnostic-fix-rule fix)))
+                              (nshell.domain.diagnostics:error-diagnostic-fixes diagnostic))
+               parts))
+      (apply (function result-envelope) :status 0 parts)))))
             (values (envelope-to-json envelope) (envelope-status envelope)
                     envelope (json-run-worker-alive-p run))))))))

@@ -194,6 +194,14 @@
         "last_status": { "type": "integer" }
       }
     },
+    "approval": {
+      "type": "object",
+      "required": ["id", "expires_in_s"],
+      "properties": {
+        "id": { "type": "string" },
+        "expires_in_s": { "type": "integer" }
+      }
+    },
     "session": { "type": "string" },
     "seq": { "type": "integer" }
   },

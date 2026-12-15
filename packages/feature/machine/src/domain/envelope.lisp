@@ -95,6 +95,11 @@ string keys, one per job."
 fills in the rule number; it is still written, as null."
   text kind rule path)
 
+(defstruct (envelope-approval (:constructor make-envelope-approval (&key id expires-in-s)))
+  "The id a person's approval will be recorded under (ux/U7), and the seconds
+it stays valid."
+  id expires-in-s)
+
 ;;; Envelope
 
 (defstruct (envelope (:constructor %make-envelope))
@@ -102,7 +107,7 @@ fills in the rule number; it is still written, as null."
   (duration-ms 0)
   stdout stderr
   (value '%absent)
-  error warnings forms effects safety state session seq)
+  error warnings forms effects safety state session seq approval)
 
 (defun envelope-value-present-p (envelope)
   (not (eq (envelope-value envelope) '%absent)))
@@ -149,10 +154,12 @@ status; a non-zero status alone makes ok false."
              (%invalid "~A exits with ~D, not ~S." code table-status status))))))
 
 (defun error-envelope (code &key status message span fixes duration-ms stdout
-                                 stderr effects safety state warnings session seq)
+                                 stderr effects safety state warnings session seq
+                                 approval)
   "Build the envelope of a failure with error CODE. The status is the code's
 exit status from the error-code table; STATUS is only accepted for a code whose
-status is the child's."
+status is the child's. APPROVAL, an ENVELOPE-APPROVAL, belongs to
+E_NEEDS_APPROVAL only."
   (%make-envelope :status (%error-status code status)
                   :duration-ms (%required duration-ms "duration-ms")
                   :stdout (%required stdout "stdout")
@@ -163,7 +170,8 @@ status is the child's."
                   :effects effects
                   :safety (%required safety "safety")
                   :state (%required state "state")
-                  :session session :seq seq))
+                  :session session :seq seq
+                  :approval approval))
 
 (defun explain-envelope (&key forms duration-ms effects safety state warnings
                               session seq)
@@ -323,6 +331,21 @@ each is shown as U+FFFD; the saved output keeps the octet."
            "last_status" (%optional (envelope-state-last-status state)
                                     (lambda (status) (%integer status "last_status")))))
 
+(defun %approval-json (approval envelope)
+  (%check (and (envelope-error envelope)
+               (string= "E_NEEDS_APPROVAL" (envelope-error-code (envelope-error envelope))))
+          "An approval id belongs to E_NEEDS_APPROVAL only.")
+  (let ((id (envelope-approval-id approval)))
+    (%check (and (stringp id)
+                 (= 19 (length id))
+                 (string= "ap_" id :end2 3)
+                 (every (lambda (char) (or (digit-char-p char 10) (char<= #\a char #\f)))
+                        (subseq id 3)))
+            "An approval id is ap_ and sixteen lowercase hex digits, not ~S." id)
+    (%object "id" id
+             "expires_in_s" (%integer (envelope-approval-expires-in-s approval)
+                                      "expires_in_s"))))
+
 (defun envelope-json-object (envelope)
   "Return ENVELOPE as an ordered json-kit object, in the key order of the ux/U6
 examples. Signal an error when a part is outside the envelope's types."
@@ -343,6 +366,8 @@ examples. Signal an error when a part is outside the envelope's types."
            "effects" (%array (envelope-effects envelope) #'%effect-json)
            "safety" (%safety-json (envelope-safety envelope))
            "state" (%state-json (envelope-state envelope))
+           "approval" (%optional (envelope-approval envelope)
+                                 (lambda (approval) (%approval-json approval envelope)))
            "session" (%optional (envelope-session envelope)
                                 (lambda (session) (%string session "session")))
            "seq" (%optional (envelope-seq envelope)

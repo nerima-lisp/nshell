@@ -22,7 +22,7 @@
 :here needs CWD and is plain text without it."
   (cond
     ((string= part ":fail") '(:exit-code :failed))
-    ((string= part ":ai") '(:origin (:proposal :agent)))
+    ((string= part ":ai") '(:origin (:ai :proposal :agent)))
     ((and (string= part ":here") (stringp cwd)) (list :cwd cwd))))
 
 (defun %interactive-history-fuzzy-match-p (text query case-sensitive)
@@ -199,12 +199,12 @@
   With no free text, filters apply to all history entries. Without free text or
   a recognized filter, no entries are returned.
 
-  The shorthand tokens :fail (status:failed), :ai (origin proposal or agent)
+  The shorthand tokens :fail (status:failed), :ai (origin ai, proposal or agent)
   and :here (cwd:CWD for the :cwd key argument; plain text without it) narrow
   the results the same way.
 
   Supported status tokens are status:failed, status:success, and status:ok.
-  Other supported tokens are exit:N, cwd:PATH, origin:typed|proposal|agent,
+  Other supported tokens are exit:N, cwd:PATH, origin:typed|proposal|agent|ai,
   host:HOST, duration-min:MILLISECONDS, and duration-max:MILLISECONDS. Token
   names and status/origin values are case-sensitive. status:failed matches
   recorded nonzero exit codes. status:success and status:ok match recorded exit

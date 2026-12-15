@@ -27,7 +27,11 @@
   ;; The id of the tools/call being handled.
   (request-id nil)
   ;; The shared session state and method dispatch.
-  (machine nil))
+  (machine nil)
+  ;; The stream to a person's shared session (--attach), or NIL; tool calls go
+  ;; there instead of to MACHINE.
+  (remote nil)
+  (remote-count 0))
 
 ;;; Messages
 
@@ -126,6 +130,29 @@ approval."
   "Return the envelope tool NAME answers with for ARGUMENTS, a parsed object."
   (%machine-method-envelope (mcp-server-machine server) name arguments))
 
+(defun %mcp-remote-tool-result (server name arguments id)
+  "Answer a tool call through the shared session the server is attached to."
+  (let ((answer (attach-remote-call (mcp-server-remote server)
+                                    (incf (mcp-server-remote-count server))
+                                    name arguments)))
+    (cond
+      ((null answer)
+       (mcp-error-response id -32603 "the shared session closed"))
+      ((mcp-field-entry answer "error")
+       (mcp-error-response id -32603
+                           (or (mcp-field (mcp-field answer "error") "message")
+                               "the shared session refused the request")))
+      (t
+       (let* ((result (mcp-field answer "result"))
+              (structured (attach-json-value result)))
+         (mcp-response id (%mcp-object
+                           "content" (vector (%mcp-object "type" "text"
+                                                          "text" (json-kit:stringify structured)))
+                           "structuredContent" structured
+                           "isError" (if (eq (mcp-field result "ok") t)
+                                         json-kit:+json-false+
+                                         t))))))))
+
 (defun %mcp-tool-call (server request id)
   (let* ((params (mcp-field request "params"))
          (name (mcp-field params "name")))
@@ -135,8 +162,10 @@ approval."
       ((and (stringp name) (member name *machine-methods* :test #'string=))
        (setf (mcp-server-request-id server) id)
        (handler-case
-           (mcp-response id (mcp-envelope-tool-result
-                             (%mcp-tool-envelope server name (mcp-field params "arguments"))))
+           (if (mcp-server-remote server)
+               (%mcp-remote-tool-result server name (mcp-field params "arguments") id)
+               (mcp-response id (mcp-envelope-tool-result
+                                 (%mcp-tool-envelope server name (mcp-field params "arguments")))))
          ;; MCP cancellation: a cancelled request gets no response.
          (%mcp-request-cancelled () nil)))
       (t (mcp-error-response id -32602 "Unknown tool")))))
@@ -177,8 +206,11 @@ approval."
 
 ;;; Session
 
-(defun run-mcp-server (&key (input *standard-input*) (output *standard-output*))
-  "Serve the MCP tools on INPUT and OUTPUT until INPUT ends; return 0."
+(defun run-mcp-server (&key (input *standard-input*) (output *standard-output*)
+                         (attach nil attach-p) (error-output *error-output*))
+  "Serve the MCP tools on INPUT and OUTPUT until INPUT ends; return 0.
+With ATTACH (a path, an id, or T for the default), tool calls run in the
+person's shared session instead; return 1 when it cannot be reached."
   (let ((server (%make-mcp-server input output))
         ;; Bound, not assigned, as run-json-command binds them: a caller in the
         ;; same image keeps its own.
@@ -191,6 +223,13 @@ approval."
         (*standard-input* (make-string-input-stream ""))
         (*standard-output* *error-output*)
         (*terminal-io* (make-two-way-stream (make-string-input-stream "") *error-output*)))
+    (when attach-p
+      (handler-case
+          (setf (mcp-server-remote server)
+                (session-socket-connect (attach-target-path attach)))
+        (error (condition)
+          (format error-output "nshell: ~A~%" condition)
+          (return-from run-mcp-server 1))))
     (nshell.presentation::%initialize-batch-state)
     (let ((session (ignore-errors (open-output-session))))
       (setf (mcp-server-machine server)
@@ -219,6 +258,8 @@ approval."
                                      (and id-entry
                                           (mcp-error-response (cdr id-entry) -32603
                                                               (princ-to-string condition))))))))))
+        (when (mcp-server-remote server)
+          (ignore-errors (close (mcp-server-remote server))))
         ;; A session that saved nothing leaves no directory behind.
         (when session
           (ignore-errors

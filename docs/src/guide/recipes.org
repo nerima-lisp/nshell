@@ -102,6 +102,20 @@ ai log 10
 
 =ai set= changes the current session. The corresponding environment variables are =NSHELL_AI_PROVIDER=, =NSHELL_AI_EFFORT=, =NSHELL_AI_MODEL=, =NSHELL_AI_MAX_STEPS=, =NSHELL_AI_BUDGET_USD=, and =OLLAMA_HOST= (for =ai set host=). =effort= and =budget= apply to =claude-code= only; the other providers ignore them.
 
+* Let an AI client join your terminal
+
+An interactive nshell listens on a user-only socket. =nshell --serve --attach= (or =--mcp --attach=) connects an AI client's JSON Lines or MCP session to that shell, so the client shares your working directory, variables, and jobs.
+
+#+begin_src sh
+nshell --serve --attach             # uses $NSHELL_SESSION_SOCKET, else the only open session
+nshell --serve --attach s_4b1x9a    # a session id
+nshell --mcp --attach /run/user/1000/nshell/s_4b1x9a.sock
+#+end_src
+
+Every request the client makes appears in your terminal as =ai ❯ COMMAND=, and Ctrl-C stops it. A command that needs approval answers =E_NEEDS_APPROVAL= with an id that is valid for 120 seconds, once, for that session, input, and directory. While you are at the prompt with nothing typed, a panel asks you: Enter approves, Esc denies, Tab explains. The client then repeats the request with the id. If nobody is attached, or the id has expired, nothing runs.
+
+The socket is =$XDG_RUNTIME_DIR/nshell/SESSION.sock=, or under =${TMPDIR:-/tmp}/nshell-UID/= without it. The directory is mode 0700 and the socket 0600, and both sides refuse a peer with another user id. Child processes of your shell get the path in =NSHELL_SESSION_SOCKET=. Without =--attach=, =--serve= starts its own AI-only session. Commands the client runs are saved to your history with origin =ai=; search them with =origin:ai= in Ctrl-R, which also matches the older origins =proposal= and =agent=.
+
 * Run the test suite
 To run the hermetic gate used by CI, covering both suites plus formatting and documentation:
 

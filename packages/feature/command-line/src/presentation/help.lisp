@@ -35,6 +35,8 @@
   (format stream "      --private      Read history without saving this session's commands.~%")
   (format stream "      --mcp          Run the stdio MCP server.~%")
   (format stream "      --serve        Run the JSON Lines machine server.~%")
+  (format stream "      --attach [PATH|ID]~%")
+  (format stream "                     With --serve or --mcp, join the interactive session at PATH or ID.~%")
   (format stream "  -h, --help         Show usage and exit.~%")
   (format stream "  -V, --version      Show version and exit.~%")
   (print-subcommands stream))

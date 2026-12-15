@@ -200,16 +200,22 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
     (let* ((buffer (input-state-buffer state))
            (cursor (input-state-cursor-pos state))
            (forward-p (member motion (list #\f #\t)))
-           (inclusive-p (member motion (list #\f #\F)))
-           (start (if forward-p cursor
-                      (if inclusive-p target
-                          (%vi-next-position buffer target))))
-           (end (if forward-p
-                    (if inclusive-p (%vi-next-position buffer target) target)
-                    (%vi-next-position buffer cursor)))
+           ;; TARGET is already adjusted for t and T. Forward motions include
+           ;; the target character; backward ones stop before the cursor.
+           (start (if forward-p cursor target))
+           (end (if forward-p (%vi-next-position buffer target) cursor))
            (operator (%vi-operator state))
            (end-mode (if (eq operator :c) :insert :vi-command)))
       (%make-vi-operator-edit start end start end-mode)))
+
+  (defun %vi-clamp-to-last-character (buffer position)
+    "Return POSITION, moved back onto the last character of BUFFER when it rests
+past the end, as normal mode requires."
+    (if (< position (length buffer))
+        position
+        (if (zerop (length buffer))
+            0
+            (%vi-previous-position buffer (length buffer)))))
 
   (defun %vi-yank-text (buffer start end linewise-p)
     (let ((text (subseq buffer start end)))
@@ -235,8 +241,28 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
            (start (max 0 (min start (length buffer))))
            (end (max start (min end (length buffer))))
            (text (%vi-yank-text buffer start end linewise-p))
-           (yank-type (if linewise-p :linewise :characterwise)))
+           (yank-type (if linewise-p :linewise :characterwise))
+           (whole-last-lines-p (and linewise-p (eq operator :d)
+                                    (= end (length buffer)) (> start 0)))
+           (cursor (if whole-last-lines-p
+                       (%vi-line-start buffer (1- start))
+                       cursor))
+           (start (if whole-last-lines-p (1- start) start))
+           (end (if (and linewise-p (eq operator :c) (> end start)
+                         (char= (char buffer (1- end)) #\Newline))
+                    (1- end)
+                    end)))
       (cond
+        ((member operator '(:case-toggle :case-down :case-up))
+         (let ((new-buffer (concatenate 'string (subseq buffer 0 start)
+                                        (%vi-transform-case
+                                         (subseq buffer start end) operator)
+                                        (subseq buffer end))))
+           (values (%vi-command-state
+                    (copy-input-state-clearing-completion
+                     state :buffer new-buffer :cursor-pos cursor)
+                    :cursor-pos cursor)
+                   (if (string= new-buffer buffer) :none :redraw))))
         ((eq operator :y)
          (let ((new-state
                  (%vi-command-state
@@ -283,26 +309,51 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
            (count (%vi-count state))
            (line-start (%vi-line-start buffer position))
            (line-end (%vi-line-end buffer position))
-           (self (ecase operator (:d #\d) (:c #\c) (:y #\y))))
+           (self (%vi-operator-self-char operator)))
       (cond
         ((char= ch self)
          (multiple-value-bind (start end)
              (%vi-linewise-operator-range state count)
            (%make-vi-operator-edit start end start
                                    (if (eq operator :c) :insert :vi-command))))
-        ((char= ch #\w)
-         (%make-vi-operator-edit
-          position (%vi-counted-kill-word-end buffer position count)
-          position (if (eq operator :c) :insert :vi-command)))
-        ((char= ch #\b)
-         (let ((start (%vi-counted-kill-word-start buffer position count)))
+        ((char= ch #\h)
+         (let ((start (max line-start
+                           (%vi-counted-previous-position buffer position count))))
            (%make-vi-operator-edit start position start
                                    (if (eq operator :c) :insert :vi-command))))
-        ((char= ch #\e)
-         (let ((last (%vi-counted-word-end-position buffer position count)))
+        ((char= ch #\l)
+         (%make-vi-operator-edit
+          position
+          (min line-end (%vi-counted-next-position buffer position count))
+          position (if (eq operator :c) :insert :vi-command)))
+        ((char= ch #\w)
+         (%make-vi-operator-edit
+          position
+          (if (eq operator :c)
+              (%vi-change-word-end buffer position count)
+              (%vi-operator-word-end buffer position count))
+          position (if (eq operator :c) :insert :vi-command)))
+        ((char= ch #\b)
+         (let ((start (%vi-counted-word-left-position buffer position count)))
+           (%make-vi-operator-edit start position start
+                                   (if (eq operator :c) :insert :vi-command))))
+        ((member ch '(#\e #\E))
+         (let ((last (%vi-counted-word-end-position buffer position count
+                                                    (char= ch #\E))))
            (%make-vi-operator-edit position
                                    (%vi-next-position buffer last)
                                    position
+                                   (if (eq operator :c) :insert :vi-command))))
+        ((char= ch #\W)
+         (%make-vi-operator-edit
+          position
+          (if (eq operator :c)
+              (%vi-change-word-end buffer position count t)
+              (%vi-operator-word-end buffer position count t))
+          position (if (eq operator :c) :insert :vi-command)))
+        ((char= ch #\B)
+         (let ((start (%vi-counted-word-left-position buffer position count t)))
+           (%make-vi-operator-edit start position start
                                    (if (eq operator :c) :insert :vi-command))))
         ((char= ch #\$)
          (%make-vi-operator-edit
@@ -313,6 +364,24 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                   (%vi-previous-position buffer line-end)
                   line-start))
           (if (eq operator :c) :insert :vi-command)))
+        ((char= ch #\%)
+         (let ((match (%vi-matching-bracket-position buffer position)))
+           (when match
+             (let ((low (min position match)))
+               (%make-vi-operator-edit
+                low (%vi-next-position buffer (max position match)) low
+                (if (eq operator :c) :insert :vi-command))))))
+        ((member ch '(#\j #\k))
+         (let* ((starts (%vi-line-starts buffer))
+                (line (count #\Newline buffer :end position))
+                (first (if (char= ch #\j) line (- line count)))
+                (last (if (char= ch #\j) (+ line count) line)))
+           (when (and (>= first 0) (< last (length starts)))
+             (%make-vi-operator-edit
+              (nth first starts)
+              (if (< (1+ last) (length starts)) (nth (1+ last) starts) (length buffer))
+              (nth first starts)
+              (if (eq operator :c) :insert :vi-command)))))
         ((char= ch #\0)
          (%make-vi-operator-edit line-start position line-start
                                  (if (eq operator :c) :insert :vi-command)))
@@ -337,7 +406,9 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                                operator
                                linewise-p))
 
-  (defun %vi-delete-current (state count)
+  (defun %vi-delete-current (state count &key clamp-p)
+    "Delete up to COUNT characters under the cursor. With CLAMP-P the cursor ends
+on the last character, as after x; D keeps it where it was, as fish does."
     (let* ((buffer (input-state-buffer state))
            (position (input-state-cursor-pos state))
            (line-end (%vi-line-end buffer position))
@@ -345,9 +416,27 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
       (if (= position end)
           (values state :none)
           (multiple-value-bind (new-state output)
-              (%vi-kill-into state position end position :vi-command)
+              (%vi-kill-into
+               state position end
+               (if clamp-p
+                   (%vi-clamp-to-last-character
+                    (concatenate 'string (subseq buffer 0 position)
+                                 (subseq buffer end))
+                    position)
+                   position)
+               :vi-command)
             (values (%vi-session-with new-state :yank-type :characterwise)
                     output)))))
+
+  (defun %vi-delete-before (state count)
+    "X: delete up to COUNT characters before the cursor on its line."
+    (let* ((buffer (input-state-buffer state))
+           (position (input-state-cursor-pos state))
+           (start (max (%vi-line-start buffer position)
+                       (%vi-counted-previous-position buffer position count))))
+      (if (= start position)
+          (values state :none)
+          (%vi-commit-operator-range state start position start :d nil))))
 
   (defun %vi-replace-pending (state replacement)
     (let* ((buffer (input-state-buffer state))
@@ -364,14 +453,21 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                            buffer
                            (concatenate 'string
                                         (subseq buffer 0 position)
-                                        (make-string replaced-count
-                                                     :initial-element replacement)
-                                        (subseq buffer end)))))
+                                        (if (char= replacement #\Newline)
+                                            (string replacement)
+                                            (make-string replaced-count
+                                                         :initial-element
+                                                         replacement))
+                                        (subseq buffer end))))
+           (cursor (cond ((zerop replaced-count) position)
+                         ((char= replacement #\Newline) (1+ position))
+                         (t (%vi-previous-position
+                             new-buffer (+ position replaced-count))))))
       (values (%vi-command-state
                (copy-input-state-clearing-completion state
                                                      :buffer new-buffer
-                                                     :cursor-pos position)
-               :cursor-pos position)
+                                                     :cursor-pos cursor)
+               :cursor-pos cursor)
               (if (zerop replaced-count) :none :redraw))))
 
   (defun %vi-put (state after-p)
@@ -401,7 +497,8 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                                (plusp (length buffer))
                                (not (char= (char buffer (1- (length buffer)))
                                            #\Newline)))
-                          (concatenate 'string (string #\Newline) payload)
+                          (concatenate 'string (string #\Newline)
+                                       (string-right-trim '(#\Newline) payload))
                           payload))
              (insertion (buffer-insertion-at-cursor buffer
                                                     insert-position
@@ -520,13 +617,21 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                (#\$ (if (> line-end line-start)
                         (%vi-previous-position buffer line-end)
                         line-start))
-               (#\w (let ((moved (%vi-counted-word-right state count)))
-                      (%vi-grapheme-floor
-                       buffer (input-state-cursor-pos moved))))
-               (#\b (let ((moved (%vi-counted-word-left state count)))
-                      (%vi-grapheme-floor
-                       buffer (input-state-cursor-pos moved))))
-               (#\e (%vi-counted-word-end-position buffer position count)))))
+               (#\w (%vi-grapheme-floor
+                     buffer (%vi-counted-word-right-position
+                             buffer position count)))
+               (#\b (%vi-grapheme-floor
+                     buffer (%vi-counted-word-left-position
+                             buffer position count)))
+               (#\e (%vi-counted-word-end-position buffer position count))
+               (#\W (%vi-grapheme-floor
+                     buffer (%vi-counted-word-right-position
+                             buffer position count t)))
+               (#\B (%vi-grapheme-floor
+                     buffer (%vi-counted-word-left-position
+                             buffer position count t)))
+               (#\E (%vi-counted-word-end-position buffer position count t))
+               (#\% (%vi-matching-bracket-position buffer position)))))
       (if target
           (values (%vi-command-state state :cursor-pos
                                      (max 0 (min (%vi-last-column state)
@@ -547,15 +652,23 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
            (target (%vi-find-target state motion target-character count))
            (remembered (%vi-session-with state
                                          :last-find (list motion target-character))))
-      (if (null target)
-          (values (%vi-command-state state) :none)
-          (if (%vi-operator-mode-p state)
-              (let* ((operator (%vi-operator state))
-                     (edit (%vi-find-operator-edit remembered motion target))
-                     (linewise-p nil))
-                (%vi-apply-operator-edit remembered edit operator linewise-p))
-              (values (%vi-command-state remembered :cursor-pos target)
-                      :redraw)))))
+      (cond
+        ((eq (input-state-mode state) :vi-visual)
+         (values (copy-input-state-with
+                  (%vi-session-with remembered :pending nil)
+                  :vi-count nil
+                  :cursor-pos (or target (input-state-cursor-pos state)))
+                 :redraw))
+        ((null target)
+         (values (%vi-command-state state) :none))
+        ((%vi-operator-mode-p state)
+         (let* ((operator (%vi-operator state))
+                (edit (%vi-find-operator-edit remembered motion target))
+                (linewise-p nil))
+           (%vi-apply-operator-edit remembered edit operator linewise-p)))
+        (t
+         (values (%vi-command-state remembered :cursor-pos target)
+                 :redraw)))))
 
   (defun %vi-repeat-find (state reverse-p)
     (let* ((last-find (%vi-session-value state :last-find))
@@ -595,6 +708,33 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
   (defun %vi-pending-command (state ch)
     (case (%vi-pending-kind state)
       (:g
+       (when (member ch '(#\~ #\u #\U))
+         (let ((operator (ecase ch
+                           (#\~ :case-toggle) (#\u :case-down) (#\U :case-up))))
+           (return-from %vi-pending-command
+             (if (eq (input-state-mode state) :vi-visual)
+                 (multiple-value-bind (start end) (%vi-visual-range state)
+                   (%vi-commit-operator-range (%vi-session-with state :pending nil)
+                                              start end start operator nil))
+                 (values (%vi-start-operator state operator) :redraw)))))
+       (if (member ch '(#\e #\E))
+           (let ((target (%vi-counted-word-end-backward-position
+                          (input-state-buffer state)
+                          (input-state-cursor-pos state)
+                          (%vi-count state)
+                          (char= ch #\E))))
+             (if (%vi-operator-mode-p state)
+                 (%vi-apply-operator-edit
+                  state
+                  (%make-vi-operator-edit
+                   target
+                   (%vi-next-position (input-state-buffer state)
+                                      (input-state-cursor-pos state))
+                   target
+                   (if (eq (%vi-operator state) :c) :insert :vi-command))
+                  (%vi-operator state)
+                  nil)
+                 (values (%vi-command-state state :cursor-pos target) :redraw)))
        (if (char= ch #\g)
            (let* ((line (%vi-count state))
                   (target (%vi-counted-line-position state line)))
@@ -608,7 +748,7 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                   nil)
                  (values (%vi-command-state state :cursor-pos target)
                          :redraw)))
-           (values (%vi-command-state state) :redraw)))
+           (values (%vi-command-state state) :redraw))))
       (:find (%vi-pending-find state ch))
       (:replace (%vi-replace-pending state ch))
       (:text-object (%vi-pending-text-object state ch))
@@ -630,11 +770,21 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
         (t
          (let ((edit (vi-operator-edit-for-motion state ch operator)))
            (if edit
-               (%vi-apply-operator-edit
-                state edit operator (char= ch (ecase operator
-                                                (:d #\d)
-                                                (:c #\c)
-                                                (:y #\y))))
+               (multiple-value-bind (new-state output)
+                   (%vi-apply-operator-edit
+                    state edit operator (or (member ch '(#\j #\k))
+                                            (char= ch (%vi-operator-self-char
+                                                       operator))))
+                 ;; fish clamps the cursor after dl and dh, but not after the
+                 ;; other deletes (dw, d$), which may leave it past the end.
+                 (if (and (eq operator :d) (member ch '(#\h #\l)))
+                     (values (copy-input-state-with
+                              new-state
+                              :cursor-pos (%vi-clamp-to-last-character
+                                           (input-state-buffer new-state)
+                                           (input-state-cursor-pos new-state)))
+                             output)
+                     (values new-state output)))
                (values (%vi-command-state state) :redraw)))))))
 
   (defun %vi-reduce-normal (state ch)
@@ -646,7 +796,7 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
               (or (not (char= ch #\0))
                   (input-state-vi-count state)))
          (values (%vi-accumulate-count state ch) :redraw))
-        ((member ch (list #\h #\l #\0 #\^ #\$ #\w #\b #\e))
+        ((member ch (list #\h #\l #\0 #\^ #\$ #\w #\b #\e #\W #\B #\E #\%))
          (multiple-value-bind (new-state output handled-p)
              (%vi-common-motion state ch count)
            (declare (ignore handled-p))
@@ -666,6 +816,13 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
         ((char= ch #\.) (%vi-repeat-change state count))
         ((char= ch #\r)
          (values (%vi-set-pending state :replace) :redraw))
+        ((char= ch #\R)
+         (values (%vi-state-with-mode
+                  (%vi-session-with state
+                                    :replace-origin (input-state-buffer state)
+                                    :replace-start position)
+                  :vi-replace :anchor :clear :clear-completion-p t)
+                 :redraw))
         ((char= ch #\v) (values (%vi-enter-visual state) :redraw))
         ((char= ch #\i) (values (%vi-enter-insert state) :redraw))
         ((char= ch #\a)
@@ -684,7 +841,8 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                   state
                   (%vi-line-end (input-state-buffer state) position))
                  :redraw))
-        ((char= ch #\x) (%vi-delete-current state count))
+        ((char= ch #\x) (%vi-delete-current state count :clamp-p t))
+        ((char= ch #\X) (%vi-delete-before state count))
         ((char= ch #\D)
          (let* ((buffer (input-state-buffer state))
                 (line-end (%vi-line-end buffer position))
@@ -706,8 +864,72 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
         ((char= ch #\y) (values (%vi-start-operator state :y) :redraw))
         ((char= ch #\p) (%vi-put state t))
         ((char= ch #\P) (%vi-put state nil))
-        ((char= ch #\j) (%vi-values-clearing-count state :history-next))
-        ((char= ch #\k) (%vi-values-clearing-count state :history-prev))
+        ((member ch '(#\j #\k))
+         (let ((target (%vi-counted-vertical-position
+                        (input-state-buffer state) position count
+                        (if (char= ch #\j) 1 -1))))
+           (if target
+               (%vi-move-to-and-clear-count state target)
+               (%vi-values-clearing-count
+                state (if (char= ch #\j) :history-next :history-prev)))))
+        ((char= ch #\Y)
+         (multiple-value-bind (start end) (%vi-linewise-operator-range state count)
+           (%vi-commit-operator-range state start end position :y t)))
+        ((char= ch #\S)
+         (let* ((buffer (input-state-buffer state))
+                (start (%vi-line-start buffer position))
+                (end (%vi-line-end buffer position)))
+           (dotimes (_ (1- count))
+             (when (< end (length buffer))
+               (setf end (%vi-line-end buffer (1+ end)))))
+           (%vi-commit-operator-range state start end start :c nil)))
+        ((member ch '(#\o #\O))
+         (let* ((buffer (input-state-buffer state))
+                (index (if (char= ch #\o)
+                           (%vi-line-end buffer position)
+                           (%vi-line-start buffer position)))
+                (cursor (if (char= ch #\o) (1+ index) index)))
+           (values (%vi-insert-state
+                    (copy-input-state-clearing-completion
+                     state
+                     :buffer (concatenate 'string (subseq buffer 0 index)
+                                          (string #\Newline) (subseq buffer index))
+                     :cursor-pos cursor)
+                    :cursor-pos cursor)
+                   :redraw)))
+        ((char= ch #\#) (%vi-toggle-comment state))
+        ((char= ch #\~)
+         (let* ((buffer (input-state-buffer state))
+                (end (min (%vi-line-end buffer position)
+                          (%vi-counted-next-position buffer position count)))
+                (new-buffer (concatenate 'string (subseq buffer 0 position)
+                                         (%vi-transform-case
+                                          (subseq buffer position end)
+                                          :case-toggle)
+                                         (subseq buffer end)))
+                (cursor (min (%vi-last-column state) end)))
+           (if (= position end)
+               (values state :none)
+               (values (%vi-command-state
+                        (copy-input-state-clearing-completion
+                         state :buffer new-buffer :cursor-pos cursor)
+                        :cursor-pos cursor)
+                       :redraw))))
+        ((char= ch #\J)
+         (let ((buffer (input-state-buffer state))
+               (cursor position))
+           (dotimes (_ (max 1 (1- count)))
+             (multiple-value-bind (joined join-position)
+                 (%vi-join-line-position buffer cursor)
+               (when joined
+                 (setf buffer joined cursor join-position))))
+           (if (eq buffer (input-state-buffer state))
+               (values (%vi-command-state state) :none)
+               (values (%vi-command-state
+                        (copy-input-state-clearing-completion
+                         state :buffer buffer :cursor-pos cursor)
+                        :cursor-pos cursor)
+                       :redraw))))
         (t (values state :none)))))
 
   (defun %vi-reduce-visual (state ch)
@@ -725,7 +947,33 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                     output))))
       (case ch
         (#\v (values (%vi-command-state state) :redraw))
+        (#\g (values (%vi-set-pending state :g) :redraw))
+        (#\# (%vi-toggle-comment state))
+        (#\s
+         (multiple-value-bind (start end) (%vi-visual-range state)
+           (%vi-commit-operator-range state start end start :c nil)))
+        (#\X
+         (multiple-value-bind (start end) (%vi-visual-range state)
+           (let ((last (max start (1- end))))
+             (%vi-commit-operator-range
+              state (%vi-line-start buffer start)
+              (min (length buffer) (1+ (%vi-line-end buffer last)))
+              start :d t))))
+        (#\I (values (%vi-enter-insert (%vi-leave-visual state)
+                                       (%vi-line-start
+                                        buffer
+                                        (min position
+                                             (or (input-state-vi-visual-anchor state)
+                                                 position))))
+                      :redraw))
+        ((#\~ #\u #\U)
+         (multiple-value-bind (start end) (%vi-visual-range state)
+           (%vi-commit-operator-range
+            state start end start
+            (ecase ch (#\~ :case-toggle) (#\u :case-down) (#\U :case-up))
+            nil)))
         (#\o (%vi-swap-visual-anchor state))
+        ((#\f #\F #\t #\T) (values (%vi-begin-find state ch) :redraw))
         ((#\d #\x)
          (multiple-value-bind (start end) (%vi-visual-range state)
            (%vi-commit-operator-range state start end start :d nil)))
@@ -748,9 +996,17 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
           (mode (input-state-mode state)))
       (case type
         (:ctrl-right-bracket (%start-ask-input-state state))
-        (:enter (%enter-input-state (%vi-insert-state state)))
-        (:ctrl-c (clear-input-state state))
+        (:enter (if (eq (%vi-pending-kind state) :replace)
+                    (%vi-replace-pending state #\Newline)
+                    (%enter-input-state (%vi-insert-state state))))
+        (:ctrl-c (if (eq mode :vi-visual)
+                     (values (%vi-command-state state) :redraw)
+                     (clear-input-state state)))
         (:ctrl-l (%vi-values-clearing-count state :clear-screen))
+        ((:ctrl-a :ctrl-x)
+         (if (and (eq mode :vi-command) (null (%vi-pending-kind state)))
+             (%vi-adjust-number state (if (eq type :ctrl-a) 1 -1))
+             (values state :none)))
         (:ctrl-r (%vi-redo state))
         ((:up) (%vi-values-clearing-count state :history-prev))
         ((:down) (%vi-values-clearing-count state :history-next))
@@ -784,14 +1040,149 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
                  (values (%vi-accumulate-count state ch) :redraw)
                  (%vi-reduce-visual state ch)))
              (t (%vi-reduce-normal state ch)))))
+        (:home (%vi-normal-key-motion state mode #\0))
+        (:end (%vi-normal-key-motion state mode #\$))
+        (:backspace (%vi-normal-key-motion state mode #\h))
+        (:delete (if (and (eq mode :vi-command) (null (%vi-pending-kind state)))
+                     (%vi-delete-current state (%vi-count state) :clamp-p t)
+                     (values state :none)))
         (:escape (values (%vi-command-state state) :redraw))
         (otherwise (values state :none)))))
+
+  (defun %vi-comment-mark-p (character)
+    (member character '(#\# #\;)))
+
+  (defun %vi-comment-mark-for (buffer)
+    "The comment character for BUFFER: ; when the reader would take it as an
+S-expression (first non-blank character is an open parenthesis), # otherwise."
+    (let ((position (position-if-not (lambda (character)
+                                       (member character '(#\Space #\Tab)))
+                                     buffer)))
+      (if (and position (char= (char buffer position) #\())
+          #\;
+          #\#)))
+
+  (defun %vi-toggle-comment (state)
+    "Comment every line and execute it, so the text stays in the history, or
+remove the comment marks without executing when every line already has one."
+    (let* ((buffer (input-state-buffer state))
+           (lines (%vi-split-lines buffer))
+           (blank (list #\Space #\Tab))
+           (filled (remove-if (lambda (line) (zerop (length (string-trim blank line))))
+                              lines)))
+      (cond
+        ((null filled) (values state :none))
+        ((every (lambda (line)
+                  (%vi-comment-mark-p (char (string-left-trim blank line) 0)))
+                filled)
+         (let* ((new-buffer (%vi-join-lines
+                             (mapcar (lambda (line)
+                                       (let ((mark (position-if #'%vi-comment-mark-p line)))
+                                         (if (and mark
+                                                  (every (lambda (character)
+                                                           (member character blank))
+                                                         (subseq line 0 mark)))
+                                             (concatenate 'string (subseq line 0 mark)
+                                                          (subseq line (1+ mark)))
+                                             line)))
+                                     lines)))
+                (cursor (max 0 (1- (length new-buffer)))))
+           (values (%vi-command-state
+                    (copy-input-state-clearing-completion
+                     state :buffer new-buffer :cursor-pos cursor)
+                    :cursor-pos cursor)
+                   :redraw)))
+        (t
+         (let* ((mark (%vi-comment-mark-for buffer))
+                (new-buffer (%vi-join-lines
+                             (mapcar (lambda (line) (concatenate 'string (string mark) line))
+                                     lines))))
+           (values (%vi-insert-state
+                    (copy-input-state-clearing-completion
+                     state :buffer new-buffer :cursor-pos (length new-buffer))
+                    :cursor-pos (length new-buffer))
+                   :execute))))))
+
+  (defun %vi-adjust-number (state sign)
+    "Add SIGN times the count to the number at or after the cursor."
+    (let* ((buffer (input-state-buffer state))
+           (position (input-state-cursor-pos state)))
+      (multiple-value-bind (start end) (%vi-number-bounds buffer position)
+        (if (null start)
+            (values state :none)
+            (let* ((value (+ (parse-integer buffer :start start :end end)
+                             (* sign (%vi-count state))))
+                   (text (format nil "~d" value))
+                   (new-buffer (concatenate 'string (subseq buffer 0 start)
+                                            text (subseq buffer end)))
+                   (cursor (+ start (length text) -1)))
+              (values (%vi-command-state
+                       (copy-input-state-clearing-completion
+                        state :buffer new-buffer :cursor-pos cursor)
+                       :cursor-pos cursor)
+                      :redraw))))))
+
+  (defun reduce-vi-replace-input-state (state key-event)
+    "Reduce KEY-EVENT in replace mode: typed characters overwrite the text under
+the cursor, Backspace restores the original, and Escape returns to normal mode."
+    (let* ((buffer (input-state-buffer state))
+           (position (input-state-cursor-pos state))
+           (origin (or (%vi-session-value state :replace-origin) buffer))
+           (start (or (%vi-session-value state :replace-start) position)))
+      (flet ((with-buffer (new-buffer cursor)
+               (values (copy-input-state-clearing-completion
+                        state :buffer new-buffer :cursor-pos cursor)
+                       :redraw)))
+        (case (nshell.domain.input:key-event-type key-event)
+          (:ctrl-right-bracket (%start-ask-input-state state))
+          (:char
+           (let ((ch (nshell.domain.input:key-event-char key-event)))
+             (if (null ch)
+                 (values state :none)
+                 (let* ((end (if (< position (length buffer))
+                                 (%vi-next-position buffer position)
+                                 position)))
+                   (with-buffer (concatenate 'string (subseq buffer 0 position)
+                                             (string ch) (subseq buffer end))
+                                (1+ position))))))
+          (:backspace
+           (if (<= position start)
+               (values state :none)
+               (let* ((previous (%vi-previous-position buffer position))
+                      (original (when (< previous (length origin))
+                                  (subseq origin previous
+                                          (%vi-next-position origin previous)))))
+                 (with-buffer (concatenate 'string (subseq buffer 0 previous)
+                                           (or original "")
+                                           (subseq buffer position))
+                              previous))))
+          (:left (values (copy-input-state-with
+                          state :cursor-pos (%vi-previous-position buffer position))
+                         :redraw))
+          (:right (values (copy-input-state-with
+                           state :cursor-pos (%vi-next-position buffer position))
+                          :redraw))
+          (:escape
+           (values (%vi-command-state
+                    state :cursor-pos (%vi-previous-position buffer position))
+                   :redraw))
+          (:enter (%enter-input-state (%vi-insert-state state)))
+          (:ctrl-c (clear-input-state state))
+          (otherwise (values state :none))))))
+
+  (defun %vi-normal-key-motion (state mode motion-character)
+    "Home, End and Backspace in normal mode act as the motions 0, $ and h."
+    (if (and (eq mode :vi-command) (null (%vi-pending-kind state)))
+        (multiple-value-bind (new-state output)
+            (%vi-common-motion state motion-character (%vi-count state))
+          (values new-state output))
+        (values state :none)))
 
   (defun %vi-change-starter-p (state key-event)
     (and (eq (input-state-mode state) :vi-command)
          (eq (nshell.domain.input:key-event-type key-event) :char)
          (member (nshell.domain.input:key-event-char key-event)
-                 '(#\d #\c #\x #\D #\C #\s #\p #\P #\r #\i #\a #\I #\A)
+                 '(#\d #\c #\x #\X #\D #\C #\s #\p #\P #\r #\i #\a #\I #\A)
                  :test #'char=)))
 
   (defun %vi-recording-complete-p (state output)

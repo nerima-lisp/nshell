@@ -54,7 +54,7 @@ signals, or :ACCEPTED."
 included) and the exit status it leaves."
   (with-repl-test-state
     (with-stable-repl-prompt ()
-      (with-fixed-terminal-size (24 80)
+      (with-fixed-terminal-size (24 1000)
         (with-repl-input-state (:buffer buffer :cursor-pos (length buffer))
           (let ((output
                   (capture-standard-output
@@ -260,7 +260,7 @@ echo $(echo |)" 21)
       (expect (list input (%unsupported-read input)) :to-equal (list input :accepted)))))
 
 (describe "unsupported bare-line syntax: entry points"
-  ;; Retained: REPL entry point asserts the exact <input>:1:N: location, exit 2, and the unreached marker file.
+  ;; Retained: REPL entry point asserts the exact caret position, exit 2, and the unreached marker file.
   (it "rejects the input at the REPL with exit status 2 before running any of it"
     (host-kit:with-temporary-directory (directory)
       (dolist (case +unsupported-syntax-cases+)
@@ -274,9 +274,7 @@ echo $(echo |)" 21)
                             status
                             (%unsupported-occurrences "E_UNSUPPORTED_SYNTAX" output)
                             (%unsupported-occurrences text output)
-                            (%unsupported-occurrences
-                             (format nil "<input>:1:~d:" (+ (length prefix) column))
-                             output)
+                            (if (search (format nil "~%  ~a~%  ~a^" (subseq buffer 0 (position #\Newline buffer)) (make-string (+ (length prefix) column -1) :initial-element #\Space)) output) 1 0)
                             (probe-file marker))
                       :to-equal (list input 2 1 1 1 nil))))))))
 
@@ -332,9 +330,9 @@ echo $(echo |)" 21)
                             status
                             output
                             (%unsupported-occurrences "E_UNSUPPORTED_SYNTAX" error-output)
-                            (%unsupported-occurrences text error-output)
+                            (%unsupported-occurrences text (remove #\Newline error-output))
                             (%unsupported-occurrences
-                             (format nil "case.nsh:2:~d:" column) error-output)
+                             (format nil "case.nsh:2:~d~%" column) error-output)
                             crash-logs
                             (probe-file marker))
                       :to-equal (list input 2 "" 1 1 1 0 nil)))))))))
@@ -427,7 +425,7 @@ echo $(echo |)" 21)
                 (expect (list line status output
                               (%unsupported-occurrences "E_UNSUPPORTED_SYNTAX" error-output)
                               (%unsupported-occurrences
-                               (format nil "case.nsh:1:~d:" (1+ (search head line)))
+                               (format nil "case.nsh:1:~d~%" (1+ (search head line)))
                                error-output)
                               crash-logs
                               (probe-file marker))
@@ -491,7 +489,7 @@ echo $(echo |)" 21)
     (multiple-value-bind (status output error-output crash-logs)
         (%crash-cause-run-script (format nil "alias a 'alias b \"echo |\"'~%"))
       (expect (list status output crash-logs
-                    (%unsupported-occurrences "case.nsh:1:25: syntax error [24,24)"
+                    (%unsupported-occurrences "case.nsh:1:25"
                                               error-output))
               :to-equal (list 2 "" 0 1))))
 

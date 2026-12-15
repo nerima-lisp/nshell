@@ -23,7 +23,7 @@ overwrites characters as they are typed (R)."
     :ask-start :ask-submit :ask-cancel :ask-cancel-turn
     :panel-execute :panel-edit :panel-explain :panel-discard :panel-cancel
     :history-prev :history-next :insert-last-argument :edit-command
-    :clear-screen :none :quit :copy)))
+    :clear-screen :none :quit :copy :apply-diagnostic-fix)))
 
 (defstruct (input-state (:constructor %make-input-state
                                       (&key (buffer "")
@@ -56,7 +56,7 @@ overwrites characters as they are typed (R)."
                                             (redo-stack nil)
                                             (vi-session nil)
                                             (proposal-origin nil)
-                                            (proposal-kills nil) (panel-proposal nil))))
+                                            (proposal-kills nil) (panel-proposal nil) (pending-fix nil))))
   "Pure line editor state.
 
 BUFFER is the current editable text. CURSOR-POS is an index between 0 and
@@ -107,4 +107,4 @@ COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
   (redo-stack nil :type list)
   (vi-session nil :type list)
   (proposal-origin nil :type boolean)
-  (proposal-kills nil :type list) (panel-proposal nil :type (or null string)))
+  (proposal-kills nil :type list) (panel-proposal nil :type (or null string)) (pending-fix nil :type (or null string)))

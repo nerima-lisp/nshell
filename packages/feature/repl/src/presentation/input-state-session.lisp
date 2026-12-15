@@ -55,10 +55,7 @@
 
 (defun input-session-reduction-for-key-event (state key-event)
   (multiple-value-bind (new-state output)
-      (cond
-        ((member (input-state-mode state) (quote (:ai-panel :ai-panel-details)))
-         (reduce-ai-panel-input-state state key-event))
-        ((input-state-completion-pager state)
+      (cond ((and (eq (input-state-mode state) :insert) (eq (nshell.domain.input:key-event-type key-event) :alt-enter) (input-state-pending-fix state)) (values state :apply-diagnostic-fix)) ((member (input-state-mode state) (quote (:ai-panel :ai-panel-details))) (reduce-ai-panel-input-state state key-event)) ((input-state-completion-pager state)
          (reduce-completion-pager-input-state state key-event))
         (t (case (input-state-mode state)
              (:search (reduce-search-input-state state key-event))

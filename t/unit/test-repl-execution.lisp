@@ -679,7 +679,7 @@ path must be converted from a pathname before being appended."
                                 (nshell.presentation::process-output-event :execute)))
                           (when continuation
                             (funcall continuation)))))))
-              (expect (search "syntax error [8,9):" output) :to-be-truthy)
+              (progn (expect (search "✗" output) :to-be-truthy) (expect (search "E_PARSE" output) :to-be-truthy) (expect (search (format nil "  (echo ) ) (~%          ^") output) :to-be-truthy))
               (expect 2 :to-equal nshell.presentation::*last-exit-code*)
               (is-input-state nshell.presentation::*input-state*
                               :buffer ""
@@ -848,12 +848,12 @@ path must be converted from a pathname before being appended."
                             (null (search needle text
                                           :start2 (1+ position)))))))
             (expect 127 :to-equal nshell.presentation::*last-exit-code*)
-            (expect nil :to-be (search "nshell: gti: command not found" output))
-            (expect nil :to-be (search "nshell: did you mean: git" output))
+            (expect nil :to-be (search "gti: command not found" output))
+            (expect nil :to-be (search "did you mean git" output))
             (expect t :to-be
-                    (appears-once-p "nshell: gti: command not found" error-output))
+                    (appears-once-p "gti: command not found" error-output))
             (expect t :to-be
-                    (appears-once-p "nshell: did you mean: git" error-output))))))))
+                    (appears-once-p "did you mean git" error-output))))))))
 
 (describe "failure-explain-lifecycle-tests"
   (it "keeps-the-explain-mark-only-for-the-latest-failed-command"

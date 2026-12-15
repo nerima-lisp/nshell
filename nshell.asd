@@ -70,6 +70,7 @@
    (:file "domain/error-codes-data" :pathname "../data/domain/error-codes-data")
    (:file "domain/error-code-table" :pathname "../packages/core/runtime/src/domain/error-code-table")
    (:file "domain/error-codes" :pathname "../packages/core/runtime/src/domain/error-codes")
+   (:file "domain/diagnostics/error-diagnostic" :pathname "../packages/core/runtime/src/domain/diagnostics/error-diagnostic")
    (:file "infrastructure/acl/timeout" :pathname "../packages/platform/src/infrastructure/acl/timeout")
    (:file "infrastructure/acl/raw-byte-output" :pathname "../packages/platform/src/infrastructure/acl/raw-byte-output")
    (:module "feature-command-line"
@@ -673,6 +674,7 @@
    (:file "unit/test-machine-output-economy")
    (:file "unit/test-machine-output-store")
    (:file "unit/test-machine-json-command")
+   (:file "unit/test-error-diagnostic")
    (:file "main-test")
    (:file "unit/test-safe-mode")
    (:file "unit/test-crash-recovery")

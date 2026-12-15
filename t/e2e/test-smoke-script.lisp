@@ -59,8 +59,9 @@
       (multiple-value-bind (stdout stderr exit-code)
           (%run-nshell-main (list path))
         (expect 2 :to-equal exit-code)
-        (expect (search "syntax error" stderr) :to-be-truthy)
-        (expect (search "should-not-run" stdout) :to-be-falsy))))
+        (expect "" :to-equal stdout)
+        (expect (format nil "✗ Unterminated list.  E_PARSE~%  ~a:1:1~%  (echo bad~%  ^^^^^^^^^~%" path)
+                :to-equal stderr))))
 
   (it "e2e-main-shell-command-delegates-with-argv-and-login-config"
     "The entry point delegates -c to /bin/sh and -ilc hands off config exports."
@@ -1033,26 +1034,18 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
       (%write-script-file
        path (format nil "(defcmd cl:k08-qualified () (echo x))~%(echo after)~%"))
       (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
-        (expect (search (format nil "~A:1:1" (file-namestring path)) stderr)
-                :to-be-truthy)
-        (expect (search "syntax error" stderr) :to-be-truthy)
-        (expect (search "E_PARSE" stderr) :to-be-truthy)
-        (expect (search "A shell-function name must be unqualified." stderr)
-                :to-be-truthy)
-        (expect (search "after" stdout) :to-be-falsy)
-        (expect exit-code :to-equal 2))))
+        (expect "" :to-equal stdout)
+        (expect 2 :to-equal exit-code)
+        (expect (format nil "✗ A shell-function name must be unqualified.  E_PARSE~%  ~a:1:1~%  (defcmd cl:k08-qualified () (echo x))~%  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^~%" path)
+                :to-equal stderr))))
 
   (it "reports a reserved-name defcmd of --command with its location and exits 2"
     (multiple-value-bind (stdout stderr exit-code)
         (%run-nshell-main (list "--command" "(defcmd first () (echo x)) (echo after)"))
-      (expect (search "after" stdout) :to-be-falsy)
-      (expect (search "<input>:1:1" stderr) :to-be-truthy)
-      (expect (search "syntax error" stderr) :to-be-truthy)
-      (expect (search "E_PARSE" stderr) :to-be-truthy)
-      (expect (search "A reserved name cannot be defined by defcmd." stderr)
-              :to-be-truthy)
-      (expect (search "was signalled" stderr) :to-be-falsy)
-      (expect exit-code :to-equal 2)))
+      (expect "" :to-equal stdout)
+      (expect 2 :to-equal exit-code)
+      (expect (format nil "✗ A reserved name cannot be defined by defcmd.  E_PARSE~%  (defcmd first () (echo x)) (echo after)~%  ^^^^^^^^^^^^^^^^^^^^^^^^^^~%")
+              :to-equal stderr)))
 
   (it "reports a reserved-name defcmd in a --json envelope as E_PARSE with status 2"
     (multiple-value-bind (octets code stderr)
@@ -1097,23 +1090,23 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
         (expect exit-code :to-equal 127)))))
 
 (defun %run-script-text (text &key (term "dumb"))
-  "Write TEXT to a script file and run it through the shell entry point with a
-fresh empty HOME, PATH=/usr/bin:/bin and TERM, as the batch scenarios ran it.
-Return stdout, stderr and the exit code."
+  "Run TEXT with an isolated HOME and return stdout, stderr, status and script path."
   (host-kit:with-temporary-directory (home)
     (with-temporary-output-file (path :prefix "nshell-script-entry")
       (%write-script-file path text)
-      (%run-nshell-main
-       (list path)
-       :environment
-       (append (list (format nil "HOME=~A"
-                             (string-right-trim "/" (namestring home)))
-                     "PATH=/usr/bin:/bin"
-                     (format nil "TERM=~A" term))
-               (remove-if (lambda (entry)
-                            (some (lambda (name) (eql 0 (search name entry)))
-                                  '("HOME=" "PATH=" "TERM=")))
-                          (%e2e-child-environment)))))))
+      (multiple-value-bind (stdout stderr status)
+          (%run-nshell-main
+           (list path)
+           :environment
+           (append (list (format nil "HOME=~A"
+                                 (string-right-trim "/" (namestring home)))
+                         "PATH=/usr/bin:/bin"
+                         (format nil "TERM=~A" term))
+                   (remove-if (lambda (entry)
+                                (some (lambda (name) (eql 0 (search name entry)))
+                                      (quote ("HOME=" "PATH=" "TERM="))))
+                              (%e2e-child-environment))))
+        (values stdout stderr status path)))))
 
 (describe "e2e-script-entry-points"
   (it "pipes a builtin echo into an external cat in an S-expression pipeline"
@@ -1170,11 +1163,9 @@ Return stdout, stderr and the exit code."
       (expect exit-code :to-equal 0)))
 
   (it "reports a stray close paren as a parse error without a debug dump"
-    (multiple-value-bind (stdout stderr exit-code)
+    (multiple-value-bind (stdout stderr exit-code path)
         (%run-script-text (format nil ")~%"))
-      (expect exit-code :to-equal 2)
-      (expect stdout :to-equal "")
-      (expect (search "1:1: syntax error" stderr) :to-be-truthy)
-      (expect (search "E_PARSE" stderr) :to-be-truthy)
-      (dolist (needle '("#S(" "Backtrace" "SB-DEBUG"))
-        (expect (search needle stderr) :to-be-falsy)))))
+      (expect 2 :to-equal exit-code)
+      (expect "" :to-equal stdout)
+      (expect (format nil "✗ Unsupported bare-line token.  E_PARSE~%  ~a:1:1~%  )~%  ^~%" path)
+              :to-equal stderr))))

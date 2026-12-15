@@ -7,8 +7,8 @@
       (expect 2 :to-equal status)
       (expect "" :to-equal output)
       (expect 0 :to-equal logs)
-      (expect (search "case.nsh:2:1: syntax error" errors) :to-be-truthy)
-      (expect 1 :to-equal (count #\Newline errors))))
+      (progn (expect (search "case.nsh:2:1" errors) :to-be-truthy) (expect (search "E_PARSE" errors) :to-be-truthy))
+      (expect 1 :to-equal (count #\✗ errors))))
   (it "classifies a later call using an earlier definition"
     (dolist (name (list "p2-read-whole" "|p2-Mixed|"))
       (dolist (separator (list (format nil "~%") " "))
@@ -29,8 +29,8 @@
           (expect 2 :to-equal status)
           (expect "" :to-equal output)
           (expect 0 :to-equal logs)
-          (expect (search (format nil "~a:2:1: syntax error" path) errors) :to-be-truthy)
-          (expect 1 :to-equal (count #\Newline errors))))))
+          (progn (expect (search (format nil "~a:2:1" path) errors) :to-be-truthy) (expect (search "E_PARSE" errors) :to-be-truthy))
+          (expect 1 :to-equal (count #\✗ errors))))))
   (it "uses a bare alias when checking a later command"
     (multiple-value-bind (status output errors logs)
         (%crash-cause-run-script
@@ -46,14 +46,14 @@
       (expect 2 :to-equal status)
       (expect "" :to-equal output)
       (expect 0 :to-equal logs)
-      (expect (search "case.nsh:2:11: syntax error" errors) :to-be-truthy)
-      (expect 1 :to-equal (count #\Newline errors))))
+      (progn (expect (search "case.nsh:2:11" errors) :to-be-truthy) (expect (search "E_PARSE" errors) :to-be-truthy))
+      (expect 1 :to-equal (count #\✗ errors))))
   (it "reports a REPL error once with its location"
     (with-repl-test-state
       (let ((errors (with-output-to-string (*error-output*)
                       (nshell.presentation::%execute-command-line "(echo hi) )"))))
-        (expect (search "<input>:1:11: syntax error" errors) :to-be-truthy)
-        (expect 1 :to-equal (count #\Newline errors)))))
+        (progn (expect (search "E_PARSE" errors) :to-be-truthy) (expect (search (format nil "  (echo hi) )~%            ^") errors) :to-be-truthy))
+        (expect 3 :to-equal (count #\Newline errors)))))
   (it "reports a Lisp operand error once at its start and stops the script"
     (multiple-value-bind (status output errors logs)
         (%crash-cause-run-script
@@ -63,7 +63,7 @@
       (expect 0 :to-equal logs)
       (expect (search "case.nsh:1:8" errors) :to-be-truthy)
       (expect (search "E_LISP_ERROR" errors) :to-be-truthy)
-      (expect 1 :to-equal (count #\Newline errors)))
+      (expect 1 :to-equal (count #\✗ errors)))
     (dolist (source (list "(echo ,(if))" "(echo ,(let ((x 1 2)) x))"))
       (multiple-value-bind (status output errors logs)
           (%crash-cause-run-script source)
@@ -72,7 +72,7 @@
         (expect 0 :to-equal logs)
         (expect (search "case.nsh:1:8" errors) :to-be-truthy)
         (expect (search "E_LISP_ERROR" errors) :to-be-truthy)
-        (expect 1 :to-equal (count #\Newline errors)))))
+        (expect 1 :to-equal (count #\✗ errors)))))
   (it "lets a Lisp handler catch an operand type error"
     (multiple-value-bind (status output errors logs)
         (%crash-cause-run-script
@@ -91,7 +91,7 @@
       (expect (search "E_PARSE" errors) :to-be-truthy)
       (expect (search "\"a|b\"" errors) :to-be-truthy)
       (expect (not (search "W_" errors)) :to-be-truthy)
-      (expect 1 :to-equal (count #\Newline errors))))
+      (expect 1 :to-equal (count #\✗ errors))))
   (it "rejects a later mid-word bar before running earlier commands"
     (multiple-value-bind (status output errors logs)
         (%crash-cause-run-script (format nil "(echo BEFORE)~%(echo a|b)~%"))
@@ -100,7 +100,7 @@
       (expect 0 :to-equal logs)
       (expect (search "case.nsh:2:8" errors) :to-be-truthy)
       (expect (search "\"a|b\"" errors) :to-be-truthy)
-      (expect 1 :to-equal (count #\Newline errors)))
+      (expect 1 :to-equal (count #\✗ errors)))
     (dolist (source (list "(progn (echo BEFORE) (echo a|b))"
                           "(flet ((f (x) (echo a|b))) (f 1))"))
       (multiple-value-bind (status output errors logs)
@@ -129,7 +129,7 @@
           (expect 0 :to-equal logs)
           (expect (search (format nil "~a:1:8" path) errors) :to-be-truthy)
           (expect (search "E_LISP_ERROR" errors) :to-be-truthy)
-          (expect 1 :to-equal (count #\Newline errors))))))
+          (expect 1 :to-equal (count #\✗ errors))))))
   (it "lets a caller catch a sourced Lisp operand error"
     (host-kit:with-temporary-directory (root)
       (let ((path (namestring (merge-pathnames "inner.nsh" root))))

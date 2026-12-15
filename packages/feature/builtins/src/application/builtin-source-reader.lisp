@@ -455,24 +455,7 @@ collector."
               (multiple-value-bind (value result-code)
                   (handler-case
                       (%source-evaluate-reader-result context reader-result)
-                    (command-argument-type-error (condition)
-                      (if (null (command-argument-type-error-source-span condition)) (error condition) (let* ((span (command-argument-type-error-source-span condition))
-                             (start (first span))
-                             (end (second span))
-                             (splice-p (and (listp (command-argument-type-error-value condition)) start end
-                                            (< (1+ start) end) (<= end (length source))
-                                            (char= (char source start) #\,)
-                                            (char/= (char source (1+ start)) #\@)))
-                             (operand-span (if splice-p (list (1+ start) end) span))
-                             (rewrite (and splice-p
-                                           (format nil ",@~a" (subseq source (1+ start) end)))))
-                        (error (make-condition (quote command-argument-source-error)
-                                               :source-span (source-span-in-file operand-span)
-                                               :source-path source-path
-                                               :rewrite rewrite
-                                               :cause (make-condition (quote simple-error)
-                                                                      :format-control (if rewrite "~a; use ~a" "~a")
-                                                                      :format-arguments (if rewrite (list condition rewrite) (list condition))))))))
+                    (command-argument-type-error (condition) (error (%command-argument-source-condition condition source source-path source-map)))
                     (sexp-evaluation-syntax-error (condition)
                       (error
                        (make-condition
@@ -511,6 +494,21 @@ collector."
             (unless (shell-context-running context)
               (return)))
           (values (get-output-stream-string output) code))))))
+(defun %command-argument-source-condition (condition source source-path source-map)
+  (let* ((span (command-argument-type-error-source-span condition))
+         (start (first span)) (end (second span)))
+    (unless span (error condition))
+    (let* ((splice-p (and (listp (command-argument-type-error-value condition)) start end
+                          (< (1+ start) end) (<= end (length source))
+                          (char= (char source start) #\,) (char/= (char source (1+ start)) #\@)))
+           (operand-span (if splice-p (list (1+ start) end) span))
+           (rewrite (and splice-p (format nil ",@~a" (subseq source (1+ start) end)))))
+      (make-condition (quote command-argument-source-error)
+                      :source-span (nshell.domain.parsing:source-map-span source-map operand-span)
+                      :source-path source-path :rewrite rewrite
+                      :cause (make-condition (quote simple-error)
+                                             :format-control (if rewrite "~a; use ~a" "~a")
+                                             :format-arguments (if rewrite (list condition rewrite) (list condition)))))))
 
 (defun %source-lines-with-reader (context lines &optional source-path visitor)
   (labels ((source-map-for-line (line offset)

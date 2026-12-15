@@ -852,6 +852,7 @@
         ./t/unit/data
         ./docs/design/conformance/envelope.schema.json
         ./docs/design/proposal/02-machine-interface.org
+        ./docs/design/ux/U2-errors.org
         ./docs/design/ux/U6-response-envelope.org
       ];
 

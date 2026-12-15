@@ -59,3 +59,22 @@
       (add-history-record history "echo :here" :cwd "/p")
       (add-history-record history "echo x" :cwd "/p")
       (expect (fuzzy-search-texts history ":here") :to-equal '("echo :here")))))
+
+(describe "Ctrl-R Tab filter cycle"
+  (it "steps through :here, :fail, :ai and back to no filter"
+    (let ((query "make"))
+      (dolist (expected '(":here make" ":fail make" ":ai make" "make"))
+        (setf query (nshell.presentation::history-search-query-with-next-filter query))
+        (expect expected :to-equal query))))
+  (it "replaces a filter typed anywhere in the query"
+    (expect ":fail make test" :to-equal
+            (nshell.presentation::history-search-query-with-next-filter "make :here test")))
+  (it "starts from :here on an empty query"
+    (expect ":here" :to-equal
+            (nshell.presentation::history-search-query-with-next-filter "")))
+  (it "Tab in search mode rewrites the query and restarts at the newest match"
+    (let ((state (input-state :mode :search :search-query "git" :search-index 3)))
+      (multiple-value-bind (next output) (reduce-once state :tab)
+        (expect ":here git" :to-equal (nshell.presentation:input-state-search-query next))
+        (expect 0 :to-be (nshell.presentation:input-state-search-index next))
+        (expect :search-update :to-be output)))))

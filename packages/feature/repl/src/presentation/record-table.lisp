@@ -9,16 +9,14 @@
 
 (defparameter +record-table-column-gap+ 2)
 (defparameter +record-table-bar-width+ 20)
-(defparameter +record-table-min-column-width+ 4)
 (defparameter +record-table-ellipsis+ "…")
 
 (defun %record-table-fit (text width)
   "TEXT cut to WIDTH columns, with an ellipsis when something was cut."
-  (if (<= (nshell.infrastructure.terminal:string-display-width text) width)
-      text
-      (concatenate 'string
-                   (%truncate-string-to-width text (max 0 (1- width)))
-                   +record-table-ellipsis+)))
+  (let ((ellipsis-width (nshell.infrastructure.terminal:string-display-width +record-table-ellipsis+)))
+    (cond ((<= (nshell.infrastructure.terminal:string-display-width text) width) text)
+          ((< width ellipsis-width) (%truncate-string-to-width text width))
+          (t (concatenate (quote string) (%truncate-string-to-width text (- width ellipsis-width)) +record-table-ellipsis+)))))
 
 (defun %record-table-pad (text width align)
   (let ((padding (max 0 (- width (nshell.infrastructure.terminal:string-display-width
@@ -52,9 +50,8 @@
 (defun %record-table-shrink (widths available)
   "Narrow the widest columns one step at a time until WIDTHS fit AVAILABLE."
   (let ((widths (copy-list widths)))
-    (loop while (and (> (reduce #'+ widths) available)
-                     (> (reduce #'max widths) +record-table-min-column-width+))
-          do (let ((widest (position (reduce #'max widths) widths)))
+    (loop while (and widths (> (reduce (function +) widths) available))
+          do (let ((widest (position (reduce (function max) widths) widths)))
                (decf (nth widest widths))))
     widths))
 
@@ -83,20 +80,21 @@ STYLE-FUNCTION, when given, is called as (ROLE TEXT) with ROLE :HEADER, :CELL,
          (gap (make-string +record-table-column-gap+ :initial-element #\Space)))
     (flet ((line (cells role bars)
              (with-output-to-string (out)
-               (loop for cell in cells
-                     for column in columns
-                     for cell-width in widths
-                     for first = t then nil
-                     do (unless first (write-string gap out))
-                        (write-string
-                         (funcall style role
-                                  (%record-table-pad
-                                   (%record-table-fit cell cell-width)
-                                   cell-width (getf column :align :left)))
-                         out))
-               (dolist (bar bars)
-                 (write-string gap out)
-                 (write-string (funcall style :bar bar) out)))))
+               (let ((remaining (max 0 width)))
+                 (flet ((emit (text &optional role)
+                          (let ((part (%truncate-string-to-width text remaining)))
+                            (decf remaining (nshell.infrastructure.terminal:string-display-width part))
+                            (write-string (if role (funcall style role part) part) out))))
+                   (loop for cell in cells
+                         for column in columns
+                         for cell-width in widths
+                         for first = t then nil
+                         do (unless first (emit gap))
+                            (emit (%record-table-pad (%record-table-fit cell cell-width)
+                                                    cell-width (getf column :align :left)) role))
+                   (dolist (bar bars)
+                     (emit gap)
+                     (emit bar :bar)))))))
       (append
        (list (string-right-trim
               " " (line (mapcar (lambda (column) (getf column :header "")) columns)
@@ -121,6 +119,5 @@ STYLE-FUNCTION, when given, is called as (ROLE TEXT) with ROLE :HEADER, :CELL,
                                                            maximum bar-width)))
                                     bar-columns))))
        (when (plusp hidden)
-         (list (funcall style :more
-                        (format nil "~a ~d more row~:p" +record-table-ellipsis+
-                                hidden))))))))
+         (list (funcall style :more (%record-table-fit (format nil "~a ~d more row~:p" +record-table-ellipsis+
+                                hidden) (max 0 width)))))))))

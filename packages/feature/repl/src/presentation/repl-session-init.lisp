@@ -100,23 +100,14 @@ set it."
                 condition)
         :auto))))
 
-(defun %apply-east-asian-ambiguous-width (&key (interactive-p t))
+(defun %apply-east-asian-ambiguous-width ()
   (let* ((configured (%configured-east-asian-width *environment*))
          (wide-p
            (case configured
              (:wide t)
              (:narrow nil)
              (:auto
-              (if (nshell.infrastructure.terminal:terminal-query-allowed-p
-                   :interactive-p
-                   (and interactive-p
-                        *interactive-terminal-installed-p*
-                        (nshell.infrastructure.terminal:interactive-terminal-p)))
-                  (case (nshell.infrastructure.terminal:detect-east-asian-ambiguous-wide-p)
-                    (:wide t)
-                    (:narrow nil)
-                    (otherwise (%east-asian-locale-wide-p *environment*)))
-                  (%east-asian-locale-wide-p *environment*))))))
+              (%east-asian-locale-wide-p *environment*)))))
     (setf *config*
           (nshell.domain.configuration:make-config
            :theme (nshell.domain.configuration:config-theme *config*)

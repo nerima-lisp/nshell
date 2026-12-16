@@ -117,21 +117,25 @@
           (expect (nshell.infrastructure.terminal:detect-east-asian-ambiguous-wide-p)
                   :to-be :narrow))))))
 
-  (it "keeps-measured-narrow-over-japanese-locale"
+  (it "uses-locale-without-query-at-startup"
     (with-repl-test-state
       (repl-test-set-env "NSHELL_EAST_ASIAN_AMBIGUOUS_WIDTH" "auto")
-      (repl-test-set-env "LANG" "ja_JP.UTF-8")
+      (repl-test-set-env "LC_ALL" "ja_JP.UTF-8")
       (with-temporary-function
-          ('nshell.infrastructure.terminal:interactive-terminal-p
-           (lambda (&optional fd) (declare (ignore fd)) t))
+          ((quote nshell.infrastructure.terminal:terminal-query-allowed-p)
+           (lambda (&rest arguments) (declare (ignore arguments)) t))
         (with-temporary-function
-            ('nshell.infrastructure.terminal:detect-east-asian-ambiguous-wide-p
-             (lambda (&key attempts sleep-seconds)
-               (declare (ignore attempts sleep-seconds))
+            ((quote nshell.infrastructure.terminal:detect-east-asian-ambiguous-wide-p)
+             (lambda (&rest arguments)
+               (declare (ignore arguments))
+               (write-string (format nil "~C[6n" #\Esc))
                :narrow))
-          (let ((nshell.presentation::*interactive-terminal-installed-p* t))
-            (nshell.presentation::%apply-east-asian-ambiguous-width))
-          (expect cl-tty-kit:*east-asian-ambiguous-wide* :to-be nil)))))
+          (let ((nshell.presentation::*interactive-terminal-installed-p* t)
+                (cl-tty-kit:*east-asian-ambiguous-wide* nil)
+                (*standard-output* (make-string-output-stream)))
+            (nshell.presentation::%apply-east-asian-ambiguous-width)
+            (expect (get-output-stream-string *standard-output*) :to-equal "")
+            (expect cl-tty-kit:*east-asian-ambiguous-wide* :to-be-truthy))))))
 
   (it "measures-ascii-and-unicode-display-widths"
     (let ((vs16 "❤️")

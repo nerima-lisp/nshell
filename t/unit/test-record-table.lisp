@@ -59,4 +59,15 @@
                                     (if (eq role :header)
                                         (format nil "<~a>" text)
                                         text)))))
-      (expect "<n>  <m>" :to-equal (first lines)))))
+      (expect "<n>  <m>" :to-equal (first lines))))
+  (it "fits every line at narrow widths"
+    (dolist (width (loop for n from 0 to 30 collect n))
+      (dolist (case (list (list nil nil)
+                          (list (list (list :header "name")) nil)
+                          (list (list (list :header "名前" :bar-values (list 2 1))
+                                      (list :header "long"))
+                                (list (list "あいう" "abcdef") (list "x" "z")))))
+        (dolist (line (nshell.presentation::render-record-table
+                       (first case) (second case) :width width :max-rows 1))
+          (expect (<= (nshell.infrastructure.terminal:string-display-width line) width)
+                  :to-be t))))))

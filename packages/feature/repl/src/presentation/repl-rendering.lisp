@@ -132,15 +132,39 @@
             (setf *completion-rendered-lines*
                   (%render-transient-output-below-prompt
                    (lambda ()
-                     (render-completions
-                      visible-candidates
-                      :selected-index selected-index
-                      :terminal-width terminal-width
-                      :max-rows row-budget
-                      :footer footer
+                     (multiple-value-bind (danger-lines level)
+                         (if (member (input-state-mode state)
+                                     (quote (:search :ask :ask-waiting
+                                             :ai-panel :ai-panel-details)))
+                             (values nil nil)
+                             (%human-danger-lines
+                              (input-state-buffer state)
+                              (max 1 (- terminal-width
+                                        (if (>= terminal-width 3) 2 0)))))
+                       (let* ((visible
+                                (subseq danger-lines 0
+                                        (min (length danger-lines) row-budget)))
+                              (role (case level
+                                      (:safe :prompt-ok)
+                                      (:confirm :operator)
+                                      (:block :error)))
+                              (theme (nshell.domain.configuration:config-theme
+                                      *config*)))
+                         (dolist (line visible)
+                           (terpri)
+                           (when (>= terminal-width 3)
+                             (write-string "  "))
+                           (%write-styled line role theme))
+                         (+ (length visible)
+                            (render-completions
+                             visible-candidates
+                             :selected-index selected-index
+                             :terminal-width terminal-width
+                             :max-rows (max 0 (- row-budget (length visible)))
+                             :footer footer
                       :empty-message (when pager-active-p "No matches")
                       :preview-lines preview-lines
-                      :theme (nshell.domain.configuration:config-theme *config*)))))))))))
+                      :theme (nshell.domain.configuration:config-theme *config*))))))))))))))
 
 (defun %render-edit-buffer-line
     (line absolute-start theme selection-start selection-end matching-spans
@@ -216,16 +240,58 @@
                        absolute-start (1+ newline-pos))
                  (setf done t)))))
 
-(defun %reset-rendered-prompt-geometry ()
-  (setf *prompt-rendered-lines* 0
+(progn
+  (defun %render-human-danger-lines (lines level theme)
+    (let* ((available
+             (max 0 (- (%transient-panel-terminal-rows)
+                       *prompt-rendered-lines* 1)))
+           (visible (subseq lines 0 (min (length lines) available)))
+           (role (case level
+                   (:safe :prompt-ok)
+                   (:confirm :operator)
+                   (:block :error))))
+      (when visible
+        (let* ((offset (%transient-output-row-offset))
+               (column
+                 (if *input-state*
+                     (rendered-position-column
+                      (%rendered-buffer-position
+                       (input-state-buffer *input-state*)
+                       (input-state-cursor-pos *input-state*)
+                       *prompt-rendered-prompt-width*
+                       :terminal-width *prompt-rendered-terminal-width*))
+                     0)))
+          (when (plusp offset)
+            (nshell.infrastructure.terminal:ansi-cursor-down offset))
+          (format t "~c" #\Return)
+          (loop repeat (length visible) do (terpri))
+          (nshell.infrastructure.terminal:ansi-cursor-up
+           (+ offset (length visible)))
+          (nshell.infrastructure.terminal:ansi-cursor-column (1+ column)))
+        (setf *transient-panel-rendered-lines*
+              (%render-transient-output-below-prompt
+               (lambda ()
+                 (format t "~c" #\Return)
+                 (dolist (line visible)
+                   (terpri)
+                   (when (>= (terminal-width) 3)
+                     (write-string "  "))
+                   (%write-styled line role theme))
+                 (length visible)))))))
+
+  (defun %reset-rendered-prompt-geometry ()
+    (setf *prompt-rendered-lines* 0
         *prompt-rendered-cursor-row* 0
         *prompt-rendered-terminal-width* +default-terminal-width+
-        *prompt-rendered-prompt-width* 0))
+        *prompt-rendered-prompt-width* 0)))
 
 (defun reset-rendered-prompt-state ()
   ;; A new prompt cycle starts here, after a command ran; per-keystroke redraws
   ;; reuse the git probe so typing never forks git.
-  (nshell.infrastructure.acl:clear-git-status-cache)
+  (progn
+    (setf *human-danger-cache* nil
+          *human-block-confirmation* nil)
+    (nshell.infrastructure.acl:clear-git-status-cache))
   (%reset-rendered-prompt-geometry))
 
 (defun clear-rendered-prompt ()
@@ -330,7 +396,19 @@
     (progn
       (when (eq (input-state-mode *input-state*) :search)
         (render-current-history-search-panel))
-      (%render-current-completion-results))
+      (progn
+        (%render-current-completion-results)
+        (when (and (null transient-panel-content)
+                   (zerop *completion-rendered-lines*)
+                   (not (member (input-state-mode *input-state*)
+                                (quote (:search :ask :ask-waiting :ai-panel :ai-panel-details)))))
+          (let ((text (input-state-buffer *input-state*)))
+            (unless (%blank-command-text-p text)
+              (multiple-value-bind (lines level)
+                  (%human-danger-lines text (max 1 (- (terminal-width) 2)))
+                (when lines
+                  (%render-human-danger-lines
+                   lines level (nshell.domain.configuration:config-theme *config*)))))))))
     (when *interactive-terminal-installed-p*
       (if *vi-mode-enabled*
           (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape

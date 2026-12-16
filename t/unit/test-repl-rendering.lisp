@@ -120,7 +120,10 @@
           (expect (search (esc-sequence "[1;1H") output) :to-be-truthy)
           (expect 1 :to-equal nshell.presentation::*prompt-rendered-lines*)
           (expect 0 :to-equal nshell.presentation::*prompt-rendered-cursor-row*)
-          (expect 1 :to-equal nshell.presentation::*completion-rendered-lines*)
+          (progn
+            (expect 3 :to-equal nshell.presentation::*completion-rendered-lines*)
+            (expect (search "●" output) :to-be-truthy)
+            (expect (search "grep" output) :to-be-truthy))
           (is-input-state nshell.presentation::*input-state*
                           :buffer "git"
                           :cursor-pos 3
@@ -278,9 +281,18 @@
               (expect (search "ns> " output) :to-be-truthy)
               (expect (search "echo" output) :to-be-truthy)
               (expect (search "あbc" output) :to-be-truthy)
-              (expect restore
-                      :to-equal
-                      (subseq output (- (length output) (length restore))))))))))
+              (progn
+                (expect
+                 (and (search restore output)
+                      (search (concatenate (quote string)
+                                           (esc-sequence "[10G")
+                                           (esc-sequence "7"))
+                              output))
+                 :to-be-truthy)
+                (expect (search "●" output) :to-be-truthy)
+                (expect (esc-sequence "8")
+                        :to-equal
+                        (subseq output (- (length output) 2))))))))))
 
   (it "repl-complete-renders-a-valid-existing-session"
     "Completion redraw should reuse candidates from a valid existing session."

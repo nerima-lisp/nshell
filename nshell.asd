@@ -676,6 +676,7 @@
    (:file "unit/test-machine-output-store")
    (:file "unit/test-machine-json-command")
    (:file "unit/test-error-diagnostic")
+   (:file "unit/test-danger-display")
    (:file "main-test")
    (:file "unit/test-safe-mode")
    (:file "unit/test-crash-recovery")

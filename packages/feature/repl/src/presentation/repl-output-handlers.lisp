@@ -710,8 +710,121 @@ wrapped line's other rows on screen as stale duplicates."
          (string= text (car approval))
          (cdr approval))))
 
-(defun %assistant-proposal-level (text)
-  "Return the safety level of TEXT and its reason; unreadable text is :BLOCK."
+(progn
+  (defun %human-display-resolve (node path)
+    (let* ((expanded
+             (if (and (member path (quote (:bare-line :reader)))
+                      (not (nshell.domain.parsing:command-node-force-external-p node))
+                      (not (nshell.domain.parsing:command-node-command-quote-style node)))
+                 (nshell.application:expand-command-alias-node node *aliases*)
+                 node))
+           (name (nshell.domain.parsing:command-node-command expanded)))
+      (cond
+        ((eq path :query-tilde)
+         (and (plusp (length name)) (char= (char name 0) #\~)))
+        ((eq path :sexp-head)
+         (if (or (gethash name *aliases*)
+                 (gethash name *functions*)
+                 (nth-value 1 (nshell.application:lookup-builtin-binding name)))
+             :command-island
+             (let ((symbol (find-symbol (string-upcase name) "COMMON-LISP")))
+               (if (and symbol
+                        (or (special-operator-p symbol)
+                            (macro-function symbol)
+                            (fboundp symbol)))
+                   :host-form
+                   :command-island))))
+        ((or (nshell.domain.parsing:command-node-force-external-p node)
+             (gethash name *functions*))
+         (values (if (nshell.domain.parsing:command-node-force-external-p node)
+                     :external
+                     :shell-function)
+                 expanded))
+        ((nth-value 1 (nshell.application:lookup-builtin-binding name))
+         (values :builtin expanded))
+        (t (values :external expanded)))))
+
+  (defun %human-display-assessment (text)
+    (handler-case
+        (let ((results
+                (nshell.domain.parsing:read-submission
+                 text :reader-context (%repl-reader-context-for-source text))))
+          (if (and results
+                   (every (function nshell.domain.parsing:reader-result-p) results))
+              (values :classified
+                      (nshell.feature.assistant:classify-ast
+                       results :resolve (function %human-display-resolve))
+                      nil)
+              (values :parse-error nil nil)))
+      (nshell.domain.parsing:sexp-reader-error ()
+        (values :parse-error nil nil))))
+
+  (defun %human-danger-assessment (text)
+    (if (and *human-danger-cache*
+             (equal (list 0 (length text) text) (first *human-danger-cache*)))
+        (values (second *human-danger-cache*) (third *human-danger-cache*))
+        (multiple-value-bind (status classification reason)
+            (if *human-danger-final-p*
+                (%assistant-proposal-assessment text)
+                (%human-display-assessment text))
+          (let ((level (when (eq status :classified)
+                         (nshell.feature.assistant:assistant-safety-result-classification
+                          classification)))
+                (explanation (if (eq status :classified)
+                                 (nshell.feature.assistant:assistant-safety-result-reason
+                                  classification)
+                                 reason)))
+            (setf *human-danger-cache* (list (list 0 (length text) text)
+                                            level explanation))
+            (values level explanation)))))
+
+  (defvar *human-block-confirmation-source* nil)
+
+  (defun %human-block-confirmation-required-p (text &optional (source text))
+    (multiple-value-bind (level reason)
+        (let ((*human-danger-final-p* t)
+              (*human-danger-cache* nil))
+          (%human-danger-assessment text))
+      (cond
+        ((not (eq level :block))
+         (setf *human-block-confirmation* nil)
+         nil)
+        ((equal text (car *human-block-confirmation*))
+         (setf *human-block-confirmation* nil)
+         nil)
+        (t
+         (setf *human-block-confirmation* (cons text reason)
+               *human-block-confirmation-source* source)
+         (values t reason)))))
+
+  (defun %human-danger-lines (text width)
+    (multiple-value-bind (level reason) (%human-danger-assessment text)
+      (when (and *human-block-confirmation*
+                 (equal text *human-block-confirmation-source*))
+        (setf level :block
+              reason (cdr *human-block-confirmation*)))
+      (when level
+        (let* ((description
+                 (format nil "● ~(~a~)~@[  ~a~]~a"
+                         level reason
+                         (if (and (eq level :block)
+                                  *human-block-confirmation*
+                                  (equal text *human-block-confirmation-source*))
+                             " · もう一度 Enter で実行"
+                             "")))
+               (visible
+                 (map (quote string)
+                      (lambda (char)
+                        (let ((code (char-code char)))
+                          (cond ((< code 32) (code-char (+ #x2400 code)))
+                                ((= code 127) (code-char #x2421))
+                                ((<= 128 code 159) (code-char #xfffd))
+                                (t char))))
+                      description)))
+          (values (%ai-panel-wrap-line visible (max 1 width)) level)))))
+
+  (defun %assistant-proposal-level (text)
+    "Return the safety level of TEXT and its reason; unreadable text is :BLOCK."
   (multiple-value-bind (status classification reason)
       (%assistant-proposal-assessment text)
     (if (eq status :classified)
@@ -719,7 +832,7 @@ wrapped line's other rows on screen as stale duplicates."
                  classification)
                 (nshell.feature.assistant:assistant-safety-result-reason
                  classification))
-        (values :block reason))))
+        (values :block reason)))))
 
 (defun %assistant-enter-approval (text)
   "Record the Enter on the AI-originated TEXT and return its approval level,
@@ -776,6 +889,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
 (defun %execute-complete-command (ast text &optional evaluator)
   (with-reset-rendered-prompt-state-and-prompt-cont
    (progn
+     (clear-rendered-completions)
+     (clear-rendered-transient-panel)
      (format t "~%")
      (setf *osc133-state* :command)
      (%emit-terminal-integration-sequence :osc133 "C")
@@ -951,6 +1066,10 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                             (list #\Space #\Tab #\Newline #\Return)))
                     expanded-text)
              (%execute-empty-input))
+            ((and *input-state*
+                  (not (input-state-proposal-origin *input-state*))
+                  (%human-block-confirmation-required-p expanded-text text))
+             (lambda () (render-prompt-cont)))
             (t
              (let* ((scan-result
                       (%repl-input-scan-result
@@ -986,9 +1105,9 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
   (defun %execute-command-line (text)
     (multiple-value-bind (stop-level reason)
         (%assistant-proposal-confirmation-required-p text)
-      (if stop-level
-          (%confirm-assistant-proposal stop-level reason)
-          (call-with-crash-capture
+      (cond
+        (stop-level (%confirm-assistant-proposal stop-level reason))
+        (t (call-with-crash-capture
            (lambda ()
              (handler-case
                  (multiple-value-prog1 (%execute-new-reader-command-line text)
@@ -1009,7 +1128,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
              (%set-command-failure-state 1)
              (if (%note-interactive-crash crash)
                  (%end-session-after-crash)
-                 (with-reset-rendered-prompt-state-and-prompt-cont)))))))
+                 (with-reset-rendered-prompt-state-and-prompt-cont))))))))
 
   (defun %question-input-p (text)
     (and (>= (length text) 2) (char= (char text 0) #\?) (char= (char text 1) #\Space)))

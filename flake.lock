@@ -1490,16 +1490,16 @@
     "cl-tty-kit": {
       "flake": false,
       "locked": {
-        "lastModified": 1794711714,
-        "narHash": "sha256-7BZTGMKIJJpmB4bcreJ91ymvBNwBwUDMRepcA+rSzhg=",
+        "lastModified": 1797280460,
+        "narHash": "sha256-Xub59+2GKN4jmBgXBHwpUfW3azsSeUh8otimvE70nUE=",
         "owner": "nerima-lisp",
         "repo": "cl-tty-kit",
-        "rev": "d2474a499091a1c838e497b8d7f3e6663695dccb",
+        "rev": "c4770c1f01581469839e436cf18c339aa399eb5f",
         "type": "github"
       },
       "original": {
         "owner": "nerima-lisp",
-        "ref": "v1.8.0",
+        "ref": "v1.10.0",
         "repo": "cl-tty-kit",
         "type": "github"
       }
@@ -2192,16 +2192,16 @@
         "treefmt-nix": "treefmt-nix_29"
       },
       "locked": {
-        "lastModified": 1787968529,
-        "narHash": "sha256-UHHLK5Q9ZuO+CdpwRL32T9TqAxQj+pKSKXUZXZ7z7+k=",
+        "lastModified": 1797073489,
+        "narHash": "sha256-KcPk4RGruSzmnSbLdvyIB9lhDch4PvRsJNoRdY11B3s=",
         "owner": "nerima-lisp",
         "repo": "paredit-cli",
-        "rev": "c02264d3da09691faca10fd2ebaf80d36e71b860",
+        "rev": "e4b37e1dcbf1621855a0462c6c728504ed5cf4c0",
         "type": "github"
       },
       "original": {
         "owner": "nerima-lisp",
-        "ref": "v1.6.2",
+        "ref": "v1.7.5",
         "repo": "paredit-cli",
         "type": "github"
       }

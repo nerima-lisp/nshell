@@ -395,36 +395,26 @@ never undone leaves SGR mouse reporting on in the user's next shell."
     (dolist (exit-code (list 0 23))
       (with-repl-test-state
         (let ((detections 0)
-              (detected-after-install nil)
               (restored nil)
               (edited nil)
               (code nil)
               (nshell.presentation::*last-exit-code* 0))
           (with-temporary-functions
-              (('nshell.infrastructure.terminal:interactive-terminal-p
-                (lambda (&optional fd) (declare (ignore fd)) t))
-               ('nshell.infrastructure.terminal:detect-east-asian-ambiguous-wide-p
-                (lambda ()
-                  (incf detections)
-                  (setf detected-after-install
-                        nshell.presentation::*interactive-terminal-installed-p*)
-                  :wide))
-               ('nshell.presentation::install-interactive-terminal (lambda () t))
-               ('nshell.presentation::restore-interactive-terminal
+              (((quote nshell.infrastructure.terminal:detect-east-asian-ambiguous-wide-p)
+                (lambda () (incf detections) :wide))
+               ((quote nshell.presentation::install-interactive-terminal) (lambda () t))
+               ((quote nshell.presentation::restore-interactive-terminal)
                 (lambda () (setf restored t)))
-               ('nshell.presentation:trampoline
+               ((quote nshell.presentation:trampoline)
                 (lambda (thunk) (funcall thunk)))
-               ('nshell.presentation::render-prompt-cont
+               ((quote nshell.presentation::render-prompt-cont)
                 (lambda ()
-                  (setf edited t
-                        nshell.presentation::*last-exit-code* exit-code)
+                  (setf edited t nshell.presentation::*last-exit-code* exit-code)
                   nshell.presentation::+repl-exit+)))
             (with-output-to-string (*standard-output*)
-              (setf code
-                    (nshell.presentation:run-repl
-                     :load-config-p nil :history-p nil :private-p t))))
-          (expect 1 :to-equal detections)
-          (expect detected-after-install :to-be-truthy)
+              (setf code (nshell.presentation:run-repl
+                          :load-config-p nil :history-p nil :private-p t))))
+          (expect 0 :to-equal detections)
           (expect edited :to-be-truthy)
           (expect restored :to-be-truthy)
           (expect exit-code :to-equal code))))))

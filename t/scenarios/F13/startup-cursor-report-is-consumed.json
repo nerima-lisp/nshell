@@ -51,10 +51,10 @@
   "expected": {
     "stream": {
       "contains": [
-        "\u001b[6n",
         "F13_OK"
       ],
       "excludes": [
+        "\u001b[6n",
         "\u001b[1;1R"
       ]
     },

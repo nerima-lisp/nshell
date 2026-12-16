@@ -480,6 +480,7 @@
           clRegexKit = sibling {
             name = "cl-regex-kit";
             source = cl-regex-kit;
+            patches = [ ./nix/patches/cl-regex-kit-nullable-repetition.patch ];
             dependencies = [
               clConcurrentKit
               clParserKit

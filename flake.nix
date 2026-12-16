@@ -75,7 +75,7 @@
     # refactoring tool while making the repository's preferred Lisp workflow
     # reproducible.
     paredit-cli = {
-      url = "github:nerima-lisp/paredit-cli/v1.6.2";
+      url = "github:nerima-lisp/paredit-cli/v1.7.5";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -106,7 +106,7 @@
       flake = false;
     };
     cl-tty-kit = {
-      url = "github:nerima-lisp/cl-tty-kit/v1.8.0";
+      url = "github:nerima-lisp/cl-tty-kit/v1.10.0";
       flake = false;
     };
     cl-process-kit = {

@@ -131,6 +131,7 @@ re-exports so the line editor has a single place to import them from.")
             #:ansi-request-cursor-position
             #:ansi-copy-to-clipboard
             #:copy-to-clipboard
+            #:read-host-clipboard
             #:read-key-event
             #:query-cursor-position
             #:read-input-line

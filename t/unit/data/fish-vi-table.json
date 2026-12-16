@@ -3472,6 +3472,338 @@
       "buffer_after": "́a",
       "cursor_after": 0,
       "mode_after": "default"
+    },
+    {
+      "id": "ins-alt-f-punct",
+      "mode": "insert",
+      "buffer": "foo.bar baz",
+      "cursor": 0,
+      "keys": [
+        "M-f"
+      ],
+      "buffer_after": "foo.bar baz",
+      "cursor_after": 3,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-alt-f-underscore",
+      "mode": "insert",
+      "buffer": "foo_bar baz",
+      "cursor": 3,
+      "keys": [
+        "M-f"
+      ],
+      "buffer_after": "foo_bar baz",
+      "cursor_after": 4,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-alt-f-blanks",
+      "mode": "insert",
+      "buffer": "x  y",
+      "cursor": 1,
+      "keys": [
+        "M-f"
+      ],
+      "buffer_after": "x  y",
+      "cursor_after": 4,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-alt-f-at-end",
+      "mode": "insert",
+      "buffer": "abc def",
+      "cursor": 7,
+      "keys": [
+        "M-f"
+      ],
+      "buffer_after": "abc def",
+      "cursor_after": 7,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-alt-f-twice",
+      "mode": "insert",
+      "buffer": "a.b.c d",
+      "cursor": 0,
+      "keys": [
+        "M-f",
+        "M-f",
+        "M-f"
+      ],
+      "buffer_after": "a.b.c d",
+      "cursor_after": 3,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-alt-b-punct",
+      "mode": "insert",
+      "buffer": "foo.bar baz",
+      "cursor": 8,
+      "keys": [
+        "M-b"
+      ],
+      "buffer_after": "foo.bar baz",
+      "cursor_after": 4,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-alt-left-underscore",
+      "mode": "insert",
+      "buffer": "foo_bar baz",
+      "cursor": 8,
+      "keys": [
+        "M-Left"
+      ],
+      "buffer_after": "foo_bar baz",
+      "cursor_after": 4,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-alt-right-underscore",
+      "mode": "insert",
+      "buffer": "foo_bar baz",
+      "cursor": 0,
+      "keys": [
+        "M-Right"
+      ],
+      "buffer_after": "foo_bar baz",
+      "cursor_after": 3,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-ctrl-right-bigword",
+      "mode": "insert",
+      "buffer": "foo.bar baz",
+      "cursor": 0,
+      "keys": [
+        "C-Right"
+      ],
+      "buffer_after": "foo.bar baz",
+      "cursor_after": 7,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-ctrl-right-second",
+      "mode": "insert",
+      "buffer": "foo.bar baz",
+      "cursor": 7,
+      "keys": [
+        "C-Right"
+      ],
+      "buffer_after": "foo.bar baz",
+      "cursor_after": 11,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-ctrl-right-blanks",
+      "mode": "insert",
+      "buffer": "foo.bar  baz",
+      "cursor": 3,
+      "keys": [
+        "C-Right"
+      ],
+      "buffer_after": "foo.bar  baz",
+      "cursor_after": 7,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-ctrl-left-bigword",
+      "mode": "insert",
+      "buffer": "foo_bar baz",
+      "cursor": 8,
+      "keys": [
+        "C-Left"
+      ],
+      "buffer_after": "foo_bar baz",
+      "cursor_after": 0,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-ctrl-left-from-end",
+      "mode": "insert",
+      "buffer": "foo_bar baz",
+      "cursor": 11,
+      "keys": [
+        "C-Left"
+      ],
+      "buffer_after": "foo_bar baz",
+      "cursor_after": 8,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-ctrl-f",
+      "mode": "insert",
+      "buffer": "abcdef",
+      "cursor": 3,
+      "keys": [
+        "C-f"
+      ],
+      "buffer_after": "abcdef",
+      "cursor_after": 3,
+      "mode_after": "insert"
+    },
+    {
+      "id": "ins-ctrl-underscore",
+      "mode": "insert",
+      "buffer": "abc",
+      "cursor": 3,
+      "keys": [
+        "x",
+        "C-_"
+      ],
+      "buffer_after": "abcx",
+      "cursor_after": 4,
+      "mode_after": "insert"
+    },
+    {
+      "id": "underscore",
+      "mode": "normal",
+      "buffer": "  abc def",
+      "cursor": 6,
+      "keys": [
+        "_"
+      ],
+      "buffer_after": "  abc def",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "g-caret",
+      "mode": "normal",
+      "buffer": "  abc def",
+      "cursor": 6,
+      "keys": [
+        "g",
+        "^"
+      ],
+      "buffer_after": "  abc def",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "g-dollar",
+      "mode": "normal",
+      "buffer": "abc def",
+      "cursor": 0,
+      "keys": [
+        "g",
+        "$"
+      ],
+      "buffer_after": "abc def",
+      "cursor_after": 6,
+      "mode_after": "default"
+    },
+    {
+      "id": "gp-after-yank",
+      "mode": "normal",
+      "buffer": "abc def",
+      "cursor": 0,
+      "keys": [
+        "y",
+        "w",
+        "g",
+        "p"
+      ],
+      "buffer_after": "abc def",
+      "cursor_after": 3,
+      "mode_after": "default"
+    },
+    {
+      "id": "d-semicolon",
+      "mode": "normal",
+      "buffer": "a.b.c.d",
+      "cursor": 0,
+      "keys": [
+        "f",
+        ".",
+        "d",
+        ";"
+      ],
+      "buffer_after": "a.b.c.d",
+      "cursor_after": 1,
+      "mode_after": "operator"
+    },
+    {
+      "id": "bracket-token-search",
+      "mode": "normal",
+      "buffer": "ec",
+      "cursor": 0,
+      "keys": [
+        "["
+      ],
+      "history": [
+        "echo hello world",
+        "ls foo bar"
+      ],
+      "buffer_after": "echo",
+      "cursor_after": 3,
+      "mode_after": "default"
+    },
+    {
+      "id": "bracket-token-search-fo",
+      "mode": "normal",
+      "buffer": "fo",
+      "cursor": 0,
+      "keys": [
+        "["
+      ],
+      "history": [
+        "echo hello world",
+        "ls foo bar"
+      ],
+      "buffer_after": "foo",
+      "cursor_after": 2,
+      "mode_after": "default"
+    },
+    {
+      "id": "bracket-token-search-mid",
+      "mode": "normal",
+      "buffer": "x fo",
+      "cursor": 3,
+      "keys": [
+        "["
+      ],
+      "history": [
+        "echo hello world",
+        "ls foo bar"
+      ],
+      "buffer_after": "x foo",
+      "cursor_after": 4,
+      "mode_after": "default"
+    },
+    {
+      "id": "bracket-token-search-back",
+      "mode": "normal",
+      "buffer": "ec",
+      "cursor": 0,
+      "keys": [
+        "[",
+        "]"
+      ],
+      "history": [
+        "echo hello world",
+        "ls foo bar"
+      ],
+      "buffer_after": "ec",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "bracket-token-search-empty",
+      "mode": "normal",
+      "buffer": "",
+      "cursor": 0,
+      "keys": [
+        "["
+      ],
+      "history": [
+        "echo hello world",
+        "ls foo bar"
+      ],
+      "buffer_after": "bar",
+      "cursor_after": 2,
+      "mode_after": "default"
     }
   ]
 }

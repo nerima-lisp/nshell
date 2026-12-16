@@ -1,7 +1,7 @@
 (in-package #:nshell/test)
 
 (defparameter +prompt-format-segment-names+
-  '("path" "git" "host" "user" "status" "exit" "duration" "time" "jobs" "ai")
+  '("path" "git" "host" "user" "status" "exit" "duration" "time" "jobs" "ai" "vi-mode")
   "Every segment name PARSE-PROMPT-FORMAT must recognize.")
 
 (defun %make-prompt-format-test-model (&key (exit-code 0) user)
@@ -146,6 +146,18 @@ status stay separated by exactly one space."
     (let* ((pm (%make-prompt-format-test-model))
            (result (nshell.domain.prompting:render-prompt-format "{user}x" pm)))
       (expect '("x") :to-equal (mapcar #'nshell.domain.prompting:prompt-segment-text result))))
+
+  ;; Retained: the segment shows the model's mode text and vanishes without one.
+  (it "renders-the-vi-mode-segment-only-when-the-model-has-a-mode"
+    (flet ((texts (vi-mode)
+             (mapcar #'nshell.domain.prompting:prompt-segment-text
+                     (nshell.domain.prompting:render-prompt-format
+                      "{vi-mode}>"
+                      (nshell.domain.prompting:make-prompt-model
+                       :hostname "h" :cwd "/repo" :directory "/repo/"
+                       :exit-code 0 :vi-mode vi-mode)))))
+      (expect '("[N]" ">") :to-equal (texts "[N]"))
+      (expect '(">") :to-equal (texts nil))))
 
   ;; Retained: the exact failure explanation text is a contract.
   (it "keeps-the-failure-explain-form-for-the-exit-segment"

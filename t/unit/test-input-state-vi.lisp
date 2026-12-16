@@ -678,11 +678,14 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
   ;; Retained: the exact ANSI cursor-shape sequences are literals, not a function of input.
   (it "emits mode cursor shapes and a terminal default reset"
     (let ((bar (with-output-to-string (stream)
-                 (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape t stream)))
+                 (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape :insert stream)))
+          (underline (with-output-to-string (stream)
+                       (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape :replace stream)))
           (block (with-output-to-string (stream)
-                   (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape nil stream)))
+                   (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape :normal stream)))
           (default (cl-tty-kit:ansi-set-cursor-style :default)))
       (expect (cl-tty-kit:ansi-set-cursor-style :steady-bar) :to-equal bar)
+      (expect (cl-tty-kit:ansi-set-cursor-style :steady-underline) :to-equal underline)
       (expect (cl-tty-kit:ansi-set-cursor-style :steady-block) :to-equal block)
       (expect (format nil "~c[0 q" #\Esc) :to-equal default))))
 
@@ -841,3 +844,189 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
              (input-key-event :ctrl-right-bracket))
           (expect :ask :to-be (nshell.presentation:input-state-mode state))
           (expect :ask-start :to-be output))))))
+
+(describe "insert-mode comment toggle (M-#)"
+  (flet ((press-alt-hash (buffer)
+           (nshell.presentation:reduce-input-state
+            (input-state :buffer buffer :cursor-pos 2 :mode :insert)
+            (input-key-event :alt-hash))))
+    (it "alt-hash-comments-a-bare-line-and-executes-it"
+      (multiple-value-bind (state output) (press-alt-hash "echo hi")
+        (expect "#echo hi" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :insert :to-be (nshell.presentation:input-state-mode state))
+        (expect :execute :to-be output)))
+    (it "alt-hash-comments-an-sexp-line-with-a-semicolon"
+      (multiple-value-bind (state output) (press-alt-hash "(+ 1 2)")
+        (expect ";(+ 1 2)" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :execute :to-be output)))
+    (it "alt-hash-uncomments-without-executing-and-stays-in-insert-mode"
+      (multiple-value-bind (state output) (press-alt-hash "#echo hi")
+        (expect "echo hi" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :insert :to-be (nshell.presentation:input-state-mode state))
+        (expect 7 :to-be (nshell.presentation:input-state-cursor-pos state))
+        (expect :redraw :to-be output)))
+    (it "alt-hash-does-nothing-on-an-empty-line"
+      (multiple-value-bind (state output) (press-alt-hash "")
+        (expect "" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :none :to-be output)))))
+
+(describe "vi insert-mode shared keys"
+  (flet ((press (vi-p key &key (buffer "ec") (suggestion " ho"))
+           (let ((nshell.presentation::*vi-mode-enabled* vi-p))
+             (nshell.presentation:reduce-input-state
+              (input-state :buffer buffer :cursor-pos (length buffer)
+                           :suggestion suggestion :mode :insert)
+              (input-key-event key)))))
+    (it "ctrl-n-accepts-the-suggestion-in-vi-insert-mode"
+      (multiple-value-bind (state output) (press t :ctrl-n)
+        (expect "ec ho" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :suggest-update :to-be output)))
+    (it "ctrl-n-keeps-history-navigation-outside-vi-mode"
+      (multiple-value-bind (state output) (press nil :ctrl-n)
+        (expect "ec" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :history-next :to-be output)))
+    (it "ctrl-underscore-opens-the-external-editor-in-vi-insert-mode"
+      (multiple-value-bind (state output) (press t :ctrl-underscore)
+        (expect "ec" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :edit-command :to-be output)))
+    (it "ctrl-underscore-undoes-outside-vi-mode"
+      (multiple-value-bind (state output) (press nil :ctrl-underscore)
+        (declare (ignore state))
+        (expect :edit-command :not :to-be output)))
+    (it "ctrl-g-does-nothing-in-vi-insert-mode"
+      (multiple-value-bind (state output) (press t :ctrl-g)
+        (expect "ec" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect :none :to-be output)))
+    (it "ctrl-f-moves-one-character-forward-in-vi-insert-mode"
+      (let ((nshell.presentation::*vi-mode-enabled* t))
+        (multiple-value-bind (state output)
+            (nshell.presentation:reduce-input-state
+             (input-state :buffer "abcdef" :cursor-pos 3 :mode :insert)
+             (input-key-event :ctrl-f))
+          (expect 4 :to-be (nshell.presentation:input-state-cursor-pos state))
+          (expect :redraw :to-be output))))
+    (it "ctrl-r-starts-the-history-search-in-vi-insert-mode"
+      (let ((nshell.presentation::*vi-mode-enabled* t))
+        (expect :search :to-be
+                (nshell.presentation:input-state-mode
+                 (nth-value 0 (press t :ctrl-r))))))))
+
+(describe "Alt-Up and Alt-Down search the history for the word at the cursor"
+  (labels ((history ()
+             (history-with-lines "ls foo bar" "echo one two" "git status"))
+           (search-keys (buffer cursor &rest directions)
+             "Press the keys in DIRECTIONS and return the final buffer and cursor."
+             (let ((state (input-state :buffer buffer :cursor-pos cursor :mode :insert)))
+               (dolist (direction directions)
+                 (setf state (nth-value 0 (nshell.presentation::history-token-search-state
+                                           state (history) direction))))
+               (list (nshell.presentation:input-state-buffer state)
+                     (nshell.presentation:input-state-cursor-pos state)))))
+    (it "alt-up-replaces-the-word-with-the-newest-history-word-containing-it"
+      (expect '("one" 3) :to-equal (search-keys "on" 2 :older))
+      (expect '("one" 3) :to-equal (search-keys "ne" 2 :older))
+      (expect '("echo" 4) :to-equal (search-keys "ec" 2 :older)))
+    (it "alt-up-walks-the-history-words-newest-first-and-alt-down-walks-back"
+      (expect '("two" 3) :to-equal (search-keys "o" 1 :older))
+      (expect '("one" 3) :to-equal (search-keys "o" 1 :older :older))
+      (expect '("echo" 4) :to-equal (search-keys "o" 1 :older :older :older))
+      (expect '("two" 3) :to-equal (search-keys "o" 1 :older :older :newer))
+      (expect '("o" 1) :to-equal (search-keys "o" 1 :older :newer)))
+    (it "alt-up-replaces-only-the-word-at-the-cursor"
+      (expect '("x echo" 6) :to-equal (search-keys "x ec" 4 :older))
+      (expect '("echo x" 4) :to-equal (search-keys "ec x" 2 :older))
+      (expect '("x  status" 9) :to-equal (search-keys "x  " 3 :older)))
+    (it "alt-up-leaves-the-line-alone-when-nothing-else-matches"
+      (expect '("ec x" 4) :to-equal (search-keys "ec x" 4 :older))
+      (expect '("echo x" 2) :to-equal (search-keys "echo x" 2 :older))
+      (expect '("abc" 1) :to-equal (search-keys "abc" 1 :older)))
+    (it "alt-down-without-an-earlier-alt-up-does-nothing"
+      (expect '("ec" 2) :to-equal (search-keys "ec" 2 :newer)))
+    (it "alt-up-on-an-empty-line-is-left-to-block-navigation"
+      (expect '("" 0) :to-equal (search-keys "" 0 :older)))
+    (it "moving-the-cursor-to-another-word-starts-a-new-search-there"
+      (let ((state (input-state :buffer "o ec" :cursor-pos 4 :mode :insert)))
+        (setf state (nth-value 0 (nshell.presentation::history-token-search-state
+                                  state (history) :older)))
+        (expect "o echo" :to-equal (nshell.presentation:input-state-buffer state))
+        (setf state (nth-value 0 (nshell.presentation:reduce-input-state
+                                  state (input-key-event :home))))
+        (expect 0 :to-be (nshell.presentation:input-state-cursor-pos state))
+        (setf state (nth-value 0 (nshell.presentation::history-token-search-state
+                                  state (history) :older)))
+        (expect "two echo" :to-equal (nshell.presentation:input-state-buffer state))))
+    (it "pressing-again-from-the-replaced-word-continues-its-search-in-both-modes"
+      (dolist (mode '(:insert :vi-command))
+        (let ((state (input-state :buffer "o" :cursor-pos 0 :mode mode)))
+          (dolist (direction '(:older :older :newer))
+            (setf state (nth-value 0 (nshell.presentation::history-token-search-state
+                                      state (history) direction))))
+          (expect "two" :to-equal (nshell.presentation:input-state-buffer state)))))
+    (it "alt-up-and-alt-down-ask-the-repl-for-the-history-search"
+      (dolist (case '((:alt-up . :history-token-older) (:alt-down . :history-token-newer)))
+        (expect (cdr case) :to-be
+                (nth-value 1 (nshell.presentation:reduce-input-state
+                              (input-state :buffer "ec" :cursor-pos 2 :mode :insert)
+                              (input-key-event (car case)))))))))
+
+(describe "system clipboard registers (\"* and \"+)"
+  (flet ((keys (state &rest chars)
+           (let ((output nil))
+             (dolist (ch chars)
+               (multiple-value-setq (state output)
+                 (reduce-once state :char ch)))
+             (values state output))))
+    (it "star-register-yank-asks-the-repl-to-copy-the-yanked-text"
+      (with-vi-command-state (state (input-state :buffer "echo hi" :cursor-pos 7))
+        (multiple-value-bind (next output) (keys state #\0 #\" #\* #\y #\y)
+          (expect :copy :to-be output)
+          (expect (format nil "echo hi~%") :to-equal (first (nshell.presentation:input-state-kill-ring next))))))
+    (it "plus-register-yank-works-with-a-motion"
+      (with-vi-command-state (state (input-state :buffer "echo hi" :cursor-pos 7))
+        (multiple-value-bind (next output) (keys state #\0 #\" #\+ #\y #\w)
+          (expect :copy :to-be output)
+          (expect "echo " :to-equal (first (nshell.presentation:input-state-kill-ring next))))))
+    (it "a-plain-yank-does-not-copy-and-the-register-applies-once"
+      (with-vi-command-state (state (input-state :buffer "echo hi" :cursor-pos 7))
+        (multiple-value-bind (next output) (keys state #\0 #\" #\* #\y #\y #\y #\y)
+          (declare (ignore next))
+          (expect :redraw :to-be output))))
+    (it "star-register-put-defers-to-the-host-clipboard"
+      (with-vi-command-state (state (input-state :buffer "ab" :cursor-pos 2))
+        (expect :clipboard-put-after :to-be (nth-value 1 (keys state #\" #\* #\p)))
+        (expect :clipboard-put-before :to-be (nth-value 1 (keys state #\" #\+ #\P)))))
+    (it "put-text-inserts-after-the-cursor-and-keeps-the-kill-ring"
+      (with-vi-command-state (state (input-state :buffer "ab" :cursor-pos 2 :kill-ring (list "keep")))
+        (let ((pending (keys state #\0 #\" #\* #\p)))
+          (let ((next (nshell.presentation::%vi-put-text pending "XY" t)))
+            (expect "aXYb" :to-equal (nshell.presentation:input-state-buffer next))
+            (expect '("keep") :to-equal (nshell.presentation:input-state-kill-ring next))))))
+    (it "an-unknown-register-name-is-ignored"
+      (with-vi-command-state (state (input-state :buffer "ab" :cursor-pos 2 :kill-ring (list "z")))
+        (expect :redraw :to-be (nth-value 1 (keys state #\" #\a #\p)))))))
+
+(describe "vi mode starts in insert mode"
+  (it "a fresh REPL input state is in insert mode and types characters"
+    (let ((nshell.presentation::*vi-mode-enabled* t)
+          (state (nshell.presentation::make-repl-input-state)))
+      (expect :insert :to-be (nshell.presentation:input-state-mode state))
+      (let ((next (reduce-once-state state :char #\a)))
+        (expect "a" :to-equal (nshell.presentation:input-state-buffer next))
+        (expect :insert :to-be (nshell.presentation:input-state-mode next))))))
+
+(describe "vi normal-mode history keys and gp"
+  (it "k-on-a-single-line-walks-the-history-by-prefix-newest-first"
+    (let ((history (history-with-lines "ls one" "echo two" "ls three")))
+      (expect "ls three" :to-equal (history-kit:history-previous history "ls"))
+      (expect "ls one" :to-equal (history-kit:history-previous history "ls"))))
+  (it "bracket-keys-ask-the-repl-for-the-word-search"
+    (with-vi-command-state (state (input-state :buffer "ec" :cursor-pos 2))
+      (expect :history-token-older :to-be (nth-value 1 (reduce-once state :char #\[)))
+      (expect :history-token-newer :to-be (nth-value 1 (reduce-once state :char #\])))))
+  (it "gP-puts-before-the-cursor-and-leaves-it-after-the-text"
+    (with-vi-command-state (state (input-state :buffer "abc def" :cursor-pos 5))
+      (let ((next state))
+        (dolist (ch '(#\y #\w #\g #\P))
+          (setf next (reduce-once-state next :char ch)))
+        (expect "abc defdef" :to-equal (nshell.presentation:input-state-buffer next))
+        (expect 7 :to-be (nshell.presentation:input-state-cursor-pos next))))))

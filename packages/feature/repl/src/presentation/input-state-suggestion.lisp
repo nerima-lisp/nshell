@@ -164,11 +164,20 @@ fish-style autosuggestion word acceptance for tails such as \" status --short\".
                   :suggest-update)
           (move-cursor-clearing-suggestion state 1)))))
 
-(defun accept-suggestion-word-at-eol (state)
+(defun accept-suggestion-only-at-eol (state)
+  "Accept the whole suggestion at the end of the line; do nothing otherwise."
+  (with-normalized-input-state (state state)
+    (let ((suggestion (input-state-suggestion state)))
+      (if (and suggestion (input-state-at-eol-p state))
+          (values (append-suggestion-to-input-state state suggestion)
+                  :suggest-update)
+          (values state :none)))))
+
+(defun accept-suggestion-word-at-eol (state &optional big)
   (with-normalized-input-state (state state)
     (let ((suggestion (input-state-suggestion state)))
       (if (and suggestion (input-state-at-eol-p state))
           (let ((acceptance (next-suggestion-acceptance suggestion)))
             (values (commit-suggestion-acceptance state acceptance)
                     :suggest-update))
-          (move-word-right state)))))
+          (move-word-right state big)))))

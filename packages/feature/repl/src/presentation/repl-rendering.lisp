@@ -412,7 +412,10 @@
     (when *interactive-terminal-installed-p*
       (if *vi-mode-enabled*
           (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape
-           (eq (input-state-mode *input-state*) :insert))
+           (case (input-state-mode *input-state*)
+             (:insert :insert)
+             (:vi-replace :replace)
+             (t :normal)))
           (write-string (cl-tty-kit:ansi-set-cursor-style :default))))
     (finish-output)
     (lambda () (read-key-cont))))

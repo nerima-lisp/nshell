@@ -38,8 +38,15 @@ run_case() {
   mkdir -p "$dir"
   jq -j ".cases[$idx].buffer" "$table" >"$dir/buffer"
   jq -j ".cases[$idx].cursor" "$table" >"$dir/cursor"
+  # A case with a "history" list (oldest first) runs against a seeded fish history file.
+  local fish_args="--private"
+  if [ "$(jq -r ".cases[$idx].history // empty | length" "$table")" != "" ]; then
+    mkdir -p "$dir/data/fish" "$dir/config"
+    jq -r ".cases[$idx].history | to_entries[] | \"- cmd: \(.value)\\n  when: \(1700000000 + .key + 1)\"" "$table" >"$dir/data/fish/fish_history"
+    fish_args="-C 'set -g fish_history fish'"
+  fi
   tmux -L "$sock" new-session -d -x 120 -y 30 -s t \
-    "env FV_DIR=$dir fish --no-config --private -C 'source $init'"
+    "env FV_DIR=$dir XDG_DATA_HOME=$dir/data XDG_CONFIG_HOME=$dir/config fish --no-config $fish_args -C 'source $init'"
   local tries=0
   until tmux -L "$sock" capture-pane -p -t t | grep -q '> '; do
     sleep 0.1; tries=$((tries + 1)); [ "$tries" -lt 100 ] || break

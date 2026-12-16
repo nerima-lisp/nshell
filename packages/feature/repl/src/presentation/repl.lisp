@@ -6,31 +6,14 @@
 
 (defun %read-key-event-for-current-mode (interrupt-predicate
                                          &optional idle-predicate)
-  "Read keys with vi Escape handling whenever a vi editing mode is active.
-IDLE-PREDICATE, when given, is polled only while no key is pending."
-  (let ((vi-mode-p
-          (and *vi-mode-enabled*
-               *input-state*
-               (member (input-state-mode *input-state*)
-                       '(:insert :vi-command :vi-d :vi-c :vi-visual :vi-replace)
-                       :test #'eq))))
-    (cond
-      ((and vi-mode-p idle-predicate)
-       (nshell.infrastructure.terminal:read-key-event
-        :interrupt-predicate interrupt-predicate
-        :idle-predicate idle-predicate
-        :vi-mode-p t))
-      (vi-mode-p
-       (nshell.infrastructure.terminal:read-key-event
-        :interrupt-predicate interrupt-predicate
-        :vi-mode-p t))
-      (idle-predicate
-       (nshell.infrastructure.terminal:read-key-event
-        :interrupt-predicate interrupt-predicate
-        :idle-predicate idle-predicate))
-      (t
-       (nshell.infrastructure.terminal:read-key-event
-        :interrupt-predicate interrupt-predicate)))))
+  "Read one key event.  IDLE-PREDICATE, when given, is polled only while no
+key is pending."
+  (if idle-predicate
+      (nshell.infrastructure.terminal:read-key-event
+       :interrupt-predicate interrupt-predicate
+       :idle-predicate idle-predicate)
+      (nshell.infrastructure.terminal:read-key-event
+       :interrupt-predicate interrupt-predicate)))
 
 (defun %assistant-repeat-cancel-event-p (event)
   (let ((last-cancel-at *assistant-last-cancel-at*)

@@ -123,6 +123,38 @@ The state stays :unknown until the first report arrives."
                              (ignore-errors (close input)))))
                      (error () nil))))))
 
+(defparameter +host-paste-commands+
+  '(("pbpaste")
+    ("wl-paste" "--no-newline")
+    ("xclip" "-selection" "clipboard" "-o")
+    ("xsel" "--clipboard" "--output")))
+
+(defvar *host-clipboard-timeout* 2
+  "Seconds a host paste command may run before the clipboard counts as empty.")
+
+(defun %read-host-clipboard ()
+  "Run the first available host paste command and return its output, or NIL.
+The clipboard is never read through the terminal (no OSC 52 query).  A command
+that runs longer than *HOST-CLIPBOARD-TIMEOUT* is killed and yields NIL."
+  (let ((environment (nshell.infrastructure.acl:current-environment-entries))
+        (nshell.infrastructure.acl:*external-command-timeout*
+          *host-clipboard-timeout*)
+        (*error-output* (make-broadcast-stream)))
+    (loop for command in +host-paste-commands+
+          for program = (ignore-errors
+                         (nshell.infrastructure.acl::%resolve-external-command
+                          (first command) environment))
+          thereis (and program
+                       (multiple-value-bind (output status)
+                           (nshell.infrastructure.acl:run-external-capture
+                            program (rest command) :max-output-chars 65536)
+                         (and (eql status 0) (plusp (length output)) output))))))
+
+(defvar *clipboard-host-reader* #'%read-host-clipboard)
+
+(defun read-host-clipboard ()
+  (and *clipboard-host-reader* (funcall *clipboard-host-reader*)))
+
 (defvar *clipboard-host-writer* #'%write-host-clipboard)
 
 (defun copy-to-clipboard (text &optional (stream *standard-output*))
@@ -211,13 +243,17 @@ The state stays :unknown until the first report arrives."
            (:256 (list (if foreground-p 38 48) 5 (cl-tty-kit:rgb-to-256 r g b)))
            (:16 (list (%named-color-sgr (%rgb-to-basic-16 r g b) foreground-p)))))))))
 
-(defun ansi-set-vi-mode-cursor-shape (insert-mode-p &optional (stream *standard-output*))
-  "Emit the DECSCUSR sequence for a steady bar cursor when INSERT-MODE-P, or a
-steady block cursor otherwise. Callers gate this on vi mode being enabled and
-the terminal being interactive; this function always emits."
+(defun ansi-set-vi-mode-cursor-shape (shape &optional (stream *standard-output*))
+  "Emit the DECSCUSR sequence for SHAPE: a steady bar for :INSERT, a steady
+underline for :REPLACE and a steady block for anything else. Callers gate this
+on vi mode being enabled and the terminal being interactive; this function
+always emits."
   (write-string
    (cl-tty-kit:ansi-set-cursor-style
-    (if insert-mode-p :steady-bar :steady-block))
+    (case shape
+      (:insert :steady-bar)
+      (:replace :steady-underline)
+      (t :steady-block)))
    stream))
 
 (defun ansi-style-sequence (&key foreground background bold dim italic

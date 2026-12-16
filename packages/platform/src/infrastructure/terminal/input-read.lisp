@@ -222,9 +222,14 @@ The terminator is consumed and not included in the returned text."
         (loop for ch across window do (retain-character ch))))
     (normalize-bracketed-paste-text (coerce (nreverse chars) 'string))))
 
-(defun read-escape-key-event (&key vi-mode-p)
+(defparameter *escape-delay-ms* 30
+  "How long a lone ESC waits for the character that would make it an Alt chord
+or an escape sequence, as in fish's fish_escape_delay_ms.  The wait applies in
+every editing mode, so vi mode also reads ESC plus a fast character as Alt.")
+
+(defun read-escape-key-event ()
   "Read and decode one ESC-prefixed terminal input event."
-  (let ((prefix (read-available-char)))
+  (let ((prefix (read-available-char :attempts *escape-delay-ms*)))
     (cond
       ((null prefix) (make-key-event :escape))
       ((char= prefix #\[)
@@ -239,16 +244,12 @@ The terminator is consumed and not included in the returned text."
            (otherwise event))))
       ((char= prefix #\O)
        (decode-ss3-sequence (read-ss3-sequence)))
-      (vi-mode-p
-       (push-back-input (list prefix))
-       (make-key-event :escape))
       (t (or (decode-meta-key prefix)
              (progn
                (push-back-input (list prefix))
                (make-key-event :escape)))))))
 
-(defun read-key-event (&key interrupt-predicate idle-predicate
-                           vi-mode-p vi-insert-mode-p)
+(defun read-key-event (&key interrupt-predicate idle-predicate)
   "Read and decode one terminal key event from standard input.
 When INTERRUPT-PREDICATE is supplied, poll the stream so a pending signal can
 be converted into a Ctrl-C key event without leaving the main loop blocked in
@@ -256,38 +257,34 @@ READ-CHAR.  Recheck after reading a character and leave it unread when an
 interrupt arrived during the read.  A predicate may return a decoded event to
 deliver it through the same polling path.  IDLE-PREDICATE is called only when
 no terminal input is ready, so buffered keys always take priority over idle
-events; its returned event is delivered through the same path.  When
-VI-MODE-P or VI-INSERT-MODE-P is true, a non-sequence character following ESC
-is delivered by the next call instead of being decoded as Meta."
-  (let ((vi-mode-p (or vi-mode-p vi-insert-mode-p)))
-    (if (and (null interrupt-predicate)
-             (null idle-predicate))
-        (let ((ch (next-input-char)))
-          (when ch
-            (decode-character-key ch :vi-mode-p vi-mode-p)))
-        (loop
-          for interrupt = (and interrupt-predicate
-                               (funcall interrupt-predicate))
-          when interrupt
-            return (if (eq t interrupt)
-                       (make-key-event :ctrl-c)
-                       interrupt)
-          when (input-ready-p)
-            return (let ((ch (next-input-char)))
-                     (when ch
-                       (let ((interrupt
-                               (and interrupt-predicate
-                                    (funcall interrupt-predicate))))
-                         (if interrupt
-                             (progn
-                               (push-back-input (list ch))
-                               (if (eq t interrupt)
-                                   (make-key-event :ctrl-c)
-                                   interrupt))
-                             (decode-character-key
-                              ch :vi-mode-p vi-mode-p)))))
-          do (let ((idle-event
-                     (and idle-predicate (funcall idle-predicate))))
-               (when idle-event
-                 (return idle-event)))
-          do (sleep 0.001)))))
+events; its returned event is delivered through the same path."
+  (if (and (null interrupt-predicate)
+           (null idle-predicate))
+      (let ((ch (next-input-char)))
+        (when ch
+          (decode-character-key ch)))
+      (loop
+        for interrupt = (and interrupt-predicate
+                             (funcall interrupt-predicate))
+        when interrupt
+          return (if (eq t interrupt)
+                     (make-key-event :ctrl-c)
+                     interrupt)
+        when (input-ready-p)
+          return (let ((ch (next-input-char)))
+                   (when ch
+                     (let ((interrupt
+                             (and interrupt-predicate
+                                  (funcall interrupt-predicate))))
+                       (if interrupt
+                           (progn
+                             (push-back-input (list ch))
+                             (if (eq t interrupt)
+                                 (make-key-event :ctrl-c)
+                                 interrupt))
+                           (decode-character-key ch)))))
+        do (let ((idle-event
+                   (and idle-predicate (funcall idle-predicate))))
+             (when idle-event
+               (return idle-event)))
+        do (sleep 0.001))))

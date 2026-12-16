@@ -46,6 +46,7 @@
   (#\l . :alt-l)
   (#\r . :alt-r)
   (#\. . :alt-dot)
+  (#\# . :alt-hash)
   (#\s . :alt-s)
   (#\t . :alt-t)
   (#\u . :alt-u)

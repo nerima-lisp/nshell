@@ -24,6 +24,7 @@
      (duration-ms nil :type (or null integer))
      (remote-session-p nil)
      (user nil :type (or null string))
+     (vi-mode nil :type (or null string))
      (segments nil :type list :copy :list)
      (right-segments nil :type list :copy :list))
   :documentation "Pure data model for rendering a shell prompt."
@@ -72,6 +73,7 @@
                                duration-ms
                                remote-session-p
                                user
+                               vi-mode
                                segments
                                right-segments)
   (%make-prompt-model
@@ -82,6 +84,7 @@
    :duration-ms (%ensure-optional-integer duration-ms "DURATION-MS")
    :remote-session-p (%ensure-boolean remote-session-p "REMOTE-SESSION-P")
    :user (%ensure-optional-string user "USER")
+   :vi-mode (%ensure-optional-string vi-mode "VI-MODE")
    :segments (copy-list (%ensure-list segments "SEGMENTS"))
    :right-segments (copy-list (%ensure-list right-segments "RIGHT-SEGMENTS"))))
 

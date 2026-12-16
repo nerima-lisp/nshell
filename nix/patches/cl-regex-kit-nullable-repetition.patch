@@ -1,0 +1,51 @@
+# https://github.com/nerima-lisp/cl-regex-kit/commit/fdc3a02f1f37d582791c3f271666d2bc32a1cf00
+diff --git a/src/advanced-structure.lisp b/src/advanced-structure.lisp
+index 6dc891d..ba33024 100644
+--- a/src/advanced-structure.lisp
++++ b/src/advanced-structure.lisp
+@@ -118,14 +118,6 @@
+                     (append results (try-branches (cdr remaining)))))))))
+     (try-branches branches)))
+
+-(defun %advanced-progressing-results (results position)
+-  (remove-if-not
+-   (lambda (candidate)
+-     (and
+-      (%advanced-state-normal-p candidate)
+-      (> (advanced-state-position candidate) position)))
+-   results))
+-
+ (defun %advanced-repeat-results (node state context depth possessive-p)
+   (let ((child
+          (if possessive-p (possessive-repetition-node-child node)
+@@ -186,13 +178,26 @@
+                                 (controls
+                                   (remove-if #'%advanced-state-normal-p results))
+                                 (progress
+-                                  (%advanced-progressing-results
+-                                   results
+-                                   (advanced-state-position current)))
++                                  (let ((advancing
++                                          (remove-if-not
++                                           (lambda (candidate)
++                                             (and (%advanced-state-normal-p candidate)
++                                                  (> (advanced-state-position candidate)
++                                                     (advanced-state-position current))))
++                                           results)))
++                                     (if maximum
++                                         (remove-if-not #'%advanced-state-normal-p results)
++                                         (or advancing
++                                             (remove-if-not #'%advanced-state-normal-p results)))))
+                                 (deeper
+                                   (mapcan
+                                    (lambda (candidate)
+-                                     (expand candidate (1+ count)))
++                                     (if (or maximum
++                                             (> (advanced-state-position candidate)
++                                                (advanced-state-position current))
++                                             (< (1+ count) minimum))
++                                         (expand candidate (1+ count))
++                                         (list candidate)))
+                                    progress)))
+                            (if greedy-p
+                                (append deeper controls stop)

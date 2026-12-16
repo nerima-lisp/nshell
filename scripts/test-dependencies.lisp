@@ -19,7 +19,7 @@
     ("cl-json-kit/test" 10000)))
 
 (defun dependency-weave (name &rest arguments)
-  ;; Event accessors and registry nodes are internal in pinned cl-weave 1.3.0.
+  ;; Event accessors and registry nodes are internal in pinned cl-weave 1.7.0.
   ;; A changed API must fail, not fall back to run-all's permissive boolean.
   (let ((symbol (find-symbol name "CL-WEAVE")))
     (unless (and symbol (fboundp symbol))
@@ -117,8 +117,8 @@
                (dependency-configure-registry)
                (dependency-check-source system)
                (dependency-check-source "cl-weave")
-               (unless (string= "1.3.0" (asdf:component-version (asdf:find-system "cl-weave")))
-                 (error "This runner requires pinned cl-weave 1.3.0"))
+               (unless (string= "1.7.0" (asdf:component-version (asdf:find-system "cl-weave")))
+                 (error "This runner requires pinned cl-weave 1.7.0"))
                (asdf:load-system system)
                (let* ((root (dependency-weave "ROOT-SUITE"))
                       (plan (dependency-weave "COLLECT-TEST-PLAN" root

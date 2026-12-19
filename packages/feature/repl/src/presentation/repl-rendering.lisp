@@ -48,28 +48,29 @@
         (%clear-rendered-transient-output 1))
       (setf *status-line-rendered-p* nil)))
   (defun %render-repl-status-line ()
-    (let ((rows (%transient-panel-terminal-rows))
-          (columns (terminal-width)))
-      (when (and *interactive-terminal-installed-p*
-                 (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
-                 (> rows (+ *prompt-rendered-lines* 1))
-                 (plusp columns))
-        (let* ((directory (boundary-current-directory))
-               (branch (funcall nshell.domain.prompting:*git-status-resolver* directory))
-               (provider (nshell.feature.assistant:assistant-selected-provider))
-               (mode (if *vi-mode-enabled*
-                         (case (input-state-mode *input-state*)
-                           (:insert "INSERT") (:vi-replace "REPLACE")
-                           (:vi-visual "VISUAL") (otherwise "NORMAL"))
-                         "INSERT"))
-               (line (%format-repl-status-line
-                      :mode mode :directory (%display-cwd directory columns)
-                      :branch branch :jobs (%background-jobs-count)
-                      :provider (and provider (nshell.feature.assistant:assistant-provider-label provider))
-                      :rows rows :columns columns :width (max 0 (1- columns)))))
-          (%render-transient-output-below-prompt
-           (lambda () (format t "~c~%" #\Return) (write-string line)))
-          (setf *status-line-rendered-p* t))))))
+    (when (and *interactive-terminal-installed-p*
+               (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+               (not (member (funcall *prompt-format-environment-reader* "NSHELL_STATUS_LINE")
+                            (quote ("off" "0" "false")) :test (function string-equal))))
+      (let ((rows (%transient-panel-terminal-rows))
+            (columns (terminal-width)))
+        (when (and (> rows (+ *prompt-rendered-lines* 1)) (plusp columns))
+          (let* ((directory (boundary-current-directory))
+                 (branch (funcall nshell.domain.prompting:*git-status-resolver* directory))
+                 (provider (nshell.feature.assistant:assistant-selected-provider))
+                 (mode (if *vi-mode-enabled*
+                           (case (input-state-mode *input-state*)
+                             (:insert "INSERT") (:vi-replace "REPLACE")
+                             (:vi-visual "VISUAL") (otherwise "NORMAL"))
+                           "INSERT"))
+                 (line (%format-repl-status-line
+                        :mode mode :directory (%display-cwd directory columns)
+                        :branch branch :jobs (%background-jobs-count)
+                        :provider (and provider (nshell.feature.assistant:assistant-provider-label provider))
+                        :rows rows :columns columns :width (max 0 (1- columns)))))
+            (%render-transient-output-below-prompt
+             (lambda () (format t "~c~%" #\Return) (write-string line)))
+            (setf *status-line-rendered-p* t)))))))
 
 (defun %render-current-completion-results ()
   (let* ((state *input-state*)

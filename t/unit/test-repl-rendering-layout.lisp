@@ -1,4 +1,21 @@
 (in-package #:nshell/test)
+(describe "status line environment"
+  (it "respects the status line setting during interactive redraw"
+    (dolist (case (quote ((nil t) ("on" t) ("" t) ("other" t)
+                          ("off" nil) ("OFF" nil) ("0" nil) ("FaLsE" nil))))
+      (with-repl-test-state
+        (with-stable-repl-prompt ()
+          (with-fixed-terminal-size (24 80)
+            (with-repl-render-state (:buffer "" :cursor-pos 0)
+              (let ((nshell.presentation::*interactive-terminal-installed-p* t))
+                (with-prompt-format-environment (list (cons "NSHELL_STATUS_LINE" (first case)))
+                  (with-temporary-function
+                      ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+                       (lambda () t))
+                    (let ((output (capture-standard-output
+                                    (nshell.presentation::render-prompt-cont))))
+                      (expect (not (null (search "jobs 0" output))) :to-equal (second case))
+                      (expect nshell.presentation::*status-line-rendered-p* :to-equal (second case)))))))))))))
 (describe "repl status rendering"
   (it "draws the status line only for the interactive terminal"
     (dolist (interactive (list nil t))

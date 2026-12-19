@@ -12,7 +12,7 @@ These scripts compare two nshell binaries on one machine and decide whether the 
 | =test_*.py=                            | Unit tests of the scripts; no nshell build needed: =python3 -B -m unittest discover -s scripts/perf -p 'test_*.py'= |
 
 * Running
-A =BINARY= is the =bin/nshell= wrapper of an nshell package build (for example =result/bin/nshell= after =nix build=). The cold-startup metric follows its two wrapper scripts to =nshell.core=, so a binary without that layout makes the run inconclusive; the reason is in =verdict.txt= and =verdict.json=.
+A =BINARY= is the =bin/nshell= wrapper of an nshell package build (for example =result/bin/nshell= after =nix build=). Cold startup supports a wrapper around an external core or a standalone executable.
 
 Run the scripts under a lock file shared with builds and other benchmarks so they do not overlap:
 
@@ -29,6 +29,41 @@ To include B3, pass both source trees: =--base-src DIR --cand-src DIR=. =compare
 =--quick= uses tiny sample counts; use it only to check that the harness works. Its verdicts mean nothing.
 
 Requirements: =python3= (standard library only; tested with 3.14), =uptime=, =ps=, =lockf=. Tested on macOS only. The cold-startup metric uses =F_NOCACHE= and =mincore=, which are macOS-specific.
+
+* P5 performance budgets and soak
+Run the local budget check on the machine used for =baseline/v0.7.0-m4-max.json=. Supply the v0.7.0 binary recorded in that file and the candidate package binary:
+
+#+begin_src sh
+cpuslot -- lockf LOCKFILE scripts/perf/noise.sh --out NOISE_DIR CANDIDATE_BINARY
+cpuslot -- lockf LOCKFILE python3 -B scripts/perf/ratchet.py --noise NOISE_DIR/noise.json --base BASELINE_BINARY --candidate CANDIDATE_BINARY --out RESULT_DIR
+#+end_src
+
+The check runs =compare.sh= and shows the recorded v0.7.0 statistic and percentage difference beside each result. It uses p95 for warm and cold startup and the prompt, p99 for keys and Tab, and median RSS. It judges against the accepted v0.9.0 ceiling when present, or the v0.7.0 statistic otherwise. The historical A/B comparison remains in =verdict.json= and is informational for this budget check. Missing samples, failed correctness guards and unavailable Tab measurements are inconclusive. A standalone executable cools more than the baseline core. Its cold row carries =comparable: superset=: a result at or below the applicable ceiling passes, while a result above it is inconclusive. Exit codes are 0 for pass, 1 for fail, 2 for invalid input and 3 for inconclusive.
+
+To lower a ceiling after a better measurement, first run the noise command above, then run three measurements on the same host:
+
+#+begin_src sh
+for RUN in 1 2 3; do
+  cpuslot -- lockf LOCKFILE python3 -B scripts/perf/ratchet.py --noise NOISE_DIR/noise.json --base BASELINE_BINARY --candidate CANDIDATE_BINARY --out "RESULTS/run-$RUN"
+done
+#+end_src
+
+Use the worst valid statistic of the three for each timing, and replace a ceiling only when the new value is lower. Record the three runs, load averages and date in =baseline/accepted-v0.9.0.json=. Check the change against the previous file with:
+
+#+begin_src sh
+python3 -B scripts/perf/ratchet.py --check-accepted OLD_CEILINGS scripts/perf/baseline/accepted-v0.9.0.json
+#+end_src
+
+An increase needs a new reason in the changed entry and an explanation in the pull request. The pull request check compares the file with its base revision. Measurements on a busy host can produce loose timing ceilings; no padding is added to RSS.
+
+Use one dedicated state directory for all four soak runs. Each invocation defaults to six hours. The JSON action list in =scripts/perf/soak-script.json= can be replaced with =--script FILE=.
+Each ={run}= in an action's input is replaced with the run number, so the default script creates a distinct history entry on each run.
+
+#+begin_src sh
+cpuslot -- python3 -B scripts/perf/soak.py --root SOAK_DIR --binary CANDIDATE_BINARY
+#+end_src
+
+Run the command four times. Each =run-N.jsonl= records key and action latency, RSS, history records and bytes, and saved-output files and bytes. Each =run-N.json= records completion and final RSS. The state directory carries history and the machine output store between runs. The fourth invocation reports pass only when all four runs last at least six hours, none failed, and final RSS is at most 1.1 times the first run's final RSS. Shorter runs report incomplete. Save the final results under =docs/= after the full measurement.
 
 * Result directory
 | File                                                     | Content                                                                               |
@@ -55,7 +90,7 @@ Every nshell process gets a fresh temporary =HOME= and XDG directories, ~NSHELL_
 
 =n/a= requires that the binary rejects =--json= as a usage error: exit 1 with the usage text on stderr. Any other probe outcome (a timeout, another exit status, output that is not JSON) leaves the metric unmeasured, which makes it inconclusive.
 
-A cold start needs an empty page cache, and =purge= needs root. For each cold sample the harness instead writes a fresh copy of the binary's =nshell.core= with =F_NOCACHE=, checks with =mincore= that under 1% of its pages are resident, and starts nshell through a copy of the wrapper scripts that points at the copy. Only the core image is cold; the SBCL runtime, libc and the wrapper scripts stay cached.
+A cold start needs an empty page cache, and =purge= needs root. For each cold sample the harness writes a fresh copy with =F_NOCACHE= and uses =mincore= to require less than 1% resident pages. For a wrapper that invokes =sbcl --core=, it copies the core and rewrites the wrapper chain; the runtime remains warm, as in the recorded baseline. For a standalone executable it copies the entire executable and rewrites the outer wrapper if present. The latter cools both the runtime and the core, so its cold result passes at or below the applicable ceiling and is inconclusive above it. libc and wrapper scripts remain warm in both cases.
 
 ** B2 key latency (long-lived processes)
 Each session starts nshell, pastes a prefill with bracketed paste, then sends 20 warm-up keys and 200 measured keys, alternating a character and Backspace. The buffer therefore keeps its prefilled length, and every key causes a redraw and an autosuggest lookup. Latency is the time from writing the key to the end of the redraw it caused. For a typed character, that is the first redraw showing the end of the buffer plus the character. Earlier redraws of the previous state are skipped. If no such redraw arrives within 20 s, the session counts as failed.
@@ -100,7 +135,7 @@ For each metric the gate computes the difference B − A of a statistic (median,
 | B3 per-key consing (mean)          | +10%                                                                                                                            |
 | B3 per-key =stat=, file I/O, spawn | fail when every candidate run counts more than every baseline run; scenarios B3 marks ="io_gate":false= are reported, not gated |
 
-With a noise file, each threshold is raised to twice the same-binary variation when that is larger. The variation of a metric is =max(|CI low|, |CI high|)= of its A-vs-A difference, stored relative to the noise run's statistic and scaled to arm A of the current compare run. When a noise file is given but has no entry for a startup, key, prompt or B3 consing metric, that metric is inconclusive: its floor is unknown, and the table threshold alone could fail a difference the noise floor would allow. The B3 =stat=, file I/O and spawn counts have no noise floor, so they are judged by their rule with or without a noise file. With the default sample counts, each arm has 120 prompt samples, so prompt p95 rests on about six samples per arm; =--prompt-blocks= and =--prompt-samples= raise them. Because p95 is decided by roughly the top 6 samples of each arm (120 samples per arm by default), a heavy-tailed prompt distribution makes those few samples vary widely, and the smallest regression the gate can detect grows. Tab, RSS, and the key and prompt medians are reported with intervals but are not gated. In v0.8, Tab and memory (RSS) are only recorded; task P5-3 turns them into ratchets.
+With a noise file, each threshold is raised to twice the same-binary variation when that is larger. The variation of a metric is =max(|CI low|, |CI high|)= of its A-vs-A difference, stored relative to the noise run's statistic and scaled to arm A of the current compare run. When a noise file is given but has no entry for a startup, key, prompt or B3 consing metric, that metric is inconclusive: its floor is unknown, and the table threshold alone could fail a difference the noise floor would allow. The B3 =stat=, file I/O and spawn counts have no noise floor, so they are judged by their rule with or without a noise file. With the default sample counts, each arm has 120 prompt samples, so prompt p95 rests on about six samples per arm; =--prompt-blocks= and =--prompt-samples= raise them. Because p95 is decided by roughly the top 6 samples of each arm (120 samples per arm by default), a heavy-tailed prompt distribution makes those few samples vary widely, and the smallest regression the gate can detect grows. Tab, RSS, and the key and prompt medians are reported with intervals but are not gated. The P5 ratchet judges Tab and RSS against the recorded baseline separately.
 
 * Outcomes and exit codes
 | Exit | Outcome      | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                 |

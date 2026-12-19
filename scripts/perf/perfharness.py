@@ -308,30 +308,40 @@ def uncached_copy(source: Path, target: Path) -> None:
 
 
 class ColdLauncher:
-    """Rewrites the wrapper chain of a Nix-built nshell to use a private core copy.
-
-    bin/nshell execs bin/.nshell-wrapped (by store path), which execs sbcl with
-    --core <nshell.core>. The launcher copies both scripts with the next hop
-    replaced, so each sample can start from a freshly written, uncached core.
-    """
+    """Launch with an uncached core or an uncached standalone executable."""
 
     def __init__(self, binary: Path, root: Path):
         self.root = Path(tempfile.mkdtemp(prefix="cold-", dir=root))
+        self.core_copy = self.root / "nshell.core"
+        with binary.open("rb") as stream:
+            outer_is_script = stream.read(2) == b"#!"
+        if not outer_is_script:
+            self.comparable = "superset"
+            self.core = binary
+            self.launcher = self.core_copy
+            return
         outer = binary.read_text(encoding="utf-8", errors="replace")
         hops = re.findall(r'exec -a "\$0" "([^"]+)"', outer)
         if not hops:
             raise HarnessError("cold startup: wrapper has no exec -a hop")
         inner_path = Path(hops[-1])
-        inner = inner_path.read_text(encoding="utf-8", errors="replace")
-        core = re.search(r"--core\s+(\S+)", inner)
-        if core is None:
-            raise HarnessError("cold startup: inner wrapper has no --core")
-        self.core = Path(core.group(1).strip("'\""))
-        self.core_copy = self.root / "nshell.core"
-        inner_copy = self.root / "nshell-wrapped"
-        inner_copy.write_text(inner.replace(core.group(1), str(self.core_copy)), encoding="utf-8")
-        inner_copy.chmod(0o755)
+        with inner_path.open("rb") as stream:
+            is_script = stream.read(2) == b"#!"
         self.launcher = self.root / "nshell"
+        if is_script:
+            inner = inner_path.read_text(encoding="utf-8")
+            core = re.search(r"--core\s+(\S+)", inner)
+            if core is None:
+                raise HarnessError("cold startup: inner wrapper has no --core")
+            self.comparable = "same"
+            self.core = Path(core.group(1).strip("'\""))
+            inner_copy = self.root / "nshell-wrapped"
+            inner_copy.write_text(inner.replace(core.group(1), str(self.core_copy)), encoding="utf-8")
+            inner_copy.chmod(0o755)
+        else:
+            self.comparable = "superset"
+            self.core = inner_path
+            inner_copy = self.core_copy
         self.launcher.write_text(outer.replace(str(inner_path), str(inner_copy)), encoding="utf-8")
         self.launcher.chmod(0o755)
 
@@ -339,6 +349,8 @@ class ColdLauncher:
         if self.core_copy.exists():
             self.core_copy.unlink()
         uncached_copy(self.core, self.core_copy)
+        if self.comparable == "superset":
+            self.core_copy.chmod(self.core.stat().st_mode & 0o777)
         return resident_fraction(self.core_copy)
 
 
@@ -422,7 +434,7 @@ def measure_cold(launcher: ColdLauncher, fixtures: dict[str, Path], root: Path) 
     resident = launcher.prepare()
     result = measure_interactive(launcher.launcher, fixtures, root, False, False)
     result["core_resident_fraction"] = resident
-    if resident > 0.01:
+    if resident >= 0.01:
         result["guard_failure"] = f"core copy {resident:.1%} resident before launch"
     return result
 
@@ -627,6 +639,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             except (HarnessError, OSError) as error:
                 cold_metric.skip = True
                 cold_metric.data["errors"].append(f"{arm}: {error}")
+        if "B" in cold:
+            cold_metric.data["comparable"] = cold["B"].comparable
         json_metric = Metric("startup.json_command_true", "startup", "ms", 2 * args.startup_blocks)
         for arm, path in binaries.items():
             try:

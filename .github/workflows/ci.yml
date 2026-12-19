@@ -71,6 +71,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check accepted performance ceiling changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          ceiling=scripts/perf/baseline/accepted-v0.9.0.json
+          git cat-file -e "$BASE_SHA^{commit}"
+          if git cat-file -e "$BASE_SHA:$ceiling" 2>/dev/null; then
+            git show "$BASE_SHA:$ceiling" > "$RUNNER_TEMP/previous-ceiling.json"
+          else
+            printf '{"metrics":{}}\n' > "$RUNNER_TEMP/previous-ceiling.json"
+          fi
+          python3 -B scripts/perf/ratchet.py --check-accepted "$RUNNER_TEMP/previous-ceiling.json" "$ceiling"
 
       - uses: ./.github/actions/nix-setup
         with:
@@ -83,6 +98,23 @@ jobs:
         run: |
           nix build .#default --print-build-logs --out-link "$RUNNER_TEMP/nshell-bin"
           nix build .#spec-bin --print-build-logs --out-link "$RUNNER_TEMP/nshell-spec-bin"
+
+      - name: Compare shared expansions with pinned bash
+        env:
+          NSHELL_BIN: ${{ runner.temp }}/nshell-bin/bin/nshell
+          NSHELL_SPEC_BIN_DIR: ${{ runner.temp }}/nshell-spec-bin/bin
+          NSHELL_AI_COMMAND: /nonexistent
+        run: |
+          mkdir -p "$RUNNER_TEMP/diff-home" "$RUNNER_TEMP/diff-config" "$RUNNER_TEMP/diff-data" "$RUNNER_TEMP/diff-state" "$RUNNER_TEMP/diff-cache"
+          nix develop -c env HOME="$RUNNER_TEMP/diff-home" XDG_CONFIG_HOME="$RUNNER_TEMP/diff-config" XDG_DATA_HOME="$RUNNER_TEMP/diff-data" XDG_STATE_HOME="$RUNNER_TEMP/diff-state" XDG_CACHE_HOME="$RUNNER_TEMP/diff-cache" python3 -B scripts/test_bash_expansion.py
+
+      - name: Check fuzz, soak and performance test tools
+        run: |
+          python3 -B scripts/test_daily_fuzz.py
+          python3 -B scripts/test_bash_expansion_policy.py
+          python3 -B scripts/perf/test_soak.py
+          python3 -B scripts/perf/test_ratchet.py
+          python3 -B scripts/perf/test_perfharness.py ColdAndJsonTests.test_cold_launcher_distinguishes_script_macho_and_elf ColdAndJsonTests.test_cold_requires_less_than_one_percent_resident
 
       - name: Run full test suite in a dev shell (non-sandboxed)
         env:

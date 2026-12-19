@@ -477,15 +477,24 @@
               clConcurrentKit
             ];
           };
-          clRegexKit = sibling {
-            name = "cl-regex-kit";
-            source = cl-regex-kit;
-            patches = [ ./nix/patches/cl-regex-kit-nullable-repetition.patch ];
-            dependencies = [
-              clConcurrentKit
-              clParserKit
-            ];
-          };
+          clRegexKit =
+            (sibling {
+              name = "cl-regex-kit";
+              source = cl-regex-kit;
+              dependencies = [
+                clConcurrentKit
+                clParserKit
+              ];
+            }).overrideAttrs
+              (_: {
+                postPatch = ''
+                  if patch --dry-run --reverse --force --fuzz=0 -p1 < ${./nix/patches/cl-regex-kit-nullable-repetition.patch}; then
+                    :
+                  else
+                    patch --forward --batch --fuzz=0 -p1 < ${./nix/patches/cl-regex-kit-nullable-repetition.patch}
+                  fi
+                '';
+              });
           clHistoryKit = sibling {
             name = "cl-history-kit";
             source = cl-history-kit;

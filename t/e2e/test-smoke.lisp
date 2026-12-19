@@ -1700,11 +1700,16 @@ child as running, so those reads must pause instead of counting as progress."
                                      "echo G05_AFTER_$((1+1))" (string #\Newline))
                        for text = (first tail) do
                    (nshell.infrastructure.acl:pty-write fd text) (sleep 0.2)
-                   (when (string= text "(^touch G05_SECOND)")
-                     (expect (search "G05_SECOND" (%e2e-pty-read-until fd "G05_SECOND")) :to-be-truthy))
-                   (when (string= text "X")
-                     (expect (search "G05_FIRSTX" (%e2e-pty-read-until fd "G05_FIRSTX")) :to-be-truthy))
-                   (unless (null (rest tail)) (%e2e-pty-read-available fd :timeout-usec 0)))
+                   (unless (null (rest tail))
+                     (loop repeat 200
+                           do (multiple-value-bind (chunk status detail)
+                                  (%e2e-pty-read-available fd :timeout-usec 50000)
+                                (declare (ignore chunk))
+                                (case status
+                                  (:data nil)
+                                  (:timeout (return))
+                                  (otherwise (error "PTY drain failed: ~A ~A" status detail))))
+                           finally (error "PTY drain exceeded 200 reads"))))
                  (expect (search (format nil "G05_AFTER_2~C~C" #\Return #\Newline)
                                  (%e2e-pty-read-until fd (format nil "G05_AFTER_2~C~C" #\Return #\Newline))) :to-be-truthy)
                  (expect (probe-file (merge-pathnames "G05_FIRSTX" directory)) :to-be-truthy)

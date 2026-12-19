@@ -5,9 +5,8 @@
 (defvar *preserve-transient-panel-on-next-prompt-p* nil)
 
 (defun %transient-output-row-offset ()
-  (max 0
-       (- (1- *prompt-rendered-lines*)
-          *prompt-rendered-cursor-row*)))
+  (+ (if *status-line-rendered-p* 1 0)
+     (max 0 (- (1- *prompt-rendered-lines*) *prompt-rendered-cursor-row*))))
 
 (defun %render-transient-output-below-prompt (renderer)
   (nshell.infrastructure.terminal:ansi-save-cursor)
@@ -128,7 +127,8 @@
   (setf *transient-panel-content* content)
   (let* ((lines (%transient-panel-lines content))
          (terminal-rows (%transient-panel-terminal-rows))
-         (max-rows (max 0 (- terminal-rows *prompt-rendered-lines* 1)))
+         (max-rows (max 0 (- terminal-rows *prompt-rendered-lines* 1
+                                  (if *status-line-rendered-p* 1 0))))
          (width (max 2 terminal-width))
          (visible-lines (if (and *input-state*
                                 (member (input-state-mode *input-state*)

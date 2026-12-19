@@ -319,7 +319,8 @@ repeated crashes happens only after the cleanup has restored the terminal."
                            (setf *last-exit-code* 1)
                            +repl-exit+)))
                    *last-exit-code*)
-              (setf *interactive-terminal-installed-p* nil)
+              (progn (ignore-errors (%clear-repl-status-line))
+                     (setf *interactive-terminal-installed-p* nil))
               (unwind-protect
                    (unwind-protect
                         (ignore-errors (nshell.feature.assistant:assistant-model-stop))

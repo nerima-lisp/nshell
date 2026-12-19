@@ -39,7 +39,37 @@
                 (declare (ignore columns))
                 (if (and (numberp rows) (plusp rows)) rows 24))
             (error () 24))))
-    (max 0 (- terminal-rows (or *prompt-rendered-lines* 0) 1))))
+    (max 0 (- terminal-rows (or *prompt-rendered-lines* 0) 1
+              (if *status-line-rendered-p* 1 0)))))
+(progn
+  (defun %clear-repl-status-line ()
+    (when *status-line-rendered-p*
+      (let ((*status-line-rendered-p* nil))
+        (%clear-rendered-transient-output 1))
+      (setf *status-line-rendered-p* nil)))
+  (defun %render-repl-status-line ()
+    (let ((rows (%transient-panel-terminal-rows))
+          (columns (terminal-width)))
+      (when (and *interactive-terminal-installed-p*
+                 (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+                 (> rows (+ *prompt-rendered-lines* 1))
+                 (plusp columns))
+        (let* ((directory (boundary-current-directory))
+               (branch (funcall nshell.domain.prompting:*git-status-resolver* directory))
+               (provider (nshell.feature.assistant:assistant-selected-provider))
+               (mode (if *vi-mode-enabled*
+                         (case (input-state-mode *input-state*)
+                           (:insert "INSERT") (:vi-replace "REPLACE")
+                           (:vi-visual "VISUAL") (otherwise "NORMAL"))
+                         "INSERT"))
+               (line (%format-repl-status-line
+                      :mode mode :directory (%display-cwd directory columns)
+                      :branch branch :jobs (%background-jobs-count)
+                      :provider (and provider (nshell.feature.assistant:assistant-provider-label provider))
+                      :rows rows :columns columns :width (max 0 (1- columns)))))
+          (%render-transient-output-below-prompt
+           (lambda () (format t "~c~%" #\Return) (write-string line)))
+          (setf *status-line-rendered-p* t))))))
 
 (defun %render-current-completion-results ()
   (let* ((state *input-state*)
@@ -244,7 +274,7 @@
   (defun %render-human-danger-lines (lines level theme)
     (let* ((available
              (max 0 (- (%transient-panel-terminal-rows)
-                       *prompt-rendered-lines* 1)))
+                       *prompt-rendered-lines* 1 (if *status-line-rendered-p* 1 0))))
            (visible (subseq lines 0 (min (length lines) available)))
            (role (case level
                    (:safe :prompt-ok)
@@ -295,16 +325,15 @@
   (%reset-rendered-prompt-geometry))
 
 (defun clear-rendered-prompt ()
+  (%clear-repl-status-line)
   (if (> *prompt-rendered-lines* 0)
-      (let ((rows-below (max 0
-                             (- (1- *prompt-rendered-lines*)
-                                *prompt-rendered-cursor-row*))))
+      (let ((rows-below (max 0 (- (1- *prompt-rendered-lines*)
+                                  *prompt-rendered-cursor-row*))))
         (format t "~C" #\Return)
         (when (plusp rows-below)
           (nshell.infrastructure.terminal:ansi-cursor-down rows-below))
         (nshell.infrastructure.terminal:ansi-clear-line)
-        (loop repeat (1- *prompt-rendered-lines*)
-              do
+        (loop repeat (1- *prompt-rendered-lines*) do
           (format t "~C[A" #\Esc)
           (nshell.infrastructure.terminal:ansi-clear-line))
         (%reset-rendered-prompt-geometry))
@@ -390,9 +419,10 @@
               *prompt-rendered-cursor-row* (rendered-position-row rendered-cursor)
               *prompt-rendered-terminal-width* terminal-width
               *prompt-rendered-prompt-width* prompt-width)))
-    (when transient-panel-content
-      (render-transient-panel transient-panel-content
-                              :terminal-width (terminal-width)))
+    (progn
+      (%render-repl-status-line)
+      (when transient-panel-content
+        (render-transient-panel transient-panel-content :terminal-width (terminal-width))))
     (progn
       (when (eq (input-state-mode *input-state*) :search)
         (render-current-history-search-panel))

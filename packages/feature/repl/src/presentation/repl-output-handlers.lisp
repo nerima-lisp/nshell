@@ -1202,7 +1202,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
 
   (defun %process-execute-output-event ()
   (clear-rendered-completions)
-  (clear-rendered-search-results)
+  (progn (clear-rendered-search-results) (%clear-repl-status-line))
   (let* ((text (input-state-buffer *input-state*))
          (trimmed (string-right-trim (list #\Space #\Tab) text)))
     (cond

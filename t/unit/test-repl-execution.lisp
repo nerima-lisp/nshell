@@ -5,8 +5,20 @@
      sb-gray:fundamental-character-output-stream) ())
 
 (defmethod interactive-stream-p ((stream repl-interactive-test-stream)) t)
-(defmethod sb-gray:stream-write-char ((stream repl-interactive-test-stream) character)
-  character)
+(progn
+  (defmethod sb-gray:stream-write-char ((stream repl-interactive-test-stream) character) character)
+  (describe "repl terminal capabilities"
+    (it "detects once and retains the session capabilities"
+      (with-repl-test-state
+        (let ((calls 0) (expected (list :session-capabilities))
+              (nshell.presentation::*terminal-capabilities* nil))
+          (with-temporary-function
+              ((quote nshell.infrastructure.terminal:detect-terminal-capabilities)
+               (lambda (&rest ignored) (declare (ignore ignored)) (incf calls) expected))
+            (nshell.presentation::initialize-repl-state :load-config-p nil :history-p nil :private-p t)
+            (expect 1 :to-equal calls)
+            (let ((symbol (find-symbol "*TERMINAL-CAPABILITIES*" :nshell.presentation)))
+              (expect (and symbol (boundp symbol) (eq expected (symbol-value symbol))) :to-be-truthy))))))))
 
 (describe "repl-tests"
   (it "repl-installed-terminal-controls-actual-runner-lifecycle"

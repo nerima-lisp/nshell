@@ -112,6 +112,19 @@ Grapheme clusters are kept whole, including ZWJ emoji and combining text."
             while (<= grapheme-width remaining)
             do (write-string grapheme out)
                (decf remaining grapheme-width)))))
+(defun %format-repl-status-line (&key mode directory branch jobs provider rows columns width)
+  (flet ((safe (value)
+           (map (quote string)
+                (lambda (character)
+                  (if (or (<= (char-code character) #x1f)
+                          (<= #x7f (char-code character) #x9f))
+                      #\Space
+                      character))
+                (or value ""))))
+    (%truncate-string-to-width
+     (format nil "~a  ~a  ~a  jobs ~d  ai ~a  ~d×~d"
+             (safe mode) (safe directory) (safe branch) jobs (safe provider) columns rows)
+     (max 0 width))))
 
 (defun %truncate-segments (segments width)
   "Return SEGMENTS shortened so their visible terminal width is at most WIDTH."

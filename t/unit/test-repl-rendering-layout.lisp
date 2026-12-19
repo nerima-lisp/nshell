@@ -1,4 +1,31 @@
 (in-package #:nshell/test)
+(describe "repl status rendering"
+  (it "draws the status line only for the interactive terminal"
+    (dolist (interactive (list nil t))
+      (with-repl-test-state
+        (with-stable-repl-prompt ()
+          (with-fixed-terminal-size (24 80)
+            (with-repl-render-state (:buffer "" :cursor-pos 0)
+              (let ((nshell.presentation::*interactive-terminal-installed-p* interactive))
+                (with-temporary-function
+                    ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+                     (lambda () interactive))
+                  (let ((output (capture-standard-output
+                                  (nshell.presentation::render-prompt-cont))))
+                    (expect (not (null (search "jobs 0" output))) :to-equal interactive)))))))))))
+(describe "repl status line"
+  (it "fits terminal columns while retaining complete graphemes"
+    (loop for width from 0 to 80
+          for line = (nshell.presentation::%format-repl-status-line
+                      :mode "INSERT" :directory "~/日本語" :branch "main"
+                      :jobs 2 :provider "cc" :rows 24 :columns 80 :width width)
+          do (expect (<= (nshell.infrastructure.terminal:string-display-width line) width)
+                     :to-be-truthy))
+    (let ((line (nshell.presentation::%format-repl-status-line
+                 :mode "INSERT" :directory "~/日本語" :branch "main"
+                 :jobs 2 :provider "cc" :rows 24 :columns 80 :width 80)))
+      (dolist (part (list "INSERT" "~/日本語" "main" "2" "cc" "80" "24"))
+        (expect (search part line) :to-be-truthy)))))
 
 (describe "repl-tests"
   (it "repl-rendered-position-normalizes-long-prompt-width"

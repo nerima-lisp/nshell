@@ -53,11 +53,6 @@
       "key": "Enter"
     },
     {
-      "type": "wait",
-      "contains": "PAL> set",
-      "timeout_seconds": 10
-    },
-    {
       "type": "wait_screen",
       "contains": "PAL> set\nINSERT",
       "timeout_seconds": 10

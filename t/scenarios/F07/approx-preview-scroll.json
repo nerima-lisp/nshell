@@ -8,9 +8,9 @@
     "variables": {
       "PATH": "/usr/bin:/bin",
       "TERM": "xterm-256color",
-      "NSHELL_PROMPT": "VIEW> ",
       "NSHELL_RIGHT_PROMPT": "",
-      "NSHELL_STATUS_LINE": "on"
+      "NSHELL_STATUS_LINE": "on",
+      "NSHELL_PROMPT": "VIEW> "
     },
     "home": "home",
     "cwd": "work",
@@ -37,11 +37,7 @@
         "BODY-A"
       ]
     },
-    "screen": {
-      "contains": [
-        "ZZDONE\nINSERT"
-      ]
-    }
+    "exit_code": 0
   },
   "steps": [
     {
@@ -75,8 +71,29 @@
       "text": "ZZDONE"
     },
     {
-      "type": "wait",
+      "type": "wait_input",
       "contains": "ZZDONE",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "wait_screen",
+      "contains": "ZZDONE\nINSERT",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "key",
+      "key": "C-c"
+    },
+    {
+      "type": "keys",
+      "text": "exit"
+    },
+    {
+      "type": "key",
+      "key": "Enter"
+    },
+    {
+      "type": "wait_exit",
       "timeout_seconds": 10
     }
   ]

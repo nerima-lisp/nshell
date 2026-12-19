@@ -177,7 +177,7 @@
           (when resource (nshell.infrastructure.acl:close-process-substitution resource))
           (nshell.infrastructure.acl:%abort-pipeline (reverse processes) nil)))))
   (it "BUG-3 async launch returns while a long-lived neighbor remains alive"
-    (cl-weave:expect-assertions 28)
+    (cl-weave:expect-assertions 30)
     (dolist (failed-index '(0 1))
       (let* ((spawn (symbol-function 'nshell.infrastructure.acl::%spawn-external-command))
              (wait (symbol-function 'nshell.infrastructure.acl:process-wait))
@@ -194,7 +194,7 @@
              (barrier-end (sb-thread:make-semaphore))
              (worker-end (sb-thread:make-semaphore))
              (done (sb-thread:make-semaphore))
-             (owned nil) (copiers nil) (processes nil) (stages nil)
+             (owned nil) (copiers nil) (cleanup-events nil) (processes nil) (stages nil)
              (worker nil) (watchdog nil) (worker-stage :setup) (cleanup-stage :setup)
              (failure nil) (join-reason nil) (callbacks 0))
         (labels ((snapshot ()
@@ -274,13 +274,29 @@
               (sb-thread:terminate-thread worker))
             (when worker (sb-thread:join-thread worker))
             (setf cleanup-stage :child-exit)
-            (let ((close-process (symbol-function 'nshell.infrastructure.acl:process-close)))
+            (let ((close-process (symbol-function 'nshell.infrastructure.acl:process-close))
+                  (finish-copiers (symbol-function 'nshell.infrastructure.acl::%finish-native-process-copiers)))
               (with-rebound-function
-                  (nshell.infrastructure.acl:process-close
-                   (lambda (process)
-                     (setf cleanup-stage :copier-exit)
-                     (funcall close-process process)))
-                (nshell.infrastructure.acl:%abort-pipeline (reverse owned) nil)))
+                  (nshell.infrastructure.acl:process-wait
+                   (lambda (process &optional check-for-stopped)
+                     (setf cleanup-stage :process-wait)
+                     (push :process-wait cleanup-events)
+                     (multiple-value-prog1 (funcall wait process check-for-stopped)
+                       (setf cleanup-stage :child-exit))))
+                (with-rebound-function
+                    (nshell.infrastructure.acl::%finish-native-process-copiers
+                     (lambda (process)
+                       (setf cleanup-stage :process-wait-copiers)
+                       (push :process-wait-copiers cleanup-events)
+                       (multiple-value-prog1 (funcall finish-copiers process)
+                         (setf cleanup-stage :process-wait))))
+                  (with-rebound-function
+                      (nshell.infrastructure.acl:process-close
+                       (lambda (process)
+                         (setf cleanup-stage :process-close)
+                         (push :process-close cleanup-events)
+                         (funcall close-process process)))
+                    (nshell.infrastructure.acl:%abort-pipeline (reverse owned) nil)))))
             (setf cleanup-stage :done)
             (sb-thread:signal-semaphore done)
             (when watchdog (sb-thread:join-thread watchdog))
@@ -288,8 +304,10 @@
             (close output))
           (expect nil :to-equal (sb-thread:thread-alive-p worker))
           (expect nil :to-equal (some #'nshell.infrastructure.acl:process-alive-p owned))
-          (expect nil :to-equal (some #'sb-thread:thread-alive-p copiers))
-          (format report "~&BUG-3 failed-index=~D stages=spawn,barrier,join,worker,child,copier result=complete children=~D copiers=~D~%" failed-index (length owned) (length copiers))))))
+          (progn
+            (expect nil :to-equal (some #'sb-thread:thread-alive-p copiers))
+            (expect '(:process-close :process-wait-copiers :process-wait)
+                    :to-equal cleanup-events))))))
   (it "BUG-3 all missing stages do not release after-spawn resources"
     (cl-weave:expect-assertions 6)
     (dolist (async-p '(nil t))

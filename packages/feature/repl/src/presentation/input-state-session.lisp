@@ -52,6 +52,16 @@
     (:escape (values state :panel-discard))
     (:ctrl-c (values state :panel-cancel))
     (otherwise (values state :none))))
+(defun %command-palette-filter (entries query)
+  (remove-if-not
+   (lambda (entry)
+     (let ((text (getf entry :text))
+           (start 0))
+       (and (stringp text)
+            (loop for character across query
+                  for found = (position character text :start start :test (function char-equal))
+                  always (and found (progn (setf start (1+ found)) t))))))
+   entries))
 (progn
   (defun %start-command-palette (state)
     (values (copy-input-state-clearing-completion

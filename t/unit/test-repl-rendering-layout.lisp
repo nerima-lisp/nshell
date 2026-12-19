@@ -11,6 +11,37 @@
             (expect "" :to-equal (capture-standard-output (nshell.presentation::%render-repl-status-line)))
             (expect 0 :to-equal measurements)
             (expect nil :to-be nshell.presentation::*status-line-rendered-p*)))))))
+(describe "status line placement and lifecycle"
+  (it "draws below wrapped input and clears without moving the editing cursor"
+    (with-repl-test-state
+      (with-repl-render-state (:buffer "one" :cursor-pos 1)
+        (with-prompt-format-environment (list (cons "NSHELL_STATUS_LINE" "on"))
+          (let ((nshell.presentation::*interactive-terminal-installed-p* t)
+                (nshell.presentation::*prompt-rendered-lines* 3)
+                (nshell.presentation::*prompt-rendered-cursor-row* 0)
+                (nshell.presentation::*status-line-rendered-p* nil)
+                (moves nil))
+            (with-temporary-functions
+                (((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p) (lambda () t))
+                 ((quote nshell.presentation::%transient-panel-terminal-rows) (lambda () 24))
+                 ((quote nshell.presentation::terminal-width) (lambda () 80))
+                 ((quote nshell.infrastructure.terminal:ansi-save-cursor) (lambda () (push :save moves)))
+                 ((quote nshell.infrastructure.terminal:ansi-restore-cursor) (lambda () (push :restore moves)))
+                 ((quote nshell.infrastructure.terminal:ansi-cursor-down) (lambda (n) (push n moves)))
+                 ((quote nshell.infrastructure.terminal:ansi-clear-line) (lambda () (push :clear moves))))
+              (let ((output (capture-standard-output (nshell.presentation::%render-repl-status-line))))
+                (expect (search (format nil "~c~%INSERT" #\Return) output) :to-be-truthy)
+                (expect (quote (:save 2 :restore)) :to-equal (reverse moves))
+                (expect t :to-be nshell.presentation::*status-line-rendered-p*))
+              (setf moves nil)
+              (capture-standard-output (nshell.presentation::%clear-repl-status-line))
+              (expect (quote (:save 4 :clear :clear :restore)) :to-equal (reverse moves))
+              (expect nil :to-be nshell.presentation::*status-line-rendered-p*)
+              (setf moves nil)
+              (capture-standard-output (nshell.presentation::%clear-repl-status-line))
+              (expect nil :to-equal moves)
+              (expect "one" :to-equal (nshell.presentation::input-state-buffer nshell.presentation::*input-state*))
+              (expect 1 :to-equal (nshell.presentation::input-state-cursor-pos nshell.presentation::*input-state*)))))))))
 (describe "status line environment"
   (it "respects the status line setting during interactive redraw"
     (dolist (case (quote ((nil t) ("on" t) ("" t) ("other" t)

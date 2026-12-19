@@ -76,8 +76,14 @@
     (when contents
       (format-file-preview-lines contents :max-lines 2 :max-width width))))
 (progn
-  (defun %clear-repl-status-line ()
-    (when *status-line-rendered-p*
+  (defun %status-line-available-p (prompt-lines &optional columns)
+    (and *interactive-terminal-installed-p*
+         (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+         (not (member (funcall *prompt-format-environment-reader* "NSHELL_STATUS_LINE")
+                      (quote ("off" "0" "false")) :test (function string-equal)))
+         (> (%transient-panel-terminal-rows) (+ prompt-lines 1))
+         (plusp (or columns (terminal-width)))))
+  (defun %clear-repl-status-line () (when *status-line-rendered-p*
       (nshell.infrastructure.terminal:ansi-save-cursor)
       (unwind-protect
            (progn
@@ -88,10 +94,7 @@
         (nshell.infrastructure.terminal:ansi-restore-cursor))
       (setf *status-line-rendered-p* nil)))
   (defun %render-repl-status-line ()
-    (when (and *interactive-terminal-installed-p*
-               (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
-               (not (member (funcall *prompt-format-environment-reader* "NSHELL_STATUS_LINE")
-                            (quote ("off" "0" "false")) :test (function string-equal))))
+    (when (%status-line-available-p *prompt-rendered-lines*)
       (let ((rows (%transient-panel-terminal-rows))
             (columns (terminal-width)))
         (when (and (> rows (+ *prompt-rendered-lines* 1)) (plusp columns))
@@ -103,11 +106,9 @@
                              (:insert "INSERT") (:vi-replace "REPLACE")
                              (:vi-visual "VISUAL") (otherwise "NORMAL"))
                            "INSERT"))
-                 (line (%format-repl-status-line
-                        :mode mode :directory (%display-cwd directory columns)
-                        :branch branch :jobs (%background-jobs-count)
-                        :provider (and provider (nshell.feature.assistant:assistant-provider-label provider))
-                        :rows rows :columns columns :width (max 0 (1- columns)))))
+                 (line (%format-repl-status-line :mode mode :directory (%display-cwd directory columns) :branch branch :jobs (%background-jobs-count)
+                        :provider (and provider (nshell.feature.assistant:assistant-provider-label provider)) :rows rows :columns columns :width (max 0 (1- columns))
+                        :status *last-exit-code* :failure-explain-p *failure-explain-available-p*)))
             (progn
               (let ((offset (max 0 (- (1- *prompt-rendered-lines*) *prompt-rendered-cursor-row*)))
                     (column (rendered-position-column
@@ -427,10 +428,20 @@
                (render-prompt *config* *last-exit-code*
                               :last-command-duration-ms *last-command-duration-ms*
                               :failure-explain-p *failure-explain-available-p*
-                              :terminal-width terminal-width
-                              :window-title-p
-                              (and *interactive-terminal-installed-p*
-                                   (eq *osc133-state* :prompt)))))
+                              :terminal-width terminal-width :window-title-p (and *interactive-terminal-installed-p*
+                                   (eq *osc133-state* :prompt))
+                              :right-prompt-p
+                              (lambda (left-width)
+                                (not (%status-line-available-p
+                                      (%rendered-buffer-line-count
+                                       (input-state-buffer *input-state*)
+                                       :prompt-width (+ left-width
+                                                        (if (member (input-state-mode *input-state*)
+                                                                    (quote (:ask :ask-waiting)))
+                                                            5 0))
+                                       :suggestion (input-state-suggestion *input-state*)
+                                       :terminal-width terminal-width)
+                                      terminal-width))))))
            (text (input-state-buffer *input-state*))
            (cursor-position (input-state-cursor-pos *input-state*))
            (reader-context (%repl-reader-context-for-source text))

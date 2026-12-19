@@ -118,11 +118,8 @@
 (defmacro with-stable-repl-prompt ((&key (width 4) (text "ns> ")) &body body)
   `(with-temporary-function
        ('nshell.presentation::render-prompt
-        (lambda (config last-exit &key last-command-duration-ms
-                                      failure-explain-p terminal-width
-                                      window-title-p)
-          (declare (ignore config last-exit last-command-duration-ms
-                           failure-explain-p terminal-width window-title-p))
+        (lambda (config last-exit &key last-command-duration-ms failure-explain-p terminal-width window-title-p right-prompt-p)
+          (declare (ignore config last-exit last-command-duration-ms failure-explain-p terminal-width window-title-p right-prompt-p))
           (format t "~a" ,text)
           ,width))
      ,@body))

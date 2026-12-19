@@ -1384,6 +1384,7 @@ child as running, so those reads must pause instead of counting as progress."
     (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments) :rows 24 :cols 100))
     (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
     (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
+    (%e2e-pty-write-line fd "bind ctrl-t transpose-chars")
     (%e2e-pty-write-line fd (format nil "cd ~A" (namestring directory)))
     (nshell.infrastructure.acl:pty-write fd "sh checker.sh ba")
     (nshell.infrastructure.acl:pty-write fd (string (code-char 20)))

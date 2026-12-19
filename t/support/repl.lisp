@@ -9,6 +9,7 @@
 
 (defmacro with-repl-test-state (&body body)
   `(let ((nshell.presentation::*running* t)
+         (nshell.presentation::*vi-mode-enabled* nil)
          (nshell.presentation::*last-exit-code* 0)
          (nshell.presentation::*last-command-duration-ms* nil)
          (nshell.presentation::*last-command-output* nil)

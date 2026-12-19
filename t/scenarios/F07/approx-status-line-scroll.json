@@ -8,7 +8,7 @@
     "variables": {
       "PATH": "/usr/bin:/bin",
       "TERM": "xterm-256color",
-      "NSHELL_RIGHT_PROMPT": "",
+      "NSHELL_RIGHT_PROMPT": " ",
       "NSHELL_STATUS_LINE": "on",
       "NSHELL_PROMPT": "SCROLL> "
     },

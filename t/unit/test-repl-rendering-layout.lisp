@@ -89,6 +89,18 @@
             (expect (quote (:enter :draw :exit)) :to-equal (reverse events))
             (expect "echo hello" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
             (expect :insert :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))))))))
+(describe "command palette vi selection"
+  (it "leaves vi normal cursor on the last character of the selected text"
+    (with-repl-test-state
+      (with-repl-render-state (:buffer "keep" :cursor-pos 2 :mode :vi-palette)
+        (let ((nshell.presentation::*command-palette-entries*
+                (list (list :kind :history :text "git status" :insert "git status"))))
+          (with-temporary-function
+              ((quote nshell.infrastructure.terminal:ansi-disable-alternate-screen) (lambda () nil))
+            (nshell.presentation::%process-command-palette-output-event :palette-accept)
+            (expect :vi-command :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+            (expect "git status" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (expect 9 :to-equal (nshell.presentation:input-state-cursor-pos nshell.presentation::*input-state*))))))))
 (describe "command palette terminal fallback"
   (it "leaves editing unchanged when terminal control is unavailable"
     (with-repl-test-state

@@ -241,7 +241,9 @@ wrapped line's other rows on screen as stale duplicates."
              (let* ((value (getf entry :insert))
                     (text (subseq value 0 (min (length value) +max-input-buffer-size+))))
                (setf *input-state*
-                     (copy-input-state-with *input-state* :buffer text :cursor-pos (length text)
+                     (copy-input-state-with *input-state* :buffer text :cursor-pos (if (eq (input-state-mode *input-state*) :vi-palette)
+                                                            (max 0 (1- (length text)))
+                                                            (length text))
                                             :mode (if (eq (input-state-mode *input-state*) :vi-palette)
                                                       :vi-command :insert)
                                             :search-query "" :search-index 0)

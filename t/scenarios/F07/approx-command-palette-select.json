@@ -38,10 +38,9 @@
     {"type": "wait_screen", "contains": "PAL> cat palette-\nINSERT",
      "excludes": ["palette-one.txt", "palette-two.txt", "PALETTE-BODY"], "timeout_seconds": 10},
     {"type": "key", "key": "C-c"},
-    {
-      "type": "keys",
-      "text": "echo KEEP"
-    },
+    {"type": "keys", "text": "cat palette-"},
+    {"type": "key", "key": "Tab"},
+    {"type": "wait", "contains": "PALETTE-BODY", "timeout_seconds": 10},
     {
       "type": "key",
       "key": "M-p"
@@ -67,6 +66,7 @@
     {
       "type": "wait_screen",
       "contains": "PAL> set\nINSERT",
+      "excludes": ["palette-one.txt", "palette-two.txt", "PALETTE-BODY"],
       "timeout_seconds": 10
     },
     {

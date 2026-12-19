@@ -177,9 +177,10 @@
           (when resource (nshell.infrastructure.acl:close-process-substitution resource))
           (nshell.infrastructure.acl:%abort-pipeline (reverse processes) nil)))))
   (it "BUG-3 async launch returns while a long-lived neighbor remains alive"
-    (cl-weave:expect-assertions 18)
+    (cl-weave:expect-assertions 28)
     (dolist (failed-index '(0 1))
-      (let* ((spawn (symbol-function 'nshell.infrastructure.acl::%run-pipeline-command))
+      (let* ((spawn (symbol-function 'nshell.infrastructure.acl::%spawn-external-command))
+             (wait (symbol-function 'nshell.infrastructure.acl:process-wait))
              (commands
                (loop for index below 2 collect
                  (nshell.domain.parsing:make-command-node
@@ -187,43 +188,108 @@
                   (unless (= index failed-index) '("-c" "exec sleep 100")))))
              (diagnostics (make-string-output-stream))
              (output (make-string-output-stream))
-             (owned nil) (processes nil) (stages nil) (worker nil)
+             (report *error-output*)
+             (started (sb-thread:make-semaphore))
+             (barrier-start (sb-thread:make-semaphore))
+             (barrier-end (sb-thread:make-semaphore))
+             (worker-end (sb-thread:make-semaphore))
+             (done (sb-thread:make-semaphore))
+             (owned nil) (copiers nil) (processes nil) (stages nil)
+             (worker nil) (watchdog nil) (worker-stage :setup) (cleanup-stage :setup)
              (failure nil) (join-reason nil) (callbacks 0))
-        (unwind-protect
-             (with-rebound-function
-                 (nshell.infrastructure.acl::%run-pipeline-command
-                  (lambda (&rest arguments)
-                    (let ((process (apply spawn arguments)))
-                      (when process (push process owned))
-                      process)))
-               (setf worker
-                     (sb-thread:make-thread
-                      (lambda ()
-                        (let ((*error-output* diagnostics) (*standard-output* output))
-                          (handler-case
-                              (multiple-value-setq (processes stages)
-                                (nshell.infrastructure.acl:spawn-pipeline-async
-                                 commands :after-spawn (lambda () (incf callbacks))))
-                            (error (condition) (setf failure condition)))))))
-               (multiple-value-bind (value reason)
-                   (sb-thread:join-thread worker :timeout 2 :default nil)
-                 (declare (ignore value))
-                 (setf join-reason reason))
-               (expect nil :to-equal failure)
-               (expect nil :to-equal join-reason)
-               (expect 1 :to-equal (length processes))
-               (expect 2 :to-equal (length stages))
-               (expect '(127) :to-equal (remove-if-not #'integerp stages))
-               (expect t :to-equal (nshell.infrastructure.acl:process-alive-p (first processes)))
-               (expect 1 :to-equal callbacks))
-          (when (and worker (sb-thread:thread-alive-p worker))
-            (sb-thread:terminate-thread worker))
-          (when worker (sb-thread:join-thread worker))
-          (nshell.infrastructure.acl:%abort-pipeline (reverse owned) nil)
-          (close diagnostics)
-          (close output))
-        (expect nil :to-equal (sb-thread:thread-alive-p worker))
-        (expect nil :to-equal (some #'nshell.infrastructure.acl:process-alive-p owned)))))
+        (labels ((snapshot ()
+                   (format report "~&BUG-3 failed-index=~D worker-stage=~S cleanup-stage=~S worker-alive=~S children=~S copiers=~S~%"
+                           failed-index worker-stage cleanup-stage
+                           (and worker (sb-thread:thread-alive-p worker))
+                           (mapcar (lambda (process)
+                                     (list (nshell.infrastructure.acl:process-pid process)
+                                           (ignore-errors
+                                             (sb-posix:kill (nshell.infrastructure.acl:process-pid process) 0)
+                                             :present)))
+                                   owned)
+                           (mapcar #'sb-thread:thread-alive-p copiers))
+                   (finish-output report)))
+          (setf watchdog
+                (sb-thread:make-thread
+                 (lambda ()
+                   (unless (sb-thread:wait-on-semaphore done :timeout 2)
+                     (snapshot)))))
+          (unwind-protect
+               (with-rebound-function
+                   (nshell.infrastructure.acl::%spawn-external-command
+                    (lambda (&rest arguments)
+                      (setf worker-stage :spawn)
+                      (multiple-value-bind (process transferred-p) (apply spawn arguments)
+                        (when process
+                          (push process owned)
+                          (when (nshell.infrastructure.acl::native-process-p process)
+                            (setf copiers
+                                  (append (copy-list (nshell.infrastructure.acl::native-process-input-copier-threads process))
+                                          (copy-list (nshell.infrastructure.acl::native-process-output-copier-threads process))
+                                          copiers))))
+                        (values process transferred-p))))
+                 (with-rebound-function
+                     (nshell.infrastructure.acl:process-wait
+                      (lambda (process &optional check-for-stopped)
+                        (when check-for-stopped
+                          (setf worker-stage :barrier)
+                          (sb-thread:signal-semaphore barrier-start))
+                        (multiple-value-prog1 (funcall wait process check-for-stopped)
+                          (when check-for-stopped
+                            (setf worker-stage :barrier-finished)
+                            (sb-thread:signal-semaphore barrier-end)))))
+                   (setf worker
+                         (sb-thread:make-thread
+                          (lambda ()
+                            (setf worker-stage :start)
+                            (sb-thread:signal-semaphore started)
+                            (unwind-protect
+                                 (let ((*error-output* diagnostics) (*standard-output* output))
+                                   (handler-case
+                                       (multiple-value-setq (processes stages)
+                                         (nshell.infrastructure.acl:spawn-pipeline-async
+                                          commands :after-spawn (lambda () (incf callbacks))))
+                                     (error (condition) (setf failure condition))))
+                              (setf worker-stage :finished)
+                              (sb-thread:signal-semaphore worker-end)))))
+                   (setf cleanup-stage :first-join)
+                   (multiple-value-bind (value reason)
+                       (sb-thread:join-thread worker :timeout 2 :default nil)
+                     (declare (ignore value))
+                     (setf join-reason reason)
+                     (when reason (snapshot)))
+                   (expect nil :to-equal failure)
+                   (expect nil :to-equal join-reason)
+                   (expect 1 :to-equal (length processes))
+                   (expect 2 :to-equal (length stages))
+                   (expect '(127) :to-equal (remove-if-not #'integerp stages))
+                   (expect t :to-equal (nshell.infrastructure.acl:process-alive-p (first processes)))
+                   (expect 1 :to-equal callbacks)
+                   (expect (sb-thread:try-semaphore started) :to-be-truthy)
+                   (expect (sb-thread:try-semaphore barrier-start) :to-be-truthy)
+                   (expect (sb-thread:try-semaphore barrier-end) :to-be-truthy)
+                   (expect (sb-thread:try-semaphore worker-end) :to-be-truthy)))
+            (setf cleanup-stage :worker-exit)
+            (when (and worker (sb-thread:thread-alive-p worker))
+              (sb-thread:terminate-thread worker))
+            (when worker (sb-thread:join-thread worker))
+            (setf cleanup-stage :child-exit)
+            (let ((close-process (symbol-function 'nshell.infrastructure.acl:process-close)))
+              (with-rebound-function
+                  (nshell.infrastructure.acl:process-close
+                   (lambda (process)
+                     (setf cleanup-stage :copier-exit)
+                     (funcall close-process process)))
+                (nshell.infrastructure.acl:%abort-pipeline (reverse owned) nil)))
+            (setf cleanup-stage :done)
+            (sb-thread:signal-semaphore done)
+            (when watchdog (sb-thread:join-thread watchdog))
+            (close diagnostics)
+            (close output))
+          (expect nil :to-equal (sb-thread:thread-alive-p worker))
+          (expect nil :to-equal (some #'nshell.infrastructure.acl:process-alive-p owned))
+          (expect nil :to-equal (some #'sb-thread:thread-alive-p copiers))
+          (format report "~&BUG-3 failed-index=~D stages=spawn,barrier,join,worker,child,copier result=complete children=~D copiers=~D~%" failed-index (length owned) (length copiers))))))
   (it "BUG-3 all missing stages do not release after-spawn resources"
     (cl-weave:expect-assertions 6)
     (dolist (async-p '(nil t))

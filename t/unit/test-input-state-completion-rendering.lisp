@@ -307,48 +307,39 @@
             (expect (search "second body" output) :to-be-truthy)
             (expect (search (format nil "~C[7m∙ " #\Esc) output) :to-be-truthy)
             (expect (>= nshell.presentation::*completion-rendered-lines* 3) :to-be-truthy))))))
-  ;; Retained: 8-row terminal and 2-line preview pin grid <= budget < grid+2; no height generator.
-  (it "completion-rendering-includes-preview-lines-in-pager-budget"
+
+  (it "completion-rendering-budgets-side-preview-and-pager"
     (host-kit:with-temporary-directory (directory)
-      (let* ((path (merge-pathnames "preview.txt" directory))
-             (long-text (make-string 72 :initial-element #\x))
-             (candidates
-               (cons (nshell.domain.completion:make-candidate
-                      (namestring path) :kind :file)
-                     (loop for index from 1 to 5
-                           collect
-                           (nshell.domain.completion:make-candidate
-                            (format nil "candidate-~d-~a" index long-text)
-                            :kind :command))))
-             (grid-lines
-               (nshell.presentation::completion-render-line-count
-                candidates :terminal-width 80))
-             (row-budget nil))
-        (host-kit:write-file-string
-         (format nil "preview-one~%preview-two") path)
-        (with-repl-test-state
-          (let* ((nshell.presentation::*input-state*
-                   (nshell.presentation:make-input-state
-                    :buffer "preview " :last-candidates candidates))
-                 (nshell.presentation::*prompt-rendered-lines* 1)
-                 (nshell.presentation::*prompt-rendered-cursor-row* 0)
-                 (output
-                   (with-fixed-terminal-size (8 80)
-                     (setf row-budget
-                           (nshell.presentation::%completion-pager-row-budget))
-                     (expect (<= grid-lines row-budget) :to-be-truthy)
-                     (expect (> (+ grid-lines 2) row-budget) :to-be-truthy)
-                     (capture-standard-output
-                       (nshell.presentation::%render-current-completion-results)))))
-            (expect (nshell.presentation::input-state-completion-pager
-                     nshell.presentation::*input-state*)
-                    :to-be-truthy)
-            (expect (search "preview-one" output) :to-be-truthy)
-            (expect (search "preview-two" output) :to-be-truthy)
-            (expect (search "arrows move" output) :to-be-truthy)
-            (expect (<= nshell.presentation::*completion-rendered-lines*
-                        row-budget)
-                    :to-be-truthy))))))
+      (let ((path (merge-pathnames "preview.txt" directory))
+            (long-text (make-string 72 :initial-element #\x)))
+        (host-kit:write-file-string (format nil "preview-one~%preview-two") path)
+        (loop for extra-count in (quote (5 6))
+              for expect-pager = (= extra-count 6)
+              for candidates = (cons (nshell.domain.completion:make-candidate
+                                      (namestring path) :kind :file)
+                                     (loop for index from 1 to extra-count
+                                           collect (nshell.domain.completion:make-candidate
+                                                    (format nil "candidate-~d-~a" index long-text)
+                                                    :kind :command)))
+              do (with-repl-test-state
+                   (let* ((nshell.presentation::*input-state*
+                            (nshell.presentation:make-input-state :buffer "preview "
+                                                                  :last-candidates candidates))
+                          (nshell.presentation::*prompt-rendered-lines* 1)
+                          (nshell.presentation::*prompt-rendered-cursor-row* 0)
+                          (row-budget nil)
+                          (output (with-fixed-terminal-size (8 80)
+                                    (setf row-budget (nshell.presentation::%completion-pager-row-budget))
+                                    (capture-standard-output
+                                      (nshell.presentation::%render-current-completion-results)))))
+                     (expect (not (null (nshell.presentation::input-state-completion-pager
+                                         nshell.presentation::*input-state*)))
+                             :to-equal expect-pager)
+                     (expect (search "preview-one" output) :to-be-truthy)
+                     (expect (search "preview-two" output) :to-be-truthy)
+                     (expect (not (null (search "arrows move" output))) :to-equal expect-pager)
+                     (expect (<= nshell.presentation::*completion-rendered-lines* row-budget)
+                             :to-be-truthy)))))))
   ;; Retained: max-lines 2 and max-width 4 are literals; the UTF-8 byte input is fixed.
   (it "file-preview-formatting-bounds-lines-and-width"
     (let* ((bytes

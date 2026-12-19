@@ -54,7 +54,7 @@
     },
     {
       "type": "wait",
-      "contains": "\u001b[0 q",
+      "contains": "\u001b[6 q",
       "timeout_seconds": 10
     },
     {

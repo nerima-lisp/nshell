@@ -180,7 +180,7 @@
                        (lambda () supported))
                     (let ((output (capture-standard-output (nshell.presentation::render-prompt-cont))))
                       (expect (not (null (search "RIGHT-MARKER" output))) :to-equal (not visible))
-                      (expect (not (null (search "jobs 0" output))) :to-equal visible)
+                      (expect nshell.presentation::*status-line-rendered-p* :to-equal visible)
                       (when visible (expect (search "✗ 7 · ai why (Alt-W)" output) :to-be-truthy)))))))))))))
 (describe "repl status rendering"
   (it "draws the status line only for the interactive terminal"

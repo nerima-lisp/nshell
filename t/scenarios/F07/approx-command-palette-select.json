@@ -68,7 +68,7 @@
     },
     {
       "type": "keys",
-      "text": "exit"
+      "text": "exit 0"
     },
     {
       "type": "key",

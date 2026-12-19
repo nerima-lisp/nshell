@@ -10,7 +10,7 @@
       "reasons": [
         {
           "rule": "classify/argument-not-allowed",
-          "text": "arguments outside the command's allowed form: %s\\\\n"
+          "text": "arguments outside the command's allowed form: %s\\n"
         }
       ]
     },
@@ -35,5 +35,5 @@
     "plain.txt": "plain\n",
     "sub/deep.txt": "deep\n"
   },
-  "input": "printf '%s\\\\n' *.txt file?.txt **/*.txt"
+  "input": "printf '%s\\n' *.txt file?.txt **/*.txt"
 }

@@ -176,8 +176,8 @@
       (multiple-value-bind (status output errors logs)
           (%crash-cause-run-script
            (if (string= kind "defun")
-               "(defun review-f (x &optional (y (+ x 1)) (z (echo bad))) y) (format t \"~a\" (review-f 4 8 9))"
-               (format nil "(~a ((review-f (x &optional (y (+ x 1)) (z (echo bad))) y)) (format t \"~~a\" (review-f 4 8 9)))" kind)))
+               "(defun review-f (x &optional (y (+ x 1)) (z (echo bad))) z y) (format t \"~a\" (review-f 4 8 9))"
+               (format nil "(~a ((review-f (x &optional (y (+ x 1)) (z (echo bad))) z y)) (format t \"~~a\" (review-f 4 8 9)))" kind)))
         (expect 0 :to-equal status)
         (expect "8" :to-equal output)
         (expect "" :to-equal errors)

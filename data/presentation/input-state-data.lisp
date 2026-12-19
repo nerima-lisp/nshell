@@ -7,7 +7,7 @@
 
 (defvar *vi-mode-enabled* nil
   "When true, the line editor uses vi key bindings: ESC leaves insert mode for
-vi normal mode. Set from configuration or the NSHELL_VI_MODE environment.")
+vi normal mode. Interactive sessions enable it by default.")
 
 (deftype input-mode ()
   "Input reducer modes. :VI-COMMAND is vi normal mode; :VI-VISUAL is vi

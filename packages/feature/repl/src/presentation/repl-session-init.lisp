@@ -174,12 +174,6 @@ external appends from the next prompt on."
     (when (%merge-history-file-into *history*)
       (%note-suggestion-history-changed))))
 
-(defun %vi-mode-flag-enabled-p (flag)
-  (and flag
-       (not (member flag
-                    (list "" "0" "false" "no")
-                    :test (function string-equal)))))
-
 (defparameter +safe-mode-assistant-reason+ "disabled in safe mode"
   "Reason the assistant model boundary reports for every call in safe mode.")
 
@@ -274,9 +268,13 @@ skipped, while history still follows HISTORY-P."
         nshell.application:*prompt-format-apply-handler* (function apply-prompt-format)
         nshell.application:*prompt-format-query-handler* (function current-prompt-format)
         nshell.application:*prompt-preview-handler* (function preview-prompt-format))
-  (setf *vi-mode-enabled*
-        (%vi-mode-flag-enabled-p
-         (nshell.infrastructure.acl:current-environment-value "NSHELL_VI_MODE")))
+  (setf *vi-mode-enabled* t)
+  (nshell.application:register-shell-hook :prompt #'%direnv-prompt-hook)
+  (nshell.application:register-shell-hook :prompt #'%zoxide-prompt-hook)
+  (nshell.application:register-shell-hook :prompt #'%yazi-prompt-hook)
+  (nshell.application:register-shell-hook :prompt #'%fzf-prompt-hook)
+  (nshell.application:register-shell-hook :cd #'%zoxide-cd-hook)
+  (nshell.application:register-shell-hook :command-not-found #'%nix-index-command-not-found-hook)
   (progn
     (%load-interactive-config
      :enabled-p (and load-config-p (not nshell.application:*safe-mode-p*))

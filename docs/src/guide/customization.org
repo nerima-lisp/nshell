@@ -42,7 +42,7 @@ prompt left '{user}@{host} {path}{git} $ '
 #+end_src
 
 * Customizing key bindings
-=bind= lists key bindings, =bind KEY= shows one, =bind KEY ACTION= assigns an action, =bind -e KEY= erases a binding, and =bind --reset= restores the defaults. For example, =bind ctrl-k clear-input= makes Ctrl-K clear the input line.
+=bind= lists key bindings, =bind KEY= shows one, =bind KEY ACTION= assigns an action, =bind -e KEY= erases a binding, and =bind --reset= restores the defaults. For example, =bind ctrl-k clear-input= makes Ctrl-K clear the input line. A known editing action takes precedence; any other value is a command line. To bind a command whose name matches an editing action, use =bind KEY --command CMD=.
 
 =Alt= is also called =Meta=. On macOS, configure the terminal's Option key to send Meta or an Escape prefix if Alt bindings do not register.
 
@@ -59,4 +59,4 @@ Structural editing moves through S-expressions and deletes a form at the cursor.
 | =alt-ctrl-delete= | =delete-backward-sexp= |
 
 ** Vi mode
-Set ~NSHELL_VI_MODE=1~ before starting nshell to use Vi key bindings. You can also run =set -o vi= or =set +o vi= during an interactive session. The terminal cursor is a block in normal mode and a bar while inserting; disabling Vi mode restores the terminal's default cursor shape.
+Interactive sessions start with Vi key bindings in insert mode. You can run =set -o vi= or =set +o vi= during an interactive session. The terminal cursor is a block in normal mode and a bar while inserting; disabling Vi mode restores the terminal's default cursor shape.

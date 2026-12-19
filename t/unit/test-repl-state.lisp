@@ -367,7 +367,6 @@
                          (expect 1 :to-equal cache-hits)
                          (expect 0 :to-equal adapter-creations))))))))
         (nshell.domain.completion::%invalidate-path-command-cache))))
-  (it "vi-mode-flag-values-control-mode" "The vi-mode environment flag accepts explicit truthy values and rejects disabled values." (expect (nshell.presentation::%vi-mode-flag-enabled-p nil) :to-be-falsy) (expect (nshell.presentation::%vi-mode-flag-enabled-p "") :to-be-falsy) (expect (nshell.presentation::%vi-mode-flag-enabled-p "0") :to-be-falsy) (expect (nshell.presentation::%vi-mode-flag-enabled-p "false") :to-be-falsy) (expect (nshell.presentation::%vi-mode-flag-enabled-p "no") :to-be-falsy) (expect (nshell.presentation::%vi-mode-flag-enabled-p "1") :to-be-truthy) (expect (nshell.presentation::%vi-mode-flag-enabled-p "yes") :to-be-truthy))
   (it "repl-filesystem-boundary-uses-host-kit"
     "The REPL filesystem boundary distinguishes files from directories."
     (host-kit:with-temporary-directory (directory)

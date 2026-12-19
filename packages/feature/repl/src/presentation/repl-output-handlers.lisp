@@ -163,7 +163,7 @@ wrapped line's other rows on screen as stale duplicates."
    (loop for (key . action) in (input-dispatch-bindings-listing)
          collect (list :kind :key :text (format nil "~a ~a" key action)
                        :insert (format nil "bind ~a ~a" key action)))
-   (loop for name in (quote ("NSHELL_STATUS_LINE" "NSHELL_PROMPT" "NSHELL_RIGHT_PROMPT" "NSHELL_VI_MODE"))
+   (loop for name in (quote ("NSHELL_STATUS_LINE" "NSHELL_PROMPT" "NSHELL_RIGHT_PROMPT"))
          collect (list :kind :setting :text name :insert "set"))))
 (progn
   (defvar *command-palette-entries* nil)

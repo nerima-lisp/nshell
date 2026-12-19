@@ -483,7 +483,7 @@
   (it "N07 script reports both pipeline statuses"
     (with-temporary-output-file (path :prefix "nshell-n07")
       (with-open-file (out path :direction :output :if-exists :supersede)
-        (write-line "false | true && printf \"<%s,%s,%s>\\n\"  " out))
+        (write-line "false | true && printf \"<%s,%s,%s>\\n\" $status $pipestatus" out))
       (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path))
         (declare (ignore stderr))
         (expect code :to-equal 0)

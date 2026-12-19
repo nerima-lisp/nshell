@@ -116,7 +116,16 @@ key is pending."
                     *input-state* new-state))
             (process-output-event output-event)))
      (lambda (crash)
-       (setf *input-state* input-state-before)
+       (progn
+         (when (member (input-state-mode input-state-before) (quote (:palette :vi-palette)))
+           (nshell.infrastructure.terminal:ansi-disable-alternate-screen)
+           (setf input-state-before
+                 (copy-input-state-with input-state-before
+                                        :mode (if (eq (input-state-mode input-state-before) :vi-palette)
+                                                  :vi-command :insert)
+                                        :search-query "" :search-index 0)
+                 *command-palette-entries* nil))
+         (setf *input-state* input-state-before))
        (let* ((end-session-p nil)
               (continuation
                 (with-cleared-rendered-completions-and-reset-prompt-cont

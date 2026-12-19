@@ -102,6 +102,21 @@
             (expect :insert :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
             (expect "keep" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
             (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos nshell.presentation::*input-state*))))))))
+(describe "command palette error recovery"
+  (it "restores the original input and terminal after a drawing error"
+    (with-repl-test-state
+      (with-repl-render-state (:buffer "keep" :cursor-pos 2 :mode :palette :search-query "")
+        (let ((exits 0))
+          (with-temporary-functions
+              (((quote nshell.presentation::%render-command-palette) (lambda () (error "draw failed")))
+               ((quote nshell.infrastructure.terminal:ansi-disable-alternate-screen) (lambda () (incf exits)))
+               ((quote nshell.presentation::%record-crash-log) (lambda (&rest args) (declare (ignore args)) nil))
+               ((quote nshell.presentation::%note-interactive-crash) (lambda (&rest args) (declare (ignore args)) nil)))
+            (capture-standard-output (nshell.presentation::%process-input-event (input-key-event :char #\a)))
+            (expect 1 :to-equal exits)
+            (expect :insert :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+            (expect "keep" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos nshell.presentation::*input-state*))))))))
 (describe "status line environment"
   (it "respects the status line setting during interactive redraw"
     (dolist (case (quote ((nil t) ("on" t) ("" t) ("other" t)

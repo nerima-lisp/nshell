@@ -172,6 +172,7 @@ wrapped line's other rows on screen as stale duplicates."
          (lambda (character)
            (let ((code (char-code character)))
              (if (or (< code 32) (<= 127 code 159)
+                     (= code #x061c) (= code #x200e) (= code #x200f)
                      (<= #x202a code #x202e) (<= #x2066 code #x2069)
                      (= code #x2028) (= code #x2029))
                  #\Space character)))

@@ -213,14 +213,74 @@
                         :to-equal (gethash "text" (gethash "value" read))))))))))
 
   (it "treats the session as unattended once the client disconnects"
-    (with-shared-session (session display client)
-      (expect (%shared-await session display
-                             (lambda () (nshell.feature.machine:shared-session-attached-p session)))
-              :to-be-truthy)
-      (close client)
-      (expect (%shared-await session display
-                             (lambda () (not (nshell.feature.machine:shared-session-attached-p session))))
-              :to-be-truthy)))
+    (let ((read-loop (symbol-function 'nshell.feature.machine::%shared-read-loop))
+          (readers nil)
+          (readers-lock (sb-thread:make-mutex)))
+      (with-rebound-function
+          (nshell.feature.machine::%shared-read-loop
+           (lambda (session stream)
+             (sb-thread:with-mutex (readers-lock)
+               (push sb-thread:*current-thread* readers))
+             (funcall read-loop session stream)))
+        (with-shared-session (session display client)
+          (labels ((await-clients (expected phase)
+                     (let ((deadline (+ (get-internal-real-time)
+                                        (* 10 internal-time-units-per-second)))
+                           (observed nil) (alive nil) (queued nil))
+                       (unless
+                           (block done
+                             (sb-thread:with-mutex
+                                 ((nshell.feature.machine::shared-session-lock session))
+                               (loop
+                                 (setf observed (nshell.feature.machine::shared-session-clients session)
+                                       alive (sb-thread:thread-alive-p
+                                              (nshell.feature.machine::shared-session-accept-thread session))
+                                       queued (mapcar #'nshell.feature.machine::%shared-job-line
+                                                      (nshell.feature.machine::shared-session-jobs session)))
+                                 (when (= expected observed) (return-from done t))
+                                 (let ((remaining (/ (- deadline (get-internal-real-time))
+                                                     internal-time-units-per-second)))
+                                   (when (<= remaining 0) (return-from done nil))
+                                   (unless (sb-thread:condition-wait
+                                            (nshell.feature.machine::shared-session-client-change session)
+                                            (nshell.feature.machine::shared-session-lock session)
+                                            :timeout remaining)
+                                     (return-from done nil))))))
+                         (error "Shared session timed out: phase=~A clients=~D accept-alive=~S queued-lines=~S"
+                                phase observed alive queued))
+                       t)))
+            (expect (await-clients 1 :accept-first) :to-be-truthy)
+            (let ((second (nshell.feature.machine:session-socket-connect
+                           (nshell.feature.machine:shared-session-path session))))
+              (unwind-protect
+                   (progn
+                     (expect (await-clients 2 :accept-second) :to-be-truthy)
+                     (close client)
+                     (expect (await-clients 1 :eof-first) :to-be-truthy)
+                     (expect (nshell.feature.machine:shared-session-attached-p session) :to-be-truthy)
+                     (close second)
+                     (expect (await-clients 0 :eof-last) :to-be-truthy)
+                     (expect nil :to-be (nshell.feature.machine:shared-session-attached-p session))
+                     (expect nil :to-be
+                             (nshell.feature.machine::%machine-approval-outcome
+                              (nshell.feature.machine::shared-session-machine session)
+                              "cd /tmp" nil "/tmp" nil)))
+                (ignore-errors (close second))))
+            (nshell.feature.machine:shared-session-stop session)
+            (multiple-value-bind (value reason)
+                (sb-thread:join-thread
+                 (nshell.feature.machine::shared-session-accept-thread session)
+                 :timeout 2 :default nil)
+              (declare (ignore value))
+              (when reason (error "Shared session accept thread did not exit: ~S" reason))
+              (expect nil :to-be reason)))
+          (expect 2 :to-equal (length readers))
+          (dolist (reader readers)
+            (multiple-value-bind (value reason)
+                (sb-thread:join-thread reader :timeout 2 :default nil)
+              (declare (ignore value))
+              (when reason (error "Shared session reader thread did not exit: ~S" reason))
+              (expect nil :to-be reason)))))))
 
   (it "serves two clients without mixing their answers"
     (with-shared-session (session display first)

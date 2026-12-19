@@ -14,6 +14,7 @@
 (defstruct (shared-session (:constructor %make-shared-session))
   machine listener path accept-thread
   (lock (sb-thread:make-mutex :name "shared session"))
+  (client-change (sb-thread:make-waitqueue :name "shared session clients"))
   (jobs '())
   (clients 0)
   (stopped-p nil)
@@ -37,7 +38,8 @@
          (error (condition)
            (format *error-output* "~&shared session read: ~A~%" condition)))
     (sb-thread:with-mutex ((shared-session-lock session))
-      (decf (shared-session-clients session)))))
+      (decf (shared-session-clients session))
+      (sb-thread:condition-broadcast (shared-session-client-change session)))))
 
 (defun %shared-accept-loop (session)
   (loop
@@ -49,7 +51,8 @@
                       (return)))))
       (when stream
         (sb-thread:with-mutex ((shared-session-lock session))
-          (incf (shared-session-clients session)))
+          (incf (shared-session-clients session))
+          (sb-thread:condition-broadcast (shared-session-client-change session)))
         (sb-thread:make-thread (lambda () (%shared-read-loop session stream))
                                :name "shared session client")))))
 

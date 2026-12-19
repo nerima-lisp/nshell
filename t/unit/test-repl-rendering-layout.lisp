@@ -1,4 +1,16 @@
 (in-package #:nshell/test)
+(describe "disabled status line"
+  (it "does not measure or emit a status line when disabled"
+    (with-repl-test-state
+      (let ((nshell.presentation::*interactive-terminal-installed-p* t) (measurements 0))
+        (with-prompt-format-environment (list (cons "NSHELL_STATUS_LINE" "off"))
+          (with-temporary-functions
+              (((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p) (lambda () t))
+               ((quote nshell.presentation::%transient-panel-terminal-rows) (lambda () (incf measurements) 24))
+               ((quote nshell.presentation::terminal-width) (lambda () (incf measurements) 80)))
+            (expect "" :to-equal (capture-standard-output (nshell.presentation::%render-repl-status-line)))
+            (expect 0 :to-equal measurements)
+            (expect nil :to-be nshell.presentation::*status-line-rendered-p*)))))))
 (describe "status line environment"
   (it "respects the status line setting during interactive redraw"
     (dolist (case (quote ((nil t) ("on" t) ("" t) ("other" t)

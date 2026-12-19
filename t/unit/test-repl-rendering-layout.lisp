@@ -118,6 +118,16 @@
             (expect :insert :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
             (expect "keep" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
             (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos nshell.presentation::*input-state*))))))))
+(describe "command palette resize"
+  (it "redraws the palette instead of the prompt after resize"
+    (with-repl-test-state
+      (with-repl-render-state (:buffer "keep" :cursor-pos 2 :mode :palette)
+        (let ((draws 0))
+          (with-temporary-functions
+              (((quote nshell.presentation::%render-command-palette) (lambda () (incf draws)))
+               ((quote nshell.presentation::render-prompt-cont) (lambda () (error "unexpected prompt redraw"))))
+            (expect (functionp (nshell.presentation::%render-prompt-after-terminal-resize)) :to-be-truthy)
+            (expect 1 :to-equal draws)))))))
 (describe "command palette error recovery"
   (it "restores the original input and terminal after a drawing error"
     (with-repl-test-state

@@ -2,7 +2,13 @@
 ;;; fish-inspired UX with trampoline-driven continuations
 (in-package #:nshell.presentation)
 
-(defun %render-prompt-after-terminal-resize () (clear-rendered-completions) (let ((*preserve-transient-panel-on-next-prompt-p* t)) (render-prompt-cont)))
+(defun %render-prompt-after-terminal-resize ()
+  (if (and *input-state* (member (input-state-mode *input-state*) (quote (:palette :vi-palette))))
+      (progn (%render-command-palette) (lambda () (read-key-cont)))
+      (progn
+        (clear-rendered-completions)
+        (let ((*preserve-transient-panel-on-next-prompt-p* t))
+          (render-prompt-cont)))))
 
 (defun %read-key-event-for-current-mode (interrupt-predicate
                                          &optional idle-predicate)
@@ -336,8 +342,12 @@ repeated crashes happens only after the cleanup has restored the terminal."
                            (setf *last-exit-code* 1)
                            +repl-exit+)))
                    *last-exit-code*)
-              (progn (ignore-errors (%clear-repl-status-line))
-                     (setf *interactive-terminal-installed-p* nil))
+              (progn
+                (when (and *interactive-terminal-installed-p* *input-state*
+                           (member (input-state-mode *input-state*) (quote (:palette :vi-palette))))
+                  (ignore-errors (nshell.infrastructure.terminal:ansi-disable-alternate-screen)))
+                (ignore-errors (%clear-repl-status-line))
+                (setf *interactive-terminal-installed-p* nil))
               (unwind-protect
                    (unwind-protect
                         (ignore-errors (nshell.feature.assistant:assistant-model-stop))

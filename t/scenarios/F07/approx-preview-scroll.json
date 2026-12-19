@@ -1,0 +1,83 @@
+{
+  "id": "F07-approx-preview-scroll",
+  "uc": [
+    "F07"
+  ],
+  "mode": "pty",
+  "environment": {
+    "variables": {
+      "PATH": "/usr/bin:/bin",
+      "TERM": "xterm-256color",
+      "NSHELL_PROMPT": "VIEW> ",
+      "NSHELL_RIGHT_PROMPT": "",
+      "NSHELL_STATUS_LINE": "on"
+    },
+    "home": "home",
+    "cwd": "work",
+    "terminal_size": {
+      "columns": 80,
+      "rows": 12
+    }
+  },
+  "preconditions": {
+    "files": [
+      {
+        "path": "work/preview-one.txt",
+        "content": "BODY-A\nBODY-B\n"
+      },
+      {
+        "path": "work/preview-two.txt",
+        "content": "SECOND\n"
+      }
+    ]
+  },
+  "expected": {
+    "stream": {
+      "contains": [
+        "BODY-A"
+      ]
+    },
+    "screen": {
+      "contains": [
+        "ZZDONE\nINSERT"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "type": "keys",
+      "text": "seq 1 30"
+    },
+    {
+      "type": "key",
+      "key": "Enter"
+    },
+    {
+      "type": "wait",
+      "contains": "29\r\n30",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "keys",
+      "text": "cat preview-"
+    },
+    {
+      "type": "key",
+      "key": "Tab"
+    },
+    {
+      "type": "wait",
+      "contains": "BODY-A",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "keys",
+      "text": "ZZDONE"
+    },
+    {
+      "type": "wait",
+      "contains": "ZZDONE",
+      "timeout_seconds": 10
+    }
+  ]
+}

@@ -946,8 +946,16 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                  *last-command-duration-ms* duration-ms
                  *failure-explain-available-p* (not (zerop recorded-exit-code))
                  *prompt-hook-pending-p* t)
-           (nshell.application:run-shell-hooks
-            :postexec text recorded-exit-code duration-ms)
+           (progn
+  (when (and *interactive-terminal-installed-p*
+             (not *agent-session*)
+             (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+             (not (zerop recorded-exit-code)))
+    (terpri)
+    (%write-styled (format nil "✗ ~d  · ai why (Alt-W)" recorded-exit-code)
+                   :error (nshell.domain.configuration:config-theme *config*))
+    (terpri))
+  (nshell.application:run-shell-hooks :postexec text recorded-exit-code duration-ms))
            (unless *agent-session*
              (emit-long-command-notification
               text recorded-exit-code duration-ms))

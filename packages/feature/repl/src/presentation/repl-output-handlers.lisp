@@ -150,6 +150,21 @@ wrapped line's other rows on screen as stale duplicates."
   (or *last-command-text*
       (let ((entry (first (history-kit:history-entries *history*))))
         (and entry (history-kit:history-entry-text entry)))))
+(defun %command-palette-entries ()
+  (append
+   (loop for name in (sort (remove-duplicates (%repl-known-command-names) :test (function string=)) (function string<))
+         collect (list :kind :command :text name :insert name))
+   (loop for entry in (history-kit:history-entries *history*)
+         for text = (history-kit:history-entry-text entry)
+         collect (list :kind :history :text text :insert text))
+   (loop for name being the hash-keys of *abbreviations*
+         using (hash-value expansion)
+         collect (list :kind :abbreviation :text name :description expansion :insert name))
+   (loop for (key . action) in (input-dispatch-bindings-listing)
+         collect (list :kind :key :text (format nil "~a ~a" key action)
+                       :insert (format nil "bind ~a ~a" key action)))
+   (loop for name in (quote ("NSHELL_STATUS_LINE" "NSHELL_PROMPT" "NSHELL_RIGHT_PROMPT" "NSHELL_VI_MODE"))
+         collect (list :kind :setting :text name :insert (format nil "set ~a " name)))))
 
 (defun %assistant-git-context ()
   (multiple-value-bind (branch dirty-p)

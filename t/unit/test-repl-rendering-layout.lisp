@@ -54,6 +54,23 @@
                ((quote nshell.presentation::%execute-command-line) (lambda (text) (push (list :execute text) events))))
             (nshell.presentation::%process-execute-output-event)
             (expect (quote (:clear (:execute "echo ok"))) :to-equal (reverse events))))))))
+(describe "command palette sources"
+  (it "offers commands history abbreviations key bindings and settings"
+    (with-repl-test-state
+      (history-kit:history-add nshell.presentation::*history* "git status")
+      (setf (gethash "gs" nshell.presentation::*abbreviations*) "git status")
+      (with-temporary-functions
+          (((quote nshell.presentation::%repl-known-command-names) (lambda () (list "echo")))
+           ((quote nshell.presentation::input-dispatch-bindings-listing)
+            (lambda () (list (cons "ctrl-a" "move-line-start")))))
+        (let ((entries (nshell.presentation::%command-palette-entries)))
+          (dolist (pair (quote ((:command "echo") (:history "git status") (:abbreviation "gs")
+                               (:key "ctrl-a") (:setting "NSHELL_STATUS_LINE"))))
+            (expect (find-if (lambda (entry)
+                               (and (eq (getf entry :kind) (first pair))
+                                    (search (second pair) (getf entry :text))))
+                             entries)
+                    :to-be-truthy)))))))
 (describe "status line environment"
   (it "respects the status line setting during interactive redraw"
     (dolist (case (quote ((nil t) ("on" t) ("" t) ("other" t)

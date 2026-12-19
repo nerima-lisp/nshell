@@ -1906,7 +1906,7 @@ name: an unknown name resolves to an uninterned symbol instead."
   (let ((mode :required)
         (result nil)
         (invoke (lambda (node place values)
-                  (%eval-form context node reader-result
+                  (%eval-form (or *current-user-evaluator-context* context) node reader-result
                               (%extend-lexical-environment nil values) place))))
     (dolist (item lambda-list (nreverse result))
       (when (member item lambda-list-keywords)

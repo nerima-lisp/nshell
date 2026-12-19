@@ -67,7 +67,7 @@
       "timeout_seconds": 10
     },
     {"type": "wait_screen", "contains": "BODY-B", "timeout_seconds": 10},
-    {"type": "check_cursor", "after": "VIEW> cat preview-", "end_of_line": true},
+    {"type": "check_cursor", "after": "VIEW> cat preview-"},
     {
       "type": "keys",
       "text": "ZZDONE"

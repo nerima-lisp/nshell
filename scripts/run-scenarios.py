@@ -594,8 +594,6 @@ def _validate_scenario(scenario: dict[str, Any], path: Path) -> None:
                     _require(isinstance(after, str) and bool(after)
                              and all(32 <= ord(char) <= 126 for char in after),
                              f"{scenario_id}: check_cursor.after must be printable ASCII")
-                    _require(isinstance(step.get("end_of_line", False), bool),
-                             f"{scenario_id}: check_cursor.end_of_line must be boolean")
                 if kind == "check_side_effects":
                     files = step.get("files")
                     _require(isinstance(files, list) and files,
@@ -1327,17 +1325,14 @@ class TmuxSession:
                 )
             self._read(min(remaining, 0.1))
 
-    def check_cursor_after(self, text: str, end_of_line: bool = False) -> str | None:
+    def check_cursor_after(self, text: str) -> str | None:
         result = self._tmux([
             "display-message", "-p", "-t", self.pane, "#{cursor_x} #{cursor_y}",
         ])
         column, row = map(int, result.stdout.decode("ascii").split())
         lines = self._capture().splitlines()
-        if row < len(lines) and lines[row].startswith(text):
-            line = lines[row].rstrip()
-            target = len(line) if end_of_line and line.isascii() else len(text)
-            if column == target and (not end_of_line or line.isascii()):
-                return None
+        if row < len(lines) and column == len(text) and lines[row].startswith(text):
+            return None
         return (f"{self.scenario['id']}: expected cursor after {text!r}; "
                 f"cursor=({column}, {row}), screen:\n" + "\n".join(lines))
 
@@ -1449,8 +1444,7 @@ def _run_pty(
                         elif kind == "resize":
                             session.resize(step["columns"], step["rows"])
                         elif kind == "check_cursor":
-                            failure = session.check_cursor_after(
-                                step["after"], step.get("end_of_line", False))
+                            failure = session.check_cursor_after(step["after"])
                             _require(failure is None, failure or "")
                         elif kind == "check_side_effects":
                             _assert_side_effects(

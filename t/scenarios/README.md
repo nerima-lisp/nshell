@@ -133,7 +133,6 @@ in the visible pane after input is sent. `wait_screen` polls the visible pane
 until its optional `contains` string appears and all `excludes` strings are
 absent; it can verify an interactive input-line redraw. `check_cursor` verifies
 that the pane cursor follows its printable ASCII `after` text on the current row.
-With `end_of_line: true`, it checks the end of the ASCII row after trimming trailing spaces.
 `wait` and
 `wait_screen.contains` reject markers that could come from input echo or the
 prompt. `wait_input.contains` must match earlier typed input. A `resize` step

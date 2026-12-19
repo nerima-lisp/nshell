@@ -2162,9 +2162,8 @@ class ScenarioRunnerTests(unittest.TestCase):
                 patch.object(session, "_tmux") as tmux:
             tmux.return_value.stdout = b"11 1\n"
             self.assertIsNone(session.check_cursor_after("PROMPT> abc"))
-            self.assertIsNone(session.check_cursor_after("PROMPT> ", end_of_line=True))
-            tmux.return_value.stdout = b"10 1\n"
-            self.assertIsNotNone(session.check_cursor_after("PROMPT> ", end_of_line=True))
+            tmux.return_value.stdout = b"8 1\n"
+            self.assertIsNone(session.check_cursor_after("PROMPT> "))
             tmux.return_value.stdout = b"11 2\n"
             self.assertIsNotNone(session.check_cursor_after("PROMPT> abc"))
             tmux.return_value.stdout = b"10 1\n"

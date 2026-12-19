@@ -20,12 +20,24 @@
     }
   },
   "preconditions": {
-    "files": []
+    "files": [
+      {"path": "work/palette-one.txt", "content": "PALETTE-BODY\n"},
+      {"path": "work/palette-two.txt", "content": "PALETTE-BODY\n"}
+    ]
   },
   "expected": {
     "exit_code": 0
   },
   "steps": [
+    {"type": "keys", "text": "cat palette-"},
+    {"type": "key", "key": "Tab"},
+    {"type": "wait", "contains": "PALETTE-BODY", "timeout_seconds": 10},
+    {"type": "key", "key": "M-p"},
+    {"type": "wait", "contains": "command palette", "timeout_seconds": 10},
+    {"type": "key", "key": "Escape"},
+    {"type": "wait_screen", "contains": "PAL> cat palette-\nINSERT",
+     "excludes": ["palette-one.txt", "palette-two.txt", "PALETTE-BODY"], "timeout_seconds": 10},
+    {"type": "key", "key": "C-c"},
     {
       "type": "keys",
       "text": "echo KEEP"

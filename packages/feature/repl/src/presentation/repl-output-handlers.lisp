@@ -230,6 +230,7 @@ wrapped line's other rows on screen as stale duplicates."
        (lambda () (read-key-cont)))
       (:palette-close
        (nshell.infrastructure.terminal:ansi-disable-alternate-screen)
+       (clear-rendered-completions)
        (setf *command-palette-entries* nil)
        (lambda () (render-prompt-cont)))
       (:palette-accept
@@ -249,6 +250,7 @@ wrapped line's other rows on screen as stale duplicates."
                                             :search-query "" :search-index 0)
                      *command-palette-entries* nil)
                (nshell.infrastructure.terminal:ansi-disable-alternate-screen)
+               (clear-rendered-completions)
                (lambda () (render-prompt-cont)))))))))
 
 (defun %assistant-git-context ()

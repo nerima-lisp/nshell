@@ -11,8 +11,8 @@
  :probe "comma-in-word"
  :input nil
  :input-basis ("language/L7-diff-and-migration.org:7")
- :v08 (:expect :v07
-       :warning (:code "W_MID_WORD_SPECIAL" :rewrite nil)
+ :v08 (:expect (:exit 0 :stdout ("a,b") :stdout-final-newline t)
+       :warning nil
        :owners ()
        :basis ("language/L7-diff-and-migration.org:7" "language/L7-diff-and-migration.org:44"
                "language/L7-diff-and-migration.org:54" "proposal/02-machine-interface.org:135"
@@ -27,8 +27,8 @@
  :probe "brace"
  :input nil
  :input-basis ("language/L7-diff-and-migration.org:8")
- :v08 (:expect :v07
-       :warning (:code "W_BRACE_EXPANSION" :rewrite nil)
+ :v08 (:expect (:exit 0 :stdout ("ac bc" "ac bc") :stdout-final-newline t)
+       :warning nil
        :owners ()
        :basis ("language/L7-diff-and-migration.org:8" "language/L7-diff-and-migration.org:44"
                "language/L7-diff-and-migration.org:55" "proposal/02-machine-interface.org:136"
@@ -43,7 +43,7 @@
  :probe "pipe-char-word"
  :input nil
  :input-basis ("language/L7-diff-and-migration.org:9")
- :v08 (:expect (:exit 2 :error "E_PARSE" :position (1 8) :contains ("\"a|b\""))
+ :v08 (:expect (:exit 0 :stdout ("a|b") :stdout-final-newline t)
        :warning nil
        :owners ()
        :basis ("language/L7-diff-and-migration.org:9" "language/L7-diff-and-migration.org:54" "language/L1-lexical.org:29" "language/L6-execution-and-errors.org:3" "language/L6-execution-and-errors.org:22" "language/L6-execution-and-errors.org:24" "language/L6-execution-and-errors.org:26" "language/L6-execution-and-errors.org:36" "language/L6-execution-and-errors.org:58" "execution-plan.md:76" "execution-plan.md:338" "execution-plan.md:341" "execution-plan.md:482" "tasks/P2-language-and-cuts.org:49"))
@@ -79,7 +79,7 @@
 "
  :input-basis ("language/L7-diff-and-migration.org:12" "language/L7-diff-and-migration.org:46" "execution-plan.md:75")
  :v08 (:expect (:exit 0 :stdout (":foo") :stdout-final-newline t)
-       :warning (:code "W_KEYWORD_ARGUMENT" :rewrite nil)
+       :warning nil
        :owners ()
        :basis ("language/L7-diff-and-migration.org:12" "language/L7-diff-and-migration.org:53" "language/L3-command-forms.org:11"
                "language/L1-lexical.org:47" "proposal/02-machine-interface.org:134" "execution-plan.md:62"
@@ -114,8 +114,8 @@
 (^printf \"[%s]\" $xs)
 "
  :input-basis ("language/L7-diff-and-migration.org:15" "language/L7-diff-and-migration.org:56" "language/L7-diff-and-migration.org:46")
- :v08 (:expect (:exit 0 :stdout ("[a b c]") :stdout-final-newline nil)
-       :warning (:code "W_LIST_SPLICE" :rewrite nil)
+ :v08 (:expect (:exit 0 :stdout ("[a][b][c]") :stdout-final-newline nil)
+       :warning nil
        :owners ()
        :basis ("language/L7-diff-and-migration.org:15" "language/L7-diff-and-migration.org:44"
                "language/L7-diff-and-migration.org:56" "proposal/02-machine-interface.org:137"
@@ -275,8 +275,8 @@
  :probe "find-in-value"
  :input nil
  :input-basis ("language/L7-diff-and-migration.org:26")
- :v08 (:expect :v07
-       :warning (:code "W_VALUE_POSITION" :rewrite "(cl:find")
+ :v08 (:expect (:exit 1 :stdout () :stdout-final-newline nil :error "E_VALUE_POSITION" :position (1 8))
+       :warning nil
        :owners nil
        :basis ("language/L7-diff-and-migration.org:26"
                "language/L7-diff-and-migration.org:44"
@@ -298,7 +298,7 @@
  :probe "last-top"
  :input nil
  :input-basis ("language/L7-diff-and-migration.org:27")
- :v08 (:expect (:exit 0 :stdout ("nshell-spec-last") :stdout-final-newline t) :warning (:code "W_RESOLUTION_ORDER" :rewrite nil) :owners nil :basis ("language/L7-diff-and-migration.org:27"))
+ :v08 (:expect (:exit 0 :stdout () :stdout-final-newline nil) :warning nil :owners nil :basis ("language/L7-diff-and-migration.org:27"))
  ;; The marker line makes a binary that prints nothing fail: the value of
  ;; (last (list 1 2)) itself is not displayed in a script (L4.8).
  :v09 (:expect (:exit 0 :stdout ("after-last") :stdout-final-newline t)
@@ -323,8 +323,8 @@
                ;; removed so W_DEFUN_WORD_ARGS occurs once without an assumption
                ;; about string arguments (coordinator decision, no ruling number).
                "ruling 4")
- :v08 (:expect (:exit 0 :stdout ("got=") :stdout-final-newline t)
-       :warning (:code "W_DEFUN_WORD_ARGS" :rewrite "defcmd")
+ :v08 (:expect (:exit 1 :stdout () :stdout-final-newline nil :error "E_LISP_ERROR" :position (2 5))
+       :warning nil
        :owners ()
        :basis ("language/L7-diff-and-migration.org:28"
                "language/L7-diff-and-migration.org:44"
@@ -438,8 +438,8 @@ end
  :input "(echo *.nomatch)
 "
  :input-basis ("language/L7-diff-and-migration.org:35" "language/L7-diff-and-migration.org:59" "execution-plan.md:75")
- :v08 (:expect (:exit 0 :stdout ("*.nomatch") :stdout-final-newline t)
-       :warning (:code "W_NO_MATCH" :rewrite "\"*.nomatch\"")
+ :v08 (:expect (:exit 1 :stdout () :stdout-final-newline nil :error "E_NO_MATCH" :position (1 7))
+       :warning nil
        :owners ()
        :basis ("language/L7-diff-and-migration.org:35" "language/L7-diff-and-migration.org:44" "language/L7-diff-and-migration.org:59"
                "language/L3-command-forms.org:41" "proposal/02-machine-interface.org:140" "execution-plan.md:65"
@@ -529,7 +529,7 @@ b\")))
        :basis ("language/L1-lexical.org:18" "language/L7-diff-and-migration.org:24")))
 (:probe "time-head"
  :input nil
- :v08 (:expect (:exit 0 :stdout-lines-include ("Evaluation took:"))
+ :v08 (:expect (:exit 127 :stdout () :stdout-final-newline nil :error "E_COMMAND_NOT_FOUND" :position (1 2))
        :warning nil
        :owners ()
        :basis ("language/L4-values-and-positions.org:11" "language/L2-resolution.org:24")))
@@ -755,7 +755,7 @@ b\")))
                "language/L3-command-forms.org:11" "language/L6-execution-and-errors.org:7"
                "execution-plan.md:340" "tasks/P2-language-and-cuts.org:38")))
 
-(:probe "cl-last" :input nil :v08 (:expect (:exit 1 :error "E_VALUE_POSITION" :position (1 8) :stdout () :stdout-final-newline nil) :warning (:code "W_RESOLUTION_ORDER" :rewrite nil) :owners () :basis ("language/L7-diff-and-migration.org:27")))
+(:probe "cl-last" :input nil :v08 (:expect (:exit 1 :stdout () :stdout-final-newline nil :error "E_ARG_TYPE" :position (1 8)) :warning nil :owners () :basis ("language/L7-diff-and-migration.org:27")))
 
 (:probe "dollar-paren-sexp-word"
  :input nil
@@ -809,8 +809,8 @@ b\")))
 
 (:probe "status-var"
  :input nil
- :v08 (:expect (:exit 0 :stdout ("s=1 q=$?" "s=0") :stdout-final-newline t)
-       :warning (:code "W_NO_MATCH" :rewrite "\"q=$?\"")
+ :v08 (:expect (:exit 1 :stdout () :stdout-final-newline nil :error "E_NO_MATCH" :position (2 17))
+       :warning nil
        :owners ()
        :basis ("language/L1-lexical.org:31"
                "language/L1-lexical.org:33"
@@ -827,8 +827,8 @@ b\")))
 
 (:probe "eq-status"
  :input nil
- :v08 (:expect (:exit 0 :stdout ("true") :stdout-final-newline t)
-       :warning (:code "W_STATUS_AS_VALUE" :rewrite "(status (false))")
+ :v08 (:expect (:exit 1 :stdout () :stdout-final-newline nil :error "E_VALUE_POSITION" :position (1 11))
+       :warning nil
        :owners ()
        :basis ("language/L7-diff-and-migration.org:57"
                "language/L3-command-forms.org:30"
@@ -954,7 +954,7 @@ EOF
 
 (:probe "num-arg" :input nil :v08 (:expect (:exit 0 :stdout ("1.50 007 1/2 #x10 1e3") :stdout-final-newline t) :warning nil :owners () :basis ("language/L1-lexical.org:43")))
 
-(:probe "dollar-undefined" :input nil :v08 (:expect (:exit 0 :stdout ("<  >") :stdout-final-newline t) :warning (:code "W_LIST_SPLICE" :rewrite nil) :owners () :basis ("language/L3-command-forms.org:12")))
+(:probe "dollar-undefined" :input nil :v08 (:expect (:exit 0 :stdout ("< >") :stdout-final-newline t) :warning nil :owners () :basis ("language/L3-command-forms.org:12")))
 
 (:probe "pipe-mixed-1"
  :input nil
@@ -976,7 +976,7 @@ EOF
                "language/L3-command-forms.org:18"
                "language/L1-lexical.org:7")))
 
-(:probe "defun-rest" :input nil :v08 (:expect (:exit 0 :stdout ("  " "p q") :stdout-final-newline t) :warning (:code "W_DEFUN_WORD_ARGS" :rewrite "defcmd") :owners () :basis ("language/L7-diff-and-migration.org:28")))
+(:probe "defun-rest" :input nil :v08 (:expect (:exit 1 :stdout () :stdout-final-newline nil :error "E_LISP_ERROR" :position (2 4)) :warning nil :owners () :basis ("language/L7-diff-and-migration.org:28")))
 
 ;; ---- r4b-scan-ab ----
 (:probe "lt-host"
@@ -1055,8 +1055,8 @@ EOF
 
 (:probe "question"
  :input nil
- :v08 (:expect (:exit 0 :stdout ("?" "ab") :stdout-final-newline t)
-       :warning (:code "W_NO_MATCH" :rewrite "\"?\"")   ; rewrite inferred: L6:53 "引用する" applied to `?`
+ :v08 (:expect (:exit 1 :stdout () :stdout-final-newline nil :error "E_NO_MATCH" :position (1 7))
+       :warning nil
        :owners ()
        :basis ("language/L1-lexical.org:33" "language/L3-command-forms.org:37" "language/L3-command-forms.org:39"
                "language/L3-command-forms.org:41" "language/L7-diff-and-migration.org:44"
@@ -1105,17 +1105,8 @@ EOF
 
 (:probe "set-list-bare"
  :input nil
- :v08 (:expect (:exit 127
-                :stdout ("[a b c]")
-                :stdout-final-newline t
-                :error "E_COMMAND_NOT_FOUND"
-                :position (1 1)
-                :stderr ("✗ count: command not found  E_COMMAND_NOT_FOUND"
-                         "  count $ys"
-                         "  ^^^^^"
-                         "  $WORK/case.nsh:1:1")
-                :stderr-final-newline t)
-       :warning (:code "W_LIST_SPLICE" :rewrite nil)
+ :v08 (:expect (:exit 127 :stdout ("[a][b][c]") :stdout-final-newline t :error "E_COMMAND_NOT_FOUND" :position (1 1) :stderr ("✗ count: command not found  E_COMMAND_NOT_FOUND" "  count $ys" "  ^^^^^" "  $WORK/case.nsh:1:1") :stderr-final-newline t)
+       :warning nil
        :owners ()
        :basis ("language/L7-diff-and-migration.org:56")))
 (:probe "err-unknown"

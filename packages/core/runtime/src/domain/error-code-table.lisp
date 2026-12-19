@@ -51,9 +51,8 @@ scripts/generate-error-codes-doc.lisp. Do not edit by hand.~%~
 #+TITLE: Error codes~%~%~
 nshell names each error and warning with a stable code. Errors start with ~
 =E_= and each one has the exit status listed below. Warnings start with =W_= ~
-and flag input that still runs but may not do what you meant; its behaviour ~
-changes in a later release, and some of it becomes an error. Messages do not ~
-show these codes yet.~%~%~
+and identify migration candidates or conflicting definitions. Messages show ~
+these codes.~%~%~
 * Errors~%~%~
 | Code | Exit status | Meaning | How to fix |~%~
 |------+-------------+---------+------------|~%")

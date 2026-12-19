@@ -504,8 +504,8 @@ child as running, so those reads must pause instead of counting as progress."
          (list "--command"
                (format nil "(| (false) (true))~%(printf \"<%s>\" $pipestatus)")))
       (expect 0 :to-equal exit-code)
-      (expect (format nil "W_LIST_SPLICE: behavior will change; use ,(if (listp $pipestatus) (format nil \"~~{~~a~~^ ~~}\" $pipestatus) $pipestatus)~%") :to-equal stderr)
-      (expect "<1 0>" :to-equal stdout)))
+      (expect "" :to-equal stderr)
+      (expect "<1><0>" :to-equal stdout)))
   (it "e2e-main-pipestatus-reports-external-stage-statuses"
     "$pipestatus exposes each external pipeline stage in source order."
     (multiple-value-bind (stdout stderr exit-code)
@@ -513,8 +513,8 @@ child as running, so those reads must pause instead of counting as progress."
          (list "--command"
                (format nil "(| (sh -c \"exit 3\") (sh -c \"exit 0\"))~%(printf \"<%s>\" $pipestatus)")))
       (expect 0 :to-equal exit-code)
-      (expect (format nil "W_LIST_SPLICE: behavior will change; use ,(if (listp $pipestatus) (format nil \"~~{~~a~~^ ~~}\" $pipestatus) $pipestatus)~%") :to-equal stderr)
-      (expect "<3 0>" :to-equal stdout)))
+      (expect "" :to-equal stderr)
+      (expect "<3><0>" :to-equal stdout)))
   (it "startup-cpr-is-absent-on-pty-and-redirected-output"
     (if (and (not (in-hermetic-sandbox-p)) (pty-available-p))
         (host-kit:with-temporary-directory (directory)

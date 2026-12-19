@@ -86,6 +86,10 @@ defined it."
             (values (format nil "alias: ~a~%" (%reader-error-message rejection))
                     2)
             (progn
+              (%ensure-unreserved-definition
+               name *command-stage-reader-result*
+               (and *command-stage-reader-result*
+                    (nshell.domain.parsing:reader-result-source-span *command-stage-reader-result*)))
               (setf (gethash name table) expansion)
               (values nil 0))))))
 
@@ -282,6 +286,10 @@ defined it."
 
 (defun %abbr-store
     (table name expansion position regex function-name set-cursor-marker)
+  (%ensure-unreserved-definition
+   name *command-stage-reader-result*
+   (and *command-stage-reader-result*
+        (nshell.domain.parsing:reader-result-source-span *command-stage-reader-result*)))
   (setf (gethash name table)
         (%abbr-value expansion position regex function-name set-cursor-marker
                      (incf *abbr-registration-sequence*)))

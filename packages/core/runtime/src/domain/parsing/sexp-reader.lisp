@@ -1189,6 +1189,10 @@ unchanged when it cannot be mapped."
        (%sexp-reader-command-word raw span))
       ((or (numberp form) (characterp form))
        (make-command-arg raw nil nil nil span nil nil))
+      ((and (plusp (length raw))
+            (char= (char raw 0) #\$)
+            (find-if (lambda (character) (find character '(#\, #\|))) raw :start 1))
+       (%sexp-reader-command-word raw span))
       (t
        (%sexp-reader-command-value-argument form span)))))
 (defun %sexp-reader-command-error (message span)
@@ -1657,7 +1661,7 @@ unchanged when it cannot be mapped."
     (error "Command head classifier must be a function: ~S" head-classifier))
   (let* ((state (%make-sexp-reader-state :source source))
          (*sexp-reader-state* state)
-         (*sexp-reader-legacy-command-tokenization* t)
+         (*sexp-reader-legacy-command-tokenization* nil)
          (span (and (hash-table-p form-span-map)
                     (gethash form form-span-map)))
          (*sexp-reader-legacy-command-token-starts*

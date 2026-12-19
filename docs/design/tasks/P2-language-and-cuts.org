@@ -61,6 +61,9 @@ language/L7.1 の各行は、v0.8 で新しい挙動に切り替えるものと�
 - [ ] P2-2 の名前解決で PATH を見るのは最後の段だけにする
 - [ ] v0.8 分類器 =+use-v08-resolution+= を削除する
 
+** 判断の記録
+- bare-line の =,expr= は、文字列として渡す案と構文エラーにする案がある。L5.1 の文法に含まれず、L5.2 が v0.9.0 で削除すると定めるため、暫定的に =E_PARSE= で拒否する。
+
 * P2-6 削除
 - [X] contracts 層の本番実装を対応する application・presentation 層に移し、置き換え済みのスタブを削除する
 - [X] NFR 計測・競合ベンチのスクリプトのうち、P0-7 の計測で置き換えたものだけを削除する。fuzz の入力 (=scripts/measure-nfr-07-09.py= の =lisp_fuzz_source=) は P5-3 のために残す

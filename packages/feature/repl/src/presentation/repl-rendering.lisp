@@ -78,8 +78,14 @@
 (progn
   (defun %clear-repl-status-line ()
     (when *status-line-rendered-p*
-      (let ((*status-line-rendered-p* nil))
-        (%clear-rendered-transient-output 1))
+      (nshell.infrastructure.terminal:ansi-save-cursor)
+      (unwind-protect
+           (progn
+             (nshell.infrastructure.terminal:ansi-cursor-down
+              (1+ (max 0 (- (1- *prompt-rendered-lines*) *prompt-rendered-cursor-row*))))
+             (format t "~c" #\Return)
+             (nshell.infrastructure.terminal:ansi-clear-line))
+        (nshell.infrastructure.terminal:ansi-restore-cursor))
       (setf *status-line-rendered-p* nil)))
   (defun %render-repl-status-line ()
     (when (and *interactive-terminal-installed-p*
@@ -102,8 +108,21 @@
                         :branch branch :jobs (%background-jobs-count)
                         :provider (and provider (nshell.feature.assistant:assistant-provider-label provider))
                         :rows rows :columns columns :width (max 0 (1- columns)))))
-            (%render-transient-output-below-prompt
-             (lambda () (format t "~c~%" #\Return) (write-string line)))
+            (progn
+              (let ((offset (max 0 (- (1- *prompt-rendered-lines*) *prompt-rendered-cursor-row*)))
+                    (column (rendered-position-column
+                             (%rendered-buffer-position
+                              (input-state-buffer *input-state*)
+                              (input-state-cursor-pos *input-state*)
+                              *prompt-rendered-prompt-width*
+                              :terminal-width *prompt-rendered-terminal-width*))))
+                (when (plusp offset)
+                  (nshell.infrastructure.terminal:ansi-cursor-down offset))
+                (format t "~c~%" #\Return)
+                (nshell.infrastructure.terminal:ansi-cursor-up (1+ offset))
+                (nshell.infrastructure.terminal:ansi-cursor-column (1+ column)))
+              (%render-transient-output-below-prompt
+               (lambda () (format t "~c~%" #\Return) (write-string line))))
             (setf *status-line-rendered-p* t)))))))
 
 (defun %render-current-completion-results ()

@@ -494,3 +494,13 @@
     (expect entries :to-equal (nshell.presentation::%command-palette-filter entries ""))
     (expect nil :to-equal (nshell.presentation::%command-palette-filter nil "x"))
     (expect nil :to-equal (nshell.presentation::%command-palette-filter entries "zzz"))))
+(it "command palette ctrl-c restores vi command input"
+  (let ((state (input-state :buffer "git status" :cursor-pos 2 :mode :vi-command)))
+    (multiple-value-bind (opened output) (reduce-once state :alt-p)
+      (expect :palette-start :to-be output)
+      (expect :vi-palette :to-be (nshell.presentation:input-state-mode opened))
+      (multiple-value-bind (closed close-output) (reduce-once opened :ctrl-c)
+        (expect :palette-close :to-be close-output)
+        (expect :vi-command :to-be (nshell.presentation:input-state-mode closed))
+        (expect "git status" :to-equal (nshell.presentation:input-state-buffer closed))
+        (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos closed))))))

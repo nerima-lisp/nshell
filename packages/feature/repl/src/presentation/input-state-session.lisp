@@ -91,7 +91,7 @@
                                                   (if (eq type :up) -1 1))))
                    :palette-update))
           (:enter (values state :palette-accept))
-          ((:escape :ctrl-g)
+          ((:escape :ctrl-g :ctrl-c)
            (values (copy-input-state-with
                     state :mode (if (eq (input-state-mode state) :vi-palette)
                                     :vi-command :insert)

@@ -71,6 +71,24 @@
                                     (search (second pair) (getf entry :text))))
                              entries)
                     :to-be-truthy)))))))
+(describe "command palette display lifecycle"
+  (it "restores the screen and inserts a selection without executing it"
+    (with-repl-test-state
+      (with-repl-render-state (:buffer "keep" :cursor-pos 2 :mode :palette :search-query "" :search-index 0)
+        (let ((nshell.presentation::*command-palette-entries* nil)
+              (events nil))
+          (with-temporary-functions
+              (((quote nshell.presentation::%command-palette-entries)
+                (lambda () (list (list :text "echo hello" :insert "echo hello" :kind :command)))) ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p) (lambda () t))
+               ((quote nshell.presentation::%render-command-palette) (lambda () (push :draw events)))
+               ((quote nshell.infrastructure.terminal:ansi-enable-alternate-screen) (lambda () (push :enter events)))
+               ((quote nshell.infrastructure.terminal:ansi-disable-alternate-screen) (lambda () (push :exit events))))
+            (nshell.presentation::%process-command-palette-output-event :palette-start)
+            (expect (quote (:enter :draw)) :to-equal (reverse events))
+            (nshell.presentation::%process-command-palette-output-event :palette-accept)
+            (expect (quote (:enter :draw :exit)) :to-equal (reverse events))
+            (expect "echo hello" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (expect :insert :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))))))))
 (describe "status line environment"
   (it "respects the status line setting during interactive redraw"
     (dolist (case (quote ((nil t) ("on" t) ("" t) ("other" t)

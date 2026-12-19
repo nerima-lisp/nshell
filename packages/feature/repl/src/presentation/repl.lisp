@@ -109,8 +109,8 @@ key is pending."
                                        (input-state-buffer new-state))))
                 (setf *assistant-command-approval* nil)))
             (progn
-              (when (eq :ctrl-c
-                        (nshell.domain.input:key-event-type event))
+              (when (and (eq :ctrl-c (nshell.domain.input:key-event-type event))
+                         (not (member (input-state-mode input-state-before) (quote (:palette :vi-palette)))))
                 (setf *osc133-state* :none))
               (setf *assistant-last-cancel-at* nil
                     *input-state* new-state))
@@ -204,6 +204,11 @@ It returns true when it consumed the key.")
          ((and event
                (eq :ignore (nshell.domain.input:key-event-type event)))
           (cond
+            ((and *input-state* (member (input-state-mode *input-state*) (quote (:palette :vi-palette))))
+             (lambda ()
+               (when (getf (nshell.domain.input:key-event-data event) :terminal-resize)
+                 (%render-command-palette))
+               (read-key-cont)))
             ((getf (nshell.domain.input:key-event-data event) :terminal-resize)
              (lambda () (%render-prompt-after-terminal-resize)))
             ((getf (nshell.domain.input:key-event-data event) :shared-session-update)
@@ -224,7 +229,7 @@ It returns true when it consumed the key.")
                      (render-prompt-cont))
                    (read-key-cont))))
             (t (lambda () (read-key-cont)))))
-         ((and event *input-state* (member (input-state-mode *input-state*) (quote (:ai-panel :ai-panel-details))))
+         ((and event *input-state* (member (input-state-mode *input-state*) (quote (:ai-panel :ai-panel-details :palette :vi-palette))))
           (lambda () (%process-input-event event)))
          ((and event
                *shared-session-key-handler*

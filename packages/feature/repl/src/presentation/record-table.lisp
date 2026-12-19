@@ -69,14 +69,17 @@ STYLE-FUNCTION, when given, is called as (ROLE TEXT) with ROLE :HEADER, :CELL,
                     (subseq rows 0 max-rows)
                     rows))
          (hidden (- (length rows) (length shown)))
-         (bar-columns (loop for column in columns
+         (natural-widths (%record-table-natural-widths columns rows max-column-width))
+         (gaps (* +record-table-column-gap+ (max 0 (1- (length columns)))))
+         (bar-candidates (loop for column in columns
                             for index from 0
                             when (getf column :bar-values) collect index))
+         (bar-columns (when (<= (+ gaps (reduce (function +) natural-widths :initial-value 0)
+                                   (* (length bar-candidates) (+ +record-table-column-gap+ bar-width)))
+                                width)
+                        bar-candidates))
          (bar-reserve (* (length bar-columns) (+ +record-table-column-gap+ bar-width)))
-         (gaps (* +record-table-column-gap+ (max 0 (1- (length columns)))))
-         (widths (%record-table-shrink
-                  (%record-table-natural-widths columns rows max-column-width)
-                  (max 0 (- width gaps bar-reserve))))
+         (widths (%record-table-shrink natural-widths (max 0 (- width gaps bar-reserve))))
          (gap (make-string +record-table-column-gap+ :initial-element #\Space)))
     (flet ((line (cells role bars)
              (with-output-to-string (out)

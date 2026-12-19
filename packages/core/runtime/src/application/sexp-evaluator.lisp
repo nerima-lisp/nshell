@@ -382,7 +382,9 @@ macro, as the symbol INTERN would create does not."
                 (nth-value 1 (classify-sexp-head-v09 context head)))))
 
 (defun classify-sexp-head (context head-source)
-  (classify-sexp-head-v09 context head-source))
+  (multiple-value-bind (classification reason)
+      (classify-sexp-head-v09 context head-source)
+    (values (if (eq classification :syntax) :host-form classification) reason)))
 
 (progn
   (defvar *migration-warning-handler* nil)
@@ -568,7 +570,7 @@ macro, as the symbol INTERN would create does not."
       (qualifier :host-form)
       ((and (null origin)
             (symbol-package symbol)
-            (eq (symbol-package symbol) (find-package "COMMON-LISP"))) :host-form)
+            (not (eq (symbol-package symbol) (find-package "NSHELL.USER")))) :host-form)
       (t
        (classify-sexp-head-v09 context
                                (if escaped-p
@@ -854,6 +856,10 @@ name: an unknown name resolves to an uninterned symbol instead."
                (let* ((source (nshell.domain.parsing:reader-result-source reader-result))
                       (prefix (and source span (< (first span) (length source))
                                    (char source (first span))))
+                      (quoted-shell-reference-p
+                        (and (eql prefix #\") (symbolp form)
+                             (<= (second span) (length source))
+                             (find #\$ source :start (first span) :end (second span))))
                       (substitution-p (and prefix (char= prefix #\()))
                       (value (cond
                                ((and (or substitution-p
@@ -862,15 +868,20 @@ name: an unknown name resolves to an uninterned symbol instead."
                                 (%eval-capture-form context (list nil form) reader-result lexical-environment nil "capture"))
                                (t (nth-value 0 (%eval-command-value-operand
                                                 context form reader-result lexical-environment
-                                                (and prefix (char= prefix #\$))))))))
+                                                (or quoted-shell-reference-p
+                                                    (and prefix (char= prefix #\$)))))))))
                  (progn
                    (mapcar (lambda (item)
                              (nshell.domain.parsing:make-evaluated-command-arg item span nil nil))
-                           (if (and (or (and prefix (char= prefix #\$))
+                           (if quoted-shell-reference-p
+                               (list (if (listp value)
+                                         (format nil "~{~a~^ ~}" (mapcar #'argv-scalar-string value))
+                                         value))
+                               (if (and (or (and prefix (char= prefix #\$))
                                         (and substitution-p (consp value)))
                                     (%proper-list-p value))
                                value
-                               (list value))))))))
+                               (list value)))))))))
         (:splice
          (multiple-value-bind (fields positional-reference-p)
              (positional-reference-fields form)

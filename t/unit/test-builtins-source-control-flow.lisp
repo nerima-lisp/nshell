@@ -35,13 +35,13 @@
   (it "source-reader-string-match-supports-glob-patterns"
     "source string match uses the shell glob matcher through the S-expression reader."
     (with-builtins-source-ok (output code context
-                                     '("(if (= 0 (string match -q \"plugin[0-9][0-9].lisp\" \"plugin42.lisp\")) (echo lisp) (echo default))"))
+                                     '("(if (string match -q \"plugin[0-9][0-9].lisp\" \"plugin42.lisp\") (echo lisp) (echo default))"))
         (format nil "lisp~%")))
 
   (it "source-if-supports-not-command-modifier"
     "source evaluates not around command tests in S-expression conditionals."
     (with-builtins-source-ok (output code context
-                                     '("(progn (if (not (= 0 (test -f \"/etc/hosts\"))) (echo missing) (echo exists)) (if (not (= 0 (test -f \"/definitely/not/a/nshell-file\"))) (echo absent) (echo present)))"))
+                                     '("(progn (if (not (test -f \"/etc/hosts\")) (echo missing) (echo exists)) (if (not (test -f \"/definitely/not/a/nshell-file\")) (echo absent) (echo present)))"))
         (format nil "exists~%absent~%")))
 
   (it "source-if-supports-else-if-branches"

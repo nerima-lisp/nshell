@@ -55,7 +55,7 @@ NAME.ran in the directory, so a test can tell whether it started."
        '("less" "first")
        (lambda (directory)
          (loop for (input fix) in '(("first | less" "first | cat")
-                                    ("(| (first) (less))" "(| (first) (cat))"))
+                                    ("(| (^first) (less))" "(| (^first) (cat))"))
                do (let ((envelope (json-command input)))
                     (expect (json-at envelope "status") :to-equal 6)
                     (expect (json-at envelope "error" "code")

@@ -841,9 +841,7 @@ first, as (SOURCE ORIGIN APPROVAL)."
              (let ((context (make-test-shell-context)))
                (%approval-reader-run
                 context
-                ;; The status comparison keeps a refused or missing command from
-                ;; signalling a command failure out of the body.
-                (format nil "(defun approval-test-defun () (= (^~a~a) 0))"
+                (format nil "(defun approval-test-defun () (status (^~a~a)))"
                         +approval-missing-command+
                         (if argument (format nil " ~s" argument) ""))
                 :sexp :origin :typed)
@@ -880,9 +878,9 @@ first, as (SOURCE ORIGIN APPROVAL)."
   (it "lets a confirm approval of the line cover its own value forms"
     (host-kit:with-temporary-directory (directory)
       (let* ((marker (merge-pathnames "marker" directory))
-             (source (format nil "echo ,~a" (%approval-marker-form marker))))
+             (source (format nil "(echo ,~a)" (%approval-marker-form marker))))
         (multiple-value-bind (status stopped-p)
-            (%approval-reader-run (make-test-shell-context) source :bare-line
+            (%approval-reader-run (make-test-shell-context) source :sexp
                                   :approval :confirm)
           (expect (list status stopped-p) :to-equal (list 0 nil))
           (expect (probe-file marker) :to-be-truthy)))))
@@ -897,7 +895,7 @@ first, as (SOURCE ORIGIN APPROVAL)."
             (substitution-marker (merge-pathnames "substitution" directory)))
         (%approval-reader-run
          context
-         (format nil "(defun approval-test-value-form () (= (^echo ,~a) 0))"
+         (format nil "(defun approval-test-value-form () (status (^echo ,~a)))"
                  (%approval-marker-form body-marker))
          :sexp :origin :typed)
         (dolist (case (list (list "(approval-test-value-form)" :sexp body-marker)

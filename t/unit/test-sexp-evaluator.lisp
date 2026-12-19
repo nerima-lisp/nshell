@@ -426,6 +426,11 @@ CL EVAL in NSHELL.USER.")
                      function-stage)))))))))
 
 (describe "sexp-evaluator-classification"
+  (it "passes syntax heads to the scanner as host forms"
+    (let ((context (make-test-shell-context)))
+      (dolist (head '("&" "|" "|&"))
+        (expect :host-form :to-equal
+                (nshell.application:classify-sexp-head context head)))))
   ;; Retained: the fixed head spellings and the peek/lookup counts are the
   ;; documented classification precedence.
   (it "classifies-heads-without-autoloading-and-keeps-command-precedence"

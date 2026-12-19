@@ -370,7 +370,7 @@ envelope, and isError is set exactly when the envelope is not ok."
         (declare (ignore unused))
         (let ((messages (%mcp-exchange
                          (%mcp-initialize :elicitation t)
-                         (%mcp-run-call 2 (format nil "echo ,(CLOSE (OPEN ~S :DIRECTION :OUTPUT))"
+                         (%mcp-run-call 2 (format nil "(echo ,(CLOSE (OPEN ~S :DIRECTION :OUTPUT)))"
                                                   marker))
                          (%mcp-elicitation-answer "nshell-elicitation-1" "accept"))))
           (expect (length (%mcp-elicitations messages)) :to-equal 1)

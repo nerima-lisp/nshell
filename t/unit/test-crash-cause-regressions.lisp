@@ -79,27 +79,25 @@ Return the exit status, the error output, and the crash log count."
       (expect (search "crash log" error-output) :to-be-null)))
 
   (it "a-non-scalar-command-argument-is-e-arg-type-without-a-crash-log"
-    ;; Probe defun-sym-args: ,(+ 1 1) reaches ECHO as an unevaluated comma
-    ;; object, which is neither a scalar nor a list.
     (multiple-value-bind (status output error-output crash-logs)
         (%crash-cause-run-script
          "(defun g2 (a) (echo got=$a))
-(g2 sym)
+(let ((sym \"value\")) (g2 sym))
 (g2 \"str\")
-(g2 ,(+ 1 1))
+(echo ,(vector 1 2))
 ")
       (expect 0 :to-equal crash-logs)
       (expect 1 :to-equal status)
-      (expect (search (format nil "got=~%got=str~%") output) :to-equal 0)
+      (expect (search (format nil "got=value~%got=str~%") output) :to-equal 0)
       (expect (search "is not a string, number, character, or non-nil symbol"
-                      output)
+                      error-output)
               :to-be-truthy)
       (expect (search "crash log" error-output) :to-be-null)))
 
   (it "a-host-time-macro-runs-without-a-crash-log"
     (host-kit:with-temporary-directory (empty-bin)
       (multiple-value-bind (status output error-output crash-logs)
-          (%crash-cause-run-script (format nil "(time (format t \"~~a~~%\" (+ 1 2)))~%")
+          (%crash-cause-run-script (format nil "(cl:time (format t \"~~a~~%\" (+ 1 2)))~%")
                                    :path-directory empty-bin)
         (expect 0 :to-equal crash-logs)
         (expect 0 :to-equal status)

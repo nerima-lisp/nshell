@@ -133,6 +133,13 @@ JSON OBJECT; NIL when a member is missing."
       (let ((envelope (json-command (first case))))
         (expect 0 :to-equal (gethash "status" envelope))
         (expect (format nil "~a~%" (second case)) :to-equal (json-at envelope "stdout" "text")))))
+  (it "expands quoted bare-line variables while keeping S-expression strings literal"
+    (let ((envelope (json-command "(set xs a b) (^printf \"[%s]\" \"$xs\" \"$nshell_missing_s104_73819\")")))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect "[$xs][$nshell_missing_s104_73819]" :to-equal (json-at envelope "stdout" "text")))
+    (let ((envelope (json-command "set xs a b; printf \"[%s]\" \"$xs\" \"$nshell_missing_s104_73819\"")))
+      (expect 0 :to-equal (gethash "status" envelope))
+      (expect "[a b][]" :to-equal (json-at envelope "stdout" "text"))))
   (it "rejects unmatched globs and unbound Lisp arguments"
     (%expect-json-command-error "(echo *.nshell-no-match-test)" 1 "E_NO_MATCH")
     (%expect-json-command-error "(defun p25-g (a) (echo got=$a)) (p25-g sym)" 1 "E_LISP_ERROR"))

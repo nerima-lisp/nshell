@@ -117,21 +117,25 @@
           (expect (nshell.infrastructure.terminal:detect-east-asian-ambiguous-wide-p)
                   :to-be :narrow))))))
 
-  (it "keeps-measured-narrow-over-japanese-locale"
+  (it "uses-locale-without-query-at-startup"
     (with-repl-test-state
       (repl-test-set-env "NSHELL_EAST_ASIAN_AMBIGUOUS_WIDTH" "auto")
-      (repl-test-set-env "LANG" "ja_JP.UTF-8")
+      (repl-test-set-env "LC_ALL" "ja_JP.UTF-8")
       (with-temporary-function
-          ('nshell.infrastructure.terminal:interactive-terminal-p
-           (lambda (&optional fd) (declare (ignore fd)) t))
+          ((quote nshell.infrastructure.terminal:terminal-query-allowed-p)
+           (lambda (&rest arguments) (declare (ignore arguments)) t))
         (with-temporary-function
-            ('nshell.infrastructure.terminal:detect-east-asian-ambiguous-wide-p
-             (lambda (&key attempts sleep-seconds)
-               (declare (ignore attempts sleep-seconds))
+            ((quote nshell.infrastructure.terminal:detect-east-asian-ambiguous-wide-p)
+             (lambda (&rest arguments)
+               (declare (ignore arguments))
+               (write-string (format nil "~C[6n" #\Esc))
                :narrow))
-          (let ((nshell.presentation::*interactive-terminal-installed-p* t))
-            (nshell.presentation::%apply-east-asian-ambiguous-width))
-          (expect cl-tty-kit:*east-asian-ambiguous-wide* :to-be nil)))))
+          (let ((nshell.presentation::*interactive-terminal-installed-p* t)
+                (cl-tty-kit:*east-asian-ambiguous-wide* nil)
+                (*standard-output* (make-string-output-stream)))
+            (nshell.presentation::%apply-east-asian-ambiguous-width)
+            (expect (get-output-stream-string *standard-output*) :to-equal "")
+            (expect cl-tty-kit:*east-asian-ambiguous-wide* :to-be-truthy))))))
 
   (it "measures-ascii-and-unicode-display-widths"
     (let ((vs16 "❤️")
@@ -142,11 +146,11 @@
         (expect 1 :to-equal
                 (length (cl-tty-kit:string-graphemes text))))
       (expect 15 :to-equal
-              (nshell.presentation::%string-visible-width "plain ASCII 123"))
-      (expect (nshell.presentation::%string-visible-width family) :to-equal 2)
-      (expect (nshell.presentation::%string-visible-width vs16) :to-equal 2)
-      (expect (nshell.presentation::%string-visible-width flag) :to-equal 2)
-      (expect (nshell.presentation::%string-visible-width combining) :to-equal 1)
+              (nshell.infrastructure.terminal:string-display-width "plain ASCII 123"))
+      (expect (nshell.infrastructure.terminal:string-display-width family) :to-equal 2)
+      (expect (nshell.infrastructure.terminal:string-display-width vs16) :to-equal 2)
+      (expect (nshell.infrastructure.terminal:string-display-width flag) :to-equal 2)
+      (expect (nshell.infrastructure.terminal:string-display-width combining) :to-equal 1)
       (expect (nshell.presentation::%truncate-string-to-width family 1)
               :to-equal "")
       (expect (nshell.presentation::%truncate-string-to-width family 2)

@@ -514,7 +514,52 @@ child as running, so those reads must pause instead of counting as progress."
                (format nil "(| (sh -c \"exit 3\") (sh -c \"exit 0\"))~%(printf \"<%s>\" $pipestatus)")))
       (expect 0 :to-equal exit-code)
       (expect (format nil "W_LIST_SPLICE: behavior will change; use ,(if (listp $pipestatus) (format nil \"~~{~~a~~^ ~~}\" $pipestatus) $pipestatus)~%") :to-equal stderr)
-      (expect "<3 0>" :to-equal stdout))))
+      (expect "<3 0>" :to-equal stdout)))
+  (it "startup-cpr-is-absent-on-pty-and-redirected-output"
+    (if (and (not (in-hermetic-sandbox-p)) (pty-available-p))
+        (host-kit:with-temporary-directory (directory)
+          (dolist (case (list (list "xterm-256color" nil)
+                              (list "xterm-256color" t)
+                              (list "dumb" nil)))
+            (let* ((path (merge-pathnames "startup-output" (uiop:ensure-directory-pathname directory)))
+                   (redirect-p (second case))
+                   (environment (append (list (format nil "TERM=~a" (first case))
+                                              "NSHELL_PROMPT=cpr-ready> "
+                                              (format nil "NSHELL_TEST_OUT=~a" path))
+                                        (remove-if (lambda (entry) (search "TERM=" entry :end2 (min 5 (length entry))))
+                                                   (%e2e-child-environment))))
+                   (args (%nshell-main-pty-arguments))
+                   (pty nil))
+              (unwind-protect
+                   (progn
+                     (setf pty (if redirect-p
+                                   (%e2e-pty-spawn "/bin/sh"
+                                    (append (list "-c" "exec > \"$NSHELL_TEST_OUT\"; test -t 0 && ! test -t 1 || exit 88; exec \"$@\"" "nshell-test" (%absolute-sbcl-executable)) args)
+                                    :environment environment)
+                                   (%e2e-pty-spawn (%absolute-sbcl-executable) args :environment environment)))
+                     (let* ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                            (output (if redirect-p
+                                        (loop repeat 1200
+                                              for text = (if (probe-file path) (uiop:read-file-string path) "")
+                                              when (search "cpr-ready>" text) return text
+                                              do (sleep 0.05)
+                                              finally (error "redirected prompt did not appear"))
+                                        (%e2e-pty-read-until fd "cpr-ready>" :timeout +e2e-pty-cold-start-timeout+
+                                                             :process-id (nshell.infrastructure.acl:pty-process-pid pty)))))
+                       (expect (search (format nil "~C[6n" #\Esc) output) :to-be nil)
+                       (%e2e-pty-write-line fd "exit")
+                       (%assert-pty-child-exit pty 0)))
+                (%terminate-pty-process pty)))))
+        (let ((environment (nshell.domain.environment:env-set
+                            (nshell.domain.environment:make-environment) "LANG" "ja_JP.UTF-8" nil)))
+          (expect (nshell.presentation::%east-asian-locale-wide-p environment) :to-be-truthy))))
+  (it "json-command-output-has-no-startup-cpr"
+    (multiple-value-bind (stdout stderr exit-code)
+        (%run-nshell-main (list "--json" "--command" "echo cpr-check"))
+      (expect exit-code :to-equal 0)
+      (expect (search "cpr-check" stdout) :to-be-truthy)
+      (expect (search (format nil "~C[6n" #\Esc) stdout) :to-be nil)
+      (expect (search (format nil "~C[6n" #\Esc) stderr) :to-be nil))))
   (it "e2e-main-adjacent-quoted-fragments-concatenate" "Adjacent quoted and unquoted fragments form one shell word." (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list "--command" "printf \"%s\\n\" \"a\"b")) (expect (format nil "ab~%") :to-equal stdout) (expect "" :to-equal stderr) (expect 0 :to-equal exit-code)))
   (it "e2e-main-escaped-dollar-remains-literal" "A backslash protects a dollar from parameter expansion." (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list "--command" "printf \"%s\\n\" \\$HOME")) (expect (format nil "\$HOME~%") :to-equal stdout) (expect "" :to-equal stderr) (expect 0 :to-equal exit-code)))
   (it "e2e-main-sexp-heredoc-feeds-external-stdin"

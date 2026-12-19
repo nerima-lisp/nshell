@@ -10,7 +10,7 @@
         (expect 0 :to-equal code)
         (dolist (name (nshell.domain.configuration:theme-preset-names))
           (expect (search name output) :to-be-truthy))
-        (expect (search "* nshell" output) :to-be-truthy))))
+        (expect (search "* dracula" output) :to-be-truthy))))
 
   (it "theme-use-applies-the-named-preset-through-the-handler"
     (let ((applied nil))
@@ -61,10 +61,25 @@
           (call-builtin context "theme" '("show"))
         (expect 0 :to-equal code)
         (expect (search "command" output) :to-be-truthy)
-        (expect (search "5fafff --bold" output) :to-be-truthy))))
+        (expect (search "8be9fd --bold" output) :to-be-truthy))))
 
   (it "theme-rejects-an-unrecognized-subcommand"
     (with-builtins-context (context)
       (assert-builtin-call (context "theme" '("frobnicate"))
         :code 1
         :contains '("usage")))))
+
+(describe "default theme (ux/U1)"
+  (it "starts with the dracula preset"
+    (expect "dracula" :to-equal
+            (nshell.domain.configuration:theme-name
+             (nshell.domain.configuration:default-theme))))
+  (it "colors the U1 roles with the U1 palette"
+    (let ((theme (nshell.domain.configuration:default-theme)))
+      (flet ((spec (role) (nshell.domain.configuration:theme-color theme role)))
+        (expect "8be9fd --bold" :to-equal (spec :command))
+        (expect "bd93f9 --underline" :to-equal (spec :path))
+        (expect "ff79c6" :to-equal (spec :prompt-git))
+        (expect "50fa7b --bold" :to-equal (spec :prompt-ok))
+        (expect "ff5555 --bold" :to-equal (spec :prompt-error))
+        (expect "f1fa8c" :to-equal (spec :quote))))))

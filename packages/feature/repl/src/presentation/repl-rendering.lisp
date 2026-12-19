@@ -367,7 +367,7 @@
       (when ask-suffix
         (format t " ")
         (%write-styled ask-suffix :prompt-assistant theme)
-        (incf prompt-width (1+ (%string-visible-width ask-suffix))))
+        (incf prompt-width (1+ (nshell.infrastructure.terminal:string-display-width ask-suffix))))
       (progn
         (when (eq *osc133-state* :prompt)
           (%emit-terminal-integration-sequence :osc133 "B")

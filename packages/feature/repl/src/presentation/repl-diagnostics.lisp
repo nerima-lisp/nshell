@@ -31,13 +31,13 @@
            (lines
              (let ((hint-start (and message (search "; use " message))))
                (if (and hint-start
-                        (> (%string-visible-width
+                        (> (nshell.infrastructure.terminal:string-display-width
                             (visible (format nil "✗ ~a  ~a" message code)))
                            (max 1 width)))
                    (append (wrap (format nil "✗ ~a;" (subseq message 0 hint-start)))
                            (wrap (format nil "  ~a" (subseq message (+ hint-start 2))))
                            (wrap code))
-                   (if (and message (> (%string-visible-width (visible (format nil "✗ ~a  ~a" message code))) (max 1 width))) (append (wrap (format nil "✗ ~a" message)) (wrap code)) (wrap (if message (format nil "✗ ~a  ~a" message code) (format nil "✗ ~a" code))))))))
+                   (if (and message (> (nshell.infrastructure.terminal:string-display-width (visible (format nil "✗ ~a  ~a" message code))) (max 1 width))) (append (wrap (format nil "✗ ~a" message)) (wrap code)) (wrap (if message (format nil "✗ ~a  ~a" message code) (format nil "✗ ~a" code))))))))
       (when (and span (<= 0 (first span) (length source)))
         (let* ((start (first span))
                (end (min (length source) (+ start (second span))))
@@ -46,11 +46,11 @@
                (prefix (visible (subseq source line-start start)))
                (marked (visible (subseq source start (min end line-end))))
                (line (visible (subseq source line-start line-end)))
-               (mark-start (%string-visible-width prefix))
-               (mark-end (+ mark-start (max 1 (%string-visible-width marked))))
+               (mark-start (nshell.infrastructure.terminal:string-display-width prefix))
+               (mark-end (+ mark-start (max 1 (nshell.infrastructure.terminal:string-display-width marked))))
                (offset 0))
           (dolist (row (%ai-panel-wrap-line line (max 1 (- width 2))))
-            (let* ((row-width (%string-visible-width row))
+            (let* ((row-width (nshell.infrastructure.terminal:string-display-width row))
                    (left (max 0 (- mark-start offset)))
                    (right (min row-width (- mark-end offset))))
               (setf lines (nconc lines (list (concatenate (quote string) "  " row))))

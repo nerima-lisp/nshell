@@ -44,7 +44,7 @@
                     (expect
                      (every
                       (lambda (line)
-                        (<= (nshell.presentation::%string-visible-width line) 12))
+                        (<= (nshell.infrastructure.terminal:string-display-width line) 12))
                       lines)
                      :to-be-truthy)
                     (expect (search (string #\Esc) (format nil "~{~a~}" lines))

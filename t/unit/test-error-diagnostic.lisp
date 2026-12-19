@@ -23,7 +23,7 @@
                     "E_PARSE")
               :to-equal lines)
       (expect (every (lambda (line)
-                       (<= (nshell.presentation::%string-visible-width line) 80))
+                       (<= (nshell.infrastructure.terminal:string-display-width line) 80))
                      lines)
               :to-be-truthy))))
 (describe "end of line diagnostic" (it "marks an empty span after the last character" (let* ((diagnostic (nshell.domain.diagnostics:make-error-diagnostic :code "E_PARSE" :span (list 3 0))) (lines (nshell.presentation::format-error-diagnostic-lines diagnostic "abc" 80))) (expect lines :to-equal (list "✗ E_PARSE" "  abc" "     ^")))))

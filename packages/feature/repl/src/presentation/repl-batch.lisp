@@ -55,7 +55,7 @@ nshell's own output has no color. The interactive shell never reads it.")
     (setf *environment* (%noninteractive-child-environment *environment*)
           nshell.infrastructure.acl:*detach-child-standard-input* t
           nshell.infrastructure.terminal:*terminal-color-depth* :none))
-  (%apply-east-asian-ambiguous-width :interactive-p nil)
+  (%apply-east-asian-ambiguous-width)
   (nshell.feature.assistant:reset-assistant-usage)
   (nshell.feature.assistant:reset-assistant-settings)
   (%reset-repl-state-tables))

@@ -28,7 +28,7 @@ For a missing command, hooks run in this order: =:PREEXEC=, =:COMMAND-NOT-FOUND=
 Set =NSHELL_EAST_ASIAN_AMBIGUOUS_WIDTH= to =auto= (the default), =narrow=, or =wide= before starting nshell. With =auto=, an interactive terminal is probed for its width setting. If it does not answer promptly, nshell checks =LC_ALL=, then =LC_CTYPE=, then =LANG=: =ja=, =zh=, and =ko= locales select =wide=; other locales select =narrow=. Batch commands do not probe the terminal. The selected width affects prompt layout, input wrapping, cursor movement, completion columns, transient panels, and history search.
 
 * Customizing colors
-=theme list= prints the available presets, =theme use NAME= selects one, and =theme show= prints the active theme. Use =theme set ROLE SPEC= to override a role or =theme reset= to restore the default preset. A style spec has an optional foreground color followed by zero or more flags, separated by spaces. Colors can be 3- or 6-digit hex values, one of the 16 ANSI color names, or =normal=. Flags include =--bold=, =--dim=, =--italics=, =--underline=, =--reverse=, and ~--background=COLOR~.
+=theme list= prints the available presets, =theme use NAME= selects one, and =theme show= prints the active theme. Use =theme set ROLE SPEC= to override a role or =theme reset= to restore the default preset, =dracula=. A style spec has an optional foreground color followed by zero or more flags, separated by spaces. Colors can be 3- or 6-digit hex values, one of the 16 ANSI color names, or =normal=. Flags include =--bold=, =--dim=, =--italics=, =--underline=, =--reverse=, and ~--background=COLOR~.
 
 nshell emits styling for 16-color, 256-color, and truecolor terminals. Set =NO_COLOR= to a nonempty value to suppress styling.
 

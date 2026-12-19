@@ -26,7 +26,7 @@
          (expect 0 :to-equal (search (concatenate 'string (esc-sequence prefix) "echo" (esc-sequence "[0m")) rendered))
          (expect input :to-equal (%strip-sgr-sequences rendered))
          (when (eq depth :none)
-           (dolist (sgr '("[1;94m" "[1;38;5;75m" "[1;38;2;95;175;255m"))
+           (dolist (sgr '("[1;96m" "[1;38;5;117m" "[1;38;2;139;233;253m"))
              (expect (search (esc-sequence sgr) rendered) :to-be-null)))
          (with-repl-test-state
            (repl-test-set-env "F11_MARKER" "F11_COMMAND_OK")
@@ -36,9 +36,9 @@
                  (expect (search "F11_COMMAND_OK" (capture-process-output-event :execute)) :to-be-truthy))))))))))
 (describe "scenario-color-render-tests"
   (it "F11 detects and renders 16 color"
-    (assert-f11-color-and-execution "xterm" "" nil :16 "[1;94m"))
+    (assert-f11-color-and-execution "xterm" "" nil :16 "[1;96m"))
   (it "F11 detects and renders 256 color"
-    (assert-f11-color-and-execution "xterm-256color" "" nil :256 "[1;38;5;75m"))
+    (assert-f11-color-and-execution "xterm-256color" "" nil :256 "[1;38;5;117m"))
   (it "F11 detects and renders no color"
     (assert-f11-color-and-execution "xterm-256color" "truecolor" "1" :none "[1m"))
   (it "K05 renders quoted text in 256 color"
@@ -89,7 +89,7 @@
                                      ("echo ./missing-path.txt" "./missing-path.txt" nil)))
                        (with-repl-input-state (:buffer (first case) :cursor-pos (length (first case)))
                          (let ((output (capture-standard-output (nshell.presentation::render-prompt-cont))))
-                           (expect (search (concatenate 'string (esc-sequence "[4m") (second case) (esc-sequence "[0m")) output)
+                           (expect (search (concatenate 'string (nshell.presentation:theme-color->ansi (nshell.domain.configuration:default-theme) :path) (second case) (esc-sequence "[0m")) output)
                                    (if (third case) :to-be-truthy :to-be-falsy)))))))))
           (uiop:chdir saved))))))
 (defun %highlight-span-role-at (spans position)
@@ -308,7 +308,7 @@
              (theme (nshell.domain.configuration:default-theme))
              (rendered (nshell.presentation:highlight->ansi
                         (nshell.presentation:highlight-line input) input theme)))
-        (expect (concatenate 'string (esc-sequence "[1;38;2;95;175;255m") "echo"
+        (expect (concatenate 'string (esc-sequence "[1;38;2;139;233;253m") "echo"
                               (esc-sequence "[0m") " hi")
                 :to-equal rendered)))))
 

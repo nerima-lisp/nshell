@@ -73,6 +73,10 @@ Warp や最近の TUI のように、コマンドと出力を「ブロック」�
 
 起動時の判定は環境変数だけで行う。「端末の応答」と DECRQM による問い合わせは、その機能が必要になったときか doctor で行い、TERM=dumb・--json・TTY でないときは問い合わせない。
 
+起動時の判定は =detect-terminal-capabilities= が環境変数だけで行う (COLORTERM・TERM・NO_COLOR・KITTY_WINDOW_ID・TERM_PROGRAM など)。応答が要る機能 (OSC 8・同期描画・画像) は、環境変数が端末を名指ししない限り「不明」のままで、不明は表の「使えないとき」の形になる。端末への問い合わせは =terminal-query-allowed-p= が許すときだけ行う。TERM=dumb・ =--json= ・TTY でないときは許さない。
+
+表を描く部品は =render-record-table= で、(view) とインラインの表が同じ部品を使う。文字の桁数は =string-display-width= の 1 か所で決め、ほかの部品は cl-tty-kit の幅関数を直接呼ばない。
+
 表示は端末の能力に応じた 1 つの形にする。--json・--serve・パイプの出力には一切影響しない。
 
 ブロック表示

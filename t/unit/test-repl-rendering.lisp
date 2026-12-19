@@ -322,7 +322,7 @@
               (let ((output (capture-standard-output
                               (nshell.presentation::render-prompt-cont))))
                 (expect (search (concatenate 'string
-                                              (esc-sequence "[38;2;108;108;108m")
+                                              (esc-sequence "[38;2;98;114;164m")
                                               "ello world"
                                               (esc-sequence "[0m"))
                                 output)

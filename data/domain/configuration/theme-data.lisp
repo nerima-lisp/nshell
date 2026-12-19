@@ -20,16 +20,16 @@
 
 (defparameter +theme-role-palette-slots+
   '((:normal nil)
-    (:command :blue "--bold")
-    (:builtin :blue "--bold")
-    (:function :blue "--bold")
+    (:command :cyan "--bold")
+    (:builtin :cyan "--bold")
+    (:function :cyan "--bold")
     (:keyword :magenta "--bold")
-    (:option :cyan)
+    (:option :orange)
     (:argument nil)
     (:param nil)
     (:quote :yellow)
     (:variable :green)
-    (:path nil "--underline")
+    (:path :blue "--underline")
     (:operator :orange)
     (:redirection :orange)
     (:comment :gray "--italics")
@@ -50,10 +50,10 @@
     (:prompt-duration :yellow)
     (:prompt-assistant :gray)
     (:prompt-continuation :gray)
-    (:completion-command :blue)
+    (:completion-command :cyan)
     (:completion-directory :blue "--bold")
     (:completion-file nil)
-    (:completion-option :cyan)
+    (:completion-option :orange)
     (:completion-variable :green)
     (:completion-description :gray)
     (:completion-selected nil "--reverse")
@@ -102,4 +102,7 @@ terminal's default foreground so the flags alone carry the emphasis.")
      :blue "7aa2f7" :cyan "7dcfff" :green "9ece6a" :yellow "e0af68"
      :orange "ff9e64" :red "f7768e" :magenta "bb9af7" :gray "565f89"
      :dim "565f89"))
-  "Preset name followed by a palette plist; the first entry is the default.")
+  "Preset name followed by a palette plist.")
+
+(defparameter +default-theme-name+ "dracula"
+  "The preset a fresh session starts with (ux/U1).")

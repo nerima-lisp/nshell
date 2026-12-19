@@ -112,6 +112,22 @@ Grapheme clusters are kept whole, including ZWJ emoji and combining text."
             while (<= grapheme-width remaining)
             do (write-string grapheme out)
                (decf remaining grapheme-width)))))
+(defun %format-repl-status-line (&key mode directory branch jobs provider rows columns width status failure-explain-p)
+  (flet ((safe (value)
+           (map (quote string)
+                (lambda (character)
+                  (if (or (<= (char-code character) #x1f)
+                          (<= #x7f (char-code character) #x9f))
+                      #\Space
+                      character))
+                (or value ""))))
+    (%truncate-string-to-width
+     (format nil "~a~a  ~a  ~a  jobs ~d  ai ~a  ~d×~d"
+             (if (and (integerp status) (not (zerop status)))
+                 (format nil "✗ ~d~a  " status (if failure-explain-p " · ai why (Alt-W)" ""))
+                 "")
+             (safe mode) (safe directory) (safe branch) jobs (safe provider) columns rows)
+     (max 0 width))))
 
 (defun %truncate-segments (segments width)
   "Return SEGMENTS shortened so their visible terminal width is at most WIDTH."
@@ -354,7 +370,8 @@ return the resulting text, without installing it as the active format."
 (defun render-prompt (config last-exit &key (last-command-duration-ms nil)
                                       (failure-explain-p nil)
                                       (terminal-width (terminal-width))
-                                      (window-title-p nil))
+                                      (window-title-p nil)
+                                      (right-prompt-p t))
   "Render the left prompt with theme colors, and the terminal window title
 when WINDOW-TITLE-P. *PROMPT-LEFT-FORMAT*/*PROMPT-RIGHT-FORMAT* (or
 NSHELL_PROMPT/NSHELL_RIGHT_PROMPT) replace the built-in layout on whichever
@@ -380,7 +397,11 @@ side names a format."
                (or (nshell.domain.prompting:prompt-model-directory pm)
                    (nshell.domain.prompting:prompt-model-cwd pm)))))
     (%write-colored-segments *standard-output* theme segments)
-    (when right-segments
+    (when (and right-segments
+               (or right-format
+                   (if (functionp right-prompt-p)
+                       (funcall right-prompt-p (%segments-visible-width segments))
+                       right-prompt-p)))
       (%write-right-prompt theme segments right-segments terminal-width))
     (finish-output)
     (%segments-visible-width segments)))

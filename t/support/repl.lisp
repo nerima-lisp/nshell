@@ -47,6 +47,7 @@
          (nshell.presentation::*transient-panel-content* nil)
          (nshell.presentation::*preserve-transient-panel-on-next-prompt-p* nil)
          (nshell.presentation::*prompt-rendered-lines* 0)
+         (nshell.presentation::*status-line-rendered-p* nil)
          (nshell.presentation::*prompt-rendered-cursor-row* 0)
          (nshell.presentation::*prompt-rendered-terminal-width* 80)
          (nshell.presentation::*prompt-rendered-prompt-width* 0)
@@ -117,11 +118,8 @@
 (defmacro with-stable-repl-prompt ((&key (width 4) (text "ns> ")) &body body)
   `(with-temporary-function
        ('nshell.presentation::render-prompt
-        (lambda (config last-exit &key last-command-duration-ms
-                                      failure-explain-p terminal-width
-                                      window-title-p)
-          (declare (ignore config last-exit last-command-duration-ms
-                           failure-explain-p terminal-width window-title-p))
+        (lambda (config last-exit &key last-command-duration-ms failure-explain-p terminal-width window-title-p right-prompt-p)
+          (declare (ignore config last-exit last-command-duration-ms failure-explain-p terminal-width window-title-p right-prompt-p))
           (format t "~a" ,text)
           ,width))
      ,@body))

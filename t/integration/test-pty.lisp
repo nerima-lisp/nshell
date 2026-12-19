@@ -288,31 +288,40 @@
     (skip "PTY tests are only supported on Darwin and Linux"))
 
   (it "pty-ready-pipe-reports-child-setup-failure"
-    "The parent rejects a readiness byte that reports child setup failure."
-    #+(or darwin linux)
-    (multiple-value-bind (read-fd write-fd) (sb-posix:pipe)
-      (let ((pid (sb-posix:fork)))
-        (if (zerop pid)
-            (progn
-              (nshell.infrastructure.acl::%pty-close-fd read-fd)
-              (nshell.infrastructure.acl::%pty-write-ready-byte
-               write-fd
-               nshell.infrastructure.acl::+pty-child-ready-error+)
-              (nshell.infrastructure.acl::%pty-close-fd write-fd)
-              (sb-posix:_exit 127))
-            (unwind-protect
-                 (progn
-                   (nshell.infrastructure.acl::%pty-close-fd write-fd)
-                   (setf write-fd nil)
-                   (expect (lambda ()
-                             (nshell.infrastructure.acl::%wait-for-pty-child-ready
-                              read-fd
-                              pid))
-                           :to-throw 'error))
-              (nshell.infrastructure.acl::%pty-close-fd read-fd)
-              (nshell.infrastructure.acl::%pty-close-fd write-fd)))))
-    #-(or darwin linux)
-    (skip "PTY tests are only supported on Darwin and Linux"))
+  "The parent rejects a child setup failure and reaps the child while another thread is live."
+  #+(or darwin linux)
+  (let* ((release (sb-thread:make-semaphore :count 0))
+         (worker (sb-thread:make-thread
+                  (lambda () (sb-thread:wait-on-semaphore release)))))
+    (unwind-protect
+         (multiple-value-bind (read-fd write-fd) (sb-posix:pipe)
+           (let ((process nil) (reaped nil))
+             (unwind-protect
+                  (progn
+                    (setf process
+                          (nshell.infrastructure.acl::%spawn-posix-process
+                           "/bin/sh" (list "-c" "printf \"\\001\"; exit 127")
+                           nil :output write-fd :error nil))
+                    (nshell.infrastructure.acl::%pty-close-fd write-fd)
+                    (setf write-fd nil)
+                    (let ((pid (nshell.infrastructure.acl::native-process-pid process)))
+                      (expect (lambda () (nshell.infrastructure.acl::%wait-for-pty-child-ready
+                                          read-fd pid))
+                              :to-throw (quote error))
+                      (setf reaped t)
+                      (expect (lambda () (sb-posix:waitpid pid sb-posix:wnohang))
+                              :to-throw (quote sb-posix:syscall-error))))
+               (nshell.infrastructure.acl::%pty-close-fd read-fd)
+               (nshell.infrastructure.acl::%pty-close-fd write-fd)
+               (when process
+                 (unless reaped
+                   (ignore-errors (sb-posix:waitpid
+                                   (nshell.infrastructure.acl::native-process-pid process) 0)))
+                 (nshell.infrastructure.acl::%unregister-native-process process)))))
+      (sb-thread:signal-semaphore release)
+      (sb-thread:join-thread worker)))
+  #-(or darwin linux)
+  (skip "PTY tests are only supported on Darwin and Linux"))
 
   (it "pty-ready-pipe-accepts-child-setup-success"
     "The parent accepts a readiness byte that reports successful child setup."

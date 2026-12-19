@@ -2154,5 +2154,21 @@ class ScenarioRunnerTests(unittest.TestCase):
                 self.assertEqual(("PASS", ""), runner._run_once(scenario, Path("/unused/nshell")))
 
 
+    def test_pty_cursor_check_matches_screen_and_column(self) -> None:
+        session = object.__new__(runner.TmuxSession)
+        session.scenario = {"id": "cursor-check"}
+        session.pane = "%1"
+        with patch.object(session, "_capture", return_value="old\nPROMPT> abc\nstatus\n"), \
+                patch.object(session, "_tmux") as tmux:
+            tmux.return_value.stdout = b"11 1\n"
+            self.assertIsNone(session.check_cursor_after("PROMPT> abc"))
+            tmux.return_value.stdout = b"8 1\n"
+            self.assertIsNone(session.check_cursor_after("PROMPT> "))
+            tmux.return_value.stdout = b"11 2\n"
+            self.assertIsNotNone(session.check_cursor_after("PROMPT> abc"))
+            tmux.return_value.stdout = b"10 1\n"
+            self.assertIsNotNone(session.check_cursor_after("PROMPT> abc"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

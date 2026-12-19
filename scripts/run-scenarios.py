@@ -561,7 +561,7 @@ def _validate_scenario(scenario: dict[str, Any], path: Path) -> None:
                 _require(
                     kind in (
                         "keys", "paste", "key", "wait", "wait_input", "wait_screen",
-                        "wait_exit", "resize", "check_side_effects",
+                        "wait_exit", "resize", "check_side_effects", "check_cursor",
                     ),
                     f"{scenario_id}: unsupported pty step type {kind!r}",
                 )
@@ -589,6 +589,11 @@ def _validate_scenario(scenario: dict[str, Any], path: Path) -> None:
                     key = step.get("key")
                     _require(isinstance(key, str) and TMUX_KEY.fullmatch(key),
                              f"{scenario_id}: invalid tmux key {key!r}")
+                if kind == "check_cursor":
+                    after = step.get("after")
+                    _require(isinstance(after, str) and bool(after)
+                             and all(32 <= ord(char) <= 126 for char in after),
+                             f"{scenario_id}: check_cursor.after must be printable ASCII")
                 if kind == "check_side_effects":
                     files = step.get("files")
                     _require(isinstance(files, list) and files,
@@ -1320,6 +1325,17 @@ class TmuxSession:
                 )
             self._read(min(remaining, 0.1))
 
+    def check_cursor_after(self, text: str) -> str | None:
+        result = self._tmux([
+            "display-message", "-p", "-t", self.pane, "#{cursor_x} #{cursor_y}",
+        ])
+        column, row = map(int, result.stdout.decode("ascii").split())
+        lines = self._capture().splitlines()
+        if row < len(lines) and column == len(text) and lines[row].startswith(text):
+            return None
+        return (f"{self.scenario['id']}: expected cursor after {text!r}; "
+                f"cursor=({column}, {row}), screen:\n" + "\n".join(lines))
+
     def wait_for_input(self, text: str, timeout: float) -> str | None:
         """Wait until typed input is visible in the current PTY screen."""
         return self.wait_for_screen(text, timeout)
@@ -1427,6 +1443,9 @@ def _run_pty(
                             session.send_key(step["key"])
                         elif kind == "resize":
                             session.resize(step["columns"], step["rows"])
+                        elif kind == "check_cursor":
+                            failure = session.check_cursor_after(step["after"])
+                            _require(failure is None, failure or "")
                         elif kind == "check_side_effects":
                             _assert_side_effects(
                                 {"side_effects": {"files": step["files"]}},

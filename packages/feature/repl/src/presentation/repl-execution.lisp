@@ -39,7 +39,10 @@
                                             context reader-result)))
                         (let ((*print-case* :downcase)
                               (*package* (find-package "NSHELL.USER")))
-                          (format t "⇒ ~s~%" value)))
+                          (unless (and *interactive-terminal-installed-p*
+                                       (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+                                       (or (%render-record-value value (terminal-width)) (%render-record-value (list value) (terminal-width))))
+                            (format t "⇒ ~s~%" value))))
                       (setf last-status result-status))
                  finally (return (values nil last-status))))))
     (declare (ignore output))

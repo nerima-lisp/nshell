@@ -2,7 +2,13 @@
 ;;; fish-inspired UX with trampoline-driven continuations
 (in-package #:nshell.presentation)
 
-(defun %render-prompt-after-terminal-resize () (clear-rendered-completions) (let ((*preserve-transient-panel-on-next-prompt-p* t)) (render-prompt-cont)))
+(defun %render-prompt-after-terminal-resize ()
+  (if (and *input-state* (member (input-state-mode *input-state*) (quote (:palette :vi-palette))))
+      (progn (%render-command-palette) (lambda () (read-key-cont)))
+      (progn
+        (clear-rendered-completions)
+        (let ((*preserve-transient-panel-on-next-prompt-p* t))
+          (render-prompt-cont)))))
 
 (defun %read-key-event-for-current-mode (interrupt-predicate
                                          &optional idle-predicate)
@@ -109,14 +115,23 @@ key is pending."
                                        (input-state-buffer new-state))))
                 (setf *assistant-command-approval* nil)))
             (progn
-              (when (eq :ctrl-c
-                        (nshell.domain.input:key-event-type event))
+              (when (and (eq :ctrl-c (nshell.domain.input:key-event-type event))
+                         (not (member (input-state-mode input-state-before) (quote (:palette :vi-palette)))))
                 (setf *osc133-state* :none))
               (setf *assistant-last-cancel-at* nil
                     *input-state* new-state))
             (process-output-event output-event)))
      (lambda (crash)
-       (setf *input-state* input-state-before)
+       (progn
+         (when (member (input-state-mode input-state-before) (quote (:palette :vi-palette)))
+           (nshell.infrastructure.terminal:ansi-disable-alternate-screen)
+           (setf input-state-before
+                 (copy-input-state-with input-state-before
+                                        :mode (if (eq (input-state-mode input-state-before) :vi-palette)
+                                                  :vi-command :insert)
+                                        :search-query "" :search-index 0)
+                 *command-palette-entries* nil))
+         (setf *input-state* input-state-before))
        (let* ((end-session-p nil)
               (continuation
                 (with-cleared-rendered-completions-and-reset-prompt-cont
@@ -204,6 +219,11 @@ It returns true when it consumed the key.")
          ((and event
                (eq :ignore (nshell.domain.input:key-event-type event)))
           (cond
+            ((and *input-state* (member (input-state-mode *input-state*) (quote (:palette :vi-palette))))
+             (lambda ()
+               (when (getf (nshell.domain.input:key-event-data event) :terminal-resize)
+                 (%render-command-palette))
+               (read-key-cont)))
             ((getf (nshell.domain.input:key-event-data event) :terminal-resize)
              (lambda () (%render-prompt-after-terminal-resize)))
             ((getf (nshell.domain.input:key-event-data event) :shared-session-update)
@@ -224,8 +244,11 @@ It returns true when it consumed the key.")
                      (render-prompt-cont))
                    (read-key-cont))))
             (t (lambda () (read-key-cont)))))
-         ((and event *input-state* (member (input-state-mode *input-state*) (quote (:ai-panel :ai-panel-details))))
+         ((and event *input-state* (member (input-state-mode *input-state*) (quote (:ai-panel :ai-panel-details :palette :vi-palette))))
           (lambda () (%process-input-event event)))
+         ((and event (eq :alt-p (nshell.domain.input:key-event-type event))
+               (not (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)))
+          (lambda () (read-key-cont)))
          ((and event
                *shared-session-key-handler*
                (funcall *shared-session-key-handler* event))
@@ -319,7 +342,12 @@ repeated crashes happens only after the cleanup has restored the terminal."
                            (setf *last-exit-code* 1)
                            +repl-exit+)))
                    *last-exit-code*)
-              (setf *interactive-terminal-installed-p* nil)
+              (progn
+                (when (and *interactive-terminal-installed-p* *input-state*
+                           (member (input-state-mode *input-state*) (quote (:palette :vi-palette))))
+                  (ignore-errors (nshell.infrastructure.terminal:ansi-disable-alternate-screen)))
+                (ignore-errors (%clear-repl-status-line))
+                (setf *interactive-terminal-installed-p* nil))
               (unwind-protect
                    (unwind-protect
                         (ignore-errors (nshell.feature.assistant:assistant-model-stop))

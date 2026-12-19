@@ -307,48 +307,39 @@
             (expect (search "second body" output) :to-be-truthy)
             (expect (search (format nil "~C[7m∙ " #\Esc) output) :to-be-truthy)
             (expect (>= nshell.presentation::*completion-rendered-lines* 3) :to-be-truthy))))))
-  ;; Retained: 8-row terminal and 2-line preview pin grid <= budget < grid+2; no height generator.
-  (it "completion-rendering-includes-preview-lines-in-pager-budget"
+
+  (it "completion-rendering-budgets-side-preview-and-pager"
     (host-kit:with-temporary-directory (directory)
-      (let* ((path (merge-pathnames "preview.txt" directory))
-             (long-text (make-string 72 :initial-element #\x))
-             (candidates
-               (cons (nshell.domain.completion:make-candidate
-                      (namestring path) :kind :file)
-                     (loop for index from 1 to 5
-                           collect
-                           (nshell.domain.completion:make-candidate
-                            (format nil "candidate-~d-~a" index long-text)
-                            :kind :command))))
-             (grid-lines
-               (nshell.presentation::completion-render-line-count
-                candidates :terminal-width 80))
-             (row-budget nil))
-        (host-kit:write-file-string
-         (format nil "preview-one~%preview-two") path)
-        (with-repl-test-state
-          (let* ((nshell.presentation::*input-state*
-                   (nshell.presentation:make-input-state
-                    :buffer "preview " :last-candidates candidates))
-                 (nshell.presentation::*prompt-rendered-lines* 1)
-                 (nshell.presentation::*prompt-rendered-cursor-row* 0)
-                 (output
-                   (with-fixed-terminal-size (8 80)
-                     (setf row-budget
-                           (nshell.presentation::%completion-pager-row-budget))
-                     (expect (<= grid-lines row-budget) :to-be-truthy)
-                     (expect (> (+ grid-lines 2) row-budget) :to-be-truthy)
-                     (capture-standard-output
-                       (nshell.presentation::%render-current-completion-results)))))
-            (expect (nshell.presentation::input-state-completion-pager
-                     nshell.presentation::*input-state*)
-                    :to-be-truthy)
-            (expect (search "preview-one" output) :to-be-truthy)
-            (expect (search "preview-two" output) :to-be-truthy)
-            (expect (search "arrows move" output) :to-be-truthy)
-            (expect (<= nshell.presentation::*completion-rendered-lines*
-                        row-budget)
-                    :to-be-truthy))))))
+      (let ((path (merge-pathnames "preview.txt" directory))
+            (long-text (make-string 72 :initial-element #\x)))
+        (host-kit:write-file-string (format nil "preview-one~%preview-two") path)
+        (loop for extra-count in (quote (5 6))
+              for expect-pager = (= extra-count 6)
+              for candidates = (cons (nshell.domain.completion:make-candidate
+                                      (namestring path) :kind :file)
+                                     (loop for index from 1 to extra-count
+                                           collect (nshell.domain.completion:make-candidate
+                                                    (format nil "candidate-~d-~a" index long-text)
+                                                    :kind :command)))
+              do (with-repl-test-state
+                   (let* ((nshell.presentation::*input-state*
+                            (nshell.presentation:make-input-state :buffer "preview "
+                                                                  :last-candidates candidates))
+                          (nshell.presentation::*prompt-rendered-lines* 1)
+                          (nshell.presentation::*prompt-rendered-cursor-row* 0)
+                          (row-budget nil)
+                          (output (with-fixed-terminal-size (8 80)
+                                    (setf row-budget (nshell.presentation::%completion-pager-row-budget))
+                                    (capture-standard-output
+                                      (nshell.presentation::%render-current-completion-results)))))
+                     (expect (not (null (nshell.presentation::input-state-completion-pager
+                                         nshell.presentation::*input-state*)))
+                             :to-equal expect-pager)
+                     (expect (search "preview-one" output) :to-be-truthy)
+                     (expect (search "preview-two" output) :to-be-truthy)
+                     (expect (not (null (search "arrows move" output))) :to-equal expect-pager)
+                     (expect (<= nshell.presentation::*completion-rendered-lines* row-budget)
+                             :to-be-truthy)))))))
   ;; Retained: max-lines 2 and max-width 4 are literals; the UTF-8 byte input is fixed.
   (it "file-preview-formatting-bounds-lines-and-width"
     (let* ((bytes
@@ -900,3 +891,65 @@
         (expect "cat $TARGET/file-"
                 :to-equal
                 (nshell.presentation:input-state-buffer new-state))))))
+(describe "completion preview placement"
+  (it "places preview beside the candidate within terminal width"
+    (let* ((candidate (nshell.domain.completion:make-candidate "release/0.8" :kind :command))
+           (output (capture-standard-output
+                     (nshell.presentation::render-completions
+                      (list candidate) :selected-index 0 :terminal-width 60
+                      :preview-lines (list "a1f3e2c tidy reader"))))
+           (candidate-pos (search "release/0.8" output))
+           (preview-pos (search "a1f3e2c tidy reader" output)))
+      (expect candidate-pos :to-be-truthy)
+      (expect preview-pos :to-be-truthy)
+      (expect (position #\Newline output :start candidate-pos :end preview-pos) :to-be-falsy)))
+  (it "preserves candidate styling beside previews"
+    (with-temporary-function
+        ((quote nshell.presentation::%format-candidate-styled)
+         (lambda (candidate theme)
+           (declare (ignore theme))
+           (concatenate (quote string) "STYLED:" (nshell.presentation::%format-candidate candidate))))
+      (let ((output (capture-standard-output
+                     (nshell.presentation::render-completions
+                      (list (nshell.domain.completion:make-candidate "first" :kind :command)
+                            (nshell.domain.completion:make-candidate "second" :kind :file))
+                      :selected-index 0 :terminal-width 60 :preview-lines (list "preview")))))
+        (expect (search "STYLED:∙ second" output) :to-be-truthy)))))
+(describe "completion preview width"
+  (it "fits both columns in every supported terminal width"
+    (with-temporary-function
+        ((quote nshell.presentation::%write-styled)
+         (lambda (text role theme &optional (stream *standard-output*))
+           (declare (ignore role theme))
+           (write-string text stream)))
+      (loop for width from 40 to 80
+            for output = (capture-standard-output
+                           (nshell.presentation::render-completions
+                            (list (nshell.domain.completion:make-candidate "日本語日本語日本語" :kind :file))
+                            :terminal-width width :selected-index 0
+                            :preview-lines (list "日本語日本語日本語日本語")))
+            do (with-input-from-string (stream output)
+                 (loop for line = (read-line stream nil)
+                       while line
+                       do (expect (< (nshell.infrastructure.terminal:string-display-width line) width)
+                                  :to-be-truthy)))))))
+(describe "completion preview sources"
+  (it "uses a bounded git query for a branch and knowledge-base exclusions for a flag"
+    (with-repl-test-state
+      (nshell.domain.completion:kb-add-command nshell.presentation::*kb* "rg"
+                                              :exclusive-options (quote (("-F" "-E"))))
+      (let ((args nil))
+        (with-temporary-function
+            ((quote nshell.infrastructure.acl:%run-git)
+             (lambda (directory arguments &key timeout-seconds)
+               (declare (ignore directory timeout-seconds))
+               (setf args arguments)
+               (values (format nil "a1f3e2c tidy reader~%") 0)))
+          (let* ((branch (nshell.domain.completion:make-candidate "release/0.8" :kind :command :description "branch"))
+                 (lines (nshell.presentation::%candidate-preview-lines branch "git switch re" 13 80)))
+            (expect (some (lambda (line) (search "a1f3e2c tidy reader" line)) lines) :to-be-truthy)
+            (expect (member "refs/heads/release/0.8" args :test (function string=)) :to-be-truthy))))
+      (let* ((flag (nshell.domain.completion:make-candidate "-F" :kind :option :description "fixed strings"))
+             (lines (nshell.presentation::%candidate-preview-lines flag "rg -F" 5 80)))
+        (expect (some (lambda (line) (search "fixed strings" line)) lines) :to-be-truthy)
+        (expect (some (lambda (line) (search "-E" line)) lines) :to-be-truthy)))))

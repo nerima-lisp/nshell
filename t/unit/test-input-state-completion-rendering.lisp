@@ -912,3 +912,23 @@
       (expect candidate-pos :to-be-truthy)
       (expect preview-pos :to-be-truthy)
       (expect (position #\Newline output :start candidate-pos :end preview-pos) :to-be-falsy))))
+(describe "completion preview sources"
+  (it "uses a bounded git query for a branch and knowledge-base exclusions for a flag"
+    (with-repl-test-state
+      (nshell.domain.completion:kb-add-command nshell.presentation::*kb* "rg"
+                                              :exclusive-options (quote (("-F" "-E"))))
+      (let ((args nil))
+        (with-temporary-function
+            ((quote nshell.infrastructure.acl:%run-git)
+             (lambda (directory arguments &key timeout-seconds)
+               (declare (ignore directory timeout-seconds))
+               (setf args arguments)
+               (values (format nil "a1f3e2c tidy reader~%") 0)))
+          (let* ((branch (nshell.domain.completion:make-candidate "release/0.8" :kind :command :description "branch"))
+                 (lines (nshell.presentation::%candidate-preview-lines branch "git switch re" 13 80)))
+            (expect (some (lambda (line) (search "a1f3e2c tidy reader" line)) lines) :to-be-truthy)
+            (expect (member "refs/heads/release/0.8" args :test (function string=)) :to-be-truthy))))
+      (let* ((flag (nshell.domain.completion:make-candidate "-F" :kind :option :description "fixed strings"))
+             (lines (nshell.presentation::%candidate-preview-lines flag "rg -F" 5 80)))
+        (expect (some (lambda (line) (search "fixed strings" line)) lines) :to-be-truthy)
+        (expect (some (lambda (line) (search "-E" line)) lines) :to-be-truthy)))))

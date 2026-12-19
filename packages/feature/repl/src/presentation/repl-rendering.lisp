@@ -41,6 +41,40 @@
             (error () 24))))
     (max 0 (- terminal-rows (or *prompt-rendered-lines* 0) 1
               (if *status-line-rendered-p* 1 0)))))
+(defun %candidate-preview-lines (candidate input cursor width)
+  (let* ((kind (%candidate-kind candidate))
+         (text (%candidate-text candidate))
+         (description (%candidate-description candidate))
+         (contents
+           (cond
+             ((eq kind :file)
+              (nshell.infrastructure.acl:read-regular-file-bytes text 4096))
+             ((and (eq kind :command) (equal description "branch"))
+              (multiple-value-bind (output code)
+                  (nshell.infrastructure.acl:%run-git
+                   (boundary-current-directory)
+                   (list "log" "-1" "--format=%h %s" "--end-of-options"
+                         (concatenate (quote string) "refs/heads/" text))
+                   :timeout-seconds 0.2)
+                (when (zerop code)
+                  (sb-ext:string-to-octets (subseq output 0 (min 4096 (length output)))
+                                           :external-format :utf-8))))
+             ((and (eq kind :option) (plusp (length text)) (char= (char text 0) #\-))
+              (let* ((context (nshell.domain.completion:completion-context-for
+                               (subseq input 0 (min cursor (length input)))))
+                     (command (nshell.domain.completion:completion-context-command context))
+                     (groups (and *kb* (stringp command)
+                                  (nshell.domain.completion:kb-command-exclusive-options *kb* command)))
+                     (peers (remove-duplicates
+                             (loop for group in groups
+                                   when (member text group :test (function string=))
+                                     append (remove text group :test (function string=)))
+                             :test (function string=)))
+                     (preview (format nil "~a~@[~%Exclusive: ~{~a~^, ~}~]"
+                                      (or description "") peers)))
+                (sb-ext:string-to-octets preview :external-format :utf-8))))))
+    (when contents
+      (format-file-preview-lines contents :max-lines 2 :max-width width))))
 (progn
   (defun %clear-repl-status-line ()
     (when *status-line-rendered-p*
@@ -93,13 +127,12 @@
                           (<= 0 preview-index)
                           (< preview-index (length preview-candidates))
                           (nth preview-index preview-candidates))))
-               (when (and candidate
-                          (eq (%candidate-kind candidate) :file))
-                 (format-file-preview-lines
-                  (nshell.infrastructure.acl:read-regular-file-bytes
-                   (%candidate-text candidate) 4096)
-                  :max-lines 2
-                  :max-width terminal-width)))))
+               (when candidate
+                 (%candidate-preview-lines
+                  candidate
+                  (or (input-state-completion-base-buffer state) (input-state-buffer state))
+                  (or (input-state-completion-base-cursor state) (input-state-cursor-pos state))
+                  terminal-width)))))
       (let ((initial-preview
               (unless pager-was-active-p
                 (preview-for candidates selected-candidate-index))))

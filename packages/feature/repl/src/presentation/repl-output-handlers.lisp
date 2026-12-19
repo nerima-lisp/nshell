@@ -164,7 +164,7 @@ wrapped line's other rows on screen as stale duplicates."
          collect (list :kind :key :text (format nil "~a ~a" key action)
                        :insert (format nil "bind ~a ~a" key action)))
    (loop for name in (quote ("NSHELL_STATUS_LINE" "NSHELL_PROMPT" "NSHELL_RIGHT_PROMPT" "NSHELL_VI_MODE"))
-         collect (list :kind :setting :text name :insert (format nil "set ~a " name)))))
+         collect (list :kind :setting :text name :insert "set"))))
 (progn
   (defvar *command-palette-entries* nil)
   (defun %palette-safe-text (text)

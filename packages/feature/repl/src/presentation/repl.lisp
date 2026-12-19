@@ -231,6 +231,9 @@ It returns true when it consumed the key.")
             (t (lambda () (read-key-cont)))))
          ((and event *input-state* (member (input-state-mode *input-state*) (quote (:ai-panel :ai-panel-details :palette :vi-palette))))
           (lambda () (%process-input-event event)))
+         ((and event (eq :alt-p (nshell.domain.input:key-event-type event))
+               (not (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)))
+          (lambda () (read-key-cont)))
          ((and event
                *shared-session-key-handler*
                (funcall *shared-session-key-handler* event))

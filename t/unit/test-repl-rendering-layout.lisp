@@ -89,6 +89,19 @@
             (expect (quote (:enter :draw :exit)) :to-equal (reverse events))
             (expect "echo hello" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
             (expect :insert :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))))))))
+(describe "command palette terminal fallback"
+  (it "leaves editing unchanged when terminal control is unavailable"
+    (with-repl-test-state
+      (with-repl-render-state (:buffer "keep" :cursor-pos 2 :mode :palette)
+        (with-temporary-functions
+            (((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p) (lambda () nil))
+             ((quote nshell.infrastructure.terminal:ansi-enable-alternate-screen) (lambda () (error "unexpected terminal control"))))
+          (let ((output (capture-standard-output
+                          (nshell.presentation::%process-command-palette-output-event :palette-start))))
+            (expect "" :to-equal output)
+            (expect :insert :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+            (expect "keep" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos nshell.presentation::*input-state*))))))))
 (describe "status line environment"
   (it "respects the status line setting during interactive redraw"
     (dolist (case (quote ((nil t) ("on" t) ("" t) ("other" t)

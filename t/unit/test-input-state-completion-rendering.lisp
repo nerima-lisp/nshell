@@ -912,6 +912,24 @@
       (expect candidate-pos :to-be-truthy)
       (expect preview-pos :to-be-truthy)
       (expect (position #\Newline output :start candidate-pos :end preview-pos) :to-be-falsy))))
+(describe "completion preview width"
+  (it "fits both columns in every supported terminal width"
+    (with-temporary-function
+        ((quote nshell.presentation::%write-styled)
+         (lambda (text role theme &optional (stream *standard-output*))
+           (declare (ignore role theme))
+           (write-string text stream)))
+      (loop for width from 40 to 80
+            for output = (capture-standard-output
+                           (nshell.presentation::render-completions
+                            (list (nshell.domain.completion:make-candidate "日本語日本語日本語" :kind :file))
+                            :terminal-width width :selected-index 0
+                            :preview-lines (list "日本語日本語日本語日本語")))
+            do (with-input-from-string (stream output)
+                 (loop for line = (read-line stream nil)
+                       while line
+                       do (expect (< (nshell.infrastructure.terminal:string-display-width line) width)
+                                  :to-be-truthy)))))))
 (describe "completion preview sources"
   (it "uses a bounded git query for a branch and knowledge-base exclusions for a flag"
     (with-repl-test-state

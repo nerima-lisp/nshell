@@ -176,8 +176,10 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
                          selected-index 0))
            (start (max 0 (min (max 0 (- count body-rows))
                               (- selected (floor (max 0 (1- body-rows)) 2)))))
-           (left-width (floor (- terminal-width 3) 2))
-           (right-width (- terminal-width left-width 3)))
+           (available-width (max 0 (- (1- terminal-width)
+                                      (nshell.infrastructure.terminal:string-display-width " │ "))))
+           (left-width (floor available-width 2))
+           (right-width (- available-width left-width)))
       (when (plusp line-count)
         (format t "~%")
         (loop for row below body-rows

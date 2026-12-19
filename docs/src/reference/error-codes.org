@@ -1,7 +1,7 @@
 # Generated from data/domain/error-codes-data.lisp by scripts/generate-error-codes-doc.lisp. Do not edit by hand.
 #+TITLE: Error codes
 
-nshell names each error and warning with a stable code. Errors start with =E_= and each one has the exit status listed below. Warnings start with =W_= and flag input that still runs but may not do what you meant; its behaviour changes in a later release, and some of it becomes an error. Messages do not show these codes yet.
+nshell names each error and warning with a stable code. Errors start with =E_= and each one has the exit status listed below. Warnings start with =W_= and identify migration candidates or conflicting definitions. Messages show these codes.
 
 * Errors
 
@@ -12,7 +12,7 @@ nshell names each error and warning with a stable code. Errors start with =E_= a
 | =E_PROTOCOL= | 2 | Protocol error in --serve or MCP. | - |
 | =E_ARG_TYPE= | 1 | A list or another non-word value was passed as a command argument. | Splice it with ,@ or convert it with (str …). |
 | =E_VALUE_POSITION= | 1 | A command was written directly where a value is expected. | Wrap it in (capture …) or (status …). |
-| =E_NO_MATCH= | 1 | A glob matched nothing (from v0.9.0; v0.8 warns with W_NO_MATCH). | Quote the pattern. |
+| =E_NO_MATCH= | 1 | A glob in a command argument matched nothing. | Quote the pattern. |
 | =E_REDIRECT_TARGET= | 1 | A redirection target does not evaluate to a single value. | Make the target a single value. |
 | =E_LISP_ERROR= | 1 | A Lisp error at run time, including an error while a macro expands (reported at the macro call). | Check the expression at the reported position and the Common Lisp message. |
 | =E_NOT_IMPLEMENTED= | 1 | A form that is not implemented yet was called (out, view, clip). | Wait for the implementation. |
@@ -32,15 +32,15 @@ nshell names each error and warning with a stable code. Errors start with =E_= a
 
 | Code | Meaning | How to fix |
 |------+---------+--------------|
-| =W_RESOLUTION_ORDER= | The input changes meaning once Common Lisp names resolve before PATH, as in (last (list 1 2)). | - |
-| =W_VALUE_POSITION= | ,(find …) whose head is a command in the conflict table; E_VALUE_POSITION from v0.9.0. | - |
+| =W_RESOLUTION_ORDER= | A Common Lisp name now resolves before PATH, as in (last (list 1 2)). | - |
+| =W_VALUE_POSITION= | ,(find …) uses a command in a value position and causes E_VALUE_POSITION. | - |
 | =W_KEYWORD_ARGUMENT= | A keyword such as :kw used as an argument is passed as the word ":kw". | - |
-| =W_MID_WORD_SPECIAL= | , or \vert{} in the middle of a word; a literal character from v0.9.0. | - |
-| =W_BRACE_EXPANSION= | Brace expansion such as (echo {a,b}c); it gives ac bc from v0.9.0. | - |
+| =W_MID_WORD_SPECIAL= | , or \vert{} in the middle of a word is a literal character. | - |
+| =W_BRACE_EXPANSION= | Brace expansion such as (echo {a,b}c) produces ac bc. | - |
 | =W_LIST_SPLICE= | $xs expands to one argument per element. | - |
-| =W_STATUS_AS_VALUE= | (= (cmd) 0) used to test an exit status; E_VALUE_POSITION from v0.9.0. | Use (status …). |
+| =W_STATUS_AS_VALUE= | (= (cmd) 0) uses a command in a value position and causes E_VALUE_POSITION. | Use (status …). |
 | =W_DEFUN_WORD_ARGS= | Words passed from an S-expression to a defun function, as in (g sym). | Define the function with defcmd. |
-| =W_NO_MATCH= | A glob in command arguments matched nothing and was kept as the word; E_NO_MATCH from v0.9.0. | Quote the pattern. |
-| =W_REDEFINITION= | A name that is always Lisp (such as if, let, or defun) was redefined with defun, define-shell-function, alias, or abbr; E_PARSE from v0.9.0. | - |
-| =W_BARE_LINE_UNQUOTE= | ,expr in a bare line; it still runs, and is removed in v0.9.0. | - |
+| =W_NO_MATCH= | An unmatched glob in a command argument causes E_NO_MATCH. | Quote the pattern. |
+| =W_REDEFINITION= | Redefining a reserved Lisp name such as if, let, or defun causes E_PARSE. | - |
+| =W_BARE_LINE_UNQUOTE= | ,expr in a bare line causes E_PARSE. | - |
 | =W_NAME_CONFLICT= | The same name is defined by defun and by defcmd or alias; the later definition wins. | - |

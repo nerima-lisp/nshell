@@ -347,13 +347,12 @@ echo $(echo |)" 21)
       (expect (search "E_UNSUPPORTED_SYNTAX" error-output) :to-be-truthy)))
 
   ;; Retained: Lisp definition precedence runs through the script entry point and fixes exact stdout.
-  (it "runs a removed builtin name that a defun defines"
+  (it "rejects a reserved removed builtin name in a defun"
     (multiple-value-bind (status output error-output)
         (%crash-cause-run-script (format nil "(defun count () (echo my-count))~%count~%"))
-      (expect status :to-equal 0)
-      (expect output :to-equal (format nil "my-count~%"))
-      (expect (search "W_REDEFINITION" error-output) :to-be-truthy)
-      (expect (search "count" error-output) :to-be-truthy)))
+      (expect status :to-equal 2)
+      (expect output :to-equal "")
+      (expect (search "E_PARSE" error-output) :to-be-truthy)))
 
   ;; Retained: S-expression execution in a script fixes exact stdout for the and/not forms.
   (it "keeps and and not as Lisp forms in S-expressions"

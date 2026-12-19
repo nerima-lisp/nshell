@@ -6,7 +6,6 @@
   parent)
 
 (defvar *command-stage-reader-result* nil)
-(defvar *list-warning-external-command* nil)
 (defvar *alias-checked-body* nil
   "While the alias builtin runs for a definition, the body text the reader
 already read and checked, or NIL. The store skips its own read only for a body
@@ -329,33 +328,6 @@ macro, as the symbol INTERN would create does not."
 (defun %command-path-candidate-p (context name)
   (not (null (%resolve-command-path-candidates context name))))
 
-(defun %classify-sexp-head-v08 (context head-source)
-  (multiple-value-bind (name escaped-p package-name forced-p)
-      (%parse-head-source head-source)
-    (cond
-      (forced-p :command-island)
-      (package-name :host-form)
-      ((%evaluator-aware-head-p name escaped-p) :host-form)
-      ((and escaped-p (%evaluator-aware-head-p name nil)) :host-form)
-      ((let ((history (%user-definition-history context name escaped-p)))
-         (when history
-           (if (member (first history) '(:function :macro))
-               :host-form
-               :command-island))))
-      ((%user-package-function-or-macro-p (%cl-head-name name escaped-p)) :host-form)
-      ((and (not escaped-p)
-            (or (nth-value 1 (gethash name (shell-context-sexp-alias-table context)))
-                (nth-value 1 (gethash name (shell-context-alias-table context)))))
-       :command-island)
-      ((%peek-shell-function-p context name escaped-p) :command-island)
-      ((nth-value 1 (lookup-builtin-binding name)) :command-island)
-      ((%command-path-candidate-p context name) :command-island)
-      ((let ((symbol (find-symbol (%cl-head-name name escaped-p) "CL")))
-         (and symbol
-              (or (special-operator-p symbol) (macro-function symbol) (fboundp symbol))))
-       :host-form)
-      (t :command-island))))
-
 (defparameter +resolution-collision-names+ '("sort" "find" "sleep" "time" "open"))
 
 (defparameter +resolution-special-names+
@@ -409,12 +381,10 @@ macro, as the symbol INTERN would create does not."
        (string= "2.1-7 collision"
                 (nth-value 1 (classify-sexp-head-v09 context head)))))
 
-(defconstant +use-v08-resolution+ t)
-
 (defun classify-sexp-head (context head-source)
-  (if +use-v08-resolution+
-      (%classify-sexp-head-v08 context head-source)
-      (classify-sexp-head-v09 context head-source)))
+  (multiple-value-bind (classification reason)
+      (classify-sexp-head-v09 context head-source)
+    (values (if (eq classification :syntax) :host-form classification) reason)))
 
 (progn
   (defvar *migration-warning-handler* nil)
@@ -461,6 +431,16 @@ macro, as the symbol INTERN would create does not."
                           (string= spelling name)))
             collect kind))))
 
+(defun %ensure-unreserved-definition (name reader-result span)
+  (when (reserved-definition-name-p name)
+    (error 'sexp-evaluation-syntax-error
+           :source-span span
+           :source-path (and reader-result
+                             (nshell.domain.parsing:reader-result-source-path reader-result))
+           :cause (make-condition 'simple-error
+                                  :format-control "A reserved name cannot be redefined: ~A."
+                                  :format-arguments (list name)))))
+
 (defun %record-user-definition (context name
                                 kind
                                 reader-result
@@ -495,16 +475,7 @@ macro, as the symbol INTERN would create does not."
                                reader-result
                                span
                                "W_NAME_CONFLICT"
-                               (format nil "a distinct name for ~a" name)))
-    (when
-        (and +use-v08-resolution+
-             (member kind (list :function :alias :abbreviation :shell-function))
-             (reserved-definition-name-p name))
-      (%warn-resolution-change context
-                               reader-result
-                               span
-                               "W_REDEFINITION"
-                               (format nil "a different name from ~a" name)))))
+                               (format nil "a distinct name for ~a" name)))))
 
 (defun %forget-user-definition (context name kind)
   (let ((state (shell-context-migration-warning-state context)))
@@ -588,48 +559,6 @@ macro, as the symbol INTERN would create does not."
                     (gethash (first form)
                              *macro-expansion-symbol-origin-map*))))))
 
-(defun %symbol-command-classification-v08 (context symbol)
-  (let* ((package (symbol-package symbol))
-         (origin (and *macro-expansion-symbol-origin-map*
-                      (gethash symbol *macro-expansion-symbol-origin-map*)))
-         (source-name (%origin-field origin :source-name))
-         (escaped-p (%origin-field origin :escaped-p))
-         (package-qualifier
-           (%origin-field origin :package-qualifier :package))
-         (name (or source-name (symbol-name symbol))))
-    (cond
-      (package-qualifier :host-form)
-      ((and package (not (string= (package-name package) "NSHELL.USER")))
-       :host-form)
-      ((and (null origin)
-            (or (null package)
-                (string= (package-name package) "KEYWORD")))
-       :host-form)
-      ((and (not escaped-p)
-            (%evaluator-aware-head-p name nil))
-       :host-form)
-      ((and (string= (package-name package) "NSHELL.USER")
-            (or (fboundp symbol) (macro-function symbol)))
-       :host-form)
-      ((and (not escaped-p)
-            (or (nth-value 1
-                           (gethash name
-                                    (shell-context-sexp-alias-table context)))
-                (nth-value 1
-                           (gethash name (shell-context-alias-table context)))))
-       :command-island)
-      ((%peek-shell-function-p context name escaped-p) :command-island)
-      ((nth-value 1 (lookup-builtin-binding name)) :command-island)
-      ((%command-path-candidate-p context name) :command-island)
-      ((and (not escaped-p)
-            (let ((host-symbol (find-symbol (string-upcase name) "CL")))
-              (and host-symbol
-                   (or (special-operator-p host-symbol)
-                       (macro-function host-symbol)
-                       (fboundp host-symbol)))))
-       :host-form)
-      (t :command-island))))
-
 (defun %symbol-command-classification-v09 (context symbol)
   (let* ((origin
           (and *macro-expansion-symbol-origin-map*
@@ -641,7 +570,7 @@ macro, as the symbol INTERN would create does not."
       (qualifier :host-form)
       ((and (null origin)
             (symbol-package symbol)
-            (eq (symbol-package symbol) (find-package "COMMON-LISP"))) :host-form)
+            (not (eq (symbol-package symbol) (find-package "NSHELL.USER")))) :host-form)
       (t
        (classify-sexp-head-v09 context
                                (if escaped-p
@@ -649,9 +578,7 @@ macro, as the symbol INTERN would create does not."
                                    name))))))
 
 (defun %symbol-command-classification (context symbol)
-  (if +use-v08-resolution+
-      (%symbol-command-classification-v08 context symbol)
-      (%symbol-command-classification-v09 context symbol)))
+  (%symbol-command-classification-v09 context symbol))
 
 (defun %form-command-classification (context form reader-result)
   (if (%source-backed-command-form-p form reader-result)
@@ -718,20 +645,47 @@ name: an unknown name resolves to an uninterned symbol instead."
              (t (setf fast (cdr fast) slow (cdr slow))))
            (when (eq fast slow) (return nil))))
 
-(defun %lower-host-commands (context form reader-result invoke &optional variables (position :value))
+(defun %lower-host-commands (context form reader-result invoke &optional variables (position :value) local-functions)
   (labels ((lower (node vars place)
-             (%lower-host-commands context node reader-result invoke vars place))
+             (%lower-host-commands context node reader-result invoke vars place local-functions))
            (body (forms vars)
              (mapcar (lambda (item) (lower item vars :stream)) forms)))
     (cond
       ((atom form) form)
       ((eq (first form) 'cl:quote) form)
+      ((eq (first form) 'cl:declare) form)
       ((and (symbolp (first form))
+            (not (member (first form) local-functions :test #'eq))
             (gethash (first form) *macro-expansion-symbol-origin-map*)
             (%source-backed-command-form-p form reader-result)
-            (eq (%form-command-classification context form reader-result) :command-island))
+            (or (eq (%form-command-classification context form reader-result) :command-island)
+                (member (string-downcase (or (%form-head-source form reader-result) ""))
+                        +new-value-form-names+ :test #'string=)))
        `(funcall ',invoke ',form ',position
                  (list ,@(mapcar (lambda (variable) `(cons ',variable ,variable)) variables))))
+      ((member (first form) '(cl:flet cl:labels) :test #'eq)
+       (let* ((names (mapcar #'first (second form)))
+              (body-functions (append names local-functions))
+              (definition-functions (if (eq (first form) 'cl:labels)
+                                        body-functions local-functions)))
+         (list* (first form)
+                (mapcar (lambda (definition)
+                          (list* (first definition)
+                                 (%lower-lambda-list-initializers
+                                  context (second definition) reader-result
+                                  variables invoke definition-functions)
+                                 (mapcar (lambda (item)
+                                           (%lower-host-commands
+                                            context item reader-result invoke
+                                            (append (%function-lambda-list-variables
+                                                     (second definition)) variables)
+                                            :stream definition-functions))
+                                         (cddr definition))))
+                        (second form))
+                (mapcar (lambda (item)
+                          (%lower-host-commands context item reader-result invoke
+                                                variables :stream body-functions))
+                        (cddr form)))))
       ((member (first form) '(cl:let cl:let*) :test #'eq)
        (let ((vars variables)
              (sequential (eq (first form) 'cl:let*))
@@ -759,7 +713,6 @@ name: an unknown name resolves to an uninterned symbol instead."
               (mapcar (lambda (branch) (lower branch variables position)) (cddr form))))
       ((member (first form) '(cl:when cl:unless) :test #'eq)
        (list* (first form) (lower (second form) variables :test) (body (cddr form) variables)))
-      ((eq (first form) 'cl:declare) form)
       (t (cons (first form)
                (mapcar (lambda (argument) (lower argument variables :value)) (rest form)))))))
 
@@ -782,7 +735,7 @@ name: an unknown name resolves to an uninterned symbol instead."
 (defun %eval-command-value-operand
     (context form reader-result lexical-environment &optional shell-reference-p)
   (%reject-opaque-dispatch-markers form reader-result)
-  (if (symbolp form)
+  (if (and shell-reference-p (symbolp form))
       (let ((symbol (%resolve-reader-symbol reader-result form)))
         (multiple-value-bind (value found-p)
             (%lexical-value lexical-environment symbol)
@@ -811,8 +764,9 @@ name: an unknown name resolves to an uninterned symbol instead."
                                           "NSHELL.USER"))))
                    (error 'unbound-variable :name symbol)
                    (or (and (shell-context-environment context)
-                            (nshell.domain.environment:env-get
-                             (shell-context-environment context) name))
+                            (if shell-reference-p
+                                (nshell.domain.environment:env-get-values (shell-context-environment context) name)
+                                (nshell.domain.environment:env-get (shell-context-environment context) name)))
                        (unless shell-reference-p ""))))))))
       (%eval-form context form reader-result lexical-environment :value)))
 
@@ -820,10 +774,9 @@ name: an unknown name resolves to an uninterned symbol instead."
   (let* ((span (nshell.domain.parsing:command-value-form-source-span value-form))
          (form (let* ((parsed (nshell.domain.parsing:command-value-form-form value-form))
                       (source (nshell.domain.parsing:reader-result-source reader-result))
-                      (operand-span (and source (nshell.domain.parsing:command-value-form-operand-span source value-form)))
-                      (head (and operand-span (%source-head-token source operand-span))))
+                      (operand-span (and source (nshell.domain.parsing:command-value-form-operand-span source value-form))))
                  (if (or (eq (nshell.domain.parsing:command-value-form-kind value-form) :quoted)
-                         (null operand-span) (value-position-find-collision-p context head))
+                         (null operand-span))
                      parsed
                      (or (block found
                            (maphash (lambda (candidate candidate-span)
@@ -882,37 +835,11 @@ name: an unknown name resolves to an uninterned symbol instead."
                (root (nshell.domain.parsing:reader-result-form reader-result)))
           (when (and source span (nshell.domain.parsing::ast-node-p root)
                      (< (first span) (length source)) (char= (char source (first span)) #\,))
-            (let* ((node-span (and (nshell.domain.parsing:command-node-p root)
-                                   (null (nshell.domain.parsing:command-node-environment-assignments root))
-                                   (null (nshell.domain.parsing:command-node-redirects root))
-                                   (nshell.domain.parsing:ast-node-span root)))
-                   (rewrite (and node-span
-                                 (format nil "(~a)" (subseq source (first node-span) (second node-span))))))
-              (%warn-resolution-change context reader-result span "W_BARE_LINE_UNQUOTE" rewrite)))))
-      (let* ((source-form (source-form-at-span))
-             (origin (and (consp source-form) (%reader-symbol-origin reader-result (first source-form))))
-             (name (and (symbolp form) (nth-value 0 (%reader-symbol-origin-info reader-result form)))))
-        (when (and name (equal (getf origin :package-qualifier) "NSHELL.USER")
-                   (eq (getf origin :reader-prefix-kind) :unquote)
-                   (let ((environment (shell-context-environment context)))
-                     (multiple-value-bind (lexical-value lexical-p)
-                         (%lexical-value lexical-environment (%resolve-reader-symbol reader-result form))
-                       (cond
-                         (lexical-p (and (listp lexical-value) (cdr lexical-value)))
-                         ((and (string= name "argv")
-                               (not (nshell.domain.environment:env-defined-p environment name))) nil)
-                         ((find #\[ name) (let ((reference (concatenate (quote string) "$" name)))
-                           (cdr (nshell.domain.expansion::%variable-reference-at
-                                 reference 0 (length reference) environment))))
-                         (t (let ((values (nshell.domain.environment:env-get-values environment name)))
-                              (or (null values) (cdr values))))))))
-          (%warn-resolution-change context reader-result span "W_LIST_SPLICE" (%migration-list-rewrite reader-result span))))
-      (when (and +use-v08-resolution+ (eq (nshell.domain.parsing:command-value-form-kind value-form) :value))
-        (let* ((source (nshell.domain.parsing:reader-result-source reader-result))
-               (operand-span (and source (nshell.domain.parsing:command-value-form-operand-span source value-form)))
-               (head (and operand-span (%source-head-token source operand-span))))
-          (when (value-position-find-collision-p context head)
-            (%warn-resolution-change context reader-result span "W_VALUE_POSITION" "(cl:find ...)"))))
+            (error 'sexp-evaluation-syntax-error
+                   :source-span span
+                   :source-path (nshell.domain.parsing:reader-result-source-path reader-result)
+                   :cause (make-condition 'simple-error
+                                          :format-control "Bare-line unquote is not supported.")))))
       (case (nshell.domain.parsing:command-value-form-kind value-form)
         (:quoted
          (list (nshell.domain.parsing:make-evaluated-command-arg
@@ -934,6 +861,10 @@ name: an unknown name resolves to an uninterned symbol instead."
                (let* ((source (nshell.domain.parsing:reader-result-source reader-result))
                       (prefix (and source span (< (first span) (length source))
                                    (char source (first span))))
+                      (quoted-shell-reference-p
+                        (and (eql prefix #\") (symbolp form)
+                             (<= (second span) (length source))
+                             (find #\$ source :start (first span) :end (second span))))
                       (substitution-p (and prefix (char= prefix #\()))
                       (value (cond
                                ((and (or substitution-p
@@ -942,31 +873,20 @@ name: an unknown name resolves to an uninterned symbol instead."
                                 (%eval-capture-form context (list nil form) reader-result lexical-environment nil "capture"))
                                (t (nth-value 0 (%eval-command-value-operand
                                                 context form reader-result lexical-environment
-                                                (and prefix (char= prefix #\$))))))))
+                                                (or quoted-shell-reference-p
+                                                    (and prefix (char= prefix #\$)))))))))
                  (progn
-                   (when (and +use-v08-resolution+ prefix (char= prefix #\$) (symbolp form))
-                     (let* ((name (nth-value 0 (%reader-symbol-origin-info reader-result form)))
-                            (environment (shell-context-environment context)))
-                       (multiple-value-bind (ignored found-p)
-                           (%lexical-value lexical-environment (%resolve-reader-symbol reader-result form))
-                         (declare (ignore ignored))
-                         (let ((undefined-p (and (not found-p) name
-                                                 (not (nshell.domain.environment:env-defined-p environment name)))))
-                           (when (and name (not (and (not found-p) (string= name "pipestatus")))
-                                      (or undefined-p (and (consp value) (cdr value))
-                                          (and (not found-p)
-                                               (cdr (nshell.domain.environment:env-get-values environment name)))))
-                             (when (or (null *list-warning-external-command*)
-                                       (%command-path-candidate-p context
-                                        (nshell.domain.parsing:command-node-command *list-warning-external-command*)))
-                               (%warn-resolution-change context reader-result span "W_LIST_SPLICE"
-                                                        (%migration-list-rewrite reader-result span))))
-                           (when undefined-p (setf value ""))))))
                    (mapcar (lambda (item)
                              (nshell.domain.parsing:make-evaluated-command-arg item span nil nil))
-                           (if (and substitution-p (consp value) (%proper-list-p value))
+                           (if quoted-shell-reference-p
+                               (list (if (listp value)
+                                         (format nil "~{~a~^ ~}" (mapcar #'argv-scalar-string value))
+                                         value))
+                               (if (and (or (and prefix (char= prefix #\$))
+                                        (and substitution-p (consp value)))
+                                    (%proper-list-p value))
                                value
-                               (list value))))))))
+                               (list value)))))))))
         (:splice
          (multiple-value-bind (fields positional-reference-p)
              (positional-reference-fields form)
@@ -1015,40 +935,6 @@ name: an unknown name resolves to an uninterned symbol instead."
                   (%sexp-lexical-environment-table frame))))))
     (if (nshell.domain.parsing:command-arg-p argument)
         (progn
-          (when (nshell.domain.parsing:command-arg-keyword-p argument)
-            (%warn-resolution-change context reader-result
-                                     (nshell.domain.parsing:command-arg-source-span argument)
-                                     "W_KEYWORD_ARGUMENT"
-                                     (prin1-to-string (nshell.domain.parsing:command-arg-value argument))))
-          (when (and (nshell.domain.parsing:command-arg-expand-p argument)
-                     (some (lambda (name)
-                             (and (let* ((environment (expansion-environment))
-                                    (values (nshell.domain.environment:env-get-values environment name)))
-                               (and (not (and (string= name "argv")
-                                              (not (nshell.domain.environment:env-defined-p environment name))))
-                                    (or (null values) (cdr values))))
-                                  (let* ((text (nshell.domain.parsing:command-arg-value argument))
-                                         (needle (concatenate 'string "$" name)))
-                                    (or (not (search needle text))
-                                        (loop for start = (search needle text) then (search needle text :start2 (1+ start))
-                                              while start
-                                              thereis (let ((end (+ start (length needle))))
-                                                        (not (and (< end (length text))
-                                                                  (char= (char text end) #\[)
-                                                                  (position #\] text :start (1+ end))))))))))
-      (loop for fragment in (%source-arg-fragments argument)
-            unless (eq (nshell.domain.parsing:command-fragment-quote-style fragment) :single)
-              append (let ((nshell.domain.expansion::*fragment-escape-context*
-                             (nshell.domain.expansion::%make-fragment-escape-context)))
-                       (nshell.domain.expansion:variable-reference-names
-                        (%protect-command-fragment-escapes
-                         (nshell.domain.parsing:command-fragment-value fragment)
-                         (nshell.domain.parsing:command-fragment-escaped-positions fragment)))))))
-            (%warn-resolution-change context reader-result
-                                     (nshell.domain.parsing:command-arg-source-span argument)
-                                     "W_LIST_SPLICE"
-                                     (%migration-list-rewrite reader-result
-                                                              (nshell.domain.parsing:command-arg-source-span argument))))
           (loop for value in
                 (if (nshell.domain.parsing:command-arg-expand-p argument)
                     (let ((*bare-sexp-substitution*
@@ -1069,9 +955,10 @@ name: an unknown name resolves to an uninterned symbol instead."
                         (%expand-source-arg-in-context
                          context argument (expansion-environment)
                          (lambda ()
-                         (%warn-resolution-change context reader-result
-                                                  (nshell.domain.parsing:command-arg-source-span argument)
-                                                  "W_NO_MATCH" (prin1-to-string (nshell.domain.parsing:command-arg-value argument)))))))
+                         (error (quote command-glob-no-match)
+                                :source-span (nshell.domain.parsing:command-arg-source-span argument)
+                                :source-path (and reader-result (nshell.domain.parsing:reader-result-source-path reader-result))
+                                :cause (format nil "No matches for ~S." (nshell.domain.parsing:command-arg-value argument)))))))
                     (list
                      (nshell.domain.parsing:command-arg-value argument)))
               collect
@@ -1086,79 +973,9 @@ name: an unknown name resolves to an uninterned symbol instead."
 
 (defun %evaluate-command-arguments
     (context command-node reader-result lexical-environment)
-  (let* ((arguments (nshell.domain.parsing:command-node-argument-forms command-node))
-         (source (and reader-result (nshell.domain.parsing:reader-result-source reader-result))))
-    (when (and +use-v08-resolution+ source
-               (let ((cache (nshell.domain.parsing:reader-result-migration-cache reader-result)))
-                 (multiple-value-bind (found present-p) (gethash :has-special cache)
-                   (if present-p found
-                       (setf (gethash :has-special cache)
-                             (or (find #\, source) (find #\| source))))))
-               (consp (nshell.domain.parsing:reader-result-form reader-result)))
-      (let* ((cache (nshell.domain.parsing:reader-result-migration-cache reader-result))
-             (key (list :warnings (nshell.domain.parsing:ast-node-span command-node))))
-        (multiple-value-bind (warnings cached-p) (gethash key cache)
-          (unless cached-p
-            (let* ((scan-info
-                     (or (gethash :warning-scan cache)
-                         (cons (nshell.domain.parsing:scan-input
-                                source :reader-context :auto
-                                :head-classifier (lambda (head) (classify-sexp-head context head)))
-                               0)))
-                   (scan (car scan-info))
-                   (scan-offset (cdr scan-info)))
-              (dolist (token (nshell.domain.parsing:scan-result-tokens scan))
-                (let* ((token-span (mapcar (lambda (position) (+ scan-offset position))
-                                           (nshell.domain.parsing:scan-token-span token)))
-                       (token-start (first token-span))
-                       (dollar-p (and (plusp token-start) (find (char source (1- token-start)) (list #\$ #\,))))
-                       (start (if dollar-p (1- token-start) token-start))
-                       (argument
-                         (find-if
-                          (lambda (item)
-                            (let ((span (typecase item
-                                          (nshell.domain.parsing:command-arg
-                                           (and (null (nshell.domain.parsing:command-arg-quote-style item))
-                                                (nshell.domain.parsing:command-arg-source-span item)))
-                                          (nshell.domain.parsing:command-value-form
-                                           (nshell.domain.parsing:command-value-form-source-span item)))))
-                              (and span (= start (first span)))))
-                          arguments)))
-                  (when (and argument
-                             (or dollar-p
-                                 (and (eq (nshell.domain.parsing:scan-token-kind token) :argument)
-                                      (eq (nshell.domain.parsing:scan-token-reader-context token) :command-island))))
-                    (let* ((span (list start (second token-span)))
-                           (text (subseq source start (second token-span)))
-                           (escaped-p nil) (comma-p nil) (bar-count 0)
-                           (rewrite
-                             (with-output-to-string (output)
-                               (loop for character across text
-                                     for index from 0
-                                     do (cond
-                                          (escaped-p (setf escaped-p nil))
-                                          ((char= character #\\) (setf escaped-p t))
-                                          ((and (> index 0) (char= character #\,))
-                                           (write-char #\Space output)
-                                           (setf comma-p t))
-                                          ((and (> index 0) (char= character #\|))
-                                           (incf bar-count)))
-                                        (write-char character output)))))
-                      (when (or comma-p (>= bar-count 2))
-                        (push (list span
-                                    (if (and comma-p (nshell.domain.expansion:brace-expansion-p text))
-                                        "W_BRACE_EXPANSION" "W_MID_WORD_SPECIAL")
-                                    (if comma-p rewrite
-                                        (format nil "~s" (remove #\| text))))
-                              warnings)))))))
-            (setf warnings (nreverse warnings)
-                  (gethash key cache) warnings))
-          (dolist (warning warnings)
-            (%warn-resolution-change context reader-result
-                                     (first warning) (second warning) (third warning))))))
-    (loop for argument in arguments
-          append (%evaluate-command-argument
-                  context argument reader-result lexical-environment))))
+  (loop for argument in (nshell.domain.parsing:command-node-argument-forms command-node)
+        append (%evaluate-command-argument
+                context argument reader-result lexical-environment)))
 
 (define-condition redirect-target-error (sexp-evaluation-syntax-error) ()
   (:report (lambda (condition stream)
@@ -1479,9 +1296,8 @@ name: an unknown name resolves to an uninterned symbol instead."
                     :format-arguments nil)))
           (make-evaluated-command-stage
            command-node dispatch-kind binding
-           (let ((*list-warning-external-command* (and (eq dispatch-kind :external) command-node)))
-             (%evaluate-command-arguments context command-node *command-stage-reader-result*
-                                          *command-stage-lexical-environment*))
+           (%evaluate-command-arguments context command-node *command-stage-reader-result*
+                                        *command-stage-lexical-environment*)
            (%evaluate-redirect-target-values
             context command-node *command-stage-reader-result*
             *command-stage-lexical-environment*)
@@ -1905,7 +1721,10 @@ name: an unknown name resolves to an uninterned symbol instead."
                     (t nil))))
             (when (and variable (symbolp variable)
                        (not (keywordp variable)))
-              (push variable variables)))))))
+              (push variable variables))
+            (when (and (member mode '(&optional &key) :test #'eq)
+                       (consp item) (symbolp (third item)) (third item))
+              (push (third item) variables)))))))
 
 (defun %ordinary-function-body-parts (body &optional reader-result)
   (let* ((body (copy-list body))
@@ -1918,8 +1737,37 @@ name: an unknown name resolves to an uninterned symbol instead."
           do (push (pop body) declarations))
     (values documentation (nreverse declarations) body)))
 
+(defun %lower-lambda-list-initializers
+    (context lambda-list reader-result &optional variables callback local-functions)
+  (let* ((mode :required)
+         (result nil)
+         (origin-map *macro-expansion-origin-map*)
+         (symbol-origin-map *macro-expansion-symbol-origin-map*)
+         (invoke (or callback
+                     (lambda (node place values)
+                       (let ((*macro-expansion-origin-map* origin-map)
+                             (*macro-expansion-symbol-origin-map* symbol-origin-map))
+                         (%eval-form (or *current-user-evaluator-context* context) node reader-result
+                                     (%extend-lexical-environment nil values) place))))))
+    (dolist (item lambda-list (nreverse result))
+      (when (member item lambda-list-keywords)
+        (setf mode item))
+      (push (if (and (member mode '(&optional &key &aux) :test #'eq)
+                     (consp item) (consp (rest item)))
+                (list* (first item)
+                       (%lower-host-commands
+                        context (second item) reader-result invoke
+                        (append (%function-lambda-list-variables (reverse result)) variables)
+                        :value local-functions)
+                       (cddr item))
+                item)
+            result))))
+
 (defun %make-evaluator-function (context lambda-list body reader-result)
-  (let* ((lambda-list (%materialize-reader-form lambda-list reader-result))
+  (let* ((lambda-list (%copy-form-origins
+                       lambda-list (%materialize-reader-form lambda-list reader-result)
+                       reader-result))
+         (lambda-list (%lower-lambda-list-initializers context lambda-list reader-result))
          (variables (%function-lambda-list-variables lambda-list)))
     (multiple-value-bind (documentation declarations executable-body)
         (%ordinary-function-body-parts body reader-result)
@@ -1980,6 +1828,8 @@ name: an unknown name resolves to an uninterned symbol instead."
     (multiple-value-bind (source-name escaped-p ignored-package-qualifier)
         (%reader-symbol-origin-info reader-result name)
       (declare (ignore ignored-package-qualifier))
+      (%ensure-unreserved-definition (or source-name (symbol-name name))
+                                     reader-result (%source-form-span form reader-result))
       (let* ((function-name (%resolve-user-function-name reader-result name))
              (shell-function-name (or source-name (symbol-name name)))
              (materialized-lambda-list
@@ -2013,6 +1863,10 @@ name: an unknown name resolves to an uninterned symbol instead."
         function-name))))
 
 (defun %eval-defmacro-form (context form reader-result)
+  (%ensure-unreserved-definition
+   (or (nth-value 0 (%reader-symbol-origin-info reader-result (second form)))
+       (symbol-name (second form)))
+   reader-result (%source-form-span form reader-result))
   (let ((*package* (find-package "NSHELL.USER")))
     (prog1 (eval (%materialize-reader-form form reader-result))
       (multiple-value-bind (name escaped-p) (%reader-symbol-origin-info reader-result (second form))
@@ -2197,16 +2051,6 @@ name: an unknown name resolves to an uninterned symbol instead."
                 source-form
                 (%materialize-reader-form source-form reader-result)
                 reader-result)))
-    (when (and (symbolp operator)
-               (eq (first (%user-definition-history
-                           context (symbol-name operator)
-                           (getf (%reader-symbol-origin reader-result (first source-form)) :escaped-p)))
-                   :function))
-      (dolist (argument (rest source-form))
-        (when (and (symbolp argument) (not (keywordp argument))
-                   (%reader-symbol-origin reader-result argument))
-          (%warn-resolution-change context reader-result (%source-form-span source-form reader-result)
-                                   "W_DEFUN_WORD_ARGS" "defcmd"))))
     (setf (first form) operator)
     (cond
       ((and (symbolp operator) (special-operator-p operator))
@@ -2221,14 +2065,20 @@ name: an unknown name resolves to an uninterned symbol instead."
          (eval `(let ,(mapcar (lambda (binding)
                                 (list (car binding) (cdr binding)))
                               bindings)
-                  ,(if (plusp *macro-expansion-depth*)
+                  ,(if (or (plusp *macro-expansion-depth*)
+                           (member operator '(cl:flet cl:labels) :test #'eq))
                        (%lower-host-commands
                         context form reader-result
                         (lambda (node place values)
                           (let ((value (%eval-form context node reader-result
                                                    (%extend-lexical-environment lexical-environment values)
                                                    place)))
-                            (when (and (eq place :stream) (stringp value))
+                            (when (and (eq place :stream) (stringp value)
+                                       (not (member (string-downcase
+                                                     (or (%form-head-source node reader-result) ""))
+                                                    '("capture" "capture-lines" "capture-json"
+                                                      "status" "run")
+                                                    :test #'string=)))
                               (write-string value))
                             value))
                         nil position)
@@ -2253,38 +2103,20 @@ name: an unknown name resolves to an uninterned symbol instead."
   (let* ((operator (%resolve-form-operator context form reader-result))
          (function (if (symbolp operator) (fdefinition operator)
                        (%eval-form context operator reader-result lexical-environment :value)))
-         (user-function-p (and +use-v08-resolution+ (symbolp operator)
-                               (eq (first (%user-definition-history context (symbol-name operator)
-                                                                   (getf (%reader-symbol-origin reader-result (first source-form)) :escaped-p)))
-                                   :function)))
          (arguments
            (progn
-             (unless (eq operator (quote cl:=))
-               (dolist (argument (rest source-form))
+             (dolist (argument (rest source-form))
                  (when (and (consp argument) (symbolp (first argument))
                             (and (not (getf (%reader-symbol-origin reader-result (first argument)) :reader-prefix-kind))
                                  (let ((span (%source-form-span argument reader-result))
                                        (source (nshell.domain.parsing:reader-result-source reader-result)))
                                    (not (and span source (< (first span) (length source))
                                              (find (char-code (char source (first span))) (list 35 39 44 96))))))
-                            (eq (%form-classification context argument reader-result) :command-island)
-                            (not (and +use-v08-resolution+
-                                      (value-position-find-collision-p context (%form-head-source argument reader-result)))))
-                   (%ensure-value-command context (%command-form->ast context argument reader-result) reader-result))))
+                            (eq (%form-classification context argument reader-result) :command-island))
+                   (%ensure-value-command context (%command-form->ast context argument reader-result) reader-result)))
              (mapcar (lambda (argument source-argument)
-                       (when (and (eq operator (quote cl:=)) (consp argument)
-                                  (eq (%form-classification context argument reader-result) :command-island))
-                         (let* ((span (%source-form-span argument reader-result))
-                                (source (nshell.domain.parsing:reader-result-source reader-result)))
-                           (when (and span source)
-                             (%warn-resolution-change context reader-result span "W_STATUS_AS_VALUE"
-                                                      (format nil "(status ~a)" (subseq source (first span) (second span)))))))
-                       (if (and user-function-p (symbolp source-argument) (not (keywordp source-argument))
-                                (%reader-symbol-origin reader-result source-argument))
-                           (%eval-command-value-operand context source-argument reader-result lexical-environment)
-                           (%eval-form context (if (symbolp source-argument) source-argument argument)
-                                       reader-result lexical-environment
-                                       (if (eq operator (quote cl:=)) :status-value :value))))
+                       (%eval-form context (if (symbolp source-argument) source-argument argument)
+                                   reader-result lexical-environment :value))
                      (rest form) (rest source-form)))))
     (unless (functionp function) (error (quote undefined-function) :name operator))
     (let ((*current-user-evaluator-context* context)
@@ -2500,11 +2332,6 @@ reports what evaluation would do."
            (if classification-supplied-p
                supplied-classification
                (%form-classification context form reader-result))))
-    (when (and +use-v08-resolution+ (consp form) (eq classification :command-island) (%source-backed-form-p form reader-result))
-      (let ((head (%form-head-source form reader-result)))
-        (when (and head (eq :host-form (classify-sexp-head-v09 context head)))
-          (%warn-resolution-change context reader-result (%source-form-span form reader-result)
-                                   "W_RESOLUTION_ORDER" (concatenate 'string "^" head)))))
     (unless (or (nshell.domain.parsing::ast-node-p form)
                 (%reader-pipeline-form-p form reader-result)
                 (eq classification :command-island))
@@ -2598,6 +2425,9 @@ reports what evaluation would do."
                                "A shell-function name must be unqualified."
                                :format-arguments
                                nil)))
+      (unless (string-equal (symbol-name operator) "DEFCMD")
+        (%ensure-unreserved-definition (or source-name (symbol-name name))
+                                       reader-result (%source-form-span form reader-result)))
       (when
           (and (string-equal (symbol-name operator) "DEFCMD")
                (reserved-definition-name-p (or source-name (symbol-name name))))

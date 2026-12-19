@@ -77,11 +77,11 @@ initialize announces it.")
             ((string= code "W_STATUS_AS_VALUE")
              (format nil "command status used as a value; use ~a" rewrite))
             ((member code '("W_KEYWORD_ARGUMENT" "W_LIST_SPLICE" "W_NO_MATCH" "W_DEFUN_WORD_ARGS" "W_BARE_LINE_UNQUOTE" "W_MID_WORD_SPECIAL" "W_BRACE_EXPANSION") :test #'string=)
-             (format nil "behavior will change~@[; use ~a~]" rewrite))
+             (format nil "review for v0.9.0~@[; use ~a~]" rewrite))
             ((string= code "W_NAME_CONFLICT")
              "conflicting user definitions; the later definition wins")
-            ((string= code "W_REDEFINITION") (format nil "a reserved name is redefined~@[; use ~a~]" rewrite))
-            (t (format nil "name resolution will change; use ~a" rewrite)))))
+            ((string= code "W_REDEFINITION") (format nil "a reserved name is rejected in v0.9.0~@[; use ~a~]" rewrite))
+            (t (format nil "name resolution changed in v0.9.0; use ~a" rewrite)))))
     (make-envelope-warning :code
                            code
                            :message

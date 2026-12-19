@@ -483,11 +483,11 @@
   (it "N07 script reports both pipeline statuses"
     (with-temporary-output-file (path :prefix "nshell-n07")
       (with-open-file (out path :direction :output :if-exists :supersede)
-        (write-line "false | true && printf \"<%s,%s>\\n\" $status $pipestatus" out))
+        (write-line "false | true && printf \"<%s,%s,%s>\\n\" $status $pipestatus" out))
       (multiple-value-bind (stdout stderr code) (%run-nshell-main (list path))
         (declare (ignore stderr))
         (expect code :to-equal 0)
-        (expect stdout :to-equal (format nil "<0,1 0>~%")))))
+        (expect stdout :to-equal (format nil "<0,1,0>~%")))))
   (it "O11 arithmetic result is a command argument"
     (with-temporary-output-file (path :prefix "nshell-o11")
       (with-open-file (out path :direction :output :if-exists :supersede)
@@ -1017,6 +1017,14 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
               :to-be-truthy)
       (expect (%octets-search (map 'list #'char-code "E_PARSE") octets)
               :to-be-falsy)))
+
+  (it "rejects bare-line unquote before executing the script"
+    (with-temporary-output-file (path :prefix "nshell-bare-unquote")
+      (%write-script-file path (format nil "(echo before)~%echo ,(+ 1 2)~%"))
+      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+        (expect "" :to-equal stdout)
+        (expect (search "E_PARSE" stderr) :to-be-truthy)
+        (expect exit-code :to-equal 2))))
 
   (it "exits 2 with E_PARSE for a defcmd that redefines a reserved name and runs nothing after it"
     (with-temporary-output-file (path :prefix "nshell-k08-defcmd")

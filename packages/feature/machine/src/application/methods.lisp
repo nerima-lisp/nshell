@@ -85,7 +85,7 @@ resolves it to a builtin, a function, or an alias."
                                                (if bare-p "" ",") name name name)
                                        "join variable values explicitly into one argument"))
                           (warning (migration-envelope-warning "W_LIST_SPLICE" source span rewrite)))
-                     (setf (envelope-warning-message warning) (format nil "behavior may change; use ~a" rewrite))
+                     (setf (envelope-warning-message warning) (format nil "argument expansion may differ in v0.9.0; use ~a" rewrite))
                      (push warning warnings)))))
              (value-warning (value) (when
                    (and (nshell.domain.parsing:command-value-form-p value)

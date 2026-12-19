@@ -6,10 +6,6 @@
 ;;;   probe of a row whose :v08 :expect is not :v07, or of a *probe-changes*
 ;;;   entry (warning mode :optional when that :v07 row has a :warning, :none
 ;;;   otherwise);
-;;; - every row and probe change gets one v0.8 test, `it` without owners and
-;;;   `it-fails` with, except a :deferred probe change;
-;;; - every row and probe change with :v09 gets an `it-fails` v0.9.0 test;
-;;; - every crash probe gets "no crash log for ID", `it-fails` with an owner.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *row-owners* '("S2" "S3" "S4" "S5" "S6" "F3"))
@@ -173,15 +169,15 @@
         (error "Duplicate ~a: ~s" what duplicates))))
 
   (defun %maybe-failing (owners name form)
-    (list (if owners 'it-fails 'it)
-          (format nil "~a~@[ [~{~a~^/~}]~]" name owners)
-          form))
+    (when owners
+      (error "A required language probe still has owners: ~a" name))
+    (list (quote it) name form))
 
   (defun %v08-test-name (row)
     (let* ((v08 (getf row :v08))
            (expect (getf v08 :expect))
            (code (getf (getf v08 :warning) :code)))
-      (format nil "L7.1 row ~d probe ~a v0.8~:[~; keeps v0.7.0~]~@[ warns ~a~]~:[~; (unsettled)~]"
+      (format nil "L7.1 row ~d probe ~a current~:[~; keeps v0.7.0~]~@[ warns ~a~]~:[~; (unsettled)~]"
               (getf row :row) (getf row :probe) (eq expect :v07) code
               (eq expect :unsettled))))
 
@@ -220,7 +216,7 @@
                                            `(%check-v08 ,(getf row :row))))
            ,@(loop for row in rows
                    when (getf row :v09)
-                     collect `(it-fails ,(format nil "L7.1 row ~d probe ~a v0.9.0"
+                     collect `(it ,(format nil "L7.1 row ~d probe ~a v0.9.0"
                                                  (getf row :row) (getf row :probe))
                                 (%check-v09 ,(getf row :row))))
            ;; A deferred probe change has nothing to assert; its :conflict,
@@ -230,10 +226,10 @@
                    for v08 = (getf entry :v08)
                    unless (getf v08 :deferred)
                      collect (%maybe-failing (getf v08 :owners)
-                                             (format nil "language-probe ~a v0.8" id)
+                                             (format nil "language-probe ~a current" id)
                                              `(%check-v08 ,id))
                    when (getf entry :v09)
-                     collect `(it-fails ,(format nil "language-probe ~a v0.9.0" id)
+                     collect `(it ,(format nil "language-probe ~a v0.9.0" id)
                                 (%check-v09 ,id)))
            ,@(loop for entry in crash-probes
                    collect (%maybe-failing
@@ -242,6 +238,27 @@
                             `(%check-no-crash-log ,(getf entry :probe)))))))))
 
 (register-language-probes)
+
+(it "expands variables joined by a literal comma or bar"
+  (let* ((input (format nil "(set x 1)~%(set y 2)~%(echo $x,$y $x|$y)~%"))
+         (run (%run-probe input (%fixture-case "comma-in-word")))
+         (expectation '(:exit 0 :stdout ("1,2 1|2") :stdout-final-newline t
+                        :stderr () :stderr-final-newline nil)))
+    (%assert-no-mismatches (%mismatches expectation run) run)))
+
+(it "evaluates an unquoted word as a Lisp variable"
+  (let* ((input (format nil "(set x 1)~%(echo ,x,y)~%"))
+         (run (%run-probe input (%fixture-case "comma-in-word")))
+         (expectation '(:exit 1 :stdout () :stdout-final-newline nil
+                        :error "E_LISP_ERROR")))
+    (%assert-no-mismatches (%mismatches expectation run) run)))
+
+(it "status variable remains available when a literal question mark is quoted"
+  (let* ((input (format nil "(false)~%(echo s=$status \"q=$?\")~%(true)~%(echo s=$status)~%"))
+         (run (%run-probe input (%fixture-case "status-var")))
+         (expectation '(:exit 0 :stdout ("s=1 q=$?" "s=0") :stdout-final-newline t
+                        :stderr () :stderr-final-newline nil)))
+    (%assert-no-mismatches (%mismatches expectation run) run)))
 
 (it "stdout-lines-include checks complete stdout lines and exit status"
   (let* ((expectation '(:exit 0 :stdout-lines-include ("3")))

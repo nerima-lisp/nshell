@@ -726,7 +726,7 @@ the gate, and the executor see them."
             (let ((nshell.application:*execution-origin* :typed))
               (capture-standard-output
                 (dolist (result (nshell.domain.parsing:read-submission
-                                 "(defun rfcall () (= (rfg) 0))" :reader-context :sexp))
+                                 "(defun rfcall () (status (rfg)))" :reader-context :sexp))
                   (nshell.application:evaluate-reader-result-in-context context result))))
             (multiple-value-bind (status stopped-p)
                 (%safety-view-run-ai-line context "(rfcall)" :sexp :confirm)

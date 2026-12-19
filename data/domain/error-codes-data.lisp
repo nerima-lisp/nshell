@@ -33,8 +33,8 @@
      "Wrap it in (capture …) or (status …)."
      "(capture …) か (status …) で囲む")
     ("E_NO_MATCH" :error 1
-     "A glob matched nothing (from v0.9.0; v0.8 warns with W_NO_MATCH)."
-     "glob が一致しない (v0.9.0 から。v0.8 は W_NO_MATCH の警告)"
+     "A glob in a command argument matched nothing."
+     "コマンド引数の glob が一致しない"
      "Quote the pattern."
      "引用する")
     ("E_REDIRECT_TARGET" :error 1
@@ -101,32 +101,32 @@
      "nshell 自身の想定外のエラー"
      nil nil)
     ("W_RESOLUTION_ORDER" :warning nil
-     "The input changes meaning once Common Lisp names resolve before PATH, as in (last (list 1 2))."
-     "名前解決の順序 (PATH より CL) で意味が変わる入力。(last (list 1 2)) など"
+     "A Common Lisp name now resolves before PATH, as in (last (list 1 2))."
+     "名前解決で CL を PATH より先に探す。(last (list 1 2)) など"
      nil nil)
     ("W_VALUE_POSITION" :warning nil
-     ",(find …) whose head is a command in the conflict table; E_VALUE_POSITION from v0.9.0."
-     ",(find …) の find が衝突表でコマンドになる。v0.9.0 から E_VALUE_POSITION"
+     ",(find …) uses a command in a value position and causes E_VALUE_POSITION."
+     ",(find …) の find はコマンドなので E_VALUE_POSITION になる"
      nil nil)
     ("W_KEYWORD_ARGUMENT" :warning nil
      "A keyword such as :kw used as an argument is passed as the word \":kw\"."
      ":kw を引数にすると \":kw\" として渡す"
      nil nil)
     ("W_MID_WORD_SPECIAL" :warning nil
-     ", or | in the middle of a word; a literal character from v0.9.0."
-     "語の途中の , と |。v0.9.0 から文字として扱う"
+     ", or | in the middle of a word is a literal character."
+     "語の途中の , と | は文字として扱う"
      nil nil)
     ("W_BRACE_EXPANSION" :warning nil
-     "Brace expansion such as (echo {a,b}c); it gives ac bc from v0.9.0."
-     "(echo {a,b}c) の brace 展開。v0.9.0 から ac bc になる"
+     "Brace expansion such as (echo {a,b}c) produces ac bc."
+     "(echo {a,b}c) の brace 展開は ac bc になる"
      nil nil)
     ("W_LIST_SPLICE" :warning nil
      "$xs expands to one argument per element."
      "$xs が要素ごとの引数になる"
      nil nil)
     ("W_STATUS_AS_VALUE" :warning nil
-     "(= (cmd) 0) used to test an exit status; E_VALUE_POSITION from v0.9.0."
-     "(= (cmd) 0) で終了コードを調べた。v0.9.0 から E_VALUE_POSITION"
+     "(= (cmd) 0) uses a command in a value position and causes E_VALUE_POSITION."
+     "(= (cmd) 0) はコマンドを値の位置に書くため E_VALUE_POSITION になる"
      "Use (status …)."
      "(status …) を使う")
     ("W_DEFUN_WORD_ARGS" :warning nil
@@ -135,17 +135,17 @@
      "Define the function with defcmd."
      "defcmd で定義する")
     ("W_NO_MATCH" :warning nil
-     "A glob in command arguments matched nothing and was kept as the word; E_NO_MATCH from v0.9.0."
-     "コマンド引数の glob が一致せず、語のまま渡した。v0.9.0 から E_NO_MATCH"
+     "An unmatched glob in a command argument causes E_NO_MATCH."
+     "コマンド引数の glob が一致しないと E_NO_MATCH になる"
      "Quote the pattern."
      "引用する")
     ("W_REDEFINITION" :warning nil
-     "A name that is always Lisp (such as if, let, or defun) was redefined with defun, define-shell-function, alias, or abbr; E_PARSE from v0.9.0."
-     "いつでも Lisp になる名前 (if・let・defun など) を defun・define-shell-function・alias・abbr で再定義した。v0.9.0 から E_PARSE"
+     "Redefining a reserved Lisp name such as if, let, or defun causes E_PARSE."
+     "予約された Lisp の名前 (if・let・defun など) の再定義は E_PARSE になる"
      nil nil)
     ("W_BARE_LINE_UNQUOTE" :warning nil
-     ",expr in a bare line; it still runs, and is removed in v0.9.0."
-     "bare-line の ,expr。今までどおり動かすが、v0.9.0 で削る"
+     ",expr in a bare line causes E_PARSE."
+     "bare-line の ,expr は E_PARSE になる"
      nil nil)
     ("W_NAME_CONFLICT" :warning nil
      "The same name is defined by defun and by defcmd or alias; the later definition wins."

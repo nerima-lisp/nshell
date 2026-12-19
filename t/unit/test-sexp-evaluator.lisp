@@ -426,6 +426,11 @@ CL EVAL in NSHELL.USER.")
                      function-stage)))))))))
 
 (describe "sexp-evaluator-classification"
+  (it "passes syntax heads to the scanner as host forms"
+    (let ((context (make-test-shell-context)))
+      (dolist (head '("&" "|" "|&"))
+        (expect :host-form :to-equal
+                (nshell.application:classify-sexp-head context head)))))
   ;; Retained: the fixed head spellings and the peek/lookup counts are the
   ;; documented classification precedence.
   (it "classifies-heads-without-autoloading-and-keeps-command-precedence"
@@ -614,7 +619,7 @@ CL EVAL in NSHELL.USER.")
                       (nshell.application:evaluate-reader-result-in-context
                        context (first (nshell.domain.parsing:read-submission
                                        "(echo $T $NIL x)" :reader-context :sexp))))))
-        (expect (format nil "  x~%") :to-equal output))
+        (expect (format nil "x~%") :to-equal output))
       (setf env (nshell.domain.environment:env-set env "T" "foo" t)
             env (nshell.domain.environment:env-set env "NIL" "bar" nil)
             (nshell.application:shell-context-environment context) env)
@@ -937,34 +942,20 @@ CL EVAL in NSHELL.USER.")
         (let* ((reader (first (nshell.domain.parsing:read-submission (first case) :reader-context (second case))))
                (output (capture-standard-output (nshell.application:evaluate-reader-result-in-context context reader))))
           (expect (third case) :to-equal output)))))
-  (it "warns once for bare-line unquote while preserving its value"
+  (it "rejects bare-line unquote at the evaluator boundary"
     (let* ((context (make-test-shell-context))
-           (reader (first (nshell.domain.parsing:read-submission "echo ,(+ 1 2)" :reader-context :bare-line)))
-           (warnings (make-string-output-stream))
-           (*error-output* warnings))
+           (reader (first (nshell.domain.parsing:read-submission "echo ,(+ 1 2)" :reader-context :bare-line))))
       (dotimes (i 2)
         (declare (ignore i))
-        (expect (format nil "3~%") :to-equal
-                (capture-standard-output (nshell.application:evaluate-reader-result-in-context context reader))))
-      (let ((text (get-output-stream-string warnings)))
-        (expect (search "W_BARE_LINE_UNQUOTE" text) :to-be-truthy)
-        (expect (search "(echo ,(+ 1 2))" text) :to-be-truthy)
-        (expect (search "W_BARE_LINE_UNQUOTE" text :start2 (1+ (or (search "W_BARE_LINE_UNQUOTE" text) 0))) :to-be-null))))
-  (it "limits bare-line unquote rewrites to simple command spans"
-    (dolist (case (list (list "  echo ,(+ 1 2) # c" "use (echo ,(+ 1 2))")
-                        (list "X=1 echo ,(+ 1 2)" nil)
-                        (list "echo ,(+ 1 2) | cat" nil)
-                        (list "^printf ,(+ 1 2) &" nil)))
+        (expect (lambda () (nshell.application:evaluate-reader-result-in-context context reader))
+                :to-throw 'nshell.application:sexp-evaluation-syntax-error))))
+  (it "rejects bare-line unquote in command variants"
+    (dolist (source (list "  echo ,(+ 1 2) # c" "X=1 echo ,(+ 1 2)"
+                          "echo ,(+ 1 2) | cat" "^printf ,(+ 1 2) &"))
       (let* ((context (make-test-shell-context))
-             (reader (first (nshell.domain.parsing:read-submission (first case) :reader-context :bare-line)))
-             (warnings (make-string-output-stream))
-             (*error-output* warnings))
-        (capture-standard-output (nshell.application:evaluate-reader-result-in-context context reader))
-        (let ((message (get-output-stream-string warnings)))
-          (expect (search "W_BARE_LINE_UNQUOTE" message) :to-be-truthy)
-          (if (second case)
-              (expect (search (second case) message) :to-be-truthy)
-              (expect (search "; use " message) :to-be-null))))))
+             (reader (first (nshell.domain.parsing:read-submission source :reader-context :bare-line))))
+        (expect (lambda () (nshell.application:evaluate-reader-result-in-context context reader))
+                :to-throw 'nshell.application:sexp-evaluation-syntax-error))))
   (it "expands list substitution but rejects an unquoted list"
     (let ((context (make-test-shell-context)))
       (flet ((evaluate (source)
@@ -1065,11 +1056,14 @@ CL EVAL in NSHELL.USER.")
                            (expect :host-form :to-equal
                                    (nshell.application:classify-sexp-head-v09 context "p2-conflict-name")))))
            (expect (search "W_NAME_CONFLICT" warnings) :to-be-truthy))))))
-  (it "warns when an alias redefines a reserved name"
-    (let* ((context (make-test-shell-context))
-           (warnings (with-output-to-string (*error-output*)
-                       (nshell.application::%builtin-alias context '("if" "echo")))))
-      (expect (search "W_REDEFINITION" warnings) :to-be-truthy))))
+  (it "rejects a reserved alias without changing the table"
+    (let ((context (make-test-shell-context)))
+      (expect (handler-case
+                  (progn (nshell.application::%builtin-alias context (list "if" "echo")) nil)
+                (nshell.application:sexp-evaluation-syntax-error () t))
+              :to-be-truthy)
+      (expect (nth-value 1 (gethash "if" (nshell.application:shell-context-alias-table context)))
+              :to-be-falsy))))
 (describe "source-free L2 resolution"
   (it "uses the new rules for generated names"
     (let ((context (make-test-shell-context)))
@@ -1128,32 +1122,30 @@ CL EVAL in NSHELL.USER.")
      (let* ((nshell.presentation::*functions* (make-hash-table :test #'equal))
             (new (nshell.presentation::%make-repl-shell-context)))
        (expect nil :to-equal (nshell.application::%user-definition-history new "p2-session-name"))))))))
-(describe "l2-migration-warning"
-  (it "warns once while preserving PATH-first execution"
+(describe "l2 resolution order"
+  (it "prefers a Lisp function over PATH without a warning"
     (let ((context (make-test-shell-context)))
       (%call-with-sexp-evaluator-test-boundaries
        context
        (lambda ()
          (setf *sexp-evaluator-test-path-names* '("last"))
-         (let ((first (with-output-to-string (*error-output*)
-                        (%evaluate-sexp-evaluator-test-source context "(last)")))
-               (second (with-output-to-string (*error-output*)
-                         (%evaluate-sexp-evaluator-test-source context "(last)"))))
-           (expect (search "W_RESOLUTION_ORDER" first) :to-be-truthy)
-           (expect (search "^last" first) :to-be-truthy)
-           (expect "" :to-equal second)))))))
+         (let ((errors (with-output-to-string (*error-output*)
+                         (multiple-value-bind (value status)
+                             (%evaluate-sexp-evaluator-test-source context "(last (list 1 2))")
+                           (expect '(2) :to-equal value)
+                           (expect 0 :to-equal status)))))
+           (expect "" :to-equal errors)))))))
 
-(describe "keyword migration warning session"
-  (it "warns once for the same input in one session"
+(describe "keyword arguments"
+  (it "does not warn in repeated evaluations"
     (let ((context (make-test-shell-context)))
       (flet ((run ()
                (with-output-to-string (*error-output*)
                  (let ((*standard-output* (make-string-output-stream)))
                    (nshell.application:evaluate-reader-result-in-context
                     context (first (nshell.domain.parsing:read-submission "(echo :foo)" :reader-context :sexp)))))))
-        (let ((first (run)) (second (run)))
-          (expect (search "W_KEYWORD_ARGUMENT" first) :to-be-truthy)
-          (expect "" :to-equal second))))))
+        (expect "" :to-equal (run))
+        (expect "" :to-equal (run))))))
 
 (describe "sexp-evaluator-special-forms"
   ;; Regression example: the fixed special-form table and its command-island
@@ -1443,7 +1435,7 @@ CL EVAL in NSHELL.USER.")
        (lambda ()
          (nshell.application:evaluate-reader-result-in-context
           context reader-result))
-       :to-throw (quote undefined-function))))
+       :to-throw (quote nshell.application:command-failed))))
   ;; Retained: nested definitions and invalid lambda lists are fixed defun
   ;; shape errors.
   (it "allows-nested-definitions-and-rejects-invalid-lambda-lists"
@@ -1532,7 +1524,7 @@ CL EVAL in NSHELL.USER.")
           (lambda ()
             (nshell.application:evaluate-reader-result-in-context
              context escaped-definition))
-          :to-throw (quote undefined-function))
+          :to-throw (quote simple-error))
          (expect
           (lambda ()
             (nshell.application:evaluate-reader-result-in-context
@@ -2022,7 +2014,7 @@ CL EVAL in NSHELL.USER.")
                 "false | true; printf \"<%s,%s,%s>\\n\" $status $pipestatus")
              (declare (ignore ignored-value))
              (expect 0 :to-equal status)
-             (expect '(("false" nil) ("true" nil) ("printf" ("<%s,%s,%s>\\n" "0" "1 0")))
+             (expect '(("false" nil) ("true" nil) ("printf" ("<%s,%s,%s>\\n" "0" "1" "0")))
                      :to-equal (nreverse executed))
              (expect 2 :to-equal policy-count)
              (expect '(:pipeline :command) :to-equal (nreverse policy-kinds))

@@ -3,8 +3,9 @@
   "expected": {
     "duration_ms": 0,
     "effects": [],
+    "error": {"code": "E_NO_MATCH"},
     "nshell_api": 1,
-    "ok": true,
+    "ok": false,
     "safety": {
       "level": "confirm",
       "reasons": [
@@ -19,35 +20,19 @@
       "env_changed": [],
       "jobs": []
     },
-    "status": 0,
+    "status": 1,
     "stderr": {
-      "bytes": 55,
+      "bytes": 82,
       "lines": 1,
-      "text": "W_NO_MATCH: behavior will change; use \"no-match-*.zzz\"\n",
+      "text": "nshell: <input>:1:40: error [39,53): E_NO_MATCH: No matches for \"no-match-*.zzz\".\n",
       "truncated": false
     },
     "stdout": {
-      "bytes": 108,
-      "lines": 10,
-      "text": "file1.txt\nfile2.txt\nplain.txt\nfile1.txt\nfile2.txt\nfile1.txt\nfile2.txt\nplain.txt\nsub/deep.txt\nno-match-*.zzz\n",
+      "bytes": 0,
+      "lines": 0,
+      "text": "",
       "truncated": false
-    },
-    "warnings": [
-      {
-        "code": "W_NO_MATCH",
-        "fixes": [
-          {
-            "input": "printf '%s\\n' *.txt file?.txt **/*.txt \"no-match-*.zzz\""
-          }
-        ],
-        "message": "behavior will change; use \"no-match-*.zzz\"",
-        "span": {
-          "column": 40,
-          "end": 54,
-          "line": 1
-        }
-      }
-    ]
+    }
   },
   "files": {
     ".hidden.txt": "hidden\n",

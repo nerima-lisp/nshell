@@ -128,8 +128,23 @@
                (lambda () (format t "~c~%" #\Return) (write-string line))))
             (setf *status-line-rendered-p* t)))))))
 
-(defun %render-current-completion-results ()
-  (let* ((state *input-state*)
+(progn
+  (defun %reserve-completion-output (rows)
+    (when (plusp rows)
+      (let ((offset (%transient-output-row-offset))
+            (column (rendered-position-column
+                     (%rendered-buffer-position
+                      (input-state-buffer *input-state*)
+                      (input-state-cursor-pos *input-state*)
+                      *prompt-rendered-prompt-width*
+                      :terminal-width *prompt-rendered-terminal-width*))))
+        (when (plusp offset)
+          (nshell.infrastructure.terminal:ansi-cursor-down offset))
+        (format t "~c" #\Return)
+        (loop repeat rows do (terpri))
+        (nshell.infrastructure.terminal:ansi-cursor-up (+ offset rows))
+        (nshell.infrastructure.terminal:ansi-cursor-column (1+ column)))))
+  (defun %render-current-completion-results () (let* ((state *input-state*)
          (candidates (and state (input-state-last-candidates state)))
          (pager (and state (input-state-completion-pager state)))
          (row-budget (%completion-pager-row-budget))
@@ -215,10 +230,9 @@
                                  (format nil "Filter: ~a | " query))
                              (if (plusp count) (1+ selected-index) 0)
                              count))))
-            (setf *completion-rendered-lines*
-                  (%render-transient-output-below-prompt
-                   (lambda ()
-                     (multiple-value-bind (danger-lines level)
+            (let* ((lines 0)
+                   (output (with-output-to-string (*standard-output*)
+                             (setf lines (progn (multiple-value-bind (danger-lines level)
                          (if (member (input-state-mode state)
                                      (quote (:search :ask :ask-waiting
                                              :ai-panel :ai-panel-details)))
@@ -250,7 +264,13 @@
                              :footer footer
                       :empty-message (when pager-active-p "No matches")
                       :preview-lines preview-lines
-                      :theme (nshell.domain.configuration:config-theme *config*))))))))))))))
+                      :theme (nshell.domain.configuration:config-theme *config*))))))))))
+              (%reserve-completion-output (count #\Newline output))
+              (setf *completion-rendered-lines*
+                    (%render-transient-output-below-prompt
+                     (lambda ()
+                       (write-string output)
+                       lines)))))))))))
 
 (defun %render-edit-buffer-line
     (line absolute-start theme selection-start selection-end matching-spans

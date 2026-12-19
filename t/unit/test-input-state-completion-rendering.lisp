@@ -900,3 +900,15 @@
         (expect "cat $TARGET/file-"
                 :to-equal
                 (nshell.presentation:input-state-buffer new-state))))))
+(describe "completion preview placement"
+  (it "places preview beside the candidate within terminal width"
+    (let* ((candidate (nshell.domain.completion:make-candidate "release/0.8" :kind :command))
+           (output (capture-standard-output
+                     (nshell.presentation::render-completions
+                      (list candidate) :selected-index 0 :terminal-width 60
+                      :preview-lines (list "a1f3e2c tidy reader"))))
+           (candidate-pos (search "release/0.8" output))
+           (preview-pos (search "a1f3e2c tidy reader" output)))
+      (expect candidate-pos :to-be-truthy)
+      (expect preview-pos :to-be-truthy)
+      (expect (position #\Newline output :start candidate-pos :end preview-pos) :to-be-falsy))))

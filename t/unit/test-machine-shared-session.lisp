@@ -272,12 +272,14 @@
                  (nshell.feature.machine::shared-session-accept-thread session)
                  :timeout 2 :default nil)
               (declare (ignore value))
+              (when reason (error "Shared session accept thread did not exit: ~S" reason))
               (expect nil :to-be reason)))
           (expect 2 :to-equal (length readers))
           (dolist (reader readers)
             (multiple-value-bind (value reason)
                 (sb-thread:join-thread reader :timeout 2 :default nil)
               (declare (ignore value))
+              (when reason (error "Shared session reader thread did not exit: ~S" reason))
               (expect nil :to-be reason)))))))
 
   (it "serves two clients without mixing their answers"

@@ -140,6 +140,7 @@ Signal an error when the process that listens is not owned by UID."
 
 (defun session-socket-close (listener)
   "Close LISTENER and remove its socket file."
+  (ignore-errors (sb-bsd-sockets:socket-shutdown (session-listener-socket listener) :direction :io))
   (ignore-errors (sb-bsd-sockets:socket-close (session-listener-socket listener)))
   (ignore-errors (sb-posix:unlink (session-listener-path listener)))
   nil)

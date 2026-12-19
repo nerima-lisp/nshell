@@ -122,6 +122,66 @@
       (expect (format nil "true~%") :to-equal output)
       (expect "" :to-equal errors)
       (expect 0 :to-equal logs)))
+  (it "preserves declarations in local function bodies"
+    (dolist (kind '("flet" "labels"))
+      (multiple-value-bind (status output errors logs)
+          (%crash-cause-run-script
+           (format nil "(~a ((review-f (x) (declare (ignore x)) 9)) (format t \"~~a\" (review-f 1)))" kind))
+        (expect 0 :to-equal status)
+        (expect "9" :to-equal output)
+        (expect "" :to-equal errors)
+        (expect 0 :to-equal logs))))
+  (it "evaluates capture and status operands in local function bodies"
+    (dolist (kind '("flet" "labels"))
+      (dolist (case '(("(capture (echo ok))" "ok") ("(status (false))" "1")))
+        (multiple-value-bind (status output errors logs)
+            (%crash-cause-run-script
+             (format nil "(~a ((review-f () ~a)) (format t \"~~a\" (review-f)))" kind (first case)))
+          (expect 0 :to-equal status)
+          (expect (second case) :to-equal output)
+          (expect "" :to-equal errors)
+          (expect 0 :to-equal logs)))))
+  (it "classifies local and global function initializers consistently"
+    (dolist (kind '("flet" "labels" "defun"))
+      (dolist (initializer '("(find 1 (list 1))" "(echo bad)"))
+        (multiple-value-bind (status output errors logs)
+            (%crash-cause-run-script
+             (if (string= kind "defun")
+                 (format nil "(defun review-f (&optional (x ~a)) x) (review-f)" initializer)
+                 (format nil "(~a ((review-f (&optional (x ~a)) x)) (review-f))" kind initializer)))
+          (expect 1 :to-equal status)
+          (expect "" :to-equal output)
+          (expect (search "E_VALUE_POSITION" errors) :to-be-truthy)
+          (expect 0 :to-equal logs)))))
+  (it "keeps initializer scope and evaluates defaults only when needed"
+    (dolist (kind '("flet" "labels" "defun"))
+      (multiple-value-bind (status output errors logs)
+          (%crash-cause-run-script
+           (if (string= kind "defun")
+               "(defun review-f (&optional (x (cl:find 1 (list 1)))) x) (format t \"~a\" (review-f))"
+               (format nil "(~a ((review-f (&optional (x (cl:find 1 (list 1)))) x)) (format t \"~~a\" (review-f)))" kind)))
+        (expect 0 :to-equal status)
+        (expect "1" :to-equal output)
+        (expect "" :to-equal errors)
+        (expect 0 :to-equal logs))
+      (multiple-value-bind (status output errors logs)
+          (%crash-cause-run-script
+           (if (string= kind "defun")
+               "(defun review-f (x &optional (y (+ x 1))) y) (format t \"~a\" (review-f 4))"
+               (format nil "(~a ((review-f (x &optional (y (+ x 1))) y)) (format t \"~~a\" (review-f 4)))" kind)))
+        (expect 0 :to-equal status)
+        (expect "5" :to-equal output)
+        (expect "" :to-equal errors)
+        (expect 0 :to-equal logs))
+      (multiple-value-bind (status output errors logs)
+          (%crash-cause-run-script
+           (if (string= kind "defun")
+               "(defun review-f (x &optional (y (+ x 1)) (z (echo bad))) y) (format t \"~a\" (review-f 4 8 9))"
+               (format nil "(~a ((review-f (x &optional (y (+ x 1)) (z (echo bad))) y)) (format t \"~~a\" (review-f 4 8 9)))" kind)))
+        (expect 0 :to-equal status)
+        (expect "8" :to-equal output)
+        (expect "" :to-equal errors)
+        (expect 0 :to-equal logs))))
   (it "classifies an optional argument initializer as a value position"
     (multiple-value-bind (status output errors logs)
         (%crash-cause-run-script "(defun f (&optional (x (echo a|b))) x) (f)")

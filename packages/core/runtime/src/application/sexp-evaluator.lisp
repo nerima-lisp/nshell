@@ -653,11 +653,14 @@ name: an unknown name resolves to an uninterned symbol instead."
     (cond
       ((atom form) form)
       ((eq (first form) 'cl:quote) form)
+      ((eq (first form) 'cl:declare) form)
       ((and (symbolp (first form))
             (not (member (first form) local-functions :test #'eq))
             (gethash (first form) *macro-expansion-symbol-origin-map*)
             (%source-backed-command-form-p form reader-result)
-            (eq (%form-command-classification context form reader-result) :command-island))
+            (or (eq (%form-command-classification context form reader-result) :command-island)
+                (member (string-downcase (or (%form-head-source form reader-result) ""))
+                        +new-value-form-names+ :test #'string=)))
        `(funcall ',invoke ',form ',position
                  (list ,@(mapcar (lambda (variable) `(cons ',variable ,variable)) variables))))
       ((member (first form) '(cl:flet cl:labels) :test #'eq)
@@ -667,7 +670,10 @@ name: an unknown name resolves to an uninterned symbol instead."
                                         body-functions local-functions)))
          (list* (first form)
                 (mapcar (lambda (definition)
-                          (list* (first definition) (second definition)
+                          (list* (first definition)
+                                 (%lower-lambda-list-initializers
+                                  context (second definition) reader-result
+                                  variables invoke definition-functions)
                                  (mapcar (lambda (item)
                                            (%lower-host-commands
                                             context item reader-result invoke
@@ -707,7 +713,6 @@ name: an unknown name resolves to an uninterned symbol instead."
               (mapcar (lambda (branch) (lower branch variables position)) (cddr form))))
       ((member (first form) '(cl:when cl:unless) :test #'eq)
        (list* (first form) (lower (second form) variables :test) (body (cddr form) variables)))
-      ((eq (first form) 'cl:declare) form)
       (t (cons (first form)
                (mapcar (lambda (argument) (lower argument variables :value)) (rest form)))))))
 
@@ -1732,12 +1737,18 @@ name: an unknown name resolves to an uninterned symbol instead."
           do (push (pop body) declarations))
     (values documentation (nreverse declarations) body)))
 
-(defun %lower-lambda-list-initializers (context lambda-list reader-result)
-  (let ((mode :required)
-        (result nil)
-        (invoke (lambda (node place values)
-                  (%eval-form (or *current-user-evaluator-context* context) node reader-result
-                              (%extend-lexical-environment nil values) place))))
+(defun %lower-lambda-list-initializers
+    (context lambda-list reader-result &optional variables callback local-functions)
+  (let* ((mode :required)
+         (result nil)
+         (origin-map *macro-expansion-origin-map*)
+         (symbol-origin-map *macro-expansion-symbol-origin-map*)
+         (invoke (or callback
+                     (lambda (node place values)
+                       (let ((*macro-expansion-origin-map* origin-map)
+                             (*macro-expansion-symbol-origin-map* symbol-origin-map))
+                         (%eval-form (or *current-user-evaluator-context* context) node reader-result
+                                     (%extend-lexical-environment nil values) place))))))
     (dolist (item lambda-list (nreverse result))
       (when (member item lambda-list-keywords)
         (setf mode item))
@@ -1746,7 +1757,8 @@ name: an unknown name resolves to an uninterned symbol instead."
                 (list* (first item)
                        (%lower-host-commands
                         context (second item) reader-result invoke
-                        (%function-lambda-list-variables (reverse result)) :value)
+                        (append (%function-lambda-list-variables (reverse result)) variables)
+                        :value local-functions)
                        (cddr item))
                 item)
             result))))
@@ -2061,7 +2073,9 @@ name: an unknown name resolves to an uninterned symbol instead."
                           (let ((value (%eval-form context node reader-result
                                                    (%extend-lexical-environment lexical-environment values)
                                                    place)))
-                            (when (and (eq place :stream) (stringp value))
+                            (when (and (eq place :stream) (stringp value)
+                                       (eq (%form-command-classification context node reader-result)
+                                           :command-island))
                               (write-string value))
                             value))
                         nil position)

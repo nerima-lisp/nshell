@@ -141,6 +141,18 @@
           (expect (second case) :to-equal output)
           (expect "" :to-equal errors)
           (expect 0 :to-equal logs)))))
+  (it "preserves stream output and discards capture values in local function bodies"
+    (dolist (kind '("flet" "labels"))
+      (dolist (case '(("(with-env ((X \"ok\")) (^printf \"%s\" $X))" "<ok>")
+                      ("(capture (echo hidden))" "<>")))
+        (multiple-value-bind (status output errors logs)
+            (%crash-cause-run-script
+             (format nil "(format t \"<~~a>\" (capture (~a ((f () ~a nil)) (f))))"
+                     kind (first case)))
+          (expect 0 :to-equal status)
+          (expect (second case) :to-equal output)
+          (expect "" :to-equal errors)
+          (expect 0 :to-equal logs)))))
   (it "classifies local and global function initializers consistently"
     (dolist (kind '("flet" "labels" "defun"))
       (dolist (initializer '("(find 1 (list 1))" "(echo bad)"))

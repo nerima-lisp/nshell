@@ -2074,8 +2074,11 @@ name: an unknown name resolves to an uninterned symbol instead."
                                                    (%extend-lexical-environment lexical-environment values)
                                                    place)))
                             (when (and (eq place :stream) (stringp value)
-                                       (eq (%form-command-classification context node reader-result)
-                                           :command-island))
+                                       (not (member (string-downcase
+                                                     (or (%form-head-source node reader-result) ""))
+                                                    '("capture" "capture-lines" "capture-json"
+                                                      "status" "run")
+                                                    :test #'string=)))
                               (write-string value))
                             value))
                         nil position)

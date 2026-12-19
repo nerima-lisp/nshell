@@ -42,6 +42,18 @@
               (expect nil :to-equal moves)
               (expect "one" :to-equal (nshell.presentation::input-state-buffer nshell.presentation::*input-state*))
               (expect 1 :to-equal (nshell.presentation::input-state-cursor-pos nshell.presentation::*input-state*)))))))))
+(describe "status line command lifecycle"
+  (it "clears the editing status before command execution"
+    (with-repl-test-state
+      (with-repl-render-state (:buffer "echo ok" :cursor-pos 7)
+        (let ((events nil))
+          (with-temporary-functions
+              (((quote nshell.presentation::clear-rendered-completions) (lambda () nil))
+               ((quote nshell.presentation::clear-rendered-search-results) (lambda () nil))
+               ((quote nshell.presentation::%clear-repl-status-line) (lambda () (push :clear events)))
+               ((quote nshell.presentation::%execute-command-line) (lambda (text) (push (list :execute text) events))))
+            (nshell.presentation::%process-execute-output-event)
+            (expect (quote (:clear (:execute "echo ok"))) :to-equal (reverse events))))))))
 (describe "status line environment"
   (it "respects the status line setting during interactive redraw"
     (dolist (case (quote ((nil t) ("on" t) ("" t) ("other" t)

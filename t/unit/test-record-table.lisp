@@ -70,4 +70,12 @@
         (dolist (line (nshell.presentation::render-record-table
                        (first case) (second case) :width width :max-rows 1))
           (expect (<= (nshell.infrastructure.terminal:string-display-width line) width)
-                  :to-be t))))))
+                  :to-be t)))))
+  (it "keeps numeric headers and values at the bar reservation boundary"
+    (dolist (width (quote (4 5 21 22 23 25 26 80)))
+      (let ((lines (nshell.presentation::render-record-table
+                    (list (list :header "size" :align :right :bar-values (list 2)))
+                    (list (list "2")) :width width)))
+        (expect (search "size" (first lines)) :to-be-truthy)
+        (expect (search "2" (second lines)) :to-be-truthy)
+        (expect (every (lambda (line) (<= (nshell.infrastructure.terminal:string-display-width line) width)) lines) :to-be-truthy)))))

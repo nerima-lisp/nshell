@@ -39,10 +39,112 @@
                 (declare (ignore columns))
                 (if (and (numberp rows) (plusp rows)) rows 24))
             (error () 24))))
-    (max 0 (- terminal-rows (or *prompt-rendered-lines* 0) 1))))
+    (max 0 (- terminal-rows (or *prompt-rendered-lines* 0) 1
+              (if *status-line-rendered-p* 1 0)))))
+(defun %candidate-preview-lines (candidate input cursor width)
+  (let* ((kind (%candidate-kind candidate))
+         (text (%candidate-text candidate))
+         (description (%candidate-description candidate))
+         (contents
+           (cond
+             ((eq kind :file)
+              (nshell.infrastructure.acl:read-regular-file-bytes text 4096))
+             ((and (eq kind :command) (equal description "branch"))
+              (multiple-value-bind (output code)
+                  (nshell.infrastructure.acl:%run-git
+                   (boundary-current-directory)
+                   (list "log" "-1" "--format=%h %s" "--end-of-options"
+                         (concatenate (quote string) "refs/heads/" text))
+                   :timeout-seconds 0.2)
+                (when (zerop code)
+                  (sb-ext:string-to-octets (subseq output 0 (min 4096 (length output)))
+                                           :external-format :utf-8))))
+             ((and (eq kind :option) (plusp (length text)) (char= (char text 0) #\-))
+              (let* ((context (nshell.domain.completion:completion-context-for
+                               (subseq input 0 (min cursor (length input)))))
+                     (command (nshell.domain.completion:completion-context-command context))
+                     (groups (and *kb* (stringp command)
+                                  (nshell.domain.completion:kb-command-exclusive-options *kb* command)))
+                     (peers (remove-duplicates
+                             (loop for group in groups
+                                   when (member text group :test (function string=))
+                                     append (remove text group :test (function string=)))
+                             :test (function string=)))
+                     (preview (format nil "~a~@[~%Exclusive: ~{~a~^, ~}~]"
+                                      (or description "") peers)))
+                (sb-ext:string-to-octets preview :external-format :utf-8))))))
+    (when contents
+      (format-file-preview-lines contents :max-lines 2 :max-width width))))
+(progn
+  (defun %status-line-enabled-p ()
+    (and *interactive-terminal-installed-p*
+         (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+         (not (member (funcall *prompt-format-environment-reader* "NSHELL_STATUS_LINE")
+                      (quote ("off" "0" "false")) :test (function string-equal)))))
+  (defun %status-line-available-p (prompt-lines &optional columns)
+    (and (%status-line-enabled-p)
+         (> (%transient-panel-terminal-rows) (+ prompt-lines 1))
+         (plusp (or columns (terminal-width)))))
+  (defun %clear-repl-status-line () (when *status-line-rendered-p*
+      (nshell.infrastructure.terminal:ansi-save-cursor)
+      (unwind-protect
+           (progn
+             (nshell.infrastructure.terminal:ansi-cursor-down
+              (1+ (max 0 (- (1- *prompt-rendered-lines*) *prompt-rendered-cursor-row*))))
+             (format t "~c" #\Return)
+             (nshell.infrastructure.terminal:ansi-clear-line))
+        (nshell.infrastructure.terminal:ansi-restore-cursor))
+      (setf *status-line-rendered-p* nil)))
+  (defun %render-repl-status-line ()
+    (when (%status-line-available-p *prompt-rendered-lines*)
+      (let ((rows (%transient-panel-terminal-rows))
+            (columns (terminal-width)))
+        (when (and (> rows (+ *prompt-rendered-lines* 1)) (plusp columns))
+          (let* ((directory (boundary-current-directory))
+                 (branch (funcall nshell.domain.prompting:*git-status-resolver* directory))
+                 (provider (nshell.feature.assistant:assistant-selected-provider))
+                 (mode (if *vi-mode-enabled*
+                           (case (input-state-mode *input-state*)
+                             (:insert "INSERT") (:vi-replace "REPLACE")
+                             (:vi-visual "VISUAL") (otherwise "NORMAL"))
+                           "INSERT"))
+                 (line (%format-repl-status-line :mode mode :directory (%display-cwd directory columns) :branch branch :jobs (%background-jobs-count)
+                        :provider (and provider (nshell.feature.assistant:assistant-provider-label provider)) :rows rows :columns columns :width (max 0 (1- columns))
+                        :status *last-exit-code* :failure-explain-p *failure-explain-available-p*)))
+            (progn
+              (let ((offset (max 0 (- (1- *prompt-rendered-lines*) *prompt-rendered-cursor-row*)))
+                    (column (rendered-position-column
+                             (%rendered-buffer-position
+                              (input-state-buffer *input-state*)
+                              (input-state-cursor-pos *input-state*)
+                              *prompt-rendered-prompt-width*
+                              :terminal-width *prompt-rendered-terminal-width*))))
+                (when (plusp offset)
+                  (nshell.infrastructure.terminal:ansi-cursor-down offset))
+                (format t "~c~%" #\Return)
+                (nshell.infrastructure.terminal:ansi-cursor-up (1+ offset))
+                (nshell.infrastructure.terminal:ansi-cursor-column (1+ column)))
+              (%render-transient-output-below-prompt
+               (lambda () (format t "~c~%" #\Return) (write-string line))))
+            (setf *status-line-rendered-p* t)))))))
 
-(defun %render-current-completion-results ()
-  (let* ((state *input-state*)
+(progn
+  (defun %reserve-completion-output (rows)
+    (when (plusp rows)
+      (let ((offset (%transient-output-row-offset))
+            (column (rendered-position-column
+                     (%rendered-buffer-position
+                      (input-state-buffer *input-state*)
+                      (input-state-cursor-pos *input-state*)
+                      *prompt-rendered-prompt-width*
+                      :terminal-width *prompt-rendered-terminal-width*))))
+        (when (plusp offset)
+          (nshell.infrastructure.terminal:ansi-cursor-down offset))
+        (format t "~c" #\Return)
+        (loop repeat rows do (terpri))
+        (nshell.infrastructure.terminal:ansi-cursor-up (+ offset rows))
+        (nshell.infrastructure.terminal:ansi-cursor-column (1+ column)))))
+  (defun %render-current-completion-results () (let* ((state *input-state*)
          (candidates (and state (input-state-last-candidates state)))
          (pager (and state (input-state-completion-pager state)))
          (row-budget (%completion-pager-row-budget))
@@ -62,13 +164,12 @@
                           (<= 0 preview-index)
                           (< preview-index (length preview-candidates))
                           (nth preview-index preview-candidates))))
-               (when (and candidate
-                          (eq (%candidate-kind candidate) :file))
-                 (format-file-preview-lines
-                  (nshell.infrastructure.acl:read-regular-file-bytes
-                   (%candidate-text candidate) 4096)
-                  :max-lines 2
-                  :max-width terminal-width)))))
+               (when candidate
+                 (%candidate-preview-lines
+                  candidate
+                  (or (input-state-completion-base-buffer state) (input-state-buffer state))
+                  (or (input-state-completion-base-cursor state) (input-state-cursor-pos state))
+                  terminal-width)))))
       (let ((initial-preview
               (unless pager-was-active-p
                 (preview-for candidates selected-candidate-index))))
@@ -129,10 +230,9 @@
                                  (format nil "Filter: ~a | " query))
                              (if (plusp count) (1+ selected-index) 0)
                              count))))
-            (setf *completion-rendered-lines*
-                  (%render-transient-output-below-prompt
-                   (lambda ()
-                     (multiple-value-bind (danger-lines level)
+            (let* ((lines 0)
+                   (output (with-output-to-string (*standard-output*)
+                             (setf lines (progn (multiple-value-bind (danger-lines level)
                          (if (member (input-state-mode state)
                                      (quote (:search :ask :ask-waiting
                                              :ai-panel :ai-panel-details)))
@@ -164,7 +264,13 @@
                              :footer footer
                       :empty-message (when pager-active-p "No matches")
                       :preview-lines preview-lines
-                      :theme (nshell.domain.configuration:config-theme *config*))))))))))))))
+                      :theme (nshell.domain.configuration:config-theme *config*))))))))))
+              (%reserve-completion-output (count #\Newline output))
+              (setf *completion-rendered-lines*
+                    (%render-transient-output-below-prompt
+                     (lambda ()
+                       (write-string output)
+                       lines)))))))))))
 
 (defun %render-edit-buffer-line
     (line absolute-start theme selection-start selection-end matching-spans
@@ -244,7 +350,7 @@
   (defun %render-human-danger-lines (lines level theme)
     (let* ((available
              (max 0 (- (%transient-panel-terminal-rows)
-                       *prompt-rendered-lines* 1)))
+                       *prompt-rendered-lines* 1 (if *status-line-rendered-p* 1 0))))
            (visible (subseq lines 0 (min (length lines) available)))
            (role (case level
                    (:safe :prompt-ok)
@@ -295,16 +401,15 @@
   (%reset-rendered-prompt-geometry))
 
 (defun clear-rendered-prompt ()
+  (%clear-repl-status-line)
   (if (> *prompt-rendered-lines* 0)
-      (let ((rows-below (max 0
-                             (- (1- *prompt-rendered-lines*)
-                                *prompt-rendered-cursor-row*))))
+      (let ((rows-below (max 0 (- (1- *prompt-rendered-lines*)
+                                  *prompt-rendered-cursor-row*))))
         (format t "~C" #\Return)
         (when (plusp rows-below)
           (nshell.infrastructure.terminal:ansi-cursor-down rows-below))
         (nshell.infrastructure.terminal:ansi-clear-line)
-        (loop repeat (1- *prompt-rendered-lines*)
-              do
+        (loop repeat (1- *prompt-rendered-lines*) do
           (format t "~C[A" #\Esc)
           (nshell.infrastructure.terminal:ansi-clear-line))
         (%reset-rendered-prompt-geometry))
@@ -345,10 +450,19 @@
                (render-prompt *config* *last-exit-code*
                               :last-command-duration-ms *last-command-duration-ms*
                               :failure-explain-p *failure-explain-available-p*
-                              :terminal-width terminal-width
-                              :window-title-p
-                              (and *interactive-terminal-installed-p*
-                                   (eq *osc133-state* :prompt)))))
+                              :terminal-width terminal-width :window-title-p (and *interactive-terminal-installed-p*
+                                   (eq *osc133-state* :prompt))
+                              :right-prompt-p
+                              (lambda (left-width)
+                                (or (not (%status-line-enabled-p))
+                                    (not (%status-line-available-p (%rendered-buffer-line-count
+                                       (input-state-buffer *input-state*)
+                                       :prompt-width (+ left-width
+                                                        (if (member (input-state-mode *input-state*)
+                                                                    (quote (:ask :ask-waiting)))
+                                                            5 0))
+                                       :suggestion (input-state-suggestion *input-state*)
+                                       :terminal-width terminal-width) terminal-width)))))))
            (text (input-state-buffer *input-state*))
            (cursor-position (input-state-cursor-pos *input-state*))
            (reader-context (%repl-reader-context-for-source text))
@@ -390,9 +504,10 @@
               *prompt-rendered-cursor-row* (rendered-position-row rendered-cursor)
               *prompt-rendered-terminal-width* terminal-width
               *prompt-rendered-prompt-width* prompt-width)))
-    (when transient-panel-content
-      (render-transient-panel transient-panel-content
-                              :terminal-width (terminal-width)))
+    (progn
+      (%render-repl-status-line)
+      (when transient-panel-content
+        (render-transient-panel transient-panel-content :terminal-width (terminal-width))))
     (progn
       (when (eq (input-state-mode *input-state*) :search)
         (render-current-history-search-panel))

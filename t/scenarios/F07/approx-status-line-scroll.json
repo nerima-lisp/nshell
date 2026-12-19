@@ -1,0 +1,73 @@
+{
+  "id": "F07-approx-status-line-scroll",
+  "uc": [
+    "F07"
+  ],
+  "mode": "pty",
+  "environment": {
+    "variables": {
+      "PATH": "/usr/bin:/bin",
+      "TERM": "xterm-256color",
+      "NSHELL_RIGHT_PROMPT": " ",
+      "NSHELL_STATUS_LINE": "on",
+      "NSHELL_PROMPT": "SCROLL> "
+    },
+    "home": "home",
+    "cwd": "work",
+    "terminal_size": {
+      "columns": 80,
+      "rows": 12
+    }
+  },
+  "preconditions": {
+    "files": []
+  },
+  "expected": {
+    "exit_code": 0
+  },
+  "steps": [
+    {
+      "type": "keys",
+      "text": "seq 1 30"
+    },
+    {
+      "type": "key",
+      "key": "Enter"
+    },
+    {
+      "type": "wait",
+      "contains": "29\r\n30",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "keys",
+      "text": "echo KEEP"
+    },
+    {
+      "type": "wait_input",
+      "contains": "echo KEEP",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "wait_screen",
+      "contains": "SCROLL> echo KEEP\nINSERT",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "key",
+      "key": "C-c"
+    },
+    {
+      "type": "keys",
+      "text": "exit 0"
+    },
+    {
+      "type": "key",
+      "key": "Enter"
+    },
+    {
+      "type": "wait_exit",
+      "timeout_seconds": 10
+    }
+  ]
+}

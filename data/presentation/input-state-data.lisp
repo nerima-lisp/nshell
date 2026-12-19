@@ -14,14 +14,14 @@ vi normal mode. Set from configuration or the NSHELL_VI_MODE environment.")
 char-wise visual selection mode; :VI-D and :VI-C are transient
 operator-pending states after pressing d or c in normal mode; :VI-REPLACE
 overwrites characters as they are typed (R)."
-  (quote (member :insert :search :ask :ask-waiting :ai-panel :ai-panel-details
-                 :vi-command :vi-visual :vi-d :vi-c :vi-replace)))
+  (quote (member :insert :search :ask :ask-waiting :ai-panel :ai-panel-details :palette :vi-palette :vi-command :vi-visual :vi-d :vi-c :vi-replace)))
 
 (deftype output-event ()
   "Events emitted by the input reducer for an outer, effectful REPL loop."
   (quote (member :redraw :execute :complete :suggest-update :search-start :search-update
     :ask-start :ask-submit :ask-cancel :ask-cancel-turn
     :panel-execute :panel-edit :panel-explain :panel-discard :panel-cancel
+    :palette-start :palette-update :palette-accept :palette-close
     :history-prev :history-next :history-token-older :history-token-newer
     :clipboard-put-after :clipboard-put-before
     :insert-last-argument :edit-command

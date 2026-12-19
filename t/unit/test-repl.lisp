@@ -275,6 +275,7 @@
           (funcall (nshell.presentation::read-key-cont)))
         (expect 1 :to-equal committed)
         (expect :explain :to-be nshell.presentation::*assistant-request-kind*))))
+  (it "read-key-cont-expands-panel-in-vi-command-mode" (with-repl-test-state (with-repl-input-state (:mode :vi-command :buffer "abc" :cursor-pos 1) (let ((committed 0)) (setf nshell.presentation::*transient-panel-rendered-lines* 1 nshell.presentation::*transient-panel-content* (quote ("explain panel"))) (with-temporary-functions (((quote nshell.infrastructure.acl:consume-terminal-resize-p) (lambda () nil)) ((quote nshell.infrastructure.terminal:read-key-event) (lambda (&key interrupt-predicate) (declare (ignore interrupt-predicate)) (input-key-event :char #\v))) ((quote nshell.presentation::commit-transient-panel-to-scrollback) (lambda () (incf committed))) ((quote nshell.presentation::reset-rendered-prompt-state) (lambda () nil)) ((quote nshell.presentation::render-prompt-cont) (lambda () nil))) (funcall (nshell.presentation::read-key-cont))) (expect 1 :to-equal committed) (expect :vi-command :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*)) (expect "abc" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))))))
 
   (it "read-key-cont-keeps-a-modal-panel-on-v"
     (with-repl-test-state

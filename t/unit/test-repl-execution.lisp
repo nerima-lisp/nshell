@@ -5,8 +5,20 @@
      sb-gray:fundamental-character-output-stream) ())
 
 (defmethod interactive-stream-p ((stream repl-interactive-test-stream)) t)
-(defmethod sb-gray:stream-write-char ((stream repl-interactive-test-stream) character)
-  character)
+(progn
+  (defmethod sb-gray:stream-write-char ((stream repl-interactive-test-stream) character) character)
+  (describe "repl terminal capabilities"
+    (it "detects once and retains the session capabilities"
+      (with-repl-test-state
+        (let ((calls 0) (expected (list :session-capabilities))
+              (nshell.presentation::*terminal-capabilities* nil))
+          (with-temporary-function
+              ((quote nshell.infrastructure.terminal:detect-terminal-capabilities)
+               (lambda (&rest ignored) (declare (ignore ignored)) (incf calls) expected))
+            (nshell.presentation::initialize-repl-state :load-config-p nil :history-p nil :private-p t)
+            (expect 1 :to-equal calls)
+            (let ((symbol (find-symbol "*TERMINAL-CAPABILITIES*" :nshell.presentation)))
+              (expect (and symbol (boundp symbol) (eq expected (symbol-value symbol))) :to-be-truthy))))))))
 
 (describe "repl-tests"
   (it "repl-installed-terminal-controls-actual-runner-lifecycle"
@@ -1126,3 +1138,4 @@ path must be converted from a pathname before being appended."
           (let ((output (capture-standard-output
                           (nshell.presentation::%execute-command-line "echo $Q08_NORMAL_MARKER"))))
             (expect (search "Q08_NORMAL_OK" output) :to-be-truthy)))))))
+(describe "interactive command failure hint" (it "shows status and Alt-W only after interactive failures" (dolist (case (quote ((t 7 t) (t 0 nil) (nil 7 nil)))) (with-repl-test-state (let ((nshell.presentation::*interactive-terminal-installed-p* (first case))) (with-temporary-function ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p) (lambda () (first case))) (let ((output (capture-standard-output (nshell.presentation::%execute-complete-command nil "test command" (lambda () (second case)))))) (expect (not (null (search "✗ 7" output))) :to-equal (third case)) (expect (not (null (search "Alt-W" output))) :to-equal (third case)))))))))

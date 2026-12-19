@@ -94,6 +94,27 @@
       "path": "F06/approx-osc-7-cwd.json"
     },
     {
+      "id": "F07-approx-command-palette-select",
+      "uc": [
+        "F07"
+      ],
+      "path": "F07/approx-command-palette-select.json"
+    },
+    {
+      "id": "F07-approx-status-line-scroll",
+      "uc": [
+        "F07"
+      ],
+      "path": "F07/approx-status-line-scroll.json"
+    },
+    {
+      "id": "F07-approx-preview-scroll",
+      "uc": [
+        "F07"
+      ],
+      "path": "F07/approx-preview-scroll.json"
+    },
+    {
       "id": "F07-approx-osc-133-prompt",
       "uc": [
         "F07"

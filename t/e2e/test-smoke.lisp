@@ -1930,14 +1930,16 @@ child as running, so those reads must pause instead of counting as progress."
                  (progn
                    (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments) :rows 24 :cols 100
                                              :environment (append (list (format nil "NSHELL_AI_COMMAND=~A" script)
-                                                                        "NSHELL_RIGHT_PROMPT={exit}")
+                                                                        "NSHELL_STATUS_LINE=on")
                                                                   (%e2e-child-environment))))
                    (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
                          (pid (nshell.infrastructure.acl:pty-process-pid pty)))
                      (%e2e-pty-await-ready fd pid)
                      (%e2e-pty-write-line fd (format nil "cd ~A" directory))
                      (%e2e-pty-write-line fd "false")
-                     (%e2e-pty-read-until fd "[1 " :process-id pid)
+                     (let ((status-octets (string->octets "✗ 1 · ai why (Alt-W)")))
+                       (%e2e-pty-read-until fd (octets->string status-octets (length status-octets))
+                                            :process-id pid))
                      (nshell.infrastructure.acl:pty-write fd (string (code-char 29)))
                      (%e2e-pty-read-until fd "touch S03_UNAPPROVED" :process-id pid)
                      (expect nil :to-be (probe-file marker))

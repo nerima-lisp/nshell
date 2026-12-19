@@ -131,7 +131,9 @@ since the most recent input or resize action, or from the wait step's start if
 no such action is pending. `wait_input` waits for its `contains` string to appear
 in the visible pane after input is sent. `wait_screen` polls the visible pane
 until its optional `contains` string appears and all `excludes` strings are
-absent; it can verify an interactive input-line redraw. `wait` and
+absent; it can verify an interactive input-line redraw. `check_cursor` verifies
+that the pane cursor follows its printable ASCII `after` text on the current row.
+`wait` and
 `wait_screen.contains` reject markers that could come from input echo or the
 prompt. `wait_input.contains` must match earlier typed input. A `resize` step
 requires integer `columns` and `rows` values from 1 through 512. `wait_exit`

@@ -112,6 +112,7 @@
   (progn
   (it "decodes Alt-W"
     (expect :alt-w :to-be (nshell.domain.input:key-event-type (nshell.infrastructure.terminal::decode-meta-key #\w))))
+  (it "decodes Alt-P for command palette" (expect :alt-p :to-be (nshell.domain.input:key-event-type (nshell.infrastructure.terminal::decode-meta-key #\p))))
   (it "ignores Alt-W while an agent request is active"
     (with-repl-test-state
       (with-repl-input-state (:mode :ask-waiting :buffer "" :cursor-pos 0)

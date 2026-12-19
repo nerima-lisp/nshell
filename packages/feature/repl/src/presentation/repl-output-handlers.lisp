@@ -150,6 +150,108 @@ wrapped line's other rows on screen as stale duplicates."
   (or *last-command-text*
       (let ((entry (first (history-kit:history-entries *history*))))
         (and entry (history-kit:history-entry-text entry)))))
+(defun %command-palette-entries ()
+  (append
+   (loop for name in (sort (remove-duplicates (%repl-known-command-names) :test (function string=)) (function string<))
+         collect (list :kind :command :text name :insert name))
+   (loop for entry in (history-kit:history-entries *history*)
+         for text = (history-kit:history-entry-text entry)
+         collect (list :kind :history :text text :insert text))
+   (loop for name being the hash-keys of *abbreviations*
+         using (hash-value expansion)
+         collect (list :kind :abbreviation :text name :description expansion :insert name))
+   (loop for (key . action) in (input-dispatch-bindings-listing)
+         collect (list :kind :key :text (format nil "~a ~a" key action)
+                       :insert (format nil "bind ~a ~a" key action)))
+   (loop for name in (quote ("NSHELL_STATUS_LINE" "NSHELL_PROMPT" "NSHELL_RIGHT_PROMPT" "NSHELL_VI_MODE"))
+         collect (list :kind :setting :text name :insert "set"))))
+(progn
+  (defvar *command-palette-entries* nil)
+  (defun %palette-safe-text (text)
+    (map (quote string)
+         (lambda (character)
+           (let ((code (char-code character)))
+             (if (or (< code 32) (<= 127 code 159)
+                     (= code #x061c) (= code #x200e) (= code #x200f)
+                     (<= #x202a code #x202e) (<= #x2066 code #x2069)
+                     (= code #x2028) (= code #x2029))
+                 #\Space character)))
+         (if (stringp text) text "")))
+  (defun %render-command-palette ()
+    (let* ((rows (%transient-panel-terminal-rows))
+           (width (max 0 (1- (terminal-width))))
+           (entries (%command-palette-filter *command-palette-entries* (input-state-search-query *input-state*)))
+           (count (length entries))
+           (selected (if (plusp count) (min (1- count) (input-state-search-index *input-state*)) 0))
+           (body-rows (max 0 (- rows 3)))
+           (start (max 0 (min (max 0 (- count body-rows))
+                              (- selected (floor (max 0 (1- body-rows)) 2))))))
+      (setf *input-state* (copy-input-state-with *input-state* :search-index selected))
+      (nshell.infrastructure.terminal:ansi-clear-screen)
+      (when (plusp rows)
+        (nshell.infrastructure.terminal:ansi-move-cursor 1 1)
+        (write-string (%truncate-string-to-width "command palette · Alt-P" width)))
+      (when (> rows 1)
+        (nshell.infrastructure.terminal:ansi-move-cursor 2 1)
+        (write-string (%truncate-string-to-width (format nil "› ~a" (%palette-safe-text (input-state-search-query *input-state*))) width)))
+      (loop for row below body-rows
+            for index = (+ start row)
+            for entry = (nth index entries)
+            while entry
+            do (nshell.infrastructure.terminal:ansi-move-cursor (+ row 3) 1)
+               (write-string (%truncate-string-to-width
+                              (format nil "~a ~a  ~a"
+                                      (if (= index selected) "▸" " ")
+                                      (%palette-safe-text (getf entry :text))
+                                      (%palette-safe-text (getf entry :description)))
+                              width)))
+      (when (> rows 2)
+        (nshell.infrastructure.terminal:ansi-move-cursor rows 1)
+        (write-string (%truncate-string-to-width "Enter select · Esc cancel" width)))
+      (finish-output)))
+  (defun %process-command-palette-output-event (event)
+    (case event
+      (:palette-start
+       (if (not (nshell.infrastructure.terminal:terminal-control-sequences-supported-p))
+           (setf *input-state*
+                 (copy-input-state-with *input-state* :mode
+                                        (if (eq (input-state-mode *input-state*) :vi-palette)
+                                            :vi-command :insert)))
+           (progn
+             (setf *command-palette-entries* (%command-palette-entries))
+             (nshell.infrastructure.terminal:ansi-enable-alternate-screen)
+             (handler-case (%render-command-palette)
+               (error (condition)
+                 (nshell.infrastructure.terminal:ansi-disable-alternate-screen)
+                 (error condition)))))
+       (lambda () (read-key-cont)))
+      (:palette-update
+       (%render-command-palette)
+       (lambda () (read-key-cont)))
+      (:palette-close
+       (nshell.infrastructure.terminal:ansi-disable-alternate-screen)
+       (clear-rendered-completions)
+       (setf *command-palette-entries* nil)
+       (lambda () (render-prompt-cont)))
+      (:palette-accept
+       (let* ((entries (%command-palette-filter *command-palette-entries* (input-state-search-query *input-state*)))
+              (index (input-state-search-index *input-state*))
+              (entry (and entries (nth (min index (1- (length entries))) entries))))
+         (if (null entry)
+             (lambda () (read-key-cont))
+             (let* ((value (getf entry :insert))
+                    (text (subseq value 0 (min (length value) +max-input-buffer-size+))))
+               (setf *input-state*
+                     (copy-input-state-with *input-state* :buffer text :cursor-pos (if (eq (input-state-mode *input-state*) :vi-palette)
+                                                            (max 0 (1- (length text)))
+                                                            (length text))
+                                            :mode (if (eq (input-state-mode *input-state*) :vi-palette)
+                                                      :vi-command :insert)
+                                            :search-query "" :search-index 0)
+                     *command-palette-entries* nil)
+               (nshell.infrastructure.terminal:ansi-disable-alternate-screen)
+               (clear-rendered-completions)
+               (lambda () (render-prompt-cont)))))))))
 
 (defun %assistant-git-context ()
   (multiple-value-bind (branch dirty-p)
@@ -946,8 +1048,16 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                  *last-command-duration-ms* duration-ms
                  *failure-explain-available-p* (not (zerop recorded-exit-code))
                  *prompt-hook-pending-p* t)
-           (nshell.application:run-shell-hooks
-            :postexec text recorded-exit-code duration-ms)
+           (progn
+  (when (and *interactive-terminal-installed-p*
+             (not *agent-session*)
+             (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+             (not (zerop recorded-exit-code)))
+    (terpri)
+    (%write-styled (format nil "✗ ~d  · ai why (Alt-W)" recorded-exit-code)
+                   :error (nshell.domain.configuration:config-theme *config*))
+    (terpri))
+  (nshell.application:run-shell-hooks :postexec text recorded-exit-code duration-ms))
            (unless *agent-session*
              (emit-long-command-notification
               text recorded-exit-code duration-ms))
@@ -1202,7 +1312,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
 
   (defun %process-execute-output-event ()
   (clear-rendered-completions)
-  (clear-rendered-search-results)
+  (progn (clear-rendered-search-results) (%clear-repl-status-line))
   (let* ((text (input-state-buffer *input-state*))
          (trimmed (string-right-trim (list #\Space #\Tab) text)))
     (cond

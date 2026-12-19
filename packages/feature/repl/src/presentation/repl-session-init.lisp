@@ -260,7 +260,9 @@ skipped, while history still follows HISTORY-P."
   (nshell.feature.assistant:reset-assistant-settings)
   (progn
     (%reset-repl-state-tables)
-    (setf *osc133-state* :none))
+    (setf *osc133-state* :none
+          *status-line-rendered-p* nil
+          *terminal-capabilities* (nshell.infrastructure.terminal:detect-terminal-capabilities)))
   (nshell.infrastructure.terminal:reset-terminal-color-depth)
   (setf nshell.domain.prompting:*git-status-resolver*
         (function nshell.infrastructure.acl:get-git-status)

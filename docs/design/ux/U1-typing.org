@@ -89,5 +89,5 @@ git
 - 実装したロールの割り当て: command・builtin・function は cyan (太字)、path は purple (下線)、option と completion-option は orange、completion-command は cyan、prompt-git は magenta、quote は yellow、prompt-ok は green、prompt-error は red。この割り当ては全プリセットで共通で、プリセットは色だけを変える。既定のプリセットは =dracula= 。
 - 記号は標準 Unicode だけ (❯ › ▸ ● ✓ ✗ ↑ ↓ と罫線 ╭)。Nerd Font は任意で、なくても崩れない。
 - 確定した行は U9 のブロック表示にする。
-- 右プロンプトは意味があるときだけ出す: 失敗の status、2 秒以上の所要時間、ジョブ数。ステータスライン (U9) を出しているときは右プロンプトを出さない。
+- 右プロンプトは意味があるときだけ出す: 失敗の status、2 秒以上の所要時間、ジョブ数。ステータスライン (U9) を出しているときは既定の右プロンプトを出さない。利用者が明示した右プロンプトは表示する。
 - パネル類 (補完・提案・ヘルプ) は同じ罫線・余白・見出しの形にそろえる。

@@ -50,7 +50,7 @@
   (#\s . :alt-s)
   (#\t . :alt-t)
   (#\u . :alt-u)
-  (#\y . :alt-y) (#\w . :alt-w))
+  (#\y . :alt-y) (#\w . :alt-w) (#\p . :alt-p))
 
 (define-key-event-specs +csi-arrow-specs+
   (#\A . :up)

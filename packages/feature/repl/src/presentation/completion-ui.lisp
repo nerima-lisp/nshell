@@ -188,9 +188,13 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
               for preview = (nth row preview-lines)
               do (let* ((item (if candidate (%format-candidate candidate) ""))
                         (text (%pad-to-visible-width (%truncate-string-to-width item left-width) left-width)))
-                   (if (and candidate (= index selected))
-                       (%write-styled text :completion-selected theme)
-                       (write-string text))
+                   (cond
+                     ((and candidate (= index selected))
+                      (%write-styled text :completion-selected theme))
+                     ((and candidate (string= item (%truncate-string-to-width item left-width)))
+                      (write-string (%pad-styled-cell (%format-candidate-styled candidate theme)
+                                                      item left-width)))
+                     (t (write-string text)))
                    (format t " │ ~a~%" (%truncate-string-to-width (or preview "") right-width))))
         (when footer-p
           (format t "~a~%" (%truncate-string-to-width footer terminal-width))))

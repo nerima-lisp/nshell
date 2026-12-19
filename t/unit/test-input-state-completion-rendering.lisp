@@ -902,7 +902,19 @@
            (preview-pos (search "a1f3e2c tidy reader" output)))
       (expect candidate-pos :to-be-truthy)
       (expect preview-pos :to-be-truthy)
-      (expect (position #\Newline output :start candidate-pos :end preview-pos) :to-be-falsy))))
+      (expect (position #\Newline output :start candidate-pos :end preview-pos) :to-be-falsy)))
+  (it "preserves candidate styling beside previews"
+    (with-temporary-function
+        ((quote nshell.presentation::%format-candidate-styled)
+         (lambda (candidate theme)
+           (declare (ignore theme))
+           (concatenate (quote string) "STYLED:" (nshell.presentation::%format-candidate candidate))))
+      (let ((output (capture-standard-output
+                     (nshell.presentation::render-completions
+                      (list (nshell.domain.completion:make-candidate "first" :kind :command)
+                            (nshell.domain.completion:make-candidate "second" :kind :file))
+                      :selected-index 0 :terminal-width 60 :preview-lines (list "preview")))))
+        (expect (search "STYLED:∙ second" output) :to-be-truthy)))))
 (describe "completion preview width"
   (it "fits both columns in every supported terminal width"
     (with-temporary-function

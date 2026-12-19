@@ -76,11 +76,13 @@
     (when contents
       (format-file-preview-lines contents :max-lines 2 :max-width width))))
 (progn
-  (defun %status-line-available-p (prompt-lines &optional columns)
+  (defun %status-line-enabled-p ()
     (and *interactive-terminal-installed-p*
          (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
          (not (member (funcall *prompt-format-environment-reader* "NSHELL_STATUS_LINE")
-                      (quote ("off" "0" "false")) :test (function string-equal)))
+                      (quote ("off" "0" "false")) :test (function string-equal)))))
+  (defun %status-line-available-p (prompt-lines &optional columns)
+    (and (%status-line-enabled-p)
          (> (%transient-panel-terminal-rows) (+ prompt-lines 1))
          (plusp (or columns (terminal-width)))))
   (defun %clear-repl-status-line () (when *status-line-rendered-p*
@@ -432,16 +434,15 @@
                                    (eq *osc133-state* :prompt))
                               :right-prompt-p
                               (lambda (left-width)
-                                (not (%status-line-available-p
-                                      (%rendered-buffer-line-count
+                                (or (not (%status-line-enabled-p))
+                                    (not (%status-line-available-p (%rendered-buffer-line-count
                                        (input-state-buffer *input-state*)
                                        :prompt-width (+ left-width
                                                         (if (member (input-state-mode *input-state*)
                                                                     (quote (:ask :ask-waiting)))
                                                             5 0))
                                        :suggestion (input-state-suggestion *input-state*)
-                                       :terminal-width terminal-width)
-                                      terminal-width))))))
+                                       :terminal-width terminal-width) terminal-width)))))))
            (text (input-state-buffer *input-state*))
            (cursor-position (input-state-cursor-pos *input-state*))
            (reader-context (%repl-reader-context-for-source text))

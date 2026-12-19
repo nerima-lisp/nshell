@@ -398,9 +398,10 @@ side names a format."
                    (nshell.domain.prompting:prompt-model-cwd pm)))))
     (%write-colored-segments *standard-output* theme segments)
     (when (and right-segments
-               (if (functionp right-prompt-p)
-                   (funcall right-prompt-p (%segments-visible-width segments))
-                   right-prompt-p))
+               (or right-format
+                   (if (functionp right-prompt-p)
+                       (funcall right-prompt-p (%segments-visible-width segments))
+                       right-prompt-p)))
       (%write-right-prompt theme segments right-segments terminal-width))
     (finish-output)
     (%segments-visible-width segments)))

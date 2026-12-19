@@ -160,9 +160,10 @@
                                     (nshell.presentation::render-prompt-cont))))
                       (expect (not (null (search "jobs 0" output))) :to-equal (second case))
                       (expect nshell.presentation::*status-line-rendered-p* :to-equal (second case))))))))))))
-  (it "replaces the right prompt only when the status line is visible"
-    (dolist (case (quote (("on" 24 t t) ("off" 24 t nil) ("on" 2 t nil) ("on" 24 nil nil))))
-      (destructuring-bind (setting rows supported visible) case
+  (it "suppresses only the default right prompt when the status line is visible"
+    (dolist (format-kind (quote (:default :environment :override)))
+      (dolist (case (quote (("on" 24 t t) ("off" 24 t nil) ("on" 2 t nil) ("on" 24 nil nil))))
+        (destructuring-bind (setting rows supported visible) case
         (with-repl-test-state
           (with-fixed-terminal-size (rows 80)
             (with-repl-render-state (:buffer "" :cursor-pos 0)
@@ -170,18 +171,19 @@
                     (nshell.presentation::*last-exit-code* 7)
                     (nshell.presentation::*failure-explain-available-p* t)
                     (nshell.presentation::*prompt-left-format* nil)
-                    (nshell.presentation::*prompt-right-format* nil))
+                    (nshell.presentation::*prompt-right-format* (when (eq format-kind :override) "RIGHT-MARKER")))
                 (with-prompt-format-environment
                     (list (cons "NSHELL_PROMPT" "L> ")
-                          (cons "NSHELL_RIGHT_PROMPT" "RIGHT-MARKER")
+                          (cons "NSHELL_RIGHT_PROMPT" (when (eq format-kind :environment) "RIGHT-MARKER"))
                           (cons "NSHELL_STATUS_LINE" setting))
                   (with-temporary-function
                       ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
                        (lambda () supported))
                     (let ((output (capture-standard-output (nshell.presentation::render-prompt-cont))))
-                      (expect (not (null (search "RIGHT-MARKER" output))) :to-equal (not visible))
+                      (expect (not (null (search (if (eq format-kind :default) "[7 · ?]" "RIGHT-MARKER") output)))
+                              :to-equal (or (not (eq format-kind :default)) (not visible)))
                       (expect nshell.presentation::*status-line-rendered-p* :to-equal visible)
-                      (when visible (expect (search "✗ 7 · ai why (Alt-W)" output) :to-be-truthy)))))))))))))
+                      (when visible (expect (search "✗ 7 · ai why (Alt-W)" output) :to-be-truthy))))))))))))))
 (describe "repl status rendering"
   (it "draws the status line only for the interactive terminal"
     (dolist (interactive (list nil t))

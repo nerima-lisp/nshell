@@ -1,4 +1,20 @@
 (in-package #:nshell/test)
+(describe "interactive record values"
+  (it "renders record rows as a table only on an interactive terminal"
+    (dolist (interactive (list nil t))
+      (with-repl-test-state
+        (let ((nshell.presentation::*interactive-terminal-installed-p* interactive))
+          (with-temporary-functions
+              (((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+                (lambda () interactive))
+               ((quote nshell.presentation::terminal-width) (lambda () 40)))
+            (let ((output (capture-standard-output
+                            (nshell.presentation::%evaluate-repl-reader-submission
+                             "(quote ((:name \"alpha\" :size 2) (:name \"beta\" :size 4)))" :sexp))))
+              (expect (search "alpha" output) :to-be-truthy)
+              (expect (search "beta" output) :to-be-truthy)
+              (expect (not (null (search ":name" output))) :to-equal (not interactive)))))))))
+(describe "single interactive record" (it "renders a single record as a table" (with-repl-test-state (let ((nshell.presentation::*interactive-terminal-installed-p* t)) (with-temporary-functions (((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p) (lambda () t)) ((quote nshell.presentation::terminal-width) (lambda () 40))) (let ((output (capture-standard-output (nshell.presentation::%evaluate-repl-reader-submission "(quote (:name \"alpha\" :size 2))" :sexp)))) (expect (search "alpha" output) :to-be-truthy) (expect (search ":name" output) :to-be nil)))))))
 
 (describe "repl-value-display"
   (it "prints-lisp-symbols-in-lowercase"

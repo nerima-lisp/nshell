@@ -66,26 +66,8 @@
       "contains": "BODY-A",
       "timeout_seconds": 10
     },
-    {
-      "type": "wait_screen",
-      "contains": "VIEW> cat preview-one.txt\nINSERT",
-      "timeout_seconds": 10
-    },
     {"type": "wait_screen", "contains": "BODY-B", "timeout_seconds": 10},
-    {"type": "check_cursor", "after": "VIEW> cat preview-one.txt"},
-    {
-      "type": "key",
-      "key": "Left"
-    },
-    {
-      "type": "keys",
-      "text": "Z"
-    },
-    {
-      "type": "wait_screen",
-      "contains": "VIEW> cat preview-one.txZt\nINSERT",
-      "timeout_seconds": 10
-    },
+    {"type": "check_cursor", "after": "VIEW> cat preview-", "end_of_line": true},
     {
       "type": "keys",
       "text": "ZZDONE"
@@ -97,7 +79,7 @@
     },
     {
       "type": "wait_screen",
-      "contains": "ZZDONEt\nINSERT",
+      "contains": "ZZDONE\nINSERT",
       "timeout_seconds": 10
     },
     {

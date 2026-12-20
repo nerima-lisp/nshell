@@ -126,8 +126,8 @@ enable. RESTORE-TERMINAL-MODE removes an entry unless PRESERVE-SNAPSHOT-P is tru
 ICANON and ECHO give the editor character-at-a-time input and full control of
 what is displayed; IXON and IXOFF stop ^S/^Q from being eaten as flow control.
 Everything else -- notably ISIG and OPOST -- is left as the terminal had it; see
-the commentary at the top of this file. On Darwin, VDSUSP is disabled so ^Y
-reaches the editor."
+the commentary at the top of this file. On Darwin, VDSUSP and VDISCARD are
+disabled so ^Y and ^O reach the editor."
   (sb-sys:with-pinned-objects (termios)
     (let ((native (sb-alien:sap-alien (sb-sys:vector-sap termios)
                                     (* native-termios))))
@@ -146,6 +146,11 @@ reaches the editor."
       (setf (sb-alien:deref
              (sb-alien:slot (sb-alien:deref native) 'sb-posix::cc)
              11)
+            sb-posix:vdisable)
+      #+darwin
+      (setf (sb-alien:deref
+             (sb-alien:slot (sb-alien:deref native) 'sb-posix::cc)
+             15)
             sb-posix:vdisable)))
   termios)
 

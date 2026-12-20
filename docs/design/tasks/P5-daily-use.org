@@ -32,3 +32,9 @@ direnv・zoxide・fzf・nix-index・yazi・kitty との連携は、対応する�
 - [ ] OSC 8 のリンク
 - [ ] 同期描画
 - [ ] 対応端末での画像
+
+* P5-10 fish からの移行に要る機能
+- [X] =bind KEY CMD= は既知の編集操作名を優先し、それ以外をコマンドとして割り当てる。操作名と同名のコマンドは =bind KEY --command CMD= で指定する。一覧にはコマンドを区別して表示し、=-e= と =--reset= はコマンドの割り当ても対象にする
+- [X] 割り当てたコマンドを実行後、プロンプトを描き直す。コマンドがディレクトリを変更した場合は、新しい作業ディレクトリを反映する
+- [X] vi の insert モードで開始する。insert の Ctrl-F は 1 文字進み、Ctrl-_ はエディタを開き、Ctrl-R は履歴を検索する。Ctrl-G は割り当てない
+- [X] direnv、zoxide、fzf、nix-index、yazi、kitty との連携を実装する。対応するコマンドが PATH にあるとき常に有効にする

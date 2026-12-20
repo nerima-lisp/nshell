@@ -8,7 +8,7 @@
 
 (define-value-struct %input-dispatch-transition
     ((state nil)
-     (output :none :type symbol)))
+     (output :none :type (or symbol cons))))
 
 (defparameter +input-dispatch-action-table+
   ;; ACTION-NAME -> (KIND VALUE), the pair INPUT-DISPATCH-ACTION-FOR-KEY-EVENT
@@ -41,6 +41,8 @@
     (:kill-to-eol :kill-to-eol nil)
     (:clear-screen :emit :clear-screen)
     (:edit-command :emit :edit-command)
+    (:fzf-file :emit :fzf-file)
+    (:fzf-directory :emit :fzf-directory)
     (:history-next :emit :history-next)
     (:history-prev :emit :history-prev)
     (:history-token-older :emit :history-token-older)
@@ -100,6 +102,7 @@
     (:alt-t . :none)
     (:alt-e . :edit-command)
     (:ctrl-n . :history-next)
+    (:ctrl-o . :none)
     (:down . :move-line-down)
     (:page-down . :history-next)
     (:ctrl-p . :history-prev)
@@ -153,6 +156,9 @@
   "Hash table from key-event type to action name. Seeded from
 +DEFAULT-INPUT-DISPATCH-BINDINGS+ and mutated by the BIND builtin; a type
 absent from this table (including one erased by BIND -e) dispatches :NONE.")
+
+(defvar *input-dispatch-user-keys* (make-hash-table :test 'eq))
+(defvar *fzf-available-p* nil)
 
 (progn
   (dolist (row '((:forward-sexp :forward-sexp nil)

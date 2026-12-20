@@ -151,7 +151,8 @@ condition and whether the user's own Lisp code signalled it."
 (defun run-repl-shell-command (command arguments
                               &key (load-config-p t) config-path)
   "Load the interactive startup configuration and delegate COMMAND to /bin/sh."
-  (let ((*standard-output* (make-broadcast-stream))
+  (let ((*vi-mode-enabled* nil)
+        (*standard-output* (make-broadcast-stream))
         (*error-output* (make-broadcast-stream)))
     (initialize-repl-state :load-config-p load-config-p
                            :config-path config-path

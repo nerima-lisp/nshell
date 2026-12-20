@@ -192,6 +192,22 @@ restores it afterward."
                        :to-equal original-vdsusp))
           (nshell.infrastructure.terminal:restore-terminal-mode fd)))))
 
+  (it "raw-mode-disables-vdiscard-and-restores-it"
+    #-(or darwin)
+    (skip "VDISCARD index is Darwin-specific")
+    #+darwin
+    (with-pty-slave (fd)
+      (let ((original (aref (sb-posix:termios-cc (sb-posix:tcgetattr fd)) 15)))
+        (unwind-protect
+             (progn
+               (nshell.infrastructure.terminal:enable-raw-mode fd)
+               (expect (aref (sb-posix:termios-cc (sb-posix:tcgetattr fd)) 15)
+                       :to-equal sb-posix:vdisable)
+               (nshell.infrastructure.terminal:restore-terminal-mode fd)
+               (expect (aref (sb-posix:termios-cc (sb-posix:tcgetattr fd)) 15)
+                       :to-equal original))
+          (nshell.infrastructure.terminal:restore-terminal-mode fd)))))
+
   (it "raw-mode-preserves-native-baud-rates-through-repeated-enable-and-restore"
     #-(or darwin linux)
     (skip "PTY-backed terminal tests are only supported on Darwin and Linux")

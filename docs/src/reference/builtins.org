@@ -14,7 +14,7 @@ A bare line that starts a command with =and=, =or=, =not=, =break=, =continue=, 
 
 =agent= starts an interactive assistant task. It requires a terminal, and proposed commands require confirmation before execution.
 
-=bind= lists, sets, erases, or resets key bindings: =bind= alone lists every binding, =bind KEY= shows one, =bind KEY ACTION= rebinds a key, =bind -e KEY= erases a binding (the key then does nothing), and =bind --reset= restores every default. See [[file:../guide/customization.org::*Customizing key bindings][Customizing key bindings]].
+=bind= lists, sets, erases, or resets key bindings: =bind= alone lists every binding, =bind KEY= shows one, =bind KEY ACTION= rebinds a key, =bind -e KEY= erases a binding (the key then does nothing), and =bind --reset= restores every default. Known editing actions take precedence; other values are command lines. Use =bind KEY --command CMD= to bind a command with the same name as an editing action. See [[file:../guide/customization.org::*Customizing key bindings][Customizing key bindings]].
 
 =theme= picks or tunes the color theme: =theme list= shows the presets, =theme use NAME= switches to one, =theme set ROLE SPEC= overrides a single role, and =theme show= prints the active theme. See [[file:../guide/customization.org::*Customizing colors][Customizing colors]].
 

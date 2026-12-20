@@ -1,7 +1,9 @@
 (in-package #:nshell/test)
 
 (defmacro with-fresh-input-dispatch-bindings (&body body)
-  `(let ((nshell.presentation::*input-dispatch-bindings*
+  `(let ((nshell.presentation::*input-dispatch-user-keys* (make-hash-table :test 'eq))
+         (nshell.presentation::*fzf-available-p* nil)
+         (nshell.presentation::*input-dispatch-bindings*
            (let ((table (make-hash-table :test 'eq)))
              (dolist (entry nshell.presentation::+default-input-dispatch-bindings+ table)
                (setf (gethash (car entry) table) (cdr entry))))))
@@ -25,6 +27,14 @@
     (nshell.domain.input:make-key-event key-type))))
 
 (describe "input-dispatch-table-tests"
+  (it "ctrl-o-can-be-decoded-and-bound"
+    (with-bind-builtin-context (context)
+      (expect :ctrl-o :to-equal
+              (nshell.domain.input:key-event-type
+               (first (read-key-events-from-string (string (code-char 15))))))
+      (assert-builtin-call (context "bind" '("ctrl-o" "echo marker")) :code 0)
+      (expect :command :to-equal (%dispatch-action-kind-for-key :ctrl-o))))
+
   (it "seeded-table-matches-the-historical-action-for-ctrl-r"
     (with-fresh-input-dispatch-bindings
       (expect :start-history-search :to-equal (%dispatch-action-kind-for-key :ctrl-r))))
@@ -123,11 +133,29 @@
         :code 2
         :contains '("unknown key" "nosuchkey"))))
 
-  (it "bind-rejects-an-unknown-action-with-exit-2"
+  (it "bind-assigns-command-lines-and-lists-them"
     (with-bind-builtin-context (context)
-      (assert-builtin-call (context "bind" '("ctrl-t" "nosuchaction"))
-        :code 2
-        :contains '("unknown action" "nosuchaction")))))
+      (assert-builtin-call (context "bind" '("ctrl-t" "cd /tmp")) :code 0)
+      (assert-builtin-call (context "bind" '("ctrl-t"))
+        :code 0 :contains '("command" "cd /tmp"))
+      (expect :command :to-equal (%dispatch-action-kind-for-key :ctrl-t))
+      (expect "cd /tmp" :to-equal (%dispatch-action-value-for-key :ctrl-t))
+      (multiple-value-bind (state output)
+          (reduce-once (input-state :buffer "draft" :cursor-pos 2) :ctrl-t)
+        (expect "draft" :to-equal (nshell.presentation:input-state-buffer state))
+        (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos state))
+        (expect '(:command . "cd /tmp") :to-equal output))))
+
+  (it "bind-explicit-command-overrides-an-action-name"
+    (with-bind-builtin-context (context)
+      (assert-builtin-call (context "bind" '("ctrl-t" "--command" "clear-input")) :code 0)
+      (expect :command :to-equal (%dispatch-action-kind-for-key :ctrl-t))
+      (expect "clear-input" :to-equal (%dispatch-action-value-for-key :ctrl-t))
+      (assert-builtin-call (context "bind" '("-e" "ctrl-t")) :code 0)
+      (expect :none :to-equal (%dispatch-action-kind-for-key :ctrl-t))
+      (assert-builtin-call (context "bind" '("ctrl-t" "--command" "clear-input")) :code 0)
+      (assert-builtin-call (context "bind" '("--reset")) :code 0)
+      (expect :transpose-chars :to-equal (%dispatch-action-kind-for-key :ctrl-t)))))
 (describe "p06-bind-scenario-tests"
   (it "P06 binds ctrl-k and clears input before execution"
     (with-bind-builtin-context (context)

@@ -87,9 +87,9 @@
          :description "customize the prompt format"
          :flags '("show" "left" "right" "reset" "preview"))
    (list :command "bind"
-         :synopsis "bind [-e KEY] [--reset] [KEY [ACTION]]"
-         :description "list, set, erase, or reset key bindings"
-         :flags '("-e" "--reset"))
+         :synopsis "bind [-e KEY] [--reset] [KEY [ACTION|COMMAND]] | bind KEY --command COMMAND"
+         :description "bind an editing action or command; editing actions take precedence"
+         :flags '("-e" "--reset" "--command"))
    (list :command "complete"
          ;; Assembled: longer than 100 columns, and a string literal cannot be
          ;; split across source lines without changing its value.

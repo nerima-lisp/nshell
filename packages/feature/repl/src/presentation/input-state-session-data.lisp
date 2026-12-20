@@ -23,7 +23,7 @@
 
 (define-value-struct %input-session-reduction
     ((state nil)
-     (output :none :type symbol)))
+     (output :none :type (or symbol cons))))
 
 (define-value-struct %transient-session-clear
     ((kind nil :type keyword)

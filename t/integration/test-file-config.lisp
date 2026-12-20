@@ -59,7 +59,8 @@
                    (pathname config-path)
                    nshell.infrastructure.persistence::*history-file-path-override*
                    (pathname history-path))
-             (nshell.presentation::initialize-repl-state)
+             (let ((nshell.presentation::*vi-mode-enabled* nil))
+               (nshell.presentation::initialize-repl-state))
              (expect "yes" :to-equal (repl-test-env "NSHELL_CONFIG_LOADED")))
         (setf nshell.infrastructure.persistence::*config-file-path-override* nil
               nshell.infrastructure.persistence::*history-file-path-override* nil)
@@ -239,7 +240,8 @@
                    (declare (ignore context lines))
                    (push source-path source-paths)
                    (values nil 0)))
-                (nshell.presentation::initialize-repl-state :history-p nil))
+                (let ((nshell.presentation::*vi-mode-enabled* nil))
+                  (nshell.presentation::initialize-repl-state :history-p nil)))
                (expect
                 (mapcar (lambda (path)
                           (namestring (truename path)))
@@ -276,7 +278,8 @@
                                        (let* ((config-path (merge-pathnames "init.lisp" directory))
                                               (history-path (merge-pathnames "history" directory))
                                               (nshell.infrastructure.persistence::*config-file-path-override* config-path)
-                                              (nshell.infrastructure.persistence::*history-file-path-override* history-path))
+                                              (nshell.infrastructure.persistence::*history-file-path-override* history-path)
+                                              (nshell.presentation::*vi-mode-enabled* nil))
                                          (with-open-file (stream config-path :direction :output :if-exists :supersede)
                                            (dolist (line '("bind alt-u upcase-word" "bind alt-l downcase-word"
                                                                                     "bind alt-c capitalize-word" "bind alt-t transpose-words"))

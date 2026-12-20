@@ -118,14 +118,24 @@
         :key #'%input-dispatch-name-string :test #'string-equal))
 
 (defun %input-dispatch-action-for-name (action-name)
-  (let ((row (assoc action-name +input-dispatch-action-table+)))
+  (let ((row (and (symbolp action-name) (assoc action-name +input-dispatch-action-table+))))
     (if row
         (%make-input-dispatch-action (second row) (third row))
-        (%make-input-dispatch-action :none))))
+        (if (stringp action-name)
+            (%make-input-dispatch-action :command action-name)
+            (%make-input-dispatch-action :none)))))
+
+(defun %input-dispatch-binding-description (binding)
+  (if (stringp binding)
+      (format nil "--command ~a" binding)
+      (%input-dispatch-name-string binding)))
 
 (defun input-dispatch-binding-action-name (key-type)
   "Return the action name bound to KEY-TYPE, or :NONE when unbound."
-  (or (gethash key-type *input-dispatch-bindings*) :none))
+  (or (and *fzf-available-p*
+           (not (gethash key-type *input-dispatch-user-keys*))
+           (case key-type (:ctrl-t :fzf-file) (:alt-c :fzf-directory)))
+      (gethash key-type *input-dispatch-bindings*) :none))
 
 (defun input-dispatch-action-for-key-event (key-event)
   (case (nshell.domain.input:key-event-type key-event)
@@ -144,7 +154,7 @@
 for every bindable key-event type."
   (sort (mapcar (lambda (key-type)
                   (cons (%input-dispatch-name-string key-type)
-                        (%input-dispatch-name-string
+                        (%input-dispatch-binding-description
                          (input-dispatch-binding-action-name key-type))))
                 (mapcar #'car +default-input-dispatch-bindings+))
         #'string< :key #'car))
@@ -163,20 +173,20 @@ for every bindable key-event type."
 KEY-NAME does not name a bindable key."
   (let ((key-type (%input-dispatch-key-type-for-name key-name)))
     (if key-type
-        (values (%input-dispatch-name-string
+        (values (%input-dispatch-binding-description
                  (input-dispatch-binding-action-name key-type))
                 t)
         (values nil nil))))
 
-(defun input-dispatch-set-binding (key-name action-name)
+(defun input-dispatch-set-binding (key-name action-name &optional force-command)
   "Rebind KEY-NAME to ACTION-NAME. Returns :OK, :UNKNOWN-KEY, or
 :UNKNOWN-ACTION."
   (let ((key-type (%input-dispatch-key-type-for-name key-name))
-        (action (%input-dispatch-action-name-for-string action-name)))
+        (action (unless force-command (%input-dispatch-action-name-for-string action-name))))
     (cond
       ((null key-type) :unknown-key)
-      ((null action) :unknown-action)
-      (t (setf (gethash key-type *input-dispatch-bindings*) action)
+      (t (setf (gethash key-type *input-dispatch-bindings*) (or action action-name)
+               (gethash key-type *input-dispatch-user-keys*) t)
          :ok))))
 
 (defun input-dispatch-erase-binding (key-name)
@@ -184,11 +194,14 @@ KEY-NAME does not name a bindable key."
 :UNKNOWN-KEY."
   (let ((key-type (%input-dispatch-key-type-for-name key-name)))
     (if key-type
-        (progn (remhash key-type *input-dispatch-bindings*) :ok)
+        (progn (remhash key-type *input-dispatch-bindings*)
+               (setf (gethash key-type *input-dispatch-user-keys*) t)
+               :ok)
         :unknown-key)))
 
 (defun input-dispatch-reset-bindings ()
   (clrhash *input-dispatch-bindings*)
+  (clrhash *input-dispatch-user-keys*)
   (dolist (entry +default-input-dispatch-bindings+)
     (setf (gethash (car entry) *input-dispatch-bindings*) (cdr entry)))
   :ok)
@@ -202,7 +215,7 @@ presentation package."
   (ecase operation
     (:list (input-dispatch-bindings-listing))
     (:get (input-dispatch-get-binding (first args)))
-    (:set (input-dispatch-set-binding (first args) (second args)))
+    (:set (input-dispatch-set-binding (first args) (second args) (third args)))
     (:erase (input-dispatch-erase-binding (first args)))
     (:reset (input-dispatch-reset-bindings))
     (:valid-keys (input-dispatch-valid-key-names))
@@ -248,6 +261,8 @@ presentation package."
       (:emit (input-dispatch-output-transition
               state
               (input-dispatch-action-value action)))
+      (:command (input-dispatch-output-transition
+                 state (cons :command (input-dispatch-action-value action))))
       (:transpose-chars (from (transpose-chars-around-cursor state)))
       (:kill-to-bol (from (%kill-to-bol state)))
       (:backward-kill-word (from (backward-kill-word state)))
@@ -286,6 +301,7 @@ default binding in place, or NIL."
     (let* ((type (nshell.domain.input:key-event-type key-event))
            (override (assoc type +vi-insert-dispatch-overrides+)))
       (when (and override
+                 (not (gethash type *input-dispatch-user-keys*))
                  (eq (input-dispatch-binding-action-name type)
                      (cdr (assoc type +default-input-dispatch-bindings+))))
         (%input-dispatch-action-for-name (cdr override))))))

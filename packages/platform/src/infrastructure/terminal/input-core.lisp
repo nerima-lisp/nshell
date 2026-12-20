@@ -20,6 +20,7 @@
   (12 . :ctrl-l)
   (13 . :enter)
   (14 . :ctrl-n)
+  (15 . :ctrl-o)
   (16 . :ctrl-p)
   (18 . :ctrl-r)
   (19 . :ctrl-s)

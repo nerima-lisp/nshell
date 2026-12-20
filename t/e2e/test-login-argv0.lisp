@@ -51,9 +51,9 @@
             (unwind-protect
                  (progn
                    (setf pty (%e2e-pty-spawn
-                              "/usr/bin/env"
+                              (%resolve-real-external-executable "env")
                               (list "-i" (format nil "HOME=~A" (namestring directory))
-                                    "USER=nshell-test" "/bin/bash" "-c"
+                                    "USER=nshell-test" (%resolve-real-external-executable "bash") "-c"
                                     "exec -a -nshell \"$1\"" "login-test" binary)))
                    (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
                          (pid (nshell.infrastructure.acl:pty-process-pid pty)))

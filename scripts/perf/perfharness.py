@@ -315,11 +315,19 @@ class ColdLauncher:
         self.core_copy = self.root / "nshell.core"
         with binary.open("rb") as stream:
             outer_is_script = stream.read(2) == b"#!"
+        native = None
         if not outer_is_script:
-            self.comparable = "superset"
-            self.core = binary
-            self.launcher = self.core_copy
-            return
+            wrapper = binary.resolve().parent / ".nshell-login-wrapper"
+            if not wrapper.exists():
+                self.comparable = "superset"
+                self.core = binary
+                self.launcher = self.core_copy
+                return
+            native = binary.read_bytes()
+            marker = os.fsencode(wrapper) + b"\0"
+            if native.count(marker) != 1:
+                raise HarnessError("cold startup: native launcher has an unexpected wrapper path")
+            binary = wrapper
         outer = binary.read_text(encoding="utf-8", errors="replace")
         hops = re.findall(r'exec -a "\$0" "([^"]+)"', outer)
         if not hops:
@@ -342,8 +350,20 @@ class ColdLauncher:
             self.comparable = "superset"
             self.core = inner_path
             inner_copy = self.core_copy
-        self.launcher.write_text(outer.replace(str(inner_path), str(inner_copy)), encoding="utf-8")
-        self.launcher.chmod(0o755)
+        outer_copy = self.root / "wrapper" if native is not None else self.launcher
+        outer_copy.write_text(outer.replace(str(inner_path), str(inner_copy)), encoding="utf-8")
+        outer_copy.chmod(0o755)
+        if native is not None:
+            replacement = os.fsencode(os.path.relpath(outer_copy, root / "work")) + b"\0"
+            if len(replacement) > len(marker):
+                raise HarnessError("cold startup: temporary wrapper path is too long")
+            self.launcher.write_bytes(native.replace(marker, replacement.ljust(len(marker), b"\0")))
+            self.launcher.chmod(0o755)
+            if platform.system() == "Darwin" and native[:4] in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf"):
+                result = subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(self.launcher)],
+                                        capture_output=True, text=True)
+                if result.returncode:
+                    raise HarnessError(f"cold startup: cannot sign copied launcher: {result.stderr.strip()}")
 
     def prepare(self) -> float:
         if self.core_copy.exists():

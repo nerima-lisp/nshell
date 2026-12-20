@@ -28,7 +28,7 @@ that gives the domain its immutable value types, plus small string helpers
 and the raw-byte characters that carry octets which are not valid UTF-8.
 Depends on nothing but CL, which is why no layer rule applies to it.")
   (:use #:cl)
-  (:export #:define-value-struct #:string-prefix-p #:utf-8-octets
+  (:export #:define-value-struct #:string-prefix-p #:utf-8-octets #:octets-to-string
            #:raw-byte-char #:raw-byte-char-p #:raw-byte-octet
            #:normalize-raw-bytes))
 )

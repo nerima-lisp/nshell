@@ -65,13 +65,184 @@ never changed: a directory with group or other bits is refused."
           (sb-posix:close fd)))
     (sb-posix:syscall-error () nil)))
 
+(defvar *output-version-warnings* (make-hash-table :test (function equal) :synchronized t))
+(defvar *output-version-warning-lock* (sb-thread:make-mutex :name "output version warnings"))
+
+(defun %output-version-warning (root reason)
+  (sb-thread:with-mutex (*output-version-warning-lock*)
+    (unless (gethash root *output-version-warnings*)
+      (setf (gethash root *output-version-warnings*) t)
+      (format *error-output* "nshell: output store: ~a~%" reason))))
+
+(defun %write-initial-output-version (root)
+  (loop repeat 32
+        for temporary = (format nil "~a.VERSION.~d.~36r.tmp" root (sb-posix:getpid)
+                                (random most-positive-fixnum))
+        do (handler-case
+               (let ((fd (sb-posix:open temporary
+                                        (logior sb-posix:o-wronly sb-posix:o-creat
+                                                sb-posix:o-excl sb-posix:o-nofollow)
+                                        #o600)))
+                 (unwind-protect
+                      (let ((stream (sb-sys:make-fd-stream
+                                     (sb-posix:dup fd) :output t
+                                     :element-type (quote character) :external-format :utf-8
+                                     :auto-close t)))
+                        (unwind-protect
+                             (progn
+                               (write-line "1" stream)
+                               (finish-output stream)
+                               (sb-posix:fsync fd))
+                          (close stream))
+                        (handler-case
+                            (sb-posix:link temporary (concatenate (quote string) root "VERSION"))
+                          (sb-posix:syscall-error (condition)
+                            (unless (%errno-p condition sb-posix:eexist) (error condition))))
+                        (let ((dir-fd (sb-posix:open (%without-trailing-slash root)
+                                                     (logior sb-posix:o-rdonly sb-posix:o-directory
+                                                             sb-posix:o-nofollow))))
+                          (unwind-protect (sb-posix:fsync dir-fd) (sb-posix:close dir-fd))))
+                   (sb-posix:close fd)
+                   (sb-posix:unlink temporary))
+                 (return t))
+             (sb-posix:syscall-error (condition)
+               (unless (%errno-p condition sb-posix:eexist) (error condition))))
+        finally (error "Cannot allocate an output version temporary file.")))
+
+(defun %migrate-output-version-zero (root fd)
+  (let* ((path (concatenate 'string root "VERSION"))
+         (lock-path (concatenate 'string root ".VERSION.lock"))
+         (lock (sb-posix:open lock-path (logior sb-posix:o-rdwr sb-posix:o-creat
+                                                sb-posix:o-nofollow sb-posix:o-nonblock)
+                              #o600)))
+    (unwind-protect
+         (progn
+           (when (or (%private-descriptor-refusal lock sb-posix:s-ifreg)
+                     (/= 1 (sb-posix:stat-nlink (sb-posix:fstat lock))))
+             (error "Unsafe output version lock."))
+           (sb-posix:lockf lock sb-posix:f-lock 0)
+           (let ((original (sb-posix:fstat fd))
+                 (current (sb-posix:lstat path)))
+             (unless (and (= (sb-posix:stat-dev original) (sb-posix:stat-dev current))
+                          (= (sb-posix:stat-ino original) (sb-posix:stat-ino current)))
+               (error "Output version changed during migration.")))
+           (let ((bytes (make-array (sb-posix:stat-size (sb-posix:fstat fd))
+                                    :element-type '(unsigned-byte 8))))
+             (sb-posix:lseek fd 0 sb-posix:seek-set)
+             (with-open-stream (input (sb-sys:make-fd-stream (sb-posix:dup fd) :input t
+                                                             :element-type '(unsigned-byte 8)
+                                                             :auto-close t))
+               (unless (= (length bytes) (read-sequence bytes input))
+                 (error "Output version changed during backup.")))
+             (unless (and (plusp (length bytes))
+                          (loop for byte across bytes
+                                for index from 0
+                                always (or (= byte 48)
+                                           (and (= byte 10) (= index (1- (length bytes)))))))
+               (error "Output version changed during migration."))
+             (let ((backup
+                     (loop for index from 1 to 1000000
+                           for name = (format nil "~a.pre-v0-~d" path index)
+                           do (handler-case
+                                  (return (sb-posix:open name (logior sb-posix:o-wronly
+                                                                     sb-posix:o-creat sb-posix:o-excl
+                                                                     sb-posix:o-nofollow) #o600))
+                                (sb-posix:syscall-error (condition)
+                                  (unless (%errno-p condition sb-posix:eexist) (error condition))))
+                           finally (error "No free output version backup name."))))
+               (unwind-protect
+                    (with-open-stream (output (sb-sys:make-fd-stream (sb-posix:dup backup) :output t
+                                                                    :element-type '(unsigned-byte 8)
+                                                                    :auto-close t))
+                      (write-sequence bytes output)
+                      (finish-output output)
+                      (sb-posix:fsync backup))
+                 (sb-posix:close backup)))
+             (let ((directory (sb-posix:open (%without-trailing-slash root)
+                                              (logior sb-posix:o-rdonly sb-posix:o-directory
+                                                      sb-posix:o-nofollow))))
+               (unwind-protect (sb-posix:fsync directory) (sb-posix:close directory)))
+             (let ((temporary nil) (temporary-fd nil))
+               (unwind-protect
+                    (progn
+                      (loop repeat 32
+                            for name = (format nil "~a.VERSION.~d.~36r.tmp" root (sb-posix:getpid)
+                                               (random most-positive-fixnum))
+                            do (handler-case
+                                   (progn (setf temporary-fd
+                                                (sb-posix:open name (logior sb-posix:o-wronly
+                                                                            sb-posix:o-creat sb-posix:o-excl
+                                                                            sb-posix:o-nofollow) #o600)
+                                                temporary name)
+                                          (return))
+                                 (sb-posix:syscall-error (condition)
+                                   (unless (%errno-p condition sb-posix:eexist) (error condition))))
+                            finally (error "Cannot allocate an output version temporary file."))
+                      (with-open-stream (output (sb-sys:make-fd-stream (sb-posix:dup temporary-fd)
+                                                                     :output t :external-format :utf-8
+                                                                     :auto-close t))
+                        (write-line "1" output)
+                        (finish-output output)
+                        (sb-posix:fsync temporary-fd))
+                      (sb-posix:rename temporary path)
+                      (setf temporary nil))
+                 (when temporary-fd (sb-posix:close temporary-fd))
+                 (when temporary (sb-posix:unlink temporary)))))
+           t)
+      (sb-posix:close lock))))
+
+(defun %output-version-writable-p (root)
+  (handler-case
+      (let* ((root (concatenate (quote string) (%without-trailing-slash root) "/"))
+             (path (concatenate (quote string) root "VERSION")))
+        (unless (%private-directory-p root)
+          (return-from %output-version-writable-p nil))
+        (let ((fd (handler-case (sb-posix:open path (logior sb-posix:o-rdonly sb-posix:o-nofollow
+                                                             sb-posix:o-nonblock))
+                    (sb-posix:syscall-error (condition)
+                      (if (%errno-p condition sb-posix:enoent)
+                          (progn (%write-initial-output-version root)
+                                 (sb-posix:open path (logior sb-posix:o-rdonly sb-posix:o-nofollow
+                                                            sb-posix:o-nonblock)))
+                          (error condition))))))
+          (unwind-protect
+               (progn
+                 (when (%private-descriptor-refusal fd sb-posix:s-ifreg)
+                   (error "Unsafe output version file."))
+                 (when (> (sb-posix:stat-size (sb-posix:fstat fd)) 32)
+                   (error "Invalid output version file."))
+                 (let ((stream (sb-sys:make-fd-stream
+                                (sb-posix:dup fd) :input t :element-type (quote character)
+                                :external-format :utf-8 :auto-close t)))
+                   (unwind-protect
+                        (let* ((line (read-line stream nil nil))
+                               (version (and line (plusp (length line))
+                                             (every (lambda (character)
+                                                      (char<= #\0 character #\9)) line)
+                                             (parse-integer line))))
+                          (unless (and version (eq (read-line stream nil :eof) :eof))
+                            (error "Invalid output version file."))
+                          (cond ((= version 1) t)
+                                ((zerop version) (%migrate-output-version-zero root fd))
+                                (t (%output-version-warning root "unsupported schema version") nil)))
+                     (close stream))))
+            (sb-posix:close fd))))
+    (error (condition)
+      (%output-version-warning root condition)
+      nil)))
+
+(defun %output-session-version-writable-p (session)
+  (%output-version-writable-p
+   (namestring (uiop:pathname-parent-directory-pathname
+                (pathname (output-session-directory session))))))
+
 (defun open-output-session (&key (root (output-store-root)))
   "Create a private session directory under ROOT and return its OUTPUT-SESSION,
 or NIL when ROOT or the new directory is not private to this user."
   (handler-case
       (let ((root (concatenate 'string (%without-trailing-slash root) "/")))
         (%ensure-directories (%without-trailing-slash root))
-        (when (%private-directory-p root)
+        (when (and (%private-directory-p root) (%output-version-writable-p root))
           (let ((directory (sb-posix:mkdtemp (concatenate 'string root "s_XXXXXX"))))
             (if (%private-directory-p directory)
                 (%make-output-session (subseq directory (length root))
@@ -89,6 +260,8 @@ each save, since pruning goes by age and an empty directory never ages less."
       (let* ((root (concatenate 'string (%without-trailing-slash root) "/"))
              (directory (concatenate 'string root (output-session-id session))))
         (%ensure-directories (%without-trailing-slash root))
+        (unless (and (%private-directory-p root) (%output-version-writable-p root))
+          (return-from reopen-output-session nil))
         (handler-case (sb-posix:mkdir directory #o700)
           (sb-posix:syscall-error (condition)
             (unless (%errno-p condition sb-posix:eexist)
@@ -113,6 +286,8 @@ return its path, or NIL when NAME is not a plain file name, the session
 directory or file is not private to this user, or the write fails.  The file
 is created when it does not exist."
   (unless (%plain-file-name-p name)
+    (return-from output-session-append nil))
+  (unless (%output-session-version-writable-p session)
     (return-from output-session-append nil))
   (unless (%private-directory-p (output-session-directory session))
     (return-from output-session-append nil))
@@ -155,6 +330,8 @@ session directory or file is not private to this user, the file is shorter, or
 the truncation fails.  Output that a later append may replace uses this."
   (unless (%plain-file-name-p name)
     (return-from output-session-truncate-tail nil))
+  (unless (%output-session-version-writable-p session)
+    (return-from output-session-truncate-tail nil))
   (unless (%private-directory-p (output-session-directory session))
     (return-from output-session-truncate-tail nil))
   (let ((fd nil))
@@ -177,6 +354,8 @@ the truncation fails.  Output that a later append may replace uses this."
 and return its path, or NIL when NAME is not a plain file name, the file
 already exists, or the write fails."
   (unless (%plain-file-name-p name)
+    (return-from output-session-write nil))
+  (unless (%output-session-version-writable-p session)
     (return-from output-session-write nil))
   (let ((path (concatenate 'string (output-session-directory session) name))
         (created nil))
@@ -276,6 +455,8 @@ be deleted."
                   (and (= (%file-type stat) sb-posix:s-ifdir)
                        (= (sb-posix:stat-uid stat) uid)))
               (sb-posix:syscall-error () nil))
+      (return-from prune-output-sessions (values nil nil)))
+    (unless (%output-version-writable-p root)
       (return-from prune-output-sessions (values nil nil)))
     (let ((sessions
             (loop for name in (handler-case (%directory-entries root)

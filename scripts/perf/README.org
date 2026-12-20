@@ -16,6 +16,8 @@ A =BINARY= is the =bin/nshell= wrapper of an nshell package build (for example =
 
 Run the scripts under a lock file shared with builds and other benchmarks so they do not overlap:
 
+Set =NSHELL_PERF_KEEP_TEMP=1 to keep the harness's temporary fixture and per-process directories. The harness prints the root path in its log.
+
 #+begin_src sh
 lockf LOCKFILE scripts/perf/noise.sh --out NOISE_DIR BINARY
 lockf LOCKFILE scripts/perf/compare.sh \
@@ -48,10 +50,13 @@ Every nshell process gets a fresh temporary =HOME= and XDG directories, ~NSHELL_
 |-----------------------------------+--------------------------------------------------------------------------------------------------------|
 | =startup.interactive_warm=        | From fork to the first finished redraw of the prompt                                                   |
 | =startup.interactive_history_10k= | The same, with a 10,000-record history file; the warm-up samples check that history suggestions appear |
+| =startup.interactive_history_100k= | The same, with a 100,000-record history file and the same suggestion check |
 | =startup.interactive_cold=        | The same, with the Lisp core image not in the page cache (see below)                                   |
 | =startup.c_true=                  | =nshell -c true= until exit (=-c= is delegated to =/bin/sh= by the wrapper)                            |
 | =startup.command_true=            | =nshell --command true= until exit                                                                     |
 | =startup.json_command_true=       | =nshell --json --command true= until exit; =n/a= while a binary does not support =--json=              |
+
+The 100,000-record fixture starts with the current history schema header, so it measures an already migrated file. The v0.7.0 baseline reports that header as invalid and continues reading its records.
 
 =n/a= requires that the binary rejects =--json= as a usage error: exit 1 with the usage text on stderr. Any other probe outcome (a timeout, another exit status, output that is not JSON) leaves the metric unmeasured, which makes it inconclusive.
 

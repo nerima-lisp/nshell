@@ -141,9 +141,10 @@ not exist yet."
                   :to-equal (subseq paths 0 11))
           (expect (every #'machine-store-exists-p (subseq paths 11)) :to-be-truthy)
           (expect (machine-store-exists-p current-directory) :to-be-truthy)
+          (expect (machine-store-exists-p (concatenate 'string root "VERSION")) :to-be-truthy)
           (expect (length (nshell.feature.machine::%directory-entries
                            (string-right-trim "/" root)))
-                  :to-be 50)))))
+                  :to-be 51)))))
 
   ;; Retained: Checks pruning of real directories with identical timestamps.
   (it "keeps 50 sessions in total when every mtime ties"
@@ -156,9 +157,10 @@ not exist yet."
                           "/" (nshell.feature.machine:output-session-directory current))
                          1000000 1000000)
         (nshell.feature.machine:prune-output-sessions :root root :except current)
+        (expect (machine-store-exists-p (concatenate 'string root "VERSION")) :to-be-truthy)
         (expect (length (nshell.feature.machine::%directory-entries
                          (string-right-trim "/" root)))
-                :to-be 50)
+                :to-be 51)
         (expect (machine-store-exists-p
                  (nshell.feature.machine:output-session-directory current))
                 :to-be-truthy))))

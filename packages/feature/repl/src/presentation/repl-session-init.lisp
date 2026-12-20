@@ -156,7 +156,8 @@ reading the file.")
   (let ((stamp (nshell.infrastructure.persistence:history-file-stamp)))
     (unless (and stamp (equal stamp *history-file-stamp*))
       (multiple-value-bind (records read-p)
-          (nshell.infrastructure.persistence:load-history-file)
+          (nshell.infrastructure.persistence:load-history-file
+           :read-only-p (not *history-persistence-enabled-p*))
         (prog1 (%merge-history-records history records)
           (when read-p
             (setf *history-file-stamp* stamp)))))))

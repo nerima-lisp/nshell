@@ -4,14 +4,14 @@
 direnv・zoxide・fzf・nix-index・yazi・kitty との連携は、対応するコマンドが PATH にあるとき常に有効にする。
 
 * P5-1 データを失わない
-- [ ] 履歴の破損回復: 読めない行は飛ばし、壊れた元のファイルを =<file>.corrupt-<n>= へ退避する
-- [ ] 履歴の件数上限は 10 万件。超えた古い分は =<file>.1= へ移し、既存の退避ファイルは番号を繰り下げて残す
-- [ ] schema_version と自動移行。schema_version を持たせるのは、nshell が生成する状態 (履歴・出力ストア) だけ
+- [X] 履歴の破損回復: 読めない行は飛ばし、壊れた元のファイルを =<file>.corrupt-<n>= へ退避する
+- [X] 履歴の件数上限は 10 万件。超えた古い分は =<file>.1= へ移し、既存の退避ファイルは番号を繰り下げて残す
+- [X] schema_version と自動移行。schema_version を持たせるのは、nshell が生成する状態 (履歴・出力ストア) だけ
 
 * P5-2 どこでも動く
-- [ ] 端末・tmux・screen・ssh・Emacs (shell-mode / vterm)・VS Code / JetBrains (-ilc) の確認表を docs に置き、リリースごとに埋める。扱うのは CI で埋められる行だけ
-- [ ] 変わったファイル名 (空白・改行・先頭の -・非 UTF-8) のテスト。非 UTF-8 のファイル名のテストは Linux だけで動かす
-- [ ] 大きな入力 (履歴 10 万件・数万ファイル・長い行) の遅延テスト
+- [X] 端末・tmux・screen・ssh・Emacs (shell-mode / vterm)・VS Code / JetBrains (-ilc) の確認表を docs に置き、リリースごとに埋める。扱うのは CI で埋められる行だけ
+- [X] 変わったファイル名 (空白・改行・先頭の -・非 UTF-8) のテスト。非 UTF-8 のファイル名のテストは Linux だけで動かす
+- [X] 大きな入力 (履歴 10 万件・数万ファイル・長い行) の遅延テスト
 
 * P5-3 テストを強くする
 - [ ] パーサと S式リーダーの fuzz を GitHub Actions の cron で毎日。入力は P2-6 で残した fuzz の入力 (=scripts/measure-nfr-07-09.py= の =lisp_fuzz_source=) を使う

@@ -155,6 +155,7 @@
        (checks 0)
        (failures 0))
   (sb-posix:mkdir directory #o700)
+  (format t "History storage directory: ~a~%" directory)
   (labels ((check (name result)
              (incf checks)
              (unless result
@@ -248,7 +249,6 @@
       (when (probe-file target)
         (delete-file target))
       (when (probe-file lock-path)
-        (delete-file lock-path))
-      (sb-posix:rmdir directory)))
+        (delete-file lock-path))))
   (uiop:quit (if (and (plusp checks) (zerop failures)) 0 1)))
 

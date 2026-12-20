@@ -58,6 +58,49 @@ def judged_rows(raw: dict) -> dict:
 
 
 class ColdAndJsonTests(unittest.TestCase):
+    def test_cold_launcher_copies_a_separate_core(self):
+        root = Path(tempfile.mkdtemp(prefix="cold-launcher-test-"))
+        print(f"cold launcher test directory: {root}")
+        core = root / "original.core"
+        core.write_bytes(b"separate core")
+        inner = root / "nshell-inner"
+        inner.write_text(f'#!/bin/sh\nexec sbcl --core "{core}" "$@"\n', encoding="utf-8")
+        wrapper = root / "nshell-wrapper"
+        wrapper.write_text(f'#!/bin/sh\nexec -a "$0" "{inner}" "$@"\n', encoding="utf-8")
+        launcher = perfharness.ColdLauncher(wrapper, root)
+        with mock.patch.object(perfharness, "uncached_copy", side_effect=lambda src, dst: dst.write_bytes(src.read_bytes())), \
+             mock.patch.object(perfharness, "resident_fraction", return_value=0.0):
+            self.assertEqual(launcher.prepare(), 0.0)
+        self.assertEqual(launcher.core_copy.read_bytes(), core.read_bytes())
+        inner_copy = launcher.root / "nshell-wrapped"
+        self.assertIn(str(launcher.core_copy), inner_copy.read_text(encoding="utf-8"))
+        self.assertIn(str(inner_copy), launcher.launcher.read_text(encoding="utf-8"))
+
+    def test_cold_launcher_copies_a_standalone_macho(self):
+        root = Path(tempfile.mkdtemp(prefix="cold-launcher-test-"))
+        print(f"cold launcher test directory: {root}")
+        executable = root / "nshell-executable"
+        executable.write_bytes(b"\xcf\xfa\xed\xfe" + b"embedded core")
+        wrapper = root / "nshell-wrapper"
+        wrapper.write_text(f'#!/bin/sh\nexec -a "$0" "{executable}" "$@"\n', encoding="utf-8")
+        launcher = perfharness.ColdLauncher(wrapper, root)
+        with mock.patch.object(perfharness, "uncached_copy", side_effect=lambda src, dst: dst.write_bytes(src.read_bytes())), \
+             mock.patch.object(perfharness, "resident_fraction", return_value=0.0):
+            self.assertEqual(launcher.prepare(), 0.0)
+        self.assertEqual(launcher.core_copy.read_bytes(), executable.read_bytes())
+        self.assertTrue(os.access(launcher.core_copy, os.X_OK))
+        self.assertIn(str(launcher.core_copy), launcher.launcher.read_text(encoding="utf-8"))
+
+    def test_cold_launcher_rejects_unknown_binary_format(self):
+        root = Path(tempfile.mkdtemp(prefix="cold-launcher-test-"))
+        print(f"cold launcher test directory: {root}")
+        executable = root / "unknown"
+        executable.write_bytes(b"\x00--core /invalid\x00")
+        wrapper = root / "nshell-wrapper"
+        wrapper.write_text(f'#!/bin/sh\nexec -a "$0" "{executable}" "$@"\n', encoding="utf-8")
+        with self.assertRaisesRegex(perfharness.HarnessError, "unsupported inner executable format"):
+            perfharness.ColdLauncher(wrapper, root)
+
     def test_cold_setup_failure_and_garbled_json_are_inconclusive(self):
         # The fake is not a Nix wrapper, so the cold launcher cannot be built;
         # its --json prints non-JSON. Neither proves the feature is absent.

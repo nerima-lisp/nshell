@@ -313,12 +313,7 @@ def uncached_copy(source: Path, target: Path) -> None:
 
 
 class ColdLauncher:
-    """Rewrites the wrapper chain of a Nix-built nshell to use a private core copy.
-
-    bin/nshell execs bin/.nshell-wrapped (by store path), which execs sbcl with
-    --core <nshell.core>. The launcher copies both scripts with the next hop
-    replaced, so each sample can start from a freshly written, uncached core.
-    """
+    """Launch a private, uncached core or standalone executable through its wrapper."""
 
     def __init__(self, binary: Path, root: Path):
         self.root = Path(tempfile.mkdtemp(prefix="cold-", dir=root))
@@ -327,15 +322,24 @@ class ColdLauncher:
         if not hops:
             raise HarnessError("cold startup: wrapper has no exec -a hop")
         inner_path = Path(hops[-1])
-        inner = inner_path.read_text(encoding="utf-8", errors="replace")
-        core = re.search(r"--core\s+(\S+)", inner)
-        if core is None:
-            raise HarnessError("cold startup: inner wrapper has no --core")
-        self.core = Path(core.group(1).strip("'\""))
         self.core_copy = self.root / "nshell.core"
-        inner_copy = self.root / "nshell-wrapped"
-        inner_copy.write_text(inner.replace(core.group(1), str(self.core_copy)), encoding="utf-8")
-        inner_copy.chmod(0o755)
+        with inner_path.open("rb") as stream:
+            magic = stream.read(4)
+        self.standalone = magic in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf")
+        if self.standalone:
+            self.core = inner_path
+            inner_copy = self.core_copy
+        else:
+            if not magic.startswith(b"#!"):
+                raise HarnessError("cold startup: unsupported inner executable format")
+            inner = inner_path.read_text(encoding="utf-8")
+            core = re.search(r"--core\s+(\S+)", inner)
+            if core is None:
+                raise HarnessError("cold startup: inner wrapper has no --core")
+            self.core = Path(core.group(1).strip("'\""))
+            inner_copy = self.root / "nshell-wrapped"
+            inner_copy.write_text(inner.replace(core.group(1), str(self.core_copy)), encoding="utf-8")
+            inner_copy.chmod(0o755)
         self.launcher = self.root / "nshell"
         self.launcher.write_text(outer.replace(str(inner_path), str(inner_copy)), encoding="utf-8")
         self.launcher.chmod(0o755)
@@ -344,6 +348,8 @@ class ColdLauncher:
         if self.core_copy.exists():
             self.core_copy.unlink()
         uncached_copy(self.core, self.core_copy)
+        if self.standalone:
+            self.core_copy.chmod(0o755)
         return resident_fraction(self.core_copy)
 
 

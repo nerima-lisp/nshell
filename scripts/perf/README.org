@@ -12,7 +12,7 @@ These scripts compare two nshell binaries on one machine and decide whether the 
 | =test_*.py=                            | Unit tests of the scripts; no nshell build needed: =python3 -B -m unittest discover -s scripts/perf -p 'test_*.py'= |
 
 * Running
-A =BINARY= is the =bin/nshell= wrapper of an nshell package build (for example =result/bin/nshell= after =nix build=). The cold-startup metric follows its two wrapper scripts to =nshell.core=, so a binary without that layout makes the run inconclusive; the reason is in =verdict.txt= and =verdict.json=.
+A =BINARY= is the =bin/nshell= wrapper of an nshell package build (for example =result/bin/nshell= after =nix build=). The cold-startup metric follows the wrapper to a separate =nshell.core= or a standalone Mach-O executable. Other layouts make the run inconclusive; the reason is in =verdict.txt= and =verdict.json=.
 
 Run the scripts under a lock file shared with builds and other benchmarks so they do not overlap:
 
@@ -60,7 +60,7 @@ The 100,000-record fixture starts with the current history schema header, so it 
 
 =n/a= requires that the binary rejects =--json= as a usage error: exit 1 with the usage text on stderr. Any other probe outcome (a timeout, another exit status, output that is not JSON) leaves the metric unmeasured, which makes it inconclusive.
 
-A cold start needs an empty page cache, and =purge= needs root. For each cold sample the harness instead writes a fresh copy of the binary's =nshell.core= with =F_NOCACHE=, checks with =mincore= that under 1% of its pages are resident, and starts nshell through a copy of the wrapper scripts that points at the copy. Only the core image is cold; the SBCL runtime, libc and the wrapper scripts stay cached.
+A cold start needs an empty page cache, and =purge= needs root. For each cold sample the harness writes a fresh copy of the separate =nshell.core= or the standalone Mach-O executable with =F_NOCACHE=, checks with =mincore= that under 1% of its pages are resident, and starts nshell through wrappers pointing at the copy. For a separate core, the SBCL runtime stays cached; for a standalone executable, the runtime and embedded core are both copied. libc and the wrappers stay cached.
 
 ** B2 key latency (long-lived processes)
 Each session starts nshell, pastes a prefill with bracketed paste, then sends 20 warm-up keys and 200 measured keys, alternating a character and Backspace. The buffer therefore keeps its prefilled length, and every key causes a redraw and an autosuggest lookup. Latency is the time from writing the key to the end of the redraw it caused. For a typed character, that is the first redraw showing the end of the buffer plus the character. Earlier redraws of the previous state are skipped. If no such redraw arrives within 20 s, the session counts as failed.

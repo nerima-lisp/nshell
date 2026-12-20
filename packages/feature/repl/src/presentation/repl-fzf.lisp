@@ -27,6 +27,10 @@
                                    (when mode
                                      (cond
                                        ((sb-posix:s-isreg mode) (push relative files))
+                                       ((and (sb-posix:s-islnk mode)
+                                             (ignore-errors
+                                               (sb-posix:s-isreg (sb-posix:stat-mode (sb-posix:stat path)))))
+                                        (push relative files))
                                        ((sb-posix:s-isdir mode)
                                         (push (cons (uiop:ensure-directory-pathname path)
                                                     (concatenate 'string relative "/"))

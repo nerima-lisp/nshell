@@ -188,6 +188,126 @@ unavailable."
         (when fd
           (ignore-errors (sb-posix:close fd)))))))
 
+(defconstant +preview-image-limit+ (* 2 1024 1024))
+
+(defun %preview-octets-prefix-p (bytes prefix)
+  (and (>= (length bytes) (length prefix))
+       (loop for byte across prefix for index from 0
+             always (= byte (aref bytes index)))))
+
+(defun %preview-image-format (bytes)
+  (cond ((%preview-octets-prefix-p bytes #(#x89 #x50 #x4e #x47 #x0d #x0a #x1a #x0a)) :png)
+        ((%preview-octets-prefix-p bytes #(#xff #xd8 #xff)) :jpeg)
+        ((or (%preview-octets-prefix-p bytes #(#x47 #x49 #x46 #x38 #x37 #x61))
+             (%preview-octets-prefix-p bytes #(#x47 #x49 #x46 #x38 #x39 #x61))) :gif)))
+
+(defun %preview-u32 (bytes offset)
+  (loop for index from offset below (+ offset 4)
+        for value = (aref bytes index) then (+ (ash value 8) (aref bytes index))
+        finally (return value)))
+
+(defun %preview-png-crc32 (bytes start end)
+  (let ((crc #xffffffff))
+    (loop for index from start below end
+          do (setf crc (logxor crc (aref bytes index)))
+             (dotimes (bit 8)
+               (declare (ignore bit))
+               (setf crc (if (oddp crc)
+                             (logxor (ash crc -1) #xedb88320)
+                             (ash crc -1)))))
+    (logxor crc #xffffffff)))
+
+(defun %preview-png-metadata (bytes)
+  (unless (eq (%preview-image-format bytes) :png) (return-from %preview-png-metadata nil))
+  (let ((length (length bytes)) (offset 8) (width nil) (height nil)
+        (image-data-p nil) (idat-closed-p nil) (end-p nil) (first-p t))
+    (loop while (<= (+ offset 12) length)
+          for size = (%preview-u32 bytes offset)
+          for type-start = (+ offset 4)
+          for data-start = (+ offset 8)
+          for crc-position = (+ data-start size)
+          for next = (+ crc-position 4)
+          do (when (> next length) (return))
+             (unless (= (%preview-u32 bytes crc-position)
+                        (%preview-png-crc32 bytes type-start crc-position))
+               (return))
+             (let ((type (subseq bytes type-start data-start)))
+               (cond
+                 (first-p
+                  (unless (and (= size 13) (equalp type #(#x49 #x48 #x44 #x52)))
+                    (return))
+                  (setf width (%preview-u32 bytes data-start)
+                        height (%preview-u32 bytes (+ data-start 4)))
+                  (unless (and (<= 1 width 16384) (<= 1 height 16384)
+                               (member (aref bytes (+ data-start 8))
+                                       (case (aref bytes (+ data-start 9))
+                                         (0 (quote (1 2 4 8 16)))
+                                         (2 (quote (8 16)))
+                                         (3 (quote (1 2 4 8)))
+                                         ((4 6) (quote (8 16)))))
+                               (= (aref bytes (+ data-start 10)) 0)
+                               (= (aref bytes (+ data-start 11)) 0)
+                               (<= (aref bytes (+ data-start 12)) 1))
+                    (return)))
+                 ((equalp type #(#x49 #x48 #x44 #x52)) (return))
+                 ((equalp type #(#x49 #x44 #x41 #x54))
+                  (when idat-closed-p (return))
+                  (setf image-data-p t))
+                 ((equalp type #(#x49 #x45 #x4e #x44))
+                  (setf end-p (and (zerop size) (= next length)))
+                  (return))
+                 (image-data-p (setf idat-closed-p t))))
+             (setf first-p nil offset next))
+    (when (and width height image-data-p end-p)
+      (values t width height))))
+
+(defun %preview-image-valid-p (bytes format)
+  (case format
+    (:png (%preview-png-metadata bytes))
+    ((:jpeg :gif) (eq (%preview-image-format bytes) format))))
+
+(defun read-preview-image (pathname)
+  (let ((fd nil) (stream nil))
+    (unwind-protect
+         (handler-case
+             (let* ((path (namestring (truename pathname)))
+                    (before (sb-posix:lstat path)))
+               (when (sb-posix:s-isreg (sb-posix:stat-mode before))
+                 (setf fd (sb-posix:open path (logior sb-posix:o-rdonly
+                                                      sb-posix:o-nofollow
+                                                      sb-posix:o-nonblock)))
+                 (let* ((stat (sb-posix:fstat fd))
+                        (size (sb-posix:stat-size stat)))
+                   (when (and (sb-posix:s-isreg (sb-posix:stat-mode stat)) (>= size 0))
+                     (setf stream (sb-sys:make-fd-stream fd :input t
+                                                        :element-type (quote (unsigned-byte 8))
+                                                        :auto-close t)
+                           fd nil)
+                     (let* ((prefix (make-array 16 :element-type (quote (unsigned-byte 8))))
+                            (count (read-sequence prefix stream))
+                            (format (%preview-image-format (subseq prefix 0 count))))
+                       (when format
+                         (let ((metadata (list :format format :size size :valid-p nil)))
+                           (when (and (<= size +preview-image-limit+) (<= count size))
+                             (let* ((bytes (make-array (1+ size) :element-type (quote (unsigned-byte 8))))
+                                    (end (progn (replace bytes prefix :end2 count)
+                                                (read-sequence bytes stream :start count))))
+                               (when (= end size)
+                                 (setf bytes (subseq bytes 0 size))
+                                 (multiple-value-bind (valid width height)
+                                     (%preview-image-valid-p bytes format)
+                                   (when valid
+                                     (setf (getf metadata :valid-p) t
+                                           (getf metadata :bytes) bytes
+                                           (getf metadata :width) width
+                                           (getf metadata :height) height))))))
+                           metadata)))))))
+           (file-error () nil)
+           (sb-posix:syscall-error () nil)
+           (stream-error () nil))
+      (when stream (ignore-errors (close stream)))
+      (when fd (ignore-errors (sb-posix:close fd))))))
+
 (progn
   (defun %filesystem-completion-symlink-target-kind (entry)
     (handler-case

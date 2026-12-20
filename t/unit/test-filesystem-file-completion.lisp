@@ -1,5 +1,10 @@
 (in-package #:nshell/test)
 
+(describe "PNG structural validation"
+  (it "rejects an invalid IHDR bit depth for its color type"
+    (let ((bytes (make-array 70 :element-type (quote (unsigned-byte 8)) :initial-contents (quote (137 80 78 71 13 10 26 10 0 0 0 13 73 72 68 82 0 0 0 1 0 0 0 1 1 6 0 0 0 18 5 166 248 0 0 0 13 73 68 65 84 120 218 99 252 207 192 240 31 0 5 5 2 0 95 200 241 210 0 0 0 0 73 69 78 68 174 66 96 130)))))
+      (expect nil :to-be (nshell.infrastructure.acl::%preview-image-valid-p bytes :png)))))
+
 (describe "filesystem-file-completion-tests"
   ;; Retained: the legacy callback receives pathnames with exact directory text.
   (it "preserves pathname arguments to legacy listing callbacks"
@@ -238,6 +243,54 @@
                      (sb-thread:thread-alive-p reader-thread))
             (sb-thread:terminate-thread reader-thread)
             (sb-thread:join-thread reader-thread)))))))
+
+(describe "image preview file boundary"
+  (it "reads a bounded PNG through a regular file or symlink"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((path (merge-pathnames "pixel.png" directory))
+             (link (merge-pathnames "pixel-link" directory))
+             (bytes (make-array 70 :element-type (quote (unsigned-byte 8))
+                  :initial-contents (quote (137 80 78 71 13 10 26 10 0 0 0 13 73 72 68 82 0 0 0 1 0 0 0 1 8 6 0 0 0 31 21 196 137 0 0 0 13 73 68 65 84 120 218 99 252 207 192 240 31 0 5 5 2 0 95 200 241 210 0 0 0 0 73 69 78 68 174 66 96 130)))))
+        (with-open-file (stream path :direction :output :if-exists :supersede
+                                :element-type (quote (unsigned-byte 8)))
+          (write-sequence bytes stream))
+        (host-kit:create-symbolic-link path link)
+        (dolist (name (list path link))
+          (let ((image (nshell.infrastructure.acl::read-preview-image name)))
+            (expect :png :to-be (getf image :format))
+            (expect t :to-be (getf image :valid-p))
+            (expect 1 :to-equal (getf image :width))
+            (expect 1 :to-equal (getf image :height))
+            (expect bytes :to-equalp (getf image :bytes)))))))
+  (it "rejects corrupt and oversized images"
+    (host-kit:with-temporary-directory (directory)
+      (let ((path (merge-pathnames "broken.png" directory)))
+        (with-open-file (stream path :direction :output :if-exists :supersede
+                                :element-type (quote (unsigned-byte 8)))
+          (write-sequence (make-array 8 :element-type (quote (unsigned-byte 8))
+                                      :initial-contents (quote (137 80 78 71 13 10 26 10))) stream))
+        (expect nil :to-be (getf (nshell.infrastructure.acl::read-preview-image path) :valid-p))
+        (with-open-file (stream path :direction :output :if-exists :supersede
+                                :element-type (quote (unsigned-byte 8)))
+          (progn (write-sequence (make-array 8 :element-type (quote (unsigned-byte 8)) :initial-contents (quote (137 80 78 71 13 10 26 10))) stream) (write-sequence (make-array (* 2 1024 1024) :element-type (quote (unsigned-byte 8)) :initial-element 0) stream)))
+        (expect nil :to-be (getf (nshell.infrastructure.acl::read-preview-image path) :valid-p)))))
+  (it "accepts JPEG and GIF based on their signatures"
+    (let ((gif (make-array 42 :element-type (quote (unsigned-byte 8))
+                  :initial-contents (quote (71 73 70 56 57 97 1 0 1 0 128 0 0 0 0 0 255 255 255 33 249 4 1 0 0 0 0 44 0 0 0 0 1 0 1 0 0 2 1 68 0 59))))
+          (jpeg (make-array 6 :element-type (quote (unsigned-byte 8))
+                   :initial-contents (quote (255 216 255 0 255 217)))))
+      (expect t :to-be (nshell.infrastructure.acl::%preview-image-valid-p gif :gif))
+      (expect t :to-be (nshell.infrastructure.acl::%preview-image-valid-p jpeg :jpeg))
+      (setf (aref gif 32) 100)
+      (expect t :to-be (nshell.infrastructure.acl::%preview-image-valid-p gif :gif))))
+  (it "accepts structurally valid PNG without decoding compressed data"
+    (let ((bytes (make-array 70 :element-type (quote (unsigned-byte 8))
+                   :initial-contents (quote (137 80 78 71 13 10 26 10 0 0 0 13 73 72 68 82 0 0 0 1 0 0 0 1 8 6 0 0 0 31 21 196 137 0 0 0 13 73 68 65 84 0 0 99 252 207 192 240 31 0 5 5 2 0 9 180 131 182 0 0 0 0 73 69 78 68 174 66 96 130)))))
+      (expect t :to-be (nshell.infrastructure.acl::%preview-image-valid-p bytes :png))))
+  (it "rejects PNG dimensions above 16384"
+    (let ((bytes (make-array 70 :element-type (quote (unsigned-byte 8))
+                    :initial-contents (quote (137 80 78 71 13 10 26 10 0 0 0 13 73 72 68 82 0 0 64 1 0 0 0 1 8 6 0 0 0 201 93 221 102 0 0 0 13 73 68 65 84 120 218 99 252 207 192 240 31 0 5 5 2 0 95 200 241 210 0 0 0 0 73 69 78 68 174 66 96 130)))))
+      (expect nil :to-be (nshell.infrastructure.acl::%preview-image-valid-p bytes :png)))))
 (describe "filesystem-completion-port-tests"
   ;; Retained: this fixture checks host filesystem kinds and legacy ordering.
   (it "host port preserves kinds and ordered legacy candidates"

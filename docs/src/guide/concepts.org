@@ -85,6 +85,9 @@ The domain layer models parsing, expansion, completion, history, prompting, and 
 
 That separation is why the prompt and command timing are deterministic under test: hostname, working directory, and the clock are injected boundaries rather than ambient calls. See [[file:../reference/architecture.org][Architecture]] for the full layer map.
 
+* Terminal previews
+Alt-T previews local image files in kitty and iTerm2 when the terminal is identified by its environment. Files must be regular files and at most 2 MiB. kitty displays PNG; iTerm2 also accepts JPEG and GIF. Other terminals show the file name, format and available dimensions. Sixel and block-character previews are not supported. nshell checks PNG structure but does not detect damaged compressed data; the terminal handles image decoding.
+
 * Vi mode
 Interactive sessions start with vi key bindings in insert mode. At an interactive prompt, =set -o vi= enables them and =set +o vi= disables them for the current session. The terminal cursor shape changes with the editing mode. Vi mode changes how editing keys act; it does not change how nshell parses or executes commands.
 

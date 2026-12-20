@@ -51,10 +51,16 @@
       :unknown))
 
 (defun %images-from-environment (getter)
-  (cond ((%kitty-protocol-terminal-p getter) :kitty)
-        ((%capability-env-member-p getter "TERM_PROGRAM" '("iTerm.app" "WezTerm"))
-         :iterm2)
-        (t :unknown)))
+  (cond
+    ((or (%capability-env getter "TMUX")
+         (%capability-env getter "STY")
+         (%capability-term-p getter "tmux")
+         (%capability-term-p getter "screen"))
+     :unknown)
+    ((%kitty-protocol-terminal-p getter) :kitty)
+    ((%capability-env-member-p getter "TERM_PROGRAM" (quote ("iTerm.app" "WezTerm")))
+     :iterm2)
+    (t :unknown)))
 
 (defun %sync-output-from-environment (getter)
   (if (or (%kitty-protocol-terminal-p getter)
@@ -62,14 +68,15 @@
       :dec-2026
       :unknown))
 
-(defun detect-terminal-capabilities (&optional (getter #'host-kit:getenv))
+(defun detect-terminal-capabilities (&optional (getter (function host-kit:getenv)))
   "Capabilities known from the environment variables returned by GETTER alone."
-  (%make-terminal-capabilities
-   :dumb-p (%capability-env-member-p getter "TERM" '("dumb"))
-   :color-depth (%color-depth-from-environment getter)
-   :hyperlinks (%hyperlinks-from-environment getter)
-   :sync-output (%sync-output-from-environment getter)
-   :images (%images-from-environment getter)))
+  (let ((dumb-p (%capability-env-member-p getter "TERM" (quote ("dumb")))))
+    (%make-terminal-capabilities
+     :dumb-p dumb-p
+     :color-depth (%color-depth-from-environment getter)
+     :hyperlinks (if dumb-p :unknown (%hyperlinks-from-environment getter))
+     :sync-output (if dumb-p :unknown (%sync-output-from-environment getter))
+     :images (if dumb-p :unknown (%images-from-environment getter)))))
 
 (defun terminal-feature-form (capabilities feature)
   "The single form FEATURE takes on a terminal described by CAPABILITIES.

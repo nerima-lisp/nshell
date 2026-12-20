@@ -700,6 +700,7 @@
    (:file "unit/test-unsupported-syntax")
    (:file "unit/test-bug-report")
    (:file "unit/test-doctor")
+   (:file "unit/test-fish-import")
    (:file "unit/test-machine-methods")
    (:file "unit/test-machine-read-output")
    (:file "unit/test-machine-noninteractive")

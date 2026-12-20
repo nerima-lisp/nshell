@@ -119,6 +119,42 @@ class ColdAndJsonTests(unittest.TestCase):
         self.assertEqual(launcher.comparable, "same")
         self.assertEqual(launcher.core, core)
 
+    def test_cold_launcher_follows_native_delivery_to_uncached_core(self):
+        with tempfile.TemporaryDirectory(prefix="nshell-native-cold-") as temporary:
+            root = Path(temporary)
+            for inner_is_script in (False, True):
+                with self.subTest(inner_is_script=inner_is_script):
+                    package = root / str(inner_is_script)
+                    package.mkdir()
+                    core = package / "real-core"
+                    core.write_bytes(b"core contents")
+                    inner = package / "inner"
+                    if inner_is_script:
+                        inner.write_text(f"#!/bin/sh\nexec sbcl --core {core} \"$@\"\n")
+                    else:
+                        inner.write_bytes(b"\x7fELFcore contents")
+                    wrapper = package / ".nshell-login-wrapper"
+                    wrapper.write_text(f'#!/bin/sh\nexec -a "$0" "{inner}" "$@"\n')
+                    binary = package / "nshell"
+                    binary.write_bytes(b"\x7fELF\x00" + os.fsencode(wrapper.resolve()) + b"\x00")
+
+                    launcher = perfharness.ColdLauncher(binary, root)
+                    self.assertEqual(launcher.comparable, "same" if inner_is_script else "superset")
+                    self.assertEqual(launcher.core, core if inner_is_script else inner)
+                    outer_copy = launcher.root / "wrapper"
+                    relative_wrapper = os.fsencode(os.path.relpath(outer_copy, root / "work")) + b"\0"
+                    self.assertIn(relative_wrapper, launcher.launcher.read_bytes())
+                    self.assertNotIn(os.fsencode(wrapper.resolve()) + b"\0", launcher.launcher.read_bytes())
+                    expected_inner = launcher.root / "nshell-wrapped" if inner_is_script else launcher.core_copy
+                    self.assertIn(str(expected_inner), outer_copy.read_text())
+                    if inner_is_script:
+                        self.assertIn(str(launcher.core_copy), expected_inner.read_text())
+                    with patch.object(perfharness, "uncached_copy",
+                                      side_effect=lambda source, target: target.write_bytes(source.read_bytes())) as copy, \
+                         patch.object(perfharness, "resident_fraction", return_value=0.0):
+                        self.assertEqual(launcher.prepare(), 0.0)
+                    copy.assert_called_once_with(launcher.core, launcher.core_copy)
+
     def test_cold_setup_failure_and_garbled_json_are_inconclusive(self):
         # The fake is not a Nix wrapper, so the cold launcher cannot be built;
         # its --json prints non-JSON. Neither proves the feature is absent.

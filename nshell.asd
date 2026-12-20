@@ -758,6 +758,7 @@
    (:file "integration/test-package-topology")
    (:file "e2e/test-smoke")
    (:file "e2e/test-fish-other")
+   (:file "e2e/test-login-argv0")
    (:file "e2e/test-smoke-script")
    (:file "e2e/test-smoke-input")
    (:file "e2e/test-smoke-editing")

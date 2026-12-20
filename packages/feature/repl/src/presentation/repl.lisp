@@ -309,7 +309,8 @@ a later shell can inherit SGR mouse reporting that was active when nshell starte
 Setup is not guarded by crash recovery: a failure there ends the session as
 before. Every later trampoline step is. A --safe restart the user accepted after
 repeated crashes happens only after the cleanup has restored the terminal."
-  (let ((*history-loading-enabled-p* history-p)
+  (let ((*vi-mode-enabled* nil)
+        (*history-loading-enabled-p* history-p)
         (*history-persistence-enabled-p* (and history-p (not private-p)))
         (nshell.infrastructure.persistence:*history-file-mutations-enabled-p*
          (and history-p (not private-p)))

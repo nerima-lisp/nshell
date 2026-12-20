@@ -21,6 +21,23 @@
               (expect (and symbol (boundp symbol) (eq expected (symbol-value symbol))) :to-be-truthy))))))))
 
 (describe "repl-tests"
+  (it "restores vi mode after interactive and shell-command sessions"
+    (let ((nshell.presentation::*vi-mode-enabled* nil)
+          (nshell.presentation::*environment* (nshell.domain.environment:make-environment)))
+      (with-temporary-functions
+          (('nshell.presentation::initialize-repl-state
+            (lambda (&rest ignored)
+              (declare (ignore ignored))
+              (setf nshell.presentation::*vi-mode-enabled* t)))
+           ('nshell.presentation::install-interactive-terminal (lambda () nil))
+           ('nshell.presentation::restore-interactive-terminal (lambda () nil))
+           ('nshell.infrastructure.acl:run-shell-command
+            (lambda (&rest ignored) (declare (ignore ignored)) 0)))
+        (nshell.presentation:run-repl)
+        (expect nshell.presentation::*vi-mode-enabled* :to-be-falsy)
+        (nshell.presentation:run-repl-shell-command "true" nil)
+        (expect nshell.presentation::*vi-mode-enabled* :to-be-falsy))))
+
   (it "repl-installed-terminal-controls-actual-runner-lifecycle"
     (dolist (scenario '(:success :install-failure :execution-failure))
       (with-repl-test-state

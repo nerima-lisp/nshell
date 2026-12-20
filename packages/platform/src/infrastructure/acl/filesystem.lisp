@@ -257,8 +257,11 @@ unavailable."
                                  (loop for dirent = (sb-posix:readdir stream)
                                        while (and dirent
                                                   (not (sb-alien:null-alien dirent)))
-                                       for type-hint = (%filesystem-completion-dirent-type-hint dirent)
                                        for name = (%filesystem-dirent-name dirent)
+                                       for type-hint = #+linux
+                                       (and (find-if #'nshell.util:raw-byte-char-p name)
+                                            (%filesystem-completion-dirent-type-hint dirent))
+                                       #-linux (%filesystem-completion-dirent-type-hint dirent)
                                        unless (member name (list "." "..")
                                                       :test (function string=))
                                          collect (cons name type-hint))

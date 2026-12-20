@@ -274,6 +274,26 @@
           export SHLVL
         }
       '';
+      homeManagerModule =
+        {
+          config,
+          lib,
+          pkgs,
+          ...
+        }:
+        {
+          options.programs.nshell = {
+            enable = lib.mkEnableOption "nshell";
+            package = lib.mkOption {
+              type = lib.types.package;
+              default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+            };
+          };
+          config = lib.mkIf config.programs.nshell.enable {
+            home.packages = [ config.programs.nshell.package ];
+          };
+        };
+
       deliveryRun = lib.escapeShellArg ''
         case "''${1-}" in
           -c)
@@ -569,12 +589,22 @@
         ctx.executable.overrideAttrs (previous: {
           # mkExecutable adds makeWrapper only when it wraps native
           # libraries; this delivery wraps unconditionally below.
-          nativeBuildInputs = (previous.nativeBuildInputs or [ ]) ++ [ ctx.pkgs.makeWrapper ];
+          passthru = (previous.passthru or { }) // {
+            shellPath = "/bin/nshell";
+          };
+          nativeBuildInputs = (previous.nativeBuildInputs or [ ]) ++ [
+            ctx.pkgs.makeWrapper
+            ctx.pkgs.stdenv.cc
+          ];
           buildCommand = previous.buildCommand + ''
             wrapProgram "$out/bin/nshell" --inherit-argv0 \
               --run ${deliveryRun} \
               --set NSHELL_PTY_MACHINE_SUPERVISOR ${ptyMachineSupervisorPathFor ctx} \
               ${ctx.pkgs.lib.optionalString ctx.pkgs.stdenv.hostPlatform.isDarwin "--set NSHELL_PTY_BOOTSTRAP ${ptyBootstrapPathFor ctx}"}
+            mv "$out/bin/nshell" "$out/bin/.nshell-login-wrapper"
+            cc -std=c99 -Wall -Wextra -Werror -O2 \
+              -DNSHELL_WRAPPER="\"$out/bin/.nshell-login-wrapper\"" \
+              ${./nix/login-launcher.c} -o "$out/bin/nshell"
             mkdir -p "$out/share/man/man1" "$out/LICENSES"
             cp ${./README.org} "$out/README.org"
             cp ${./LICENSE} "$out/LICENSE"
@@ -1165,6 +1195,55 @@
           };
 
           checks = {
+            login-delivery =
+              (ctx.cl.mkScriptCheck {
+                drv = ctx.package;
+                entryPoint = "scripts/test-login-delivery.lisp";
+                name = "nshell-login-delivery";
+                timeoutSeconds = 1800;
+              }).overrideAttrs
+                (previous: {
+                  nativeBuildInputs = (previous.nativeBuildInputs or [ ]) ++ [
+                    ctx.pkgs.bash
+                    ctx.pkgs.coreutils
+                  ];
+                  NSHELL_DELIVERY_BIN = bin;
+                });
+
+            home-manager =
+              let
+                evaluate =
+                  extra:
+                  lib.evalModules {
+                    specialArgs = {
+                      pkgs = ctx.pkgs;
+                    };
+                    modules = [
+                      homeManagerModule
+                      ({ lib, ... }: {
+                        options.home.packages = lib.mkOption {
+                          type = lib.types.listOf lib.types.package;
+                          default = [ ];
+                        };
+                      })
+                      extra
+                    ];
+                  };
+                disabled = evaluate { };
+                enabled = evaluate { programs.nshell.enable = true; };
+                overridden = evaluate {
+                  programs.nshell.enable = true;
+                  programs.nshell.package = ctx.pkgs.hello;
+                };
+              in
+              assert disabled.config.home.packages == [ ];
+              assert enabled.config.home.packages == [ delivery ];
+              assert overridden.config.home.packages == [ ctx.pkgs.hello ];
+              assert delivery.shellPath == "/bin/nshell";
+              ctx.pkgs.runCommand "nshell-home-manager-evaluation" { } ''
+                touch "$out"
+              '';
+
             # The focused cl-weave completion suite (nshell/weave), through the
             # same script a developer runs locally. `checks.default` covers
             # run-tests.lisp and is generated.
@@ -1301,5 +1380,8 @@
             '';
           };
         };
+    }
+    // {
+      homeManagerModules.default = homeManagerModule;
     };
 }

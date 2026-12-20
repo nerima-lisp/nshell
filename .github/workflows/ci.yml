@@ -124,6 +124,7 @@ jobs:
           XDG_STATE_HOME: ${{ runner.temp }}/nshell-state
           NSHELL_AI_COMMAND: /nonexistent
           NSHELL_TEST_PTY: "1"
+          NSHELL_DELIVERY_BIN: ${{ runner.temp }}/nshell-bin/bin/nshell
           NSHELL_BIN: ${{ runner.temp }}/nshell-bin/bin/nshell
           NSHELL_SPEC_BIN_DIR: ${{ runner.temp }}/nshell-spec-bin/bin
         run: nix develop -c sbcl --script run-tests.lisp

@@ -38,7 +38,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-FRAME_END = b"\x1b[0 q"  # cursor-shape reset the line editor emits at the end of every redraw
+FRAME_END = re.compile(rb"\x1b\[[0-9]+ q")
 CPR_QUERY = b"\x1b[6n"
 CPR_RESPONSE = b"\x1b[1;1R"
 PASTE_START = b"\x1b[200~"
@@ -175,28 +175,28 @@ class Session:
         return time.perf_counter_ns()
 
     def frame_after(self, start: int) -> bool:
-        return self.data.find(FRAME_END, start) >= 0
+        return FRAME_END.search(self.data, start) is not None
 
     def frame_showing(self, text: str) -> Callable[[int], bool]:
         """True once a complete frame after `start` shows `text` (ANSI sequences removed)."""
         def predicate(start: int) -> bool:
             segment_start = start
             while True:
-                end = self.data.find(FRAME_END, segment_start)
-                if end < 0:
+                match = FRAME_END.search(self.data, segment_start)
+                if match is None:
                     return False
-                if text in visible(bytes(self.data[segment_start:end])):
+                if text in visible(bytes(self.data[segment_start:match.start()])):
                     return True
-                segment_start = end + len(FRAME_END)
+                segment_start = match.end()
         return predicate
 
     def frames_between(self, start: int, end: int) -> int:
-        return bytes(self.data[start:end]).count(FRAME_END)
+        return sum(1 for _ in FRAME_END.finditer(self.data, start, end))
 
     def prompt_frame_after(self, marker: bytes) -> Callable[[int], bool]:
         def predicate(start: int) -> bool:
             index = self.data.find(marker, start)
-            return index >= 0 and self.data.find(FRAME_END, index) >= 0
+            return index >= 0 and FRAME_END.search(self.data, index) is not None
         return predicate
 
     def drain(self, quiet: float) -> None:
@@ -543,7 +543,7 @@ def run_tab_session(binary: Path, fixtures: dict[str, Path], root: Path, warmup:
 
                 def completed(offset: int) -> bool:
                     index_found = visible(bytes(session.data[offset:])).find(UNIQUE_NAME)
-                    return index_found >= 0 and session.data.find(FRAME_END, offset) >= 0
+                    return index_found >= 0 and session.frame_after(offset)
 
                 t1 = session.wait_for(completed, start, FRAME_TIMEOUT)
                 if index >= warmup:

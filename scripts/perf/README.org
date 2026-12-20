@@ -63,7 +63,7 @@ Each ={run}= in an action's input is replaced with the run number, so the defaul
 cpuslot -- python3 -B scripts/perf/soak.py --root SOAK_DIR --binary CANDIDATE_BINARY
 #+end_src
 
-Run the command four times. Each =run-N.jsonl= records key and action latency, RSS, history records and bytes, and saved-output files and bytes. Each =run-N.json= records completion and final RSS. The state directory carries history and the machine output store between runs. The fourth invocation reports pass only when all four runs last at least six hours, none failed, and final RSS is at most 1.1 times the first run's final RSS. Shorter runs report incomplete. Save the final results under =docs/= after the full measurement.
+Run the command four times. Each =run-N.jsonl= records key and action latency, RSS, history records and bytes, and saved-output files and bytes. Each =run-N.json= records completion and final RSS. The state directory carries history and the machine output store between runs. The fourth invocation reports pass only when all four runs last at least six hours, none failed, and final RSS is at most 1.1 times the first run's final RSS. Shorter runs report incomplete. The exit code is 0 for pass, 1 for fail, and 3 for inconclusive or incomplete. Save the final results under =docs/= after the full measurement.
 
 * Result directory
 | File                                                     | Content                                                                               |
@@ -76,7 +76,7 @@ Run the command four times. Each =run-N.jsonl= records key and action latency, R
 | =conditions.txt=, =harness.log=, =b3-*.json=, =b3-*.log= | Inputs and logs                                                                       |
 
 * Measured items
-Every nshell process gets a fresh temporary =HOME= and XDG directories, ~NSHELL_AI_COMMAND=/nonexistent~, ~PATH=/usr/bin:/bin~, ~TERM=xterm-256color~ and a 100x24 PTY. A redraw counts as finished when the line editor writes its closing cursor-shape sequence =ESC [ 0 SP q=.
+Every nshell process gets a fresh temporary =HOME= and XDG directories, ~NSHELL_AI_COMMAND=/nonexistent~, ~PATH=/usr/bin:/bin~, ~TERM=xterm-256color~ and a 100x24 PTY. A redraw counts as finished when the line editor writes its closing cursor-shape sequence =ESC [ <digits> SP q=, including =0= and =6=.
 
 ** B1 startup (one process per sample)
 | Metric                            | Definition                                                                                             |

@@ -1,5 +1,33 @@
 [
   {
+    "expression": "${X:?}",
+    "value": null,
+    "bash": [127, true],
+    "nshell": [1, true],
+    "reason": "The colon form is read as a package-qualified symbol, so its error status differs from bash."
+  },
+  {
+    "expression": "${X:?}",
+    "value": "",
+    "bash": [127, true],
+    "nshell": [1, true],
+    "reason": "The colon form is read as a package-qualified symbol, so its error status differs from bash."
+  },
+  {
+    "expression": "${X:?}",
+    "value": "abcxyz",
+    "bash": [0, "<abcxyz>\n"],
+    "nshell": [1, "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:?}",
+    "value": "alpha beta",
+    "bash": [0, "<alpha>\n<beta>\n"],
+    "nshell": [1, "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
     "expression": "$X",
     "value": "alpha beta",
     "bash": [

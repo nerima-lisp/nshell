@@ -178,7 +178,7 @@ def main():
         print(error, file=sys.stderr)
         return 1
     print(json.dumps(result))
-    return 0
+    return {"pass": 0, "fail": 1, "inconclusive": 3, "incomplete": 3}[result["verdict"]]
 
 
 if __name__ == "__main__":

@@ -2,11 +2,18 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import soak
 
 
 class SoakTests(unittest.TestCase):
+    def test_main_returns_verdict_exit_code(self):
+        for verdict, expected in (("pass", 0), ("fail", 1), ("inconclusive", 3), ("incomplete", 3)):
+            with self.subTest(verdict=verdict), patch("sys.argv", ["soak", "--root", ".", "--binary", "."]), \
+                 patch.object(soak, "run", return_value={"verdict": verdict}):
+                self.assertEqual(soak.main(), expected)
+
     def test_run_placeholder_changes_the_scripted_command(self):
         self.assertEqual(soak.run_input("echo soak-{run}\n", 2), "echo soak-2\n")
         self.assertEqual(soak.run_input("echo {other}\n", 2), "echo {other}\n")

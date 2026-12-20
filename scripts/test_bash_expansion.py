@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-EXPRESSIONS = ["$X", '"$X"', "${X:-fallback}", "${X:=fallback}", "${X:+alternate}",
+EXPRESSIONS = ["$X", '"$X"', "${X:-fallback}", "${X:=fallback}", "${X:?}", "${X:+alternate}",
                "${#X}", "${X#a*}", "${X##a*}", "${X%z*}", "${X%%z*}",
                "${X/a/b}", "{a,b}c", "~", "$((2+3*4))", "$(printf value)"]
 VALUES = [None, "", "abcxyz", "alpha beta"]
@@ -31,6 +31,10 @@ def normalize_output(output, script):
     return output.replace(str(script), "$SCRIPT")
 
 
+def error_result(status, stdout, stderr):
+    return [status, bool(stdout or stderr)]
+
+
 def collect():
     binary = Path(os.environ["NSHELL_BIN"])
     bash = Path(os.environ["NSHELL_SPEC_BIN_DIR"]) / "bash"
@@ -48,9 +52,13 @@ def collect():
         script.write_text(command + "\n", encoding="utf-8")
         reference = subprocess.run([str(bash), "-c", command], env=env, capture_output=True, timeout=15)
         actual = subprocess.run([str(binary), str(script)], env=env, capture_output=True, timeout=15)
-        yield {"expression": expression, "value": value,
-               "bash": [reference.returncode, reference.stdout.decode("utf-8", "replace")],
-               "nshell": [actual.returncode, normalize_output(actual.stdout.decode("utf-8", "replace"), script)]}
+        if expression == "${X:?}" and value in (None, ""):
+            bash_result = error_result(reference.returncode, reference.stdout, reference.stderr)
+            nshell_result = error_result(actual.returncode, actual.stdout, actual.stderr)
+        else:
+            bash_result = [reference.returncode, reference.stdout.decode("utf-8", "replace")]
+            nshell_result = [actual.returncode, normalize_output(actual.stdout.decode("utf-8", "replace"), script)]
+        yield {"expression": expression, "value": value, "bash": bash_result, "nshell": nshell_result}
 
 
 class BashExpansionTests(unittest.TestCase):

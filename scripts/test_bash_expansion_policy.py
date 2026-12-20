@@ -8,6 +8,11 @@ spec.loader.exec_module(subject)
 
 
 class DifferencePolicyTests(unittest.TestCase):
+    def test_error_result_checks_status_and_message_presence(self):
+        self.assertEqual(subject.error_result(1, b"", b"error"), [1, True])
+        self.assertEqual(subject.error_result(1, b"", b""), [1, False])
+        self.assertEqual(subject.error_result(2, b"output", b""), [2, True])
+
     def test_only_the_actual_script_path_is_normalized(self):
         self.assertEqual(subject.normalize_output("source: /tmp/a/case.nsh: error\n", Path("/tmp/a/case.nsh")),
                          "source: $SCRIPT: error\n")

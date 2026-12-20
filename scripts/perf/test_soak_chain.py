@@ -15,7 +15,8 @@ def main():
     for number in range(1, 5):
         result = subprocess.run([sys.executable, "-B", str(script), "--root", str(root),
                                  "--binary", binary, "--seconds", "5"],
-                                capture_output=True, text=True, check=True, timeout=180)
+                                capture_output=True, text=True, timeout=180)
+        assert result.returncode == 3, (result.returncode, result.stdout, result.stderr)
         report = json.loads(result.stdout)
         assert report["run"] == number and report["complete"] and report["verdict"] == "incomplete", report
         samples = [json.loads(line) for line in (root / f"run-{number}.jsonl").read_text().splitlines()]

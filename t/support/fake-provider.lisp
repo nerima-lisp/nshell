@@ -8,13 +8,13 @@
   (require :sb-bsd-sockets))
 
 (defstruct (fake-http-server
-            (:constructor %make-fake-http-server (socket port handler)))
-  socket
+            (:constructor %make-fake-http-server (port handler)))
   port
   handler
   thread
   (lock (sb-thread:make-mutex :name "fake http server"))
-  (requests nil))
+  (requests nil)
+  (stop (sb-thread:make-semaphore)))
 
 (defun %fake-http-read-line (stream)
   (let ((bytes (make-array 0 :element-type '(unsigned-byte 8)
@@ -68,33 +68,47 @@
       (ignore-errors (close stream))
       (ignore-errors (sb-bsd-sockets:socket-close client)))))
 
+(defun %fake-http-accept-loop (server socket)
+  (unwind-protect
+       (let ((fd (sb-bsd-sockets:socket-file-descriptor socket)))
+         (loop until (sb-thread:try-semaphore (fake-http-server-stop server))
+               when (sb-sys:wait-until-fd-usable fd :input 0.05 nil)
+                 do (let ((client (sb-bsd-sockets:socket-accept socket)))
+                      (when client
+                        (handler-case
+                            (progn
+                              (setf (sb-bsd-sockets:non-blocking-mode client) nil)
+                              (%fake-http-serve server client))
+                          (error ()
+                            (ignore-errors (sb-bsd-sockets:socket-close client))))))))
+    (sb-bsd-sockets:socket-close socket)))
+
 (defun start-fake-http-server (handler)
   "Listen on a loopback port.  HANDLER takes METHOD PATH BODY and returns
 \(values STATUS JSON-STRING)."
   (let ((socket (make-instance 'sb-bsd-sockets:inet-socket
                                :type :stream :protocol :tcp)))
-    (setf (sb-bsd-sockets:sockopt-reuse-address socket) t)
-    (sb-bsd-sockets:socket-bind socket (sb-bsd-sockets:make-inet-address "127.0.0.1") 0)
-    (sb-bsd-sockets:socket-listen socket 8)
-    (let ((server (%make-fake-http-server
-                   socket
-                   (nth-value 1 (sb-bsd-sockets:socket-name socket))
-                   handler)))
-      (setf (fake-http-server-thread server)
-            (sb-thread:make-thread
-             (lambda ()
-               (loop
-                 (let ((client (handler-case (sb-bsd-sockets:socket-accept socket)
-                                 (error () (return)))))
-                   (handler-case (%fake-http-serve server client)
-                     (error () nil)))))
-             :name "fake http server"))
-      server)))
+    (handler-case
+        (progn
+          (setf (sb-bsd-sockets:sockopt-reuse-address socket) t
+                (sb-bsd-sockets:non-blocking-mode socket) t)
+          (sb-bsd-sockets:socket-bind socket (sb-bsd-sockets:make-inet-address "127.0.0.1") 0)
+          (sb-bsd-sockets:socket-listen socket 8)
+          (let ((server (%make-fake-http-server
+                         (nth-value 1 (sb-bsd-sockets:socket-name socket))
+                         handler)))
+            (setf (fake-http-server-thread server)
+                  (sb-thread:make-thread
+                   (lambda () (%fake-http-accept-loop server socket))
+                   :name "fake http server"))
+            server))
+      (error (condition)
+        (ignore-errors (sb-bsd-sockets:socket-close socket))
+        (error condition)))))
 
 (defun stop-fake-http-server (server)
-  (ignore-errors (sb-bsd-sockets:socket-close (fake-http-server-socket server)))
-  (ignore-errors (sb-thread:join-thread (fake-http-server-thread server)
-                                        :default nil :timeout 2)))
+  (sb-thread:signal-semaphore (fake-http-server-stop server))
+  (sb-thread:join-thread (fake-http-server-thread server) :timeout 2))
 
 (defun fake-http-server-url (server)
   (format nil "http://127.0.0.1:~d" (fake-http-server-port server)))

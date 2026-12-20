@@ -1,5 +1,37 @@
 (in-package #:nshell/test)
 
+(describe "diagnostic file links under a PTY"
+  (it "links a sourced error while displaying its line and column"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (directory)
+        (let ((saved (uiop:getcwd)) (pty nil) (program (%absolute-sbcl-executable)))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (with-open-file (stream (merge-pathnames "bad.nsh" directory) :direction :output :if-exists :error)
+            (write-string "(" stream))
+          (unwind-protect
+               (progn
+                 (uiop:chdir directory)
+                 (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments)
+                              :environment (append (list "TERM=xterm-kitty" "KITTY_WINDOW_ID=1")
+                                             (remove-if (lambda (entry)
+                                                          (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
+                                                                (quote ("TERM=" "KITTY_WINDOW_ID=" "TMUX=" "STY="))))
+                                                        (%e2e-child-environment)))
+                              :rows 24 :cols 100))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-ready fd pid)
+                   (%e2e-pty-write-line fd "source bad.nsh")
+                   (let ((output (%e2e-pty-read-until fd "bad.nsh:1:1" :process-id pid)))
+                     (expect (search (format nil "~c]8;;file://" #\Esc) output) :to-be-truthy)
+                     (expect (search "bad.nsh:1:1" output) :to-be-truthy))
+                   (%e2e-pty-write-line fd "exit 0")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)
+            (uiop:chdir saved)))))))
+
 (describe "kitty image preview under a PTY"
   (it "shows an Alt-T image and deletes it on Ctrl-C"
     #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")

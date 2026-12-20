@@ -5,7 +5,7 @@ description: Define nshell commands, interactive hooks, and key bindings in shel
 
 # Configuring nshell
 
-For a home-manager configuration, place function definitions under `home-manager/shell/nshell/functions/` and arrange for them to be installed in the nshell configuration's `functions/` directory. The function autoloader looks for a matching lowercase name with the `.nsh` extension. `--safe` disables autoloading. Interactive startup reads `init.lisp` from the nshell configuration directory; batch commands do not load it.
+For a home-manager configuration, place function definitions under `home-manager/shell/nshell/functions/` and arrange for them to be installed in the nshell configuration's `functions/` directory. The function autoloader looks for a matching lowercase name with the `.nsh` extension. In interactive, `--command`, and script execution, `--safe` disables autoloading and user configuration. It has no effect on `--mcp` or `--serve`. Interactive startup reads `init.lisp` from the nshell configuration directory; batch commands do not load it.
 
 The example below defines a command, registers an interactive pre-execution hook, binds Ctrl-O to the command, and calls the command. Put the definition in the matching function file and the hook and binding in interactive startup configuration. The final call is only for checking the example.
 

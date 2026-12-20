@@ -104,6 +104,10 @@ class Isolation:
         self.home = Path(tempfile.mkdtemp(prefix="home-", dir=root))
         for name in ("config", "data", "state", "cache", "tmp"):
             (self.home / name).mkdir()
+        output_store = self.home / "cache" / "nshell" / "out"
+        output_store.mkdir(parents=True, mode=0o700)
+        with os.fdopen(os.open(output_store / "VERSION", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as version:
+            version.write("1\n")
         if history is not None:
             target = self.home / "data" / "nshell" / "history"
             target.parent.mkdir(parents=True)
@@ -384,7 +388,7 @@ def make_fixtures(root: Path) -> dict[str, Path]:
         raise HarnessError(f"fixture big/ has {entries} entries, expected {BIG_DIR_ENTRIES + 1}")
     history = root / "history-10k"
     large_history = root / "history-100k"
-    write_history_fixture(history, HISTORY_ENTRIES)
+    write_history_fixture(history, HISTORY_ENTRIES, schema_header=True)
     write_history_fixture(large_history, 100_000, schema_header=True)
     return {"work": work, "history": history, "large_history": large_history}
 

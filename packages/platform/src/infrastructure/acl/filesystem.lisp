@@ -130,6 +130,18 @@ unavailable."
 
 (defun cached-subdirectories (directory)
   (%cached-directory-listing :subdirectories directory #'host-kit:subdirectories))
+(defun %filesystem-dirent-name (dirent)
+  #+linux
+  (let ((bytes (make-array 0 :element-type '(unsigned-byte 8) :adjustable t :fill-pointer 0))
+        (sap (sb-alien:alien-sap dirent)))
+    (loop for index below 256
+          for byte = (sb-sys:sap-ref-8 sap (+ sb-posix::offset-of-dirent-name index))
+          when (zerop byte) return (nshell.util:octets-to-string bytes)
+          do (vector-push-extend byte bytes)
+          finally (error "Directory entry name is not terminated.")))
+  #-linux
+  (sb-posix:dirent-name dirent))
+
 (defun %filesystem-completion-dirent-type-hint (dirent)
   ;; Both supported 64-bit ABIs place d_type before d_name.
   #+(and 64-bit (or darwin linux))
@@ -225,15 +237,6 @@ unavailable."
                        (if directory-p
                            (concatenate (quote string) path "/")
                            path))))
-               (dirent-type-hint (dirent)
-                 #+(and darwin 64-bit)
-                 (sb-sys:sap-ref-8
-                  (sb-alien:alien-sap dirent)
-                  (1- sb-posix::offset-of-dirent-name))
-                 #-(and darwin 64-bit)
-                 (let ((ignored dirent))
-                   (declare (ignore ignored))
-                   nil))
                (entry-kind (path type-hint)
                  ;; Darwin DT_DIR and DT_REG are 4 and 8; other values fall back.
                  (case type-hint
@@ -254,8 +257,11 @@ unavailable."
                                  (loop for dirent = (sb-posix:readdir stream)
                                        while (and dirent
                                                   (not (sb-alien:null-alien dirent)))
-                                       for type-hint = (dirent-type-hint dirent)
-                                       for name = (sb-posix:dirent-name dirent)
+                                       for name = (%filesystem-dirent-name dirent)
+                                       for type-hint = #+linux
+                                       (and (find-if #'nshell.util:raw-byte-char-p name)
+                                            (%filesystem-completion-dirent-type-hint dirent))
+                                       #-linux (%filesystem-completion-dirent-type-hint dirent)
                                        unless (member name (list "." "..")
                                                       :test (function string=))
                                          collect (cons name type-hint))
@@ -377,7 +383,7 @@ unavailable."
                                        while (and dirent
                                                   (not (sb-alien:null-alien dirent)))
                                        for type-hint = (%filesystem-completion-dirent-type-hint dirent)
-                                       for name = (sb-posix:dirent-name dirent)
+                                       for name = (%filesystem-dirent-name dirent)
                                        unless (member name '("." "..")
                                                       :test #'string=)
                                          collect (cons name type-hint))

@@ -51,9 +51,9 @@ and whose history-file reads are counted in READS."
                  (nshell.presentation::*history-file-stamp* nil))
              (with-temporary-functions
                  (('nshell.infrastructure.persistence:load-history-file
-                   (lambda ()
+                   (lambda (&key read-only-p)
                      (incf ,reads)
-                     (funcall ,original))))
+                     (funcall ,original :read-only-p read-only-p))))
                (unwind-protect
                     (flet ((rewrite (texts)
                              (%history-refresh-rewrite-file ,path texts)))
@@ -79,7 +79,8 @@ and whose history-file reads are counted in READS."
             (with-temporary-functions
                 (((quote nshell.infrastructure.persistence:history-file-stamp) (lambda () 1))
                  ((quote nshell.infrastructure.persistence:load-history-file)
-                  (lambda ()
+                  (lambda (&key read-only-p)
+                    (declare (ignore read-only-p))
                     (incf reads)
                     (values (list (nshell.infrastructure.persistence::%make-history-record-from-values
                                    :text first-text :origin :typed)

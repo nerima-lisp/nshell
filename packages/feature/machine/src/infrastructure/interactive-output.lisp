@@ -98,7 +98,17 @@
           do (incf bytes size)
           finally (return text))))
 
-(defun %interactive-output-part-text (collector part stream)
+(defun %interactive-output-remove-partial-secret (text denylist-values)
+  (let ((longest 0))
+    (dolist (secret denylist-values)
+      (when (and (stringp secret) (plusp (length secret)))
+        (loop for size from 1 to (min (length text) (1- (length secret)))
+              when (and (> size longest)
+                        (string= text secret :start1 (- (length text) size) :end2 size))
+                do (setf longest size))))
+    (subseq text 0 (- (length text) longest))))
+
+(defun %interactive-output-part-text (collector part stream denylist-values)
     (let* ((buffer (interactive-output-part-buffer part))
            (start (interactive-output-part-start part))
            (start (if (and (eq stream :stderr) (interactive-output-part-truncated-p part))
@@ -107,17 +117,18 @@
                           (let ((newline (position #\Newline buffer :start start)))
                             (if newline (1+ newline) (length buffer))))
                       start))
-           (end (if (and (eq stream :stdout) (interactive-output-part-truncated-p part))
-                    (or (position-if (lambda (character)
-                                       (find character '(#\Space #\Tab #\Newline)))
-                                     buffer :from-end t)
-                        -1)
-                    (1- (length buffer))))
-           (text (nshell.feature.assistant:redact-text
-                  (clean-output-text (subseq buffer start (max start (1+ end)))))))
+           (clean (clean-output-text (subseq buffer start)))
+           (clean (if (and (eq stream :stdout) (interactive-output-part-truncated-p part))
+                      (%interactive-output-remove-partial-secret clean denylist-values)
+                      clean))
+           (text (nshell.feature.assistant:redact-lines clean :denylist-values denylist-values))
+           (text (if (and (plusp (length text)) (plusp (length clean))
+                          (char= (char clean (1- (length clean))) #\Newline))
+                     (concatenate 'string text (string #\Newline))
+                     text)))
       (%interactive-output-prefix text (interactive-output-collector-max-bytes collector))))
 
-(defun interactive-output-finish (collector)
+(defun interactive-output-finish (collector &key denylist-values)
   (unless (interactive-output-collector-private-p collector)
     (let* ((session (if (interactive-output-collector-session collector)
                         (reopen-output-session (interactive-output-collector-session collector)
@@ -131,11 +142,13 @@
                  (sb-thread:with-mutex ((interactive-output-collector-lock collector))
                    (and (output-session-write
                          session stdout-name
-                         (%interactive-output-part-text collector (interactive-output-collector-stdout collector) :stdout))
+                         (%interactive-output-part-text collector (interactive-output-collector-stdout collector) :stdout denylist-values))
                         (output-session-write
                          session stderr-name
-                         (%interactive-output-part-text collector (interactive-output-collector-stderr collector) :stderr)))))
+                         (%interactive-output-part-text collector (interactive-output-collector-stderr collector) :stderr denylist-values)))))
         (push (cons stdout-name stderr-name) (interactive-output-collector-names collector))
+        (when (> (length (interactive-output-collector-names collector)) 100)
+          (setf (cdr (nthcdr 99 (interactive-output-collector-names collector))) nil))
         (prune-output-sessions :root (interactive-output-collector-root collector)
                                :except session)
         t))))
@@ -146,5 +159,7 @@
         (name (ecase stream (:stdout (car names)) (:stderr (cdr names))))
         (session (interactive-output-collector-session collector)))
     (when (and name session)
-      (read-saved-output (output-session-id session) name
-                         :root (interactive-output-collector-root collector)))))
+      (handler-case
+          (read-saved-output (output-session-id session) name
+                             :root (interactive-output-collector-root collector))
+        (saved-output-missing () nil)))))

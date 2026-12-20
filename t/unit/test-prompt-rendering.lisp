@@ -1,6 +1,14 @@
 (in-package #:nshell/test)
 
 (describe "prompt-rendering-tests"
+  (it "s5 review marks an active Nix environment"
+    (with-repl-test-state
+      (repl-test-set-env "IN_NIX_SHELL" "impure" t)
+      (expect (search "[nix]" (capture-render-prompt :terminal-width 200))
+              :to-be-truthy)
+      (repl-test-set-env "IN_NIX_SHELL" "" t)
+      (expect (search "[nix]" (capture-render-prompt :terminal-width 200))
+              :to-be-falsy)))
   ;; Retained: this checks the concrete rendered output at the terminal alignment boundary.
   (it "render-prompt-truncates-right-prompt-to-current-terminal-width"
     "The presentation prompt uses the supplied terminal width for right prompt alignment."

@@ -218,6 +218,9 @@ mode is off: [N] normal, [I] insert, [V] visual, [R] replace."
      :exit-code last-exit
      :duration-ms last-command-duration-ms
      :remote-session-p (and (funcall *prompt-remote-session-p*) t)
+     :nix-environment-p (let ((value (nshell.domain.environment:env-get
+                                      (ensure-environment) "IN_NIX_SHELL")))
+                          (and value (plusp (length value)) t))
      :user (funcall *prompt-user*)
      :vi-mode (%vi-mode-prompt-text))))
 

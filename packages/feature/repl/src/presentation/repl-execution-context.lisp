@@ -12,18 +12,31 @@
            :private-p *interactive-output-private-p*)))
   (if (or *interactive-output-active-p* (null *interactive-output-collector*))
       (funcall thunk)
-      (let ((*interactive-output-active-p* t))
+      (let ((*interactive-output-active-p* t)
+            (initial-denylist-values
+              (%assistant-environment-denylist-values
+               (nshell.domain.environment:env-bindings (ensure-environment)))))
         (nshell.feature.machine:interactive-output-begin *interactive-output-collector*)
         (unwind-protect (funcall thunk)
           (unless (or *interactive-output-private-p*
                       (nshell.feature.machine:interactive-output-finish
-                       *interactive-output-collector*))
+                       *interactive-output-collector*
+                       :denylist-values
+                       (append initial-denylist-values
+                               (%assistant-environment-denylist-values
+                                (nshell.domain.environment:env-bindings (ensure-environment))))))
             (format *error-output* "nshell: could not save command output~%"))))))
 
 (defclass repl-collector-stream (sb-gray:fundamental-character-output-stream)
   ((target :initarg :target :reader repl-collector-stream-target)
    (kind :initarg :kind :reader repl-collector-stream-kind)
    (collector :initarg :collector :accessor repl-collector-stream-collector)))
+
+(defun %repl-lisp-diagnostic-stream ()
+  (if (and *interactive-output-active-p* *interactive-output-collector*)
+      (make-instance 'repl-collector-stream :target *standard-output*
+                     :kind :stderr :collector *interactive-output-collector*)
+      *standard-output*))
 
 (defmethod sb-gray:stream-write-char ((stream repl-collector-stream) character)
   (let ((text (string character)))
@@ -51,6 +64,16 @@
 
 (defmethod sb-gray:stream-finish-output ((stream repl-collector-stream))
   (finish-output (repl-collector-stream-target stream)))
+
+(defun %call-with-repl-command-output-collection (thunk)
+  (%call-with-interactive-output-collection
+   (lambda ()
+     (let* ((stream (when *interactive-output-collector*
+                      (make-instance 'repl-collector-stream :target *error-output*
+                                     :kind :stderr :collector *interactive-output-collector*)))
+            (*error-output* (or stream *error-output*)))
+       (unwind-protect (funcall thunk)
+         (when stream (setf (repl-collector-stream-collector stream) nil)))))))
 
 (defvar *repl-shell-function-registry-owner* nil)
   (defvar *repl-shell-function-registry* nil)
@@ -146,9 +169,19 @@
                   (make-instance 'repl-collector-stream :target *standard-output*
                                  :kind :stdout :collector *interactive-output-collector*)))
               (error-stream
-                (when *interactive-output-collector*
+                (when (and *interactive-output-collector*
+                           (not (typep *error-output* 'repl-collector-stream)))
                   (make-instance 'repl-collector-stream :target *error-output*
                                  :kind :stderr :collector *interactive-output-collector*)))
+              (nshell.application::*exec-terminal-output*
+                (and nshell.application:*foreground-terminal-runner* collector-stream
+                     (cons collector-stream *standard-output*)))
+              (nshell.application::*exec-terminal-error*
+                (and nshell.application:*foreground-terminal-runner*
+                     (cond (error-stream (cons error-stream *error-output*))
+                           ((typep *error-output* 'repl-collector-stream)
+                            (cons *error-output*
+                                  (repl-collector-stream-target *error-output*))))))
               (*standard-output* (or collector-stream *standard-output*))
               (*error-output* (or error-stream *error-output*)))
          (unwind-protect

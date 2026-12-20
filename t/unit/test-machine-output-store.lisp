@@ -69,15 +69,108 @@ not exist yet."
         (expect "[REDACTED]" :to-equal
                 (nshell.feature.machine:interactive-output-read collector 1)))))
 
-  (it "does not save an incomplete token at the byte limit"
+  (it "keeps the bounded prefix when output has no whitespace"
     (with-machine-store-root (root)
       (let ((collector (nshell.feature.machine:make-interactive-output-collector
                         :root root :max-bytes 4)))
         (nshell.feature.machine:interactive-output-begin collector)
         (nshell.feature.machine:interactive-output-append collector "abcdef")
         (nshell.feature.machine:interactive-output-finish collector)
-        (expect "" :to-equal
+        (expect "abcd" :to-equal
                 (nshell.feature.machine:interactive-output-read collector 1)))))
+
+  (it "makes long Lisp output available through out"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (let* ((nshell.presentation::*interactive-output-collector*
+                 (nshell.feature.machine:make-interactive-output-collector :root root))
+               (nshell.application::*interactive-output-reader*
+                 (lambda (index)
+                   (nshell.feature.machine:interactive-output-read
+                    nshell.presentation::*interactive-output-collector* index))))
+          (capture-standard-output
+            (nshell.presentation::%evaluate-repl-reader-submission
+             "(format t \"~a\" (make-string 40000 :initial-element #\\x))" :sexp))
+          (expect (nshell.application:evaluate-reader-result-in-context
+                   (nshell.presentation::%make-repl-shell-context)
+                   (first (nshell.domain.parsing:read-submission "(out)" :reader-context :sexp)))
+                  :to-be-truthy)))))
+
+  (it "redacts environment values in evaluated command output"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (repl-test-set-env "S5_SECRET" "small-secret!" t)
+        (let ((nshell.presentation::*interactive-output-collector*
+                (nshell.feature.machine:make-interactive-output-collector :root root)))
+          (let ((visible
+                  (capture-standard-output
+                    (nshell.presentation::%evaluate-repl-reader-submission
+                     "(echo $S5_SECRET)" :sexp))))
+            (expect (search "small-secret!" visible) :to-be-truthy))
+          (expect (search "small-secret!"
+                          (nshell.feature.machine:interactive-output-read
+                           nshell.presentation::*interactive-output-collector* 1))
+                  :to-be-null)))))
+
+  (it "s5 review redacts an environment secret changed during a command"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (repl-test-set-env "S5_SECRET" "previous-secret!" t)
+        (let ((nshell.presentation::*interactive-output-collector*
+                (nshell.feature.machine:make-interactive-output-collector :root root)))
+          (capture-standard-output
+            (nshell.presentation::%call-with-repl-command-output-collection
+             (lambda ()
+               (nshell.presentation::%evaluate-repl-reader-submission
+                "(echo $S5_SECRET)" :sexp)
+               (repl-test-set-env "S5_SECRET" "changed-secret!" t))))
+          (expect (search "previous-secret!"
+                          (nshell.feature.machine:interactive-output-read
+                           nshell.presentation::*interactive-output-collector* 1))
+                  :to-be-null)))))
+
+  (it "does not save an environment secret cut by the output limit"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine:make-interactive-output-collector
+                        :root root :max-bytes 4)))
+        (nshell.feature.machine:interactive-output-begin collector)
+        (nshell.feature.machine:interactive-output-append collector "secret!")
+        (nshell.feature.machine:interactive-output-finish collector
+                                                          :denylist-values '("secret!"))
+        (expect (search "secr" (or (nshell.feature.machine:interactive-output-read collector 1) ""))
+                :to-be-null))))
+
+  (it "saves a Lisp failure diagnostic for ai why"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (let* ((nshell.presentation::*history-persistence-enabled-p* nil)
+               (nshell.presentation::*interactive-output-collector*
+                 (nshell.feature.machine:make-interactive-output-collector :root root))
+               (nshell.application::*interactive-error-reader*
+                 (lambda (index)
+                   (nshell.feature.machine:interactive-output-read
+                    nshell.presentation::*interactive-output-collector* index :stream :stderr))))
+          (capture-standard-output
+            (nshell.presentation::%execute-command-line "(error \"boom\")"))
+          (expect (search "boom" (or (nshell.application:last-command-output-tail) ""))
+                  :to-be-truthy)))))
+
+  (it "handles a pruned session and bounds retained command names"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine:make-interactive-output-collector :root root)))
+        (dotimes (index 101)
+          (nshell.feature.machine:interactive-output-begin collector)
+          (nshell.feature.machine:interactive-output-append collector (format nil "~d" index))
+          (nshell.feature.machine:interactive-output-finish collector))
+        (expect 100 :to-equal
+                (length (nshell.feature.machine::interactive-output-collector-names collector)))
+        (expect nil :to-be
+                (nshell.feature.machine:interactive-output-read collector 101))
+        (nshell.feature.machine::%delete-session-directory
+         (nshell.feature.machine:output-session-directory
+          (nshell.feature.machine::interactive-output-collector-session collector)))
+        (expect nil :to-be
+                (nshell.feature.machine:interactive-output-read collector 2)))))
 
   (it "removes terminal control sequences from stored output"
     (with-machine-store-root (root)

@@ -154,6 +154,9 @@
    (list :command "help"
          :synopsis "help [command]"
          :description "show help")
+   (list :command "clip"
+         :synopsis "clip < input"
+         :description "copy input to the clipboard")
    (list :command "exec"
          :synopsis "exec command [args...]"
          :description "replace shell with command")

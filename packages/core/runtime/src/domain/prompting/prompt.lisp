@@ -28,6 +28,7 @@
      (exit-code 0 :type (or null integer))
      (duration-ms nil :type (or null integer))
      (remote-session-p nil)
+     (nix-environment-p nil)
      (user nil :type (or null string))
      (vi-mode nil :type (or null string))
      (segments nil :type list :copy :list)
@@ -77,6 +78,7 @@
                                (exit-code 0)
                                duration-ms
                                remote-session-p
+                               nix-environment-p
                                user
                                vi-mode
                                segments
@@ -88,6 +90,7 @@
    :exit-code (%ensure-optional-integer exit-code "EXIT-CODE")
    :duration-ms (%ensure-optional-integer duration-ms "DURATION-MS")
    :remote-session-p (%ensure-boolean remote-session-p "REMOTE-SESSION-P")
+   :nix-environment-p (%ensure-boolean nix-environment-p "NIX-ENVIRONMENT-P")
    :user (%ensure-optional-string user "USER")
    :vi-mode (%ensure-optional-string vi-mode "VI-MODE")
    :segments (copy-list (%ensure-list segments "SEGMENTS"))
@@ -157,6 +160,8 @@ character."
               (host (%host-segment pm))
               (git (%git-status-segment pm)))
           (when host (push host result))
+          (when (prompt-model-nix-environment-p pm)
+            (push (make-prompt-segment "[nix] " :literal) result))
           (push (make-prompt-segment (prompt-model-cwd pm) :path) result)
           (when git
             (push (make-prompt-segment " " :literal) result)

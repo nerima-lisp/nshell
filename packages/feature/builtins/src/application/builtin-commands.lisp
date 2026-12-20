@@ -6,7 +6,8 @@
 
 (define-builtin %builtin-clip (context args) (context)
   (cond
-    (args (%builtin-usage "clip" "clip" 2))
+    ((or args (interactive-stream-p *standard-input*))
+     (%builtin-usage "clip" "clip < input" 2))
     ((not *interactive-clipboard-writer*)
      (values (format nil "clip: clipboard is unavailable~%") 1))
     (t
@@ -248,7 +249,13 @@ exec uses it; the default quits the process instead."
             (progn
               (ignore-errors
                 (nshell.feature.assistant:assistant-model-stop))
-              (%exec-and-exit (first args) (rest args)))))
+              (let ((*standard-output*
+                      (if (eq *standard-output* (car *exec-terminal-output*))
+                          (cdr *exec-terminal-output*) *standard-output*))
+                    (*error-output*
+                      (if (eq *error-output* (car *exec-terminal-error*))
+                          (cdr *exec-terminal-error*) *error-output*)))
+                (%exec-and-exit (first args) (rest args))))))
       (%builtin-usage "exec" "exec command [args...]")))
 
 (defun %builtin-help-entry-output (entry &optional (prefix ""))

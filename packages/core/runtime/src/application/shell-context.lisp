@@ -6,6 +6,8 @@
 (in-package #:nshell.application)
 
 (defvar *foreground-terminal-runner* nil)
+(defvar *exec-terminal-output* nil)
+(defvar *exec-terminal-error* nil)
 
 (defvar *interactive-output-reader* nil)
 (defvar *interactive-error-reader* nil)

@@ -1,5 +1,49 @@
 (in-package #:nshell/test)
 
+(describe "interactive clipboard builtin"
+  (it "reports usage instead of reading the terminal"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments)
+                                          :environment (%e2e-child-environment)
+                                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "clip")
+                 (%e2e-pty-read-until fd "clip: usage:" :process-id pid)
+                 (%e2e-pty-write-line fd "echo S5_CLIP_$?")
+                 (%e2e-pty-read-until fd "S5_CLIP_2" :process-id pid)
+                 (%e2e-pty-write-line fd "exit 0")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(describe "exec terminal inheritance"
+  (it-each (("1") ("2")) "keeps descriptor ~a attached to the terminal" (descriptor)
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments)
+                                          :environment (%e2e-child-environment)
+                                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd (format nil "exec /bin/test -t ~a" descriptor))
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
 (describe "interactive output reuse"
   (it "stores builtin output and opens the record pager"
     #-(or darwin linux)

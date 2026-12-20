@@ -581,7 +581,7 @@
                        kb "c"
                        :path "/mock:/other"
                        :filesystem *completion-test-filesystem*))))
-          (expect texts :to-equal '("cd" "complete" "cargo" "cat"))))))
+          (expect texts :to-equal '("cd" "clip" "complete" "cargo" "cat"))))))
 
   ;; Retained: the filesystem fixture checks cache reuse and executable status changes.
   (it "path-command-cache-reuses-entries-and-rechecks-executable-status"

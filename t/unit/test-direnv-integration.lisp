@@ -14,6 +14,41 @@
             (nshell.domain.prompting:nix-environment-proposals t t nil nil nil nil))))
 
 (describe "nix proposal output"
+  (it "s5 review proposes a flake created after an empty probe"
+    (host-kit:with-temporary-directory (directory)
+      (let ((old-directory (uiop:getcwd)))
+        (unwind-protect
+             (with-repl-test-state
+               (uiop:chdir directory)
+               (let ((nshell.presentation::*interactive-terminal-installed-p* t)
+                     (nshell.presentation::*nix-proposal-directory* nil))
+                 (repl-test-set-env "PATH" (namestring directory) t)
+                 (let ((nix (merge-pathnames "nix" directory)))
+                   (with-open-file (stream nix :direction :output :if-exists :error)
+                     (write-string "unused" stream))
+                   (sb-posix:chmod (namestring nix) #o700))
+                 (expect "" :to-equal
+                         (capture-standard-output
+                           (nshell.presentation::%nix-proposal-postexec-hook "true" 0 0)))
+                 (with-open-file (stream (merge-pathnames "flake.nix" directory)
+                                         :direction :output :if-exists :error)
+                   (write-string "{}" stream))
+                 (expect (search "nix develop"
+                                 (capture-standard-output
+                                   (nshell.presentation::%nix-proposal-postexec-hook "true" 0 0)))
+                         :to-be-truthy)
+                 (let ((other (merge-pathnames "other/" directory)))
+                   (ensure-directories-exist other)
+                   (uiop:chdir other)
+                   (capture-standard-output
+                     (nshell.presentation::%nix-proposal-postexec-hook "true" 0 0))
+                   (uiop:chdir directory)
+                   (expect (search "nix develop"
+                                   (capture-standard-output
+                                     (nshell.presentation::%nix-proposal-postexec-hook "true" 0 0)))
+                           :to-be-truthy))))
+          (uiop:chdir old-directory)))))
+
   (it "does not print proposals outside an interactive terminal"
     (host-kit:with-temporary-directory (directory)
       (with-open-file (stream (merge-pathnames "flake.nix" directory)

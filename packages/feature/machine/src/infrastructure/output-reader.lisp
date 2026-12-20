@@ -16,6 +16,8 @@ the file.")
   (:report (lambda (condition stream)
              (write-string (saved-output-error-message condition) stream))))
 
+(define-condition saved-output-missing (saved-output-error) ())
+
 (defun %saved-output-fail (reason format-control &rest arguments)
   (error 'saved-output-error :reason reason
                              :message (apply #'format nil format-control arguments)))
@@ -54,7 +56,10 @@ names WHAT."
                                (%openat dirfd name flags)
                                (sb-posix:open name flags))
                (sb-posix:syscall-error (condition)
-                 (%saved-output-fail :store "~A ~A" what (%open-refusal condition)))))
+                 (if (= (sb-posix:syscall-errno condition) sb-posix:enoent)
+                     (error 'saved-output-missing :reason :store
+                            :message (format nil "~A does not exist" what))
+                     (%saved-output-fail :store "~A ~A" what (%open-refusal condition))))))
          (checked nil))
     (unwind-protect
          (let ((refusal (%private-descriptor-refusal fd type)))

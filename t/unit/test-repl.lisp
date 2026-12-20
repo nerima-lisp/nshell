@@ -47,9 +47,13 @@
       (let* ((executable (merge-pathnames program directory))
              (arguments-path (merge-pathnames "arguments" directory))
              (input-path (merge-pathnames "input" directory))
-             (old-path (host-kit:getenv "PATH")))
+             (old-path (host-kit:getenv "PATH"))
+             (shell (string-trim '(#\Newline #\Return)
+                                 (uiop:run-program '("sh" "-c" "command -v sh")
+                                                   :output :string))))
         (with-open-file (out executable :direction :output :if-exists :error)
-          (format out "#!/bin/sh~%printf '%s\\n' \"$#\" \"$@\" > ~a~%/bin/cat > ~a~%"
+          (format out "#!~a~%printf '%s\\n' \"$#\" \"$@\" > ~a~%IFS= read -r value; printf '%s' \"$value\" > ~a~%"
+                  shell
                   (nshell.domain.parsing::%shell-quote (namestring arguments-path))
                   (nshell.domain.parsing::%shell-quote (namestring input-path))))
         (sb-posix:chmod (namestring executable) #o700)

@@ -1,16 +1,16 @@
 (in-package #:nshell/test)
 
 (describe "fish history import"
-  (it "parses and sorts valid records without losing escapes"
+  (it "preserves fish file order including entries without timestamps"
     (:tags '(:fish-import))
     (let ((source (format nil "- cmd: latest~%  when: 30~%- cmd: first\\nline\\\\end~%  when: 10~%- cmd: timeless~%- cmd: equal~%  when: 30~%")))
       (multiple-value-bind (records rejected)
           (with-input-from-string (stream source)
             (nshell.infrastructure.persistence::read-fish-history stream))
         (expect 0 :to-equal rejected)
-        (expect (list (cons "timeless" nil)
+        (expect (list (cons "latest" (+ 2208988800 30))
                       (cons (format nil "first~%line\\end") (+ 2208988800 10))
-                      (cons "latest" (+ 2208988800 30))
+                      (cons "timeless" nil)
                       (cons "equal" (+ 2208988800 30)))
                 :to-equal records))))
 
@@ -38,10 +38,65 @@
         (expect 0 :to-equal (nshell::%run-import nil))
         (expect 0 :to-equal (nshell::%run-import nil))
         (let ((records (nshell.infrastructure.persistence:load-history-file)))
-          (expect '("existing" "first" "last") :to-equal
+          (expect '("existing" "last" "first") :to-equal
                   (mapcar #'nshell.infrastructure.persistence:history-record-text records))
-          (expect (list 9999999999 (+ 2208988800 10) (+ 2208988800 30)) :to-equal
+          (expect (list 9999999999 (+ 2208988800 30) (+ 2208988800 10)) :to-equal
                   (mapcar #'nshell.infrastructure.persistence:history-record-timestamp records))))))
+
+  (it "skips invalid UTF-8 records without losing valid entries"
+    (:tags '(:fish-import))
+    (host-kit:with-temporary-directory (root)
+      (let* ((fish (merge-pathnames "fish_history" root))
+             (history (merge-pathnames "history" root))
+             (nshell.infrastructure.persistence::*fish-history-path-override* fish)
+             (nshell.infrastructure.persistence:*history-file-path-override* history)
+             (status nil))
+        (with-open-file (stream fish :direction :output :if-exists :supersede
+                                     :element-type '(unsigned-byte 8))
+          (write-sequence (sb-ext:string-to-octets (format nil "- cmd: good~%  when: 10~%- cmd: bad")) stream)
+          (write-byte 255 stream)
+          (write-sequence (sb-ext:string-to-octets (format nil "~%  when: 20~%")) stream))
+        (let ((output (with-output-to-string (*standard-output*)
+                        (setf status (nshell::%run-import nil)))))
+          (expect 0 :to-equal status)
+          (expect (search "skipped 1" output) :to-be-truthy)
+          (expect '("good") :to-equal
+                  (mapcar #'nshell.infrastructure.persistence:history-record-text
+                          (nshell.infrastructure.persistence:load-history-file)))))))
+
+  (it "keeps the newest entries within the limit without rotating on repeat"
+    (:tags '(:fish-import))
+    (host-kit:with-temporary-directory (root)
+      (let* ((fish (merge-pathnames "fish_history" root))
+             (history (merge-pathnames "history" root))
+             (archive (merge-pathnames "history.1" root))
+             (nshell.infrastructure.persistence::*fish-history-path-override* fish)
+             (nshell.infrastructure.persistence:*history-file-path-override* history)
+             (nshell::*fish-import-history-limit* 3))
+        (declare (special nshell::*fish-import-history-limit*))
+        (%bug-report-write-file fish (format nil "- cmd: a~%  when: 1~%- cmd: b~%  when: 2~%- cmd: c~%  when: 3~%"))
+        (expect (nshell.infrastructure.persistence:append-history-entry "existing") :to-be-truthy)
+        (dotimes (attempt 2)
+          (let ((status nil)
+                (output (make-string-output-stream)))
+            (let ((*standard-output* output)) (setf status (nshell::%run-import nil)))
+            (expect 0 :to-equal status)
+            (expect (search "skipped 1" (get-output-stream-string output)) :to-be-truthy))
+          (expect '("existing" "b" "c") :to-equal
+                  (mapcar #'nshell.infrastructure.persistence:history-record-text
+                          (nshell.infrastructure.persistence:load-history-file)))
+          (expect (probe-file archive) :to-be-null)))))
+
+  (it "treats negative and out-of-range fish timestamps as absent"
+    (:tags '(:fish-import))
+    (let ((source (format nil "- cmd: negative~%  when: -1~%- cmd: large~%  when: 9223372036854775808~%- cmd: positive~%  when: +1~%- cmd: padded~%  when: 000000000000000000001~%")))
+      (multiple-value-bind (records rejected)
+          (with-input-from-string (stream source)
+            (nshell.infrastructure.persistence::read-fish-history stream))
+        (expect 0 :to-equal rejected)
+        (expect (list (cons "negative" nil) (cons "large" nil)
+                      (cons "positive" (+ 2208988800 1))
+                      (cons "padded" (+ 2208988800 1))) :to-equal records))))
 
   (it "preserves and deduplicates legacy history before importing"
     (:tags '(:fish-import))

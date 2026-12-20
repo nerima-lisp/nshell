@@ -1,6 +1,39 @@
 (in-package #:nshell/test)
 
 (describe "doctor command"
+  (it "safe mode skips startup side effects and provider checks"
+    (:tags '(:doctor))
+    (host-kit:with-temporary-directory (root)
+      (let* ((config (merge-pathnames "config/" root))
+             (marker (merge-pathnames "executed" root))
+             (calls 0)
+             (status nil)
+             (nshell::*main-exit-function* (lambda (&key unix-status) (setf status unix-status))))
+        (%safe-test-write-file (merge-pathnames "init.lisp" (%safe-test-config-directory config))
+                               (format nil "(touch ~s)" (namestring marker)))
+        (with-safe-test-process-environment (("XDG_CONFIG_HOME" (namestring config))
+                                             ("NSHELL_SAFE" "1"))
+          (with-safe-session-state ()
+            (with-process-safe-mode (nil)
+              (with-temporary-functions
+                  (('nshell::%current-process-arguments (lambda () '("doctor")))
+                   ('nshell.infrastructure.terminal:terminal-control-sequences-supported-p (lambda () nil))
+                   ('nshell.feature.assistant:assistant-provider-check
+                    (lambda (&rest args) (declare (ignore args)) (incf calls)
+                      (list :ok-p t :checks nil))))
+                (let ((*error-output* (make-string-output-stream)))
+                  (let ((output (with-output-to-string (*standard-output*) (nshell::main))))
+                    (expect 0 :to-equal status)
+                    (expect (probe-file marker) :to-be-null)
+                    (expect 0 :to-equal calls)
+                    (expect (search "safe mode" output :test #'char-equal) :to-be-truthy)
+                    (expect (search "configuration" output :test #'char-equal) :to-be-truthy)
+                    (expect (search "AI" output) :to-be-truthy))
+                  (sb-posix:setenv "NSHELL_SAFE" "0" 1)
+                  (let ((*standard-output* (make-broadcast-stream))) (nshell::main))
+                  (expect (probe-file marker) :to-be-truthy)
+                  (expect 3 :to-equal calls)))))))))
+
   (it "suggests commands accepted by the builtins"
     (:tags '(:doctor))
     (let ((nshell.application:*bind-table-handler* #'nshell.presentation::bind-dispatch-handler)
@@ -142,6 +175,29 @@
               :to-be-truthy))))
 
 (describe "doctor key diagnostics"
+  (it "resolves bound command heads and reports real missing or invalid bindings"
+    (:tags '(:doctor))
+    (with-repl-test-state
+      (let ((nshell.presentation::*input-dispatch-bindings* (make-hash-table :test #'eq))
+            (nshell.presentation::*input-dispatch-user-keys* (make-hash-table :test #'eq)))
+        (nshell.presentation::input-dispatch-reset-bindings)
+        (nshell.presentation::input-dispatch-set-binding "ctrl-o" "cd x" t)
+        (nshell.presentation::input-dispatch-set-binding "ctrl-p" "clear-input")
+        (nshell.presentation::input-dispatch-set-binding "ctrl-k" "alias-name arg" t)
+        (nshell.presentation::input-dispatch-set-binding "ctrl-l" "function-name arg" t)
+        (nshell.presentation::input-dispatch-set-binding "ctrl-c" "missing-command arg" t)
+        (setf (gethash :ctrl-b nshell.presentation::*input-dispatch-bindings*) :invalid-action
+              (gethash "alias-name" nshell.presentation::*aliases*) "echo alias"
+              (gethash "function-name" nshell.presentation::*functions*) '(lambda ()))
+        (with-temporary-functions
+            (('nshell.presentation::%doctor-command-path (lambda (name) (declare (ignore name)) nil)))
+          (let ((problems (nshell.feature.kb:doctor-problems (nshell.presentation::%doctor-facts))))
+            (expect (member '(:key-invalid "ctrl-b" :invalid-action) problems :test #'equal) :to-be-truthy)
+            (expect (member '(:command-missing "ctrl-c" "missing-command arg") problems :test #'equal) :to-be-truthy)
+            (dolist (key '("ctrl-o" "ctrl-p" "ctrl-k" "ctrl-l"))
+              (expect (find key (remove :command-missing problems :key #'first :test-not #'eq)
+                            :key #'second :test #'equal) :to-be-null)))))))
+
   (it "compares user changes with the defaults"
     (:tags '(:doctor))
     (let ((nshell.presentation::*input-dispatch-bindings* (make-hash-table :test #'eq))

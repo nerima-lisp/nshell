@@ -9,8 +9,23 @@
 (defun %doctor-alias-target (text)
   (nshell.domain.parsing:with-complete-command-line (result node text)
     (declare (ignore result))
-    (when (nshell.domain.parsing:command-node-p node)
-      (nshell.domain.parsing:command-node-command node))))
+    (loop for current = node then
+            (cond ((nshell.domain.parsing:pipeline-node-p current)
+                   (first (nshell.domain.parsing:pipeline-node-commands current)))
+                  ((nshell.domain.parsing:sequence-node-p current)
+                   (first (nshell.domain.parsing:sequence-node-commands current)))
+                  (t nil))
+          while current
+          when (nshell.domain.parsing:command-node-p current)
+            return (nshell.domain.parsing:command-node-command current))))
+
+(defun %doctor-bound-command-resolved-p (text)
+  (let ((name (%doctor-alias-target text)))
+    (and name
+         (or (nth-value 1 (gethash name *aliases*))
+             (nth-value 1 (gethash name *functions*))
+             (nshell.application:lookup-builtin name)
+             (%doctor-command-path name)))))
 
 (defun %doctor-facts ()
   (let ((facts nil))
@@ -29,7 +44,7 @@
         (:overwritten (push (cons :key-overwritten (rest fact)) facts))
         (:erased (push (cons :key-erased (rest fact)) facts))
         (:invalid (push (cons :key-invalid (rest fact)) facts))
-        (:command (unless (%doctor-command-path (third fact))
+        (:command (unless (%doctor-bound-command-resolved-p (third fact))
                     (push (cons :command-missing (rest fact)) facts)))))
     facts))
 
@@ -45,8 +60,8 @@
                        "Use bind --reset to restore defaults."))
     (:key-invalid (list :error (format nil "key ~a has an invalid action ~a" (second problem) (third problem))
                         "Use bind --reset to restore defaults."))
-    (:command-missing (list :warning (format nil "key ~a command ~a is not on PATH" (second problem) (third problem))
-                            (format nil "Install the command, update PATH, or use bind -e ~a." (second problem))))))
+    (:command-missing (list :warning (format nil "key ~a command ~a cannot be resolved" (second problem) (third problem))
+                            (format nil "Check the command or use bind -e ~a." (second problem))))))
 
 (defun %doctor-terminal-row (json-p)
   (if (or json-p (not (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)))
@@ -81,11 +96,13 @@
 
 (defun run-doctor (&key json-p)
   (let ((*standard-output* *error-output*))
-    (initialize-repl-state :history-p nil))
-  (let ((rows (append (mapcar #'%doctor-problem-row
-                              (nshell.feature.kb:doctor-problems (%doctor-facts)))
+    (initialize-repl-state :history-p nil :load-config-p (not nshell.application:*safe-mode-p*)))
+  (let ((rows (append (if nshell.application:*safe-mode-p*
+                          (list (list :info "Configuration and AI checks skipped in safe mode." ""))
+                          (mapcar #'%doctor-problem-row
+                                  (nshell.feature.kb:doctor-problems (%doctor-facts))))
                       (list (%doctor-terminal-row json-p))
-                      (%doctor-provider-rows))))
+                      (unless nshell.application:*safe-mode-p* (%doctor-provider-rows)))))
     (if json-p
         (write-line
          (json-kit:stringify

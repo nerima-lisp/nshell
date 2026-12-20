@@ -437,6 +437,7 @@ optional decimal fraction, or NIL."
  '%run-bug-report)
 
 (defun %run-doctor (arguments)
+  (%establish-safe-mode nil)
   (cond ((null arguments) (nshell.presentation:run-doctor))
         ((equal arguments '("--json")) (nshell.presentation:run-doctor :json-p t))
         (t (%print-startup-option-error "doctor accepts only --json"))))

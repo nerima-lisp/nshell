@@ -179,7 +179,8 @@
               (export-count 0))
           (with-temporary-functions
               (('nshell.infrastructure.persistence:load-history-file
-                (lambda ()
+                (lambda (&key read-only-p)
+                  (expect t :to-be read-only-p)
                   (incf load-count)
                   (list record record)))
                ('nshell.application:export-assistant-transcript
@@ -212,7 +213,8 @@
             (audit-count 0))
         (with-temporary-functions
             (('nshell.infrastructure.persistence:load-history-file
-              (lambda ()
+              (lambda (&key read-only-p)
+                (declare (ignore read-only-p))
                 (incf load-count)
                 nil))
              ('nshell.infrastructure.persistence:append-history-entry

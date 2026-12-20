@@ -1,0 +1,25 @@
+name: Daily fuzz
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/nix-setup
+        with:
+          cachix-cache: ${{ vars.CACHIX_CACHE || 'takeokunn-nshell' }}
+      - name: Fuzz parser and reader
+        run: |
+          mkdir -p "$RUNNER_TEMP/fuzz-home" "$RUNNER_TEMP/fuzz-config" "$RUNNER_TEMP/fuzz-data" "$RUNNER_TEMP/fuzz-state" "$RUNNER_TEMP/fuzz-cache"
+          nix develop -c env HOME="$RUNNER_TEMP/fuzz-home" XDG_CONFIG_HOME="$RUNNER_TEMP/fuzz-config" XDG_DATA_HOME="$RUNNER_TEMP/fuzz-data" XDG_STATE_HOME="$RUNNER_TEMP/fuzz-state" XDG_CACHE_HOME="$RUNNER_TEMP/fuzz-cache" NSHELL_AI_COMMAND=/nonexistent python3 scripts/daily-fuzz.py

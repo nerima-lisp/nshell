@@ -1,0 +1,355 @@
+[
+  {
+    "expression": "${X:?}",
+    "value": null,
+    "bash": [127, true],
+    "nshell": [1, true],
+    "reason": "The colon form is read as a package-qualified symbol, so its error status differs from bash."
+  },
+  {
+    "expression": "${X:?}",
+    "value": "",
+    "bash": [127, true],
+    "nshell": [1, true],
+    "reason": "The colon form is read as a package-qualified symbol, so its error status differs from bash."
+  },
+  {
+    "expression": "${X:?}",
+    "value": "abcxyz",
+    "bash": [0, "<abcxyz>\n"],
+    "nshell": [1, "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:?}",
+    "value": "alpha beta",
+    "bash": [0, "<alpha>\n<beta>\n"],
+    "nshell": [1, "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "$X",
+    "value": "alpha beta",
+    "bash": [
+      0,
+      "<alpha>\n<beta>\n"
+    ],
+    "nshell": [
+      0,
+      "<alpha beta>\n"
+    ],
+    "reason": "Unquoted scalar values are not split on whitespace."
+  },
+  {
+    "expression": "${X:-fallback}",
+    "value": null,
+    "bash": [
+      0,
+      "<fallback>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:-fallback}",
+    "value": "",
+    "bash": [
+      0,
+      "<fallback>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:-fallback}",
+    "value": "abcxyz",
+    "bash": [
+      0,
+      "<abcxyz>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:-fallback}",
+    "value": "alpha beta",
+    "bash": [
+      0,
+      "<alpha>\n<beta>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:=fallback}",
+    "value": null,
+    "bash": [
+      0,
+      "<fallback>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:=fallback}",
+    "value": "",
+    "bash": [
+      0,
+      "<fallback>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:=fallback}",
+    "value": "abcxyz",
+    "bash": [
+      0,
+      "<abcxyz>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:=fallback}",
+    "value": "alpha beta",
+    "bash": [
+      0,
+      "<alpha>\n<beta>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:+alternate}",
+    "value": null,
+    "bash": [
+      0,
+      "<>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:+alternate}",
+    "value": "",
+    "bash": [
+      0,
+      "<>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:+alternate}",
+    "value": "abcxyz",
+    "bash": [
+      0,
+      "<alternate>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${X:+alternate}",
+    "value": "alpha beta",
+    "bash": [
+      0,
+      "<alternate>\n"
+    ],
+    "nshell": [
+      1,
+      "source: $SCRIPT: Unknown package qualifier \"{X\"\nsource: $SCRIPT: Unknown package qualifier \"{X\"\n"
+    ],
+    "reason": "The colon form is read as a package-qualified symbol before parameter expansion."
+  },
+  {
+    "expression": "${#X}",
+    "value": null,
+    "bash": [
+      0,
+      "<0>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${#X}",
+    "value": "",
+    "bash": [
+      0,
+      "<0>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${#X}",
+    "value": "abcxyz",
+    "bash": [
+      0,
+      "<6>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${#X}",
+    "value": "alpha beta",
+    "bash": [
+      0,
+      "<10>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${X#a*}",
+    "value": "abcxyz",
+    "bash": [
+      0,
+      "<bcxyz>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${X#a*}",
+    "value": "alpha beta",
+    "bash": [
+      0,
+      "<lpha>\n<beta>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${X%z*}",
+    "value": "abcxyz",
+    "bash": [
+      0,
+      "<abcxy>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${X%z*}",
+    "value": "alpha beta",
+    "bash": [
+      0,
+      "<alpha>\n<beta>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${X%%z*}",
+    "value": "abcxyz",
+    "bash": [
+      0,
+      "<abcxy>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${X%%z*}",
+    "value": "alpha beta",
+    "bash": [
+      0,
+      "<alpha>\n<beta>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${X/a/b}",
+    "value": "abcxyz",
+    "bash": [
+      0,
+      "<bbcxyz>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  },
+  {
+    "expression": "${X/a/b}",
+    "value": "alpha beta",
+    "bash": [
+      0,
+      "<blpha>\n<beta>\n"
+    ],
+    "nshell": [
+      0,
+      "<>\n"
+    ],
+    "reason": "The bare-line entry treats this braced expansion as an empty value."
+  }
+]

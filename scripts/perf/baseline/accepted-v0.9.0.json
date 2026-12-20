@@ -1,0 +1,214 @@
+{
+  "schema": "nshell-accepted-performance/1",
+  "host_type": "macOS arm64",
+  "measurement_note": "Three runs on a shared, heavily loaded host; timing ceilings are reference values and may be loose. Re-measure on a quiet host. RSS values have no added margin. Cold executable cooling is a superset of the v0.7.0 core-only method.",
+  "noise": {
+    "complete": true,
+    "load_before": [
+      24.97,
+      27.46,
+      34.4
+    ],
+    "load_after": [
+      26.67,
+      27.18,
+      32.68
+    ]
+  },
+  "runs": [
+    {
+      "started_utc": "2026-12-19T23:00:18Z",
+      "finished_utc": "2026-12-19T23:04:17Z",
+      "load_before": [
+        25.36,
+        26.86,
+        32.47
+      ],
+      "load_after": [
+        21.39,
+        23.75,
+        29.78
+      ],
+      "metrics": {
+        "startup.interactive_warm": 124.67460005,
+        "startup.interactive_cold": 176.43230254999995,
+        "key.bare_1": 13.240639749999987,
+        "key.bare_200": 12.151038249999992,
+        "key.bare_1000": 40.928699,
+        "key.sexp_200": 8.789937,
+        "key.path_20k": 8.584050419999999,
+        "tab.path_small": 7.34711722,
+        "tab.path_20k": 26.277513409999955,
+        "prompt.empty_enter": 6.778697299999999,
+        "rss.idle_kb": 245912.0,
+        "rss.peak_kb.bare_1": 252576.0,
+        "rss.peak_kb.bare_200": 252368.0,
+        "rss.peak_kb.bare_1000": 253664.0,
+        "rss.peak_kb.sexp_200": 252344.0,
+        "rss.peak_kb.path_20k": 252752.0
+      }
+    },
+    {
+      "started_utc": "2026-12-19T23:04:17Z",
+      "finished_utc": "2026-12-19T23:08:12Z",
+      "load_before": [
+        22.2,
+        23.85,
+        29.75
+      ],
+      "load_after": [
+        17.49,
+        21.06,
+        27.2
+      ],
+      "metrics": {
+        "startup.interactive_warm": 120.34657935,
+        "startup.interactive_cold": 156.61221869999997,
+        "key.bare_1": 4.892232499999996,
+        "key.bare_200": 12.09784533,
+        "key.bare_1000": 44.09725716999999,
+        "key.sexp_200": 9.09201117,
+        "key.path_20k": 20.714237409999992,
+        "tab.path_small": 11.198048589999981,
+        "tab.path_20k": 21.022820809999992,
+        "prompt.empty_enter": 6.424844399999999,
+        "rss.idle_kb": 245952.0,
+        "rss.peak_kb.bare_1": 252544.0,
+        "rss.peak_kb.bare_200": 252400.0,
+        "rss.peak_kb.bare_1000": 253608.0,
+        "rss.peak_kb.sexp_200": 252344.0,
+        "rss.peak_kb.path_20k": 252720.0
+      }
+    },
+    {
+      "started_utc": "2026-12-19T23:08:12Z",
+      "finished_utc": "2026-12-19T23:12:11Z",
+      "load_before": [
+        18.28,
+        21.11,
+        27.15
+      ],
+      "load_after": [
+        19.01,
+        20.67,
+        25.54
+      ],
+      "metrics": {
+        "startup.interactive_warm": 136.33175455,
+        "startup.interactive_cold": 138.20033924999998,
+        "key.bare_1": 7.016273089999999,
+        "key.bare_200": 9.842459080000001,
+        "key.bare_1000": 43.26991633999999,
+        "key.sexp_200": 24.240673659999985,
+        "key.path_20k": 17.138523329999984,
+        "tab.path_small": 8.082040559999998,
+        "tab.path_20k": 23.23593902999999,
+        "prompt.empty_enter": 5.85898605,
+        "rss.idle_kb": 245960.0,
+        "rss.peak_kb.bare_1": 252504.0,
+        "rss.peak_kb.bare_200": 252408.0,
+        "rss.peak_kb.bare_1000": 253792.0,
+        "rss.peak_kb.sexp_200": 252400.0,
+        "rss.peak_kb.path_20k": 252824.0
+      }
+    }
+  ],
+  "metrics": {
+    "startup.interactive_warm": {
+      "value": 136.33175455,
+      "stat": "p95",
+      "unit": "ms",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "startup.interactive_cold": {
+      "value": 176.43230254999995,
+      "stat": "p95",
+      "unit": "ms",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "key.bare_1": {
+      "value": 13.240639749999987,
+      "stat": "p99",
+      "unit": "ms",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "key.bare_200": {
+      "value": 12.151038249999992,
+      "stat": "p99",
+      "unit": "ms",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "key.bare_1000": {
+      "value": 44.09725716999999,
+      "stat": "p99",
+      "unit": "ms",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "key.sexp_200": {
+      "value": 24.240673659999985,
+      "stat": "p99",
+      "unit": "ms",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "key.path_20k": {
+      "value": 20.714237409999992,
+      "stat": "p99",
+      "unit": "ms",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "tab.path_small": {
+      "value": 11.198048589999981,
+      "stat": "p99",
+      "unit": "ms",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "tab.path_20k": {
+      "value": 26.277513409999955,
+      "stat": "p99",
+      "unit": "ms",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "prompt.empty_enter": {
+      "value": 6.778697299999999,
+      "stat": "p95",
+      "unit": "ms",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "rss.idle_kb": {
+      "value": 245960.0,
+      "stat": "median",
+      "unit": "KiB",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "rss.peak_kb.bare_1": {
+      "value": 252576.0,
+      "stat": "median",
+      "unit": "KiB",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "rss.peak_kb.bare_200": {
+      "value": 252408.0,
+      "stat": "median",
+      "unit": "KiB",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "rss.peak_kb.bare_1000": {
+      "value": 253792.0,
+      "stat": "median",
+      "unit": "KiB",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "rss.peak_kb.sexp_200": {
+      "value": 252400.0,
+      "stat": "median",
+      "unit": "KiB",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    },
+    "rss.peak_kb.path_20k": {
+      "value": 252824.0,
+      "stat": "median",
+      "unit": "KiB",
+      "increase_reason": "Accepted measured v0.9.0 performance regression; investigate separately."
+    }
+  }
+}

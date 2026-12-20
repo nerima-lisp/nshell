@@ -38,7 +38,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-FRAME_END = b"\x1b[0 q"  # cursor-shape reset the line editor emits at the end of every redraw
+FRAME_END = re.compile(rb"\x1b\[[0-9]+ q")
 CPR_QUERY = b"\x1b[6n"
 CPR_RESPONSE = b"\x1b[1;1R"
 PASTE_START = b"\x1b[200~"
@@ -175,28 +175,28 @@ class Session:
         return time.perf_counter_ns()
 
     def frame_after(self, start: int) -> bool:
-        return self.data.find(FRAME_END, start) >= 0
+        return FRAME_END.search(self.data, start) is not None
 
     def frame_showing(self, text: str) -> Callable[[int], bool]:
         """True once a complete frame after `start` shows `text` (ANSI sequences removed)."""
         def predicate(start: int) -> bool:
             segment_start = start
             while True:
-                end = self.data.find(FRAME_END, segment_start)
-                if end < 0:
+                match = FRAME_END.search(self.data, segment_start)
+                if match is None:
                     return False
-                if text in visible(bytes(self.data[segment_start:end])):
+                if text in visible(bytes(self.data[segment_start:match.start()])):
                     return True
-                segment_start = end + len(FRAME_END)
+                segment_start = match.end()
         return predicate
 
     def frames_between(self, start: int, end: int) -> int:
-        return bytes(self.data[start:end]).count(FRAME_END)
+        return sum(1 for _ in FRAME_END.finditer(self.data, start, end))
 
     def prompt_frame_after(self, marker: bytes) -> Callable[[int], bool]:
         def predicate(start: int) -> bool:
             index = self.data.find(marker, start)
-            return index >= 0 and self.data.find(FRAME_END, index) >= 0
+            return index >= 0 and FRAME_END.search(self.data, index) is not None
         return predicate
 
     def drain(self, quiet: float) -> None:
@@ -308,30 +308,40 @@ def uncached_copy(source: Path, target: Path) -> None:
 
 
 class ColdLauncher:
-    """Rewrites the wrapper chain of a Nix-built nshell to use a private core copy.
-
-    bin/nshell execs bin/.nshell-wrapped (by store path), which execs sbcl with
-    --core <nshell.core>. The launcher copies both scripts with the next hop
-    replaced, so each sample can start from a freshly written, uncached core.
-    """
+    """Launch with an uncached core or an uncached standalone executable."""
 
     def __init__(self, binary: Path, root: Path):
         self.root = Path(tempfile.mkdtemp(prefix="cold-", dir=root))
+        self.core_copy = self.root / "nshell.core"
+        with binary.open("rb") as stream:
+            outer_is_script = stream.read(2) == b"#!"
+        if not outer_is_script:
+            self.comparable = "superset"
+            self.core = binary
+            self.launcher = self.core_copy
+            return
         outer = binary.read_text(encoding="utf-8", errors="replace")
         hops = re.findall(r'exec -a "\$0" "([^"]+)"', outer)
         if not hops:
             raise HarnessError("cold startup: wrapper has no exec -a hop")
         inner_path = Path(hops[-1])
-        inner = inner_path.read_text(encoding="utf-8", errors="replace")
-        core = re.search(r"--core\s+(\S+)", inner)
-        if core is None:
-            raise HarnessError("cold startup: inner wrapper has no --core")
-        self.core = Path(core.group(1).strip("'\""))
-        self.core_copy = self.root / "nshell.core"
-        inner_copy = self.root / "nshell-wrapped"
-        inner_copy.write_text(inner.replace(core.group(1), str(self.core_copy)), encoding="utf-8")
-        inner_copy.chmod(0o755)
+        with inner_path.open("rb") as stream:
+            is_script = stream.read(2) == b"#!"
         self.launcher = self.root / "nshell"
+        if is_script:
+            inner = inner_path.read_text(encoding="utf-8")
+            core = re.search(r"--core\s+(\S+)", inner)
+            if core is None:
+                raise HarnessError("cold startup: inner wrapper has no --core")
+            self.comparable = "same"
+            self.core = Path(core.group(1).strip("'\""))
+            inner_copy = self.root / "nshell-wrapped"
+            inner_copy.write_text(inner.replace(core.group(1), str(self.core_copy)), encoding="utf-8")
+            inner_copy.chmod(0o755)
+        else:
+            self.comparable = "superset"
+            self.core = inner_path
+            inner_copy = self.core_copy
         self.launcher.write_text(outer.replace(str(inner_path), str(inner_copy)), encoding="utf-8")
         self.launcher.chmod(0o755)
 
@@ -339,6 +349,8 @@ class ColdLauncher:
         if self.core_copy.exists():
             self.core_copy.unlink()
         uncached_copy(self.core, self.core_copy)
+        if self.comparable == "superset":
+            self.core_copy.chmod(self.core.stat().st_mode & 0o777)
         return resident_fraction(self.core_copy)
 
 
@@ -422,7 +434,7 @@ def measure_cold(launcher: ColdLauncher, fixtures: dict[str, Path], root: Path) 
     resident = launcher.prepare()
     result = measure_interactive(launcher.launcher, fixtures, root, False, False)
     result["core_resident_fraction"] = resident
-    if resident > 0.01:
+    if resident >= 0.01:
         result["guard_failure"] = f"core copy {resident:.1%} resident before launch"
     return result
 
@@ -531,7 +543,7 @@ def run_tab_session(binary: Path, fixtures: dict[str, Path], root: Path, warmup:
 
                 def completed(offset: int) -> bool:
                     index_found = visible(bytes(session.data[offset:])).find(UNIQUE_NAME)
-                    return index_found >= 0 and session.data.find(FRAME_END, offset) >= 0
+                    return index_found >= 0 and session.frame_after(offset)
 
                 t1 = session.wait_for(completed, start, FRAME_TIMEOUT)
                 if index >= warmup:
@@ -627,6 +639,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             except (HarnessError, OSError) as error:
                 cold_metric.skip = True
                 cold_metric.data["errors"].append(f"{arm}: {error}")
+        if "B" in cold:
+            cold_metric.data["comparable"] = cold["B"].comparable
         json_metric = Metric("startup.json_command_true", "startup", "ms", 2 * args.startup_blocks)
         for arm, path in binaries.items():
             try:

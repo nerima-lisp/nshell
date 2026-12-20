@@ -1,0 +1,4 @@
+[
+  {"type": "keys", "input": "echo soak-{run}\n"},
+  {"type": "machine", "input": "seq 1 10000"}
+]

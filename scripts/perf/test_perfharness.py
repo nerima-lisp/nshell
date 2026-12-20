@@ -10,9 +10,11 @@ Run: python3 -B scripts/perf/test_perfharness.py
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -34,9 +36,9 @@ JSON_SLOW = "sleep 5; exit 0"
 JSON_OK = "printf '{\"ok\":true}\\n'; exit 0"
 
 
-def fake_binary(directory: Path, json_action: str, name: str = "nshell") -> Path:
+def fake_binary(directory: Path, json_action: str, name: str = "nshell", shape: str = "0") -> Path:
     path = directory / name
-    path.write_text(FAKE_NSHELL % {"json": json_action}, encoding="utf-8")
+    path.write_text((FAKE_NSHELL % {"json": json_action}).replace("[0 q", f"[{shape} q"), encoding="utf-8")
     path.chmod(0o755)
     return path
 
@@ -54,6 +56,69 @@ def judged_rows(raw: dict) -> dict:
 
 
 class ColdAndJsonTests(unittest.TestCase):
+    def test_cursor_shapes_finish_frames_from_fake_binary(self):
+        directory = Path(tempfile.mkdtemp(prefix="nshell-frame-test-"))
+        print(f"frame test directory: {directory}", file=sys.stderr)
+        for shape in ("0", "6", "12"):
+            with self.subTest(shape=shape):
+                binary = fake_binary(directory, JSON_OK, f"nshell-{shape}", shape)
+                session = perfharness.Session([str(binary)], directory, dict(os.environ, NSHELL_PROMPT="PROMPT> "))
+                try:
+                    session.wait_for(session.prompt_frame_after(b"PROMPT> "), 0, 2)
+                    self.assertTrue(session.frame_after(0))
+                    self.assertTrue(session.frame_showing("PROMPT> ")(0))
+                    self.assertEqual(session.frames_between(0, len(session.data)), 1)
+                finally:
+                    session.close()
+
+    def test_frame_matching_requires_complete_cursor_shape(self):
+        session = object.__new__(perfharness.Session)
+        session.data = bytearray(b"first\x1b[0 qsecond\x1b[6 ")
+        self.assertFalse(session.frame_showing("second")(0))
+        session.data.extend(b"q")
+        self.assertTrue(session.frame_showing("second")(0))
+        self.assertEqual(session.frames_between(0, len(session.data)), 2)
+        session.data = bytearray(b"\x1b[ q\x1b[6q")
+        self.assertFalse(session.frame_after(0))
+
+    def test_cold_requires_less_than_one_percent_resident(self):
+        class Launcher:
+            launcher = Path("/unused")
+
+            def prepare(self):
+                return 0.01
+
+        with patch.object(perfharness, "measure_interactive", return_value={"value": 1}):
+            result = perfharness.measure_cold(Launcher(), {}, Path("/unused"))
+        self.assertIn("guard_failure", result)
+
+    def test_cold_launcher_distinguishes_script_macho_and_elf(self):
+        directory = Path(tempfile.mkdtemp(prefix="nshell-cold-test-"))
+        print(f"cold test directory: {directory}", file=sys.stderr)
+        for name, header in (("macho", b"\xcf\xfa\xed\xfe"), ("elf", b"\x7fELF")):
+            with self.subTest(name=name):
+                inner = directory / name
+                inner.write_bytes(header + b"--core /wrong\x00path")
+                outer = directory / (name + "-wrapper")
+                outer.write_text(f'#!/bin/sh\nexec -a "$0" "{inner}" "$@"\n')
+                launcher = perfharness.ColdLauncher(outer, directory)
+                self.assertEqual(launcher.comparable, "superset")
+                self.assertEqual(launcher.core, inner)
+                self.assertIn(str(launcher.core_copy), launcher.launcher.read_text())
+                direct = perfharness.ColdLauncher(inner, directory)
+                self.assertEqual(direct.comparable, "superset")
+                self.assertEqual(direct.core, inner)
+                self.assertEqual(direct.launcher, direct.core_copy)
+        core = directory / "original.core"
+        core.write_bytes(b"core")
+        inner = directory / "script-inner"
+        inner.write_text(f"#!/bin/sh\nexec sbcl --core {core} \"$@\"\n")
+        outer = directory / "script-wrapper"
+        outer.write_text(f'#!/bin/sh\nexec -a "$0" "{inner}" "$@"\n')
+        launcher = perfharness.ColdLauncher(outer, directory)
+        self.assertEqual(launcher.comparable, "same")
+        self.assertEqual(launcher.core, core)
+
     def test_cold_setup_failure_and_garbled_json_are_inconclusive(self):
         # The fake is not a Nix wrapper, so the cold launcher cannot be built;
         # its --json prints non-JSON. Neither proves the feature is absent.

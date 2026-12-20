@@ -848,10 +848,17 @@
       # The fish vi key table test reads t/unit/data/fish-vi-table.json.
       sourceInclude = [
         ./flake.nix
+        ./.github/workflows/daily-fuzz.yml
         ./docs/src/getting-started.org
         ./docs/src/reference/builtins.org
         ./docs/src/reference/error-codes.org
-        ./scripts/perf/baseline
+        ./scripts/perf
+        ./scripts/measure-nfr-07-09.py
+        ./scripts/daily-fuzz.py
+        ./scripts/test_daily_fuzz.py
+        ./scripts/test_bash_expansion.py
+        ./scripts/test_bash_expansion_policy.py
+        ./scripts/bash-expansion-known-differences.json
         ./docs/design/conformance/language-probes-v0.7.0.json
         ./docs/design/language
         ./docs/design/inventory

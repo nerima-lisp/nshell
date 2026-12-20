@@ -241,7 +241,8 @@
             (%call-with-terminal-link-cleanup
              target (lambda ()
                       (dolist (line (%diagnostic-link-lines lines start count uri hyperlink-p))
-                        (format target "~a~%" line))))
+                        (%write-terminal-styled-text target line hyperlink-p)
+                        (terpri target))) hyperlink-p)
             (when collector-p
               (let ((collector (repl-collector-stream-collector stream)))
                 (when collector

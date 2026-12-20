@@ -1,5 +1,119 @@
 (in-package #:nshell/test)
 
+(defclass diagnostic-interactive-test-stream (sb-gray:fundamental-character-output-stream)
+  ((target :initarg :target :reader diagnostic-test-stream-target)
+   (interrupt :initarg :interrupt :initform nil :accessor diagnostic-test-interrupt-p)))
+(defmethod interactive-stream-p ((stream diagnostic-interactive-test-stream)) t)
+(defmethod sb-gray:stream-write-char ((stream diagnostic-interactive-test-stream) character)
+  (when (diagnostic-test-interrupt-p stream)
+    (setf (diagnostic-test-interrupt-p stream) nil)
+    (throw (quote before-link) t))
+  (write-char character (diagnostic-test-stream-target stream)))
+(defmethod sb-gray:stream-write-string ((stream diagnostic-interactive-test-stream) string &optional (start 0) end)
+  (when (diagnostic-test-interrupt-p stream)
+    (setf (diagnostic-test-interrupt-p stream) nil)
+    (throw (quote before-link) t))
+  (write-string string (diagnostic-test-stream-target stream) :start start :end end))
+(defmethod sb-gray:stream-finish-output ((stream diagnostic-interactive-test-stream))
+  (finish-output (diagnostic-test-stream-target stream)))
+
+(describe "unused supported links"
+  (it "does not emit OSC 8 when a supported AI panel has no link"
+    (let ((nshell.presentation::*terminal-capabilities* t))
+      (let ((output (with-output-to-string (stream)
+                      (let ((*standard-output* stream))
+                        (with-temporary-functions
+                            (((quote nshell.presentation::%rich-ai-display-p) (lambda () t))
+                             ((quote nshell.infrastructure.terminal:terminal-feature-form)
+                              (lambda (&rest args) (declare (ignore args)) :osc-8)))
+                          (nshell.presentation::%render-transient-panel-lines (list "Plain text") 40))))))
+        (expect nil :to-be (search (format nil "~c]8" #\Esc) output))
+        (expect (search (format nil "~c[0m" #\Esc) output) :to-be-truthy)))))
+
+(describe "rendered terminal link cleanup"
+  (it "keeps OSC 8 out of unsupported AI panels and closes supported links"
+    (dolist (supported (quote (nil t)))
+      (let* ((nshell.presentation::*terminal-capabilities* t)
+             (output
+               (with-output-to-string (stream)
+                 (let ((*standard-output* stream))
+                   (with-temporary-functions
+                       (((quote nshell.presentation::%rich-ai-display-p) (lambda () t))
+                        ((quote nshell.infrastructure.terminal:terminal-feature-form)
+                         (lambda (capabilities feature)
+                           (declare (ignore capabilities feature))
+                           (if supported :osc-8 :underline))))
+                     (nshell.presentation::%render-transient-panel-lines
+                      (list "[site](https://example.org/)") 40))))))
+        (if supported
+            (progn
+              (let ((open (search (format nil "~c]8;;https://example.org/" #\Esc) output))
+                    (close (search (format nil "~c]8;;~c\\" #\Esc #\Esc) output)))
+                (expect open :to-be-truthy)
+                (expect close :to-be-truthy)
+                (expect (< open close) :to-be-truthy)))
+            (expect nil :to-be (search (format nil "~c]8" #\Esc) output)))
+        (expect (search (format nil "~c[0m" #\Esc) output) :to-be-truthy))))
+  (it "keeps OSC 8 out of unsupported diagnostic output and closes supported links"
+    (dolist (supported (quote (nil t)))
+      (let* ((nshell.presentation::*terminal-capabilities* t)
+             (nshell.presentation::*interactive-terminal-installed-p* t)
+             (output
+               (with-output-to-string (stream)
+                 (with-temporary-functions
+                     (((quote nshell.presentation::format-condition-diagnostic-lines)
+                       (lambda (&rest args) (declare (ignore args)) (values (list "  test.lisp:2:1") 0 1 "/tmp/test.lisp")))
+                      ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p) (lambda () t))
+                      ((quote nshell.infrastructure.terminal:terminal-feature-form)
+                       (lambda (capabilities feature) (declare (ignore capabilities feature))
+                         (if supported :osc-8 :underline))))
+                   (nshell.presentation::%write-condition-diagnostic
+                    (make-instance (quote diagnostic-interactive-test-stream) :target stream) nil "" 80)))))
+        (if supported
+            (progn
+              (let ((open (search (format nil "~c]8;;file:///tmp/test.lisp" #\Esc) output))
+                    (close (search (format nil "~c]8;;~c\\" #\Esc #\Esc) output)))
+                (expect open :to-be-truthy)
+                (expect close :to-be-truthy)
+                (expect (< open close) :to-be-truthy)))
+            (expect nil :to-be (search (format nil "~c]8" #\Esc) output)))
+        (expect (search (format nil "~c[0m" #\Esc) output) :to-be-truthy))))  (it "does not close a link when interrupted before its diagnostic row"
+    (let ((nshell.presentation::*terminal-capabilities* t)
+          (nshell.presentation::*interactive-terminal-installed-p* t))
+      (let ((output (with-output-to-string (stream)
+                      (with-temporary-functions
+                          (((quote nshell.presentation::format-condition-diagnostic-lines)
+                            (lambda (&rest args) (declare (ignore args))
+                              (values (list "header" "file:1") 1 1 "/tmp/test.lisp")))
+                           ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p) (lambda () t))
+                           ((quote nshell.infrastructure.terminal:terminal-feature-form)
+                            (lambda (&rest args) (declare (ignore args)) :osc-8)))
+                        (catch (quote before-link)
+                          (nshell.presentation::%write-condition-diagnostic
+                           (make-instance (quote diagnostic-interactive-test-stream)
+                                          :target stream :interrupt t) nil "" 80))))))
+        (expect nil :to-be (search (format nil "~c]8" #\Esc) output))
+        (expect (search (format nil "~c[0m" #\Esc) output) :to-be-truthy)))))
+
+(describe "kitty writer interruption"
+  (it "terminates the second chunk and deletes the image on nonlocal exit"
+    (let* ((image (list :format :png :valid-p t
+                        :bytes (make-array 3073 :element-type (quote (unsigned-byte 8)) :initial-element 0)))
+           (calls 0)
+           (output (with-output-to-string (stream)
+                     (catch (quote interrupted)
+                       (nshell.presentation::%write-preview-image
+                        stream image :kitty 20 123
+                        :writer (lambda (fragment)
+                                  (incf calls)
+                                  (if (= calls 5)
+                                      (progn (write-string (subseq fragment 0 2) stream)
+                                             (throw (quote interrupted) t))
+                                      (write-string fragment stream))))))))
+      (expect (search "m=0;" output) :to-be-truthy)
+      (expect (search (format nil "~c\\~c_Ga=d,d=I,i=123~c\\" #\Esc #\Esc #\Esc) output)
+              :to-be-truthy))))
+
 (describe "AI diff display"
   (it "colors additions and removals inside a diff fence"
     (multiple-value-bind (opening plain state)
@@ -456,8 +570,9 @@
     (let ((output (with-output-to-string (stream)
                     (handler-case
                         (nshell.presentation::%call-with-terminal-link-cleanup
-                         stream (lambda () (format stream "~c]8;;https://example.org" #\Esc)
-                                  (error "interrupted")))
+                         stream (lambda () (setf nshell.presentation::*terminal-link-issued-p* t)
+                                  (format stream "~c]8;;https://example.org" #\Esc)
+                                  (error "interrupted")) t)
                       (error () nil)))))
       (expect (search (format nil "~c\\~c]8;;~c\\~c[0m" #\Esc #\Esc #\Esc #\Esc)
                       output)

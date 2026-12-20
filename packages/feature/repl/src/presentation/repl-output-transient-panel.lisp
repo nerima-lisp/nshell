@@ -325,11 +325,28 @@
                  (make-string padding :initial-element #\Space)
                  right)))
 
-(defun %call-with-terminal-link-cleanup (stream thunk)
-  (unwind-protect (funcall thunk)
-    (sb-sys:without-interrupts
-      (format stream "~c\\~c]8;;~c\\~c[0m" #\Esc #\Esc #\Esc #\Esc)
-      (finish-output stream))))
+(defvar *terminal-link-issued-p* nil)
+
+(defun %call-with-terminal-link-cleanup (stream thunk hyperlink-p)
+  (let ((*terminal-link-issued-p* nil))
+    (unwind-protect (funcall thunk)
+      (sb-sys:without-interrupts
+        (when (and hyperlink-p *terminal-link-issued-p*)
+          (format stream "~c\\~c]8;;~c\\" #\Esc #\Esc #\Esc))
+        (format stream "~c[0m" #\Esc)
+        (finish-output stream)))))
+
+(defun %write-terminal-styled-text (stream text hyperlink-p)
+  (let* ((marker (format nil "~c]8;;" #\Esc))
+         (position (and hyperlink-p (search marker text))))
+    (if position
+        (progn
+          (write-string text stream :end position)
+          (sb-sys:without-interrupts
+            (setf *terminal-link-issued-p* t)
+            (write-string marker stream))
+          (write-string text stream :start (+ position (length marker))))
+        (write-string text stream))))
 
 (defun %ai-explanation-panel-p (state)
   (and state
@@ -361,13 +378,15 @@
           (multiple-value-bind (styled plain next-code)
               (%format-ai-markdown-line line t hyperlink-p in-code-p)
             (setf in-code-p next-code)
-            (format t "│ ~a~a │~%" styled
+            (write-string "│ ")
+            (%write-terminal-styled-text *standard-output* styled hyperlink-p)
+            (format t "~a │~%"
                     (make-string (max 0 (- content-width
                                            (nshell.infrastructure.terminal:string-display-width plain)))
                                  :initial-element #\Space)))
           (format t "~a~%" (%transient-panel-line line width))))))
       (if rich-p
-          (%call-with-terminal-link-cleanup *standard-output* (function draw-rows))
+          (%call-with-terminal-link-cleanup *standard-output* (function draw-rows) hyperlink-p)
           (draw-rows)))
     (format t "~a~%" (%transient-panel-border #\└ #\┘ width))
     (+ 2 (length lines))))

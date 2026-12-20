@@ -103,6 +103,7 @@ input; the third value is true when a line was read."
         (*standard-input* (make-string-input-stream ""))
         (*standard-output* *error-output*)
         (*terminal-io* (make-two-way-stream (make-string-input-stream "") *error-output*)))
+    (warm-background-output-sink)
     (nshell.presentation::%initialize-batch-state)
     (let ((session (ignore-errors (open-output-session))))
       (setf (serve-server-machine server)

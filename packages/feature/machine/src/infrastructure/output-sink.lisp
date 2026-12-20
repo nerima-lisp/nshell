@@ -91,3 +91,9 @@ store; output that arrives later is appended directly."
         (setf (background-sink-pending sink) nil
               (background-sink-finalized-p sink) t)
         (%background-sink-append sink text)))))
+(defun warm-background-output-sink ()
+  (let ((sink (make-background-output-sink nil "unused")))
+    (write-string "x" sink)
+    (write-char #\x sink)
+    (finish-output sink)
+    (force-output sink)))

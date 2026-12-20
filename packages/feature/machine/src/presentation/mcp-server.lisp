@@ -230,6 +230,7 @@ person's shared session instead; return 1 when it cannot be reached."
         (error (condition)
           (format error-output "nshell: ~A~%" condition)
           (return-from run-mcp-server 1))))
+    (warm-background-output-sink)
     (nshell.presentation::%initialize-batch-state)
     (let ((session (ignore-errors (open-output-session))))
       (setf (mcp-server-machine server)

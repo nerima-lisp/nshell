@@ -78,13 +78,13 @@ PY
 ssh_options=(-F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no
   -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -i "$scratch/client_key")
 target=nshelltest@127.0.0.1
-ssh "${ssh_options[@]}" -p "$port" "$target" 'printf A07_REMOTE_OK' >"$scratch/stdout" 2>"$scratch/stderr"
+timeout 120 ssh "${ssh_options[@]}" -p "$port" "$target" 'printf A07_REMOTE_OK' >"$scratch/stdout" 2>"$scratch/stderr"
 printf A07_REMOTE_OK > "$scratch/expected"
 cmp "$scratch/expected" "$scratch/stdout"
 [[ ! -s $scratch/stderr ]]
 printf 'ssh stdout=A07_REMOTE_OK exit=0\n'
 set +e
-ssh "${ssh_options[@]}" -p "$port" "$target" 'printf A07_STATUS; exit 37' >"$scratch/stdout" 2>"$scratch/stderr"
+timeout 120 ssh "${ssh_options[@]}" -p "$port" "$target" 'printf A07_STATUS; exit 37' >"$scratch/stdout" 2>"$scratch/stderr"
 remote_status=$?
 set -e
 printf A07_STATUS > "$scratch/expected"
@@ -93,13 +93,18 @@ cmp "$scratch/expected" "$scratch/stdout"
 printf 'ssh stdout=A07_STATUS exit=%s\n' "$remote_status"
 
 printf 'nshell transfer\nline two\n\000binary\377\n' > "$scratch/source"
-scp "${ssh_options[@]}" -P "$port" "$scratch/source" "$target:scp-copy"
-scp "${ssh_options[@]}" -P "$port" "$target:scp-copy" "$scratch/scp-result"
+timeout 120 scp "${ssh_options[@]}" -P "$port" "$scratch/source" "$target:scp-copy"
+timeout 120 scp "${ssh_options[@]}" -P "$port" "$target:scp-copy" "$scratch/scp-result"
 cmp "$scratch/source" "$scratch/scp-result"
 printf 'scp round trip: content matches\n'
 
-printf -v ssh_transport '%q ' ssh "${ssh_options[@]}" -p "$port"
-rsync -e "$ssh_transport" "$scratch/source" "$target:rsync-copy"
-rsync -e "$ssh_transport" "$target:rsync-copy" "$scratch/rsync-result"
+timeout 120 scp -O "${ssh_options[@]}" -P "$port" "$scratch/source" "$target:scp-legacy-copy"
+timeout 120 scp -O "${ssh_options[@]}" -P "$port" "$target:scp-legacy-copy" "$scratch/scp-legacy-result"
+cmp "$scratch/source" "$scratch/scp-legacy-result"
+printf 'scp -O round trip: content matches\n'
+
+printf -v ssh_transport '%q ' timeout 120 ssh "${ssh_options[@]}" -p "$port"
+timeout 120 rsync -e "$ssh_transport" "$scratch/source" "$target:rsync-copy"
+timeout 120 rsync -e "$ssh_transport" "$target:rsync-copy" "$scratch/rsync-result"
 cmp "$scratch/source" "$scratch/rsync-result"
 printf 'rsync round trip: content matches\n'

@@ -70,3 +70,19 @@
     (expect nil :to-be (query-allowed-for :env '(:term "dumb")))
     (expect nil :to-be (query-allowed-for :env '(:term "xterm") :json-p t))
     (expect nil :to-be (query-allowed-for :env '(:term "xterm") :interactive-p nil))))
+
+(describe "terminal capability boundaries"
+  (it "does not enable terminal protocols for dumb terminals"
+    (let ((capabilities (capabilities-for :term "dumb" :kitty_window_id "1")))
+      (dolist (case (list (list :hyperlink :underline)
+                          (list :sync-output :diff-only)
+                          (list :image :blocks)))
+        (expect (second case) :to-be
+                (nshell.infrastructure.terminal:terminal-feature-form
+                 capabilities (first case))))))
+  (it "does not send images through a terminal multiplexer"
+    (let ((capabilities (capabilities-for :term "xterm-kitty"
+                                          :kitty_window_id "1" :tmux "present")))
+      (expect :blocks :to-be
+              (nshell.infrastructure.terminal:terminal-feature-form
+               capabilities :image)))))

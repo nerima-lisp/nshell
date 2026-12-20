@@ -31,7 +31,7 @@ soak の連結と状態の引き継ぎを実装し、短時間の4回で確認�
 | アイドル RSS 中央値 | 121448 | 245944 | KiB |
 
 * P5-4 迷わない
-- [ ] nshell import で fish の履歴だけを取り込む。予約語 =import= を登録する
+- [X] nshell import で fish の履歴だけを取り込む。予約語 =import= を登録する
 - [X] nshell doctor (proposal/06 G の規則)。予約語 =doctor= を登録する。プロバイダの点検は P4-2 の =provider-check= を使う
 
 * P5-5 場所に合わせる・使い回す

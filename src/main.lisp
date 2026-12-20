@@ -461,6 +461,43 @@ line of JSON and run nothing.  The exit status is the envelope's status."
  "explain"
  "Classify INPUT and print its explain envelope as JSON; run nothing."
  '%run-explain)
+
+(defun %run-import (arguments)
+  (when arguments
+    (format *error-output* "import: no arguments are accepted.~%")
+    (return-from %run-import 1))
+  (handler-case
+      (multiple-value-bind (records rejected)
+          (with-open-file (stream (nshell.infrastructure.persistence::%fish-history-path)
+                                  :direction :input :external-format :utf-8)
+            (nshell.infrastructure.persistence::read-fish-history stream))
+        (multiple-value-bind (existing loaded-p)
+            (nshell.infrastructure.persistence:load-history-file)
+          (declare (ignore existing))
+          (unless loaded-p
+            (format *error-output* "import: failed to load existing history.~%")
+            (return-from %run-import 1)))
+        (when (and (null nshell.infrastructure.persistence:*history-file-path-override*)
+                   (nshell.infrastructure.persistence::%history-file-present-p
+                    (nshell.infrastructure.persistence::%legacy-history-file-path))
+                   (not (nshell.infrastructure.persistence::%history-file-present-p
+                         (nshell.infrastructure.persistence:history-file-path))))
+          (format *error-output* "import: failed to migrate existing history.~%")
+          (return-from %run-import 1))
+        (dolist (record records)
+          (unless (nshell.infrastructure.persistence:append-history-entry
+                   (car record) :timestamp (cdr record))
+            (format *error-output* "import: failed to append history.~%")
+            (return-from %run-import 1)))
+        (format t "Processed ~d fish history entries; skipped ~d invalid entries.~%"
+                (length records) rejected)
+        0)
+    (error (condition)
+      (format *error-output* "import: ~a~%" condition)
+      1)))
+
+(nshell.feature.command-line:register-subcommand
+ "import" "Import fish command history." '%run-import)
   (defun %run-migrate (arguments)
   (if (/= (length arguments) 1)
       (%print-startup-option-error "migrate takes exactly one FILE argument")

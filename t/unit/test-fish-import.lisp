@@ -43,6 +43,45 @@
           (expect (list 9999999999 (+ 2208988800 10) (+ 2208988800 30)) :to-equal
                   (mapcar #'nshell.infrastructure.persistence:history-record-timestamp records))))))
 
+  (it "preserves and deduplicates legacy history before importing"
+    (:tags '(:fish-import))
+    (host-kit:with-temporary-directory (root)
+      (let* ((fish (merge-pathnames "fish_history" root))
+             (legacy (merge-pathnames "legacy-history" root))
+             (history (merge-pathnames "new/history" root))
+             (nshell.infrastructure.persistence::*fish-history-path-override* fish)
+             (nshell.infrastructure.persistence:*history-file-path-override* nil))
+        (%bug-report-write-file fish (format nil "- cmd: existing~%  when: 10~%- cmd: added~%  when: 20~%"))
+        (let ((nshell.infrastructure.persistence:*history-file-path-override* legacy))
+          (expect (nshell.infrastructure.persistence:append-history-entry "legacy-only") :to-be-truthy)
+          (expect (nshell.infrastructure.persistence:append-history-entry "existing") :to-be-truthy))
+        (with-temporary-functions
+            (('nshell.infrastructure.persistence::%legacy-history-file-path (lambda () legacy))
+             ('nshell.infrastructure.persistence::%default-history-file-path (lambda () history)))
+          (expect 0 :to-equal (nshell::%run-import nil))
+          (expect '("legacy-only" "existing" "added") :to-equal
+                  (mapcar #'nshell.infrastructure.persistence:history-record-text
+                          (nshell.infrastructure.persistence:load-history-file)))))))
+
+  (it "does not create a new history when legacy migration fails"
+    (:tags '(:fish-import))
+    (host-kit:with-temporary-directory (root)
+      (let* ((fish (merge-pathnames "fish_history" root))
+             (legacy (merge-pathnames "legacy-history" root))
+             (history (merge-pathnames "new/history" root))
+             (nshell.infrastructure.persistence::*fish-history-path-override* fish)
+             (nshell.infrastructure.persistence:*history-file-path-override* nil)
+             (*error-output* (make-broadcast-stream)))
+        (%bug-report-write-file fish (format nil "- cmd: added~%  when: 20~%"))
+        (%bug-report-write-file legacy "old")
+        (with-temporary-functions
+            (('nshell.infrastructure.persistence::%legacy-history-file-path (lambda () legacy))
+             ('nshell.infrastructure.persistence::%default-history-file-path (lambda () history))
+             ('nshell.infrastructure.persistence::%prepare-history-file
+              (lambda (&rest args) (declare (ignore args)) (values nil :migration-failed))))
+          (expect 1 :to-equal (nshell::%run-import nil))
+          (expect (probe-file history) :to-be-null)))))
+
   (it "reserves import and permits explicit script paths"
     (:tags '(:fish-import))
     (let ((calls nil))

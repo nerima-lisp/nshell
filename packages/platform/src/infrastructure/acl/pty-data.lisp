@@ -1,5 +1,7 @@
 (in-package #:nshell.infrastructure.acl)
 
+(defvar *terminal-resize-generation* 0)
+
 (defparameter *pty-output-ring-bytes* 65536
   "Maximum number of output octets retained for one foreground PTY command.")
 
@@ -54,6 +56,15 @@
   input-thread
   output-thread
   resize-thread
+  relay-p
+  relay-hooks
+  pipeline-status-thread
+  (pipeline-status-events nil)
+  pipeline-status-error
+  (pipeline-status-lock (sb-thread:make-mutex :name "pty pipeline status"))
+  (pipeline-status-ready (sb-thread:make-semaphore :count 0))
+  (relay-foreground-p nil)
+  (relay-lock (sb-thread:make-mutex :name "pty relay"))
   (finished-p nil))
 
 (defun pty-process-output (process)

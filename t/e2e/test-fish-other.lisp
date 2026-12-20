@@ -44,6 +44,355 @@
                  (%assert-pty-child-exit pty)))
           (%terminate-pty-process pty))))))
 
+(describe "foreground relay helper"
+  (it-each (("0" 0) ("7" 7)) "propagates child exit status ~a" (requested expected)
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches the built nshell helper under a PTY"
+      (let ((program (host-kit:getenv "NSHELL_BIN")) (pty nil))
+        (unless (and program (probe-file program))
+          (if (host-kit:getenv "CI")
+              (error "NSHELL_BIN must name the built nshell executable")
+              (skip "requires the built nshell executable")))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn
+                          program (list "--pty-helper" "--" "sh" "-c"
+                                        (format nil "exit ~a" requested))
+                          :environment (%e2e-child-environment)))
+               (%assert-pty-child-exit pty expected))
+          (%terminate-pty-process pty))))))
+
+(describe "foreground relay helper lifecycle"
+  (it "stops, resumes and preserves the child status"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches the built nshell helper under a PTY"
+      (let ((program (host-kit:getenv "NSHELL_BIN")) (pty nil))
+        (unless (and program (probe-file program))
+          (if (host-kit:getenv "CI")
+              (error "NSHELL_BIN must name the built nshell executable")
+              (skip "requires the built nshell executable")))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn
+                          program (list "--pty-helper" "--" "sh" "-c"
+                                        "printf 'helper-%s\\n' ready; IFS= read -r value; exit 7")
+                          :environment (%e2e-child-environment)))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-read-until fd "helper-ready" :process-id pid)
+                 (nshell.infrastructure.acl:pty-write fd (string (code-char 26)))
+                 (expect (loop repeat 200
+                               thereis (multiple-value-bind (observed state)
+                                           (nshell.infrastructure.acl:wait-job pid :nohang t :untraced t)
+                                         (declare (ignore observed))
+                                         (if (eq state :stopped) t (progn (sleep 0.05) nil))))
+                         :to-be-truthy)
+                 (nshell.infrastructure.acl:kill-process pid :sigcont)
+                 (nshell.infrastructure.acl:pty-write fd (string #\Newline))
+                 (%assert-pty-child-exit pty 7)))
+          (%terminate-pty-process pty)))))
+
+  (it "propagates a child signal"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches the built nshell helper under a PTY"
+      (let ((program (host-kit:getenv "NSHELL_BIN")) (pty nil))
+        (unless (and program (probe-file program))
+          (if (host-kit:getenv "CI")
+              (error "NSHELL_BIN must name the built nshell executable")
+              (skip "requires the built nshell executable")))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn
+                          program (list "--pty-helper" "--" "sh" "-c" "kill -TERM $$")
+                          :environment (%e2e-child-environment)))
+               (expect (list (nshell.infrastructure.acl:pty-process-pid pty)
+                             :signaled sb-unix:sigterm)
+                       :to-equal (%wait-pty-child-exit pty :attempts 200 :delay 0.05)))
+          (%terminate-pty-process pty))))))
+
+(describe "foreground external output collection"
+  (it "retains terminal output from an external foreground command"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+             (program (or binary (%absolute-sbcl-executable)))
+             (arguments (unless binary (%nshell-main-pty-arguments)))
+             (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program arguments
+                                          :environment (%e2e-child-environment)
+                                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-startup fd pid)
+                 (%e2e-pty-write-line fd "/usr/bin/printf 'S5_PTY_%s\\n' captured")
+                 (expect (search "S5_PTY_captured"
+                                 (%e2e-pty-read-until fd (format nil "~c]133;D;" (code-char 27))
+                                                      :process-id pid))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "(out)")
+                 (expect (search "S5_PTY_captured"
+                                 (%e2e-pty-read-until fd "S5_PTY_captured" :process-id pid))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit 0")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(describe "foreground external pipeline output collection"
+  (it "retains terminal output from an external foreground pipeline"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+             (program (or binary (%absolute-sbcl-executable)))
+             (arguments (unless binary (%nshell-main-pty-arguments)))
+             (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program arguments
+                                          :environment (%e2e-child-environment)
+                                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-startup fd pid)
+                 (%e2e-pty-write-line fd "sh -c 'printf \"S5_PIPE_%s\\n\" captured' | sh -c 'cat'")
+                 (expect (search "S5_PIPE_captured"
+                                 (%e2e-pty-read-until fd (format nil "~c]133;D;" (code-char 27))
+                                                      :process-id pid))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "(out)")
+                 (expect (search "S5_PIPE_captured"
+                                 (%e2e-pty-read-until fd "S5_PIPE_captured" :process-id pid))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit 0")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(describe "private foreground commands"
+  (it "does not save terminal command output"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (directory)
+        (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+               (program (or binary (%absolute-sbcl-executable)))
+               (arguments (append (unless binary (%nshell-main-pty-arguments)) (list "--private")))
+               (cache (namestring directory))
+               (environment (cons (format nil "XDG_CACHE_HOME=~a" cache)
+                                  (remove-if (lambda (entry) (uiop:string-prefix-p "XDG_CACHE_HOME=" entry))
+                                             (%e2e-child-environment))))
+               (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn program arguments :environment environment :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (%e2e-pty-write-line fd "sh -c 'echo S5_PRIVATE_output'")
+                   (expect (search "S5_PRIVATE_output"
+                                   (%e2e-pty-read-until fd (format nil "~c]133;D;" (code-char 27))
+                                                        :process-id pid))
+                           :to-be-truthy)
+                   (%e2e-pty-write-line fd "exit 0")
+                   (%assert-pty-child-exit pty))
+                 (expect (directory (merge-pathnames "nshell/out/s_*/*.txt" directory)) :to-be-null))
+            (%terminate-pty-process pty)))))))
+
+(describe "foreground relay diagnostics"
+  (it "provides merged terminal output to ai why"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+             (program (or binary (%absolute-sbcl-executable)))
+             (arguments (unless binary (%nshell-main-pty-arguments)))
+             (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program arguments
+                                          :environment (%e2e-child-environment)
+                                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-startup fd pid)
+                 (%e2e-pty-write-line fd "ls /S5_DIAG_missing_for_relay_test")
+                 (%e2e-pty-read-until fd (format nil "~c]133;D;" (code-char 27)) :process-id pid)
+                 (%e2e-pty-write-line
+                  fd "(format t \"S5_WHY:<~a>\" (nshell.application:last-command-output-tail))")
+                 (expect (search "S5_WHY:<ls:"
+                                 (%e2e-pty-read-until fd (format nil "~c]133;D;" (code-char 27))
+                                                      :process-id pid))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit 0")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(describe "foreground relay redaction"
+  (it "does not save a secret environment value printed by a terminal command"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+             (program (or binary (%absolute-sbcl-executable)))
+             (arguments (unless binary (%nshell-main-pty-arguments)))
+             (environment (cons "S5_SECRET=relay-secret-value!" (%e2e-child-environment)))
+             (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program arguments :environment environment :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-startup fd pid)
+                 (%e2e-pty-write-line fd "printenv S5_SECRET")
+                 (%e2e-pty-read-until fd (format nil "~c]133;D;0" (code-char 27)) :process-id pid)
+                 (%e2e-pty-write-line fd "(out)")
+                 (let ((output (%e2e-pty-read-until fd (format nil "~c]133;D;" (code-char 27))
+                                                    :process-id pid)))
+                   (expect (search "relay-secret-value!" output) :to-be-null)
+                   (expect (search "[REDACTED]" output) :to-be-truthy))
+                 (%e2e-pty-write-line fd "exit 0")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(describe "foreground external pipeline statuses"
+  (it "keeps each stage status and pipefail behavior"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+             (program (or binary (%absolute-sbcl-executable)))
+             (arguments (unless binary (%nshell-main-pty-arguments)))
+             (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program arguments
+                                          :environment (%e2e-child-environment)
+                                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-startup fd pid)
+                 (%e2e-pty-write-line fd "sh -c 'exit 7' | sh -c 'exit 3'")
+                 (%e2e-pty-read-until fd (format nil "~c]133;D;3" (code-char 27)) :process-id pid)
+                 (%e2e-pty-write-line fd "printf 'S5_STATUS:<%s>' $pipestatus")
+                 (expect (search "S5_STATUS:<7>S5_STATUS:<3>"
+                                 (%e2e-pty-read-until fd (format nil "~c]133;D;0" (code-char 27))
+                                                      :process-id pid))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "set -o pipefail")
+                 (%e2e-pty-read-until fd (format nil "~c]133;D;0" (code-char 27)) :process-id pid)
+                 (%e2e-pty-write-line fd "sh -c 'exit 7' | sh -c 'exit 3'")
+                 (%e2e-pty-read-until fd (format nil "~c]133;D;7" (code-char 27)) :process-id pid)
+                 (%e2e-pty-write-line fd "exit 0")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(describe "foreground external pipeline environments"
+  (it "keeps each stage's exported environment"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+             (program (or binary (%absolute-sbcl-executable)))
+             (arguments (unless binary (%nshell-main-pty-arguments)))
+             (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program arguments
+                                          :environment (%e2e-child-environment)
+                                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-startup fd pid)
+                 (%e2e-pty-write-line
+                  fd "S5_STAGE=left sh -c 'printenv S5_STAGE' | S5_STAGE=right sh -c 'cat; printenv S5_STAGE'")
+                 (let ((output (%e2e-pty-read-until fd (format nil "~c]133;D;0" (code-char 27))
+                                                    :process-id pid)))
+                   (expect (search (format nil "left~c~cright" #\Return #\Newline) output)
+                           :to-be-truthy))
+                 (%e2e-pty-write-line fd "exit 0")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(describe "foreground external input redirection"
+  (it "does not save terminal output when standard input is redirected"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+             (program (or binary (%absolute-sbcl-executable)))
+             (arguments (unless binary (%nshell-main-pty-arguments)))
+             (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program arguments
+                                          :environment (%e2e-child-environment)
+                                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-startup fd pid)
+                 (%e2e-pty-write-line fd "sh -c 'printf \"S5_INPUT_%s\\n\" redirected' < /dev/null")
+                 (%e2e-pty-read-until fd (format nil "~c]133;D;0" (code-char 27)) :process-id pid)
+                 (%e2e-pty-write-line fd "(out)")
+                 (expect (search "S5_INPUT_redirected"
+                                 (%e2e-pty-read-until fd (format nil "~c]133;D;" (code-char 27)) :process-id pid))
+                         :to-be-falsy)
+                 (%e2e-pty-write-line fd "exit 0")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(describe "foreground external input redirection typeahead"
+  (it "retains terminal input typed while standard input is redirected"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+             (program (or binary (%absolute-sbcl-executable)))
+             (arguments (unless binary (%nshell-main-pty-arguments)))
+             (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program arguments
+                                          :environment (%e2e-child-environment)
+                                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-startup fd pid)
+                 (%e2e-pty-write-line fd "sh -c 'printf \"S5_READY_%s\\n\" now; sleep 2' < /dev/null")
+                 (%e2e-pty-read-until fd "S5_READY_now" :process-id pid)
+                 (%e2e-pty-write-line fd "printf 'S5_TYPE_%s\\n' AHEAD")
+                 (expect (search "S5_TYPE_AHEAD"
+                                 (%e2e-pty-read-until fd "S5_TYPE_AHEAD" :process-id pid))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "exit 0")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
 (describe "interactive output reuse"
   (it "stores builtin output and opens the record pager"
     #-(or darwin linux)

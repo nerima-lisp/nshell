@@ -5,7 +5,7 @@
       (get-terminal-size)
     (error () (values 24 80))))
 
-(defun %pty-posix-spawn (program args environment slave-name new-session-p)
+(defun %pty-posix-spawn (program args environment slave-name new-session-p &optional preserve-fds)
   (let ((actions (sb-alien:make-alien sb-alien:unsigned-long
                                       +spawn-opaque-storage-words+))
         (attributes (sb-alien:make-alien sb-alien:unsigned-long
@@ -40,7 +40,7 @@
            (%spawn-add-file-actions
             (sb-alien:alien-sap actions)
             '((0 1) (0 2))
-            nil)
+            preserve-fds)
            (%spawn-configure-attributes
             (sb-alien:alien-sap attributes)
             (if new-session-p nil :new)
@@ -91,7 +91,7 @@
 
 (defun pty-spawn (program args &key (rows 24) (cols 80)
                               (environment (%get-environment))
-                              (new-session-p t))
+                              (new-session-p t) terminal-attributes preserve-fds)
   "Spawn PROGRAM with ARGS attached to a newly opened PTY."
   (%validate-pty-spawn-input program args rows cols)
   #-(or darwin linux)
@@ -103,16 +103,18 @@
     (let ((master-stream nil))
       (handler-case
           (progn
+            (when terminal-attributes
+              (nshell.infrastructure.terminal::%apply-termios slave-fd terminal-attributes))
             (%set-pty-window-size slave-fd rows cols)
             (let* ((pid #+darwin
                          (if new-session-p
                              (%pty-darwin-bootstrap-spawn
-                              program args environment slave-name)
+                              program args environment slave-name preserve-fds)
                              (%pty-posix-spawn
-                              program args environment slave-name nil))
+                              program args environment slave-name nil preserve-fds))
                        #+linux
                          (%pty-posix-spawn
-                          program args environment slave-name new-session-p))
+                          program args environment slave-name new-session-p preserve-fds))
                    (pgid pid))
               (%pty-close-fd slave-fd)
               (setf slave-fd nil
@@ -148,6 +150,81 @@
                (return))))
       (setf (pty-process-output-thread process) nil))))
 
+(defun %pty-relay-write-all (fd buffer count)
+  (loop with offset = 0
+        while (< offset count)
+        do (multiple-value-bind (written errno)
+               (sb-unix:unix-write fd buffer offset (- count offset))
+             (cond ((and written (plusp written)) (incf offset written))
+                   ((and (null written) (= errno sb-posix:eintr)))
+                   (t (error "PTY relay write failed (errno ~a)" errno))))))
+
+(defun %pty-relay-output (process)
+  (let ((buffer (make-array 4096 :element-type '(unsigned-byte 8)))
+        (fd (pty-process-master-fd process)))
+    (unwind-protect
+         (loop
+           for count = (handler-case (pty-read fd buffer (length buffer))
+                         (error () 0))
+           while (plusp count)
+           do (let ((chunk (subseq buffer 0 count)))
+                (sb-thread:with-mutex ((pty-process-relay-lock process))
+                  (when (pty-process-relay-foreground-p process)
+                    (%pty-relay-write-all 1 chunk count))
+                  (funcall (getf (pty-process-relay-hooks process) :output) chunk))))
+      (sb-thread:with-mutex ((pty-process-relay-lock process))
+        (funcall (getf (pty-process-relay-hooks process) :finish)))
+      (setf (pty-process-output-thread process) nil))))
+
+(defun %pty-relay-input (process)
+  (let ((buffer (make-array 4096 :element-type '(unsigned-byte 8))))
+    (unwind-protect
+         (loop while (and (eq (pty-process-state process) :running)
+                          (pty-process-relay-foreground-p process))
+               do (when (sb-sys:wait-until-fd-usable 0 :input 0.05)
+                    (sb-sys:with-pinned-objects (buffer)
+                      (multiple-value-bind (count errno)
+                          (sb-thread:with-mutex ((pty-process-relay-lock process))
+                            (if (pty-process-relay-foreground-p process)
+                                (sb-unix:unix-read 0 (sb-sys:vector-sap buffer) (length buffer))
+                                (values 0 0)))
+                        (cond ((and count (plusp count))
+                               (%pty-relay-write-all (pty-process-master-fd process) buffer count))
+                              ((and (null count) (= errno sb-posix:eintr)))
+                              (t (return)))))))
+      (setf (pty-process-input-thread process) nil))))
+
+(defun pty-relay-set-foreground (process foreground-p)
+  (sb-thread:with-mutex ((pty-process-relay-lock process))
+    (setf (pty-process-relay-foreground-p process) foreground-p)
+    (funcall (getf (pty-process-relay-hooks process)
+                   (if foreground-p :foreground :background))))
+  process)
+
+(defun pty-relay-signal (process signal)
+  (let ((pgid (%tcgetpgrp (pty-process-master-fd process))))
+    (unless (and (plusp pgid) (/= pgid (pty-process-pgid process)))
+      (error "PTY relay has no child foreground process group"))
+    (kill-process (- pgid) signal)
+    (when (= (%signal-number signal) sb-unix:sigkill)
+      (ignore-errors (kill-process (- (pty-process-pgid process)) signal)))
+    t))
+
+(defun %start-pty-relay (process hooks)
+  (setf (pty-process-relay-p process) t
+        (pty-process-relay-hooks process) hooks
+        (pty-process-relay-foreground-p process) t
+        (pty-process-output-thread process)
+        (sb-thread:make-thread (lambda () (%pty-relay-output process))
+                               :name "nshell PTY relay output")
+        (pty-process-input-thread process)
+        (sb-thread:make-thread (lambda () (%pty-relay-input process))
+                               :name "nshell PTY relay input")
+        (pty-process-resize-thread process)
+        (sb-thread:make-thread (lambda () (%pty-resize-forwarder process))
+                               :name "nshell PTY relay resize"))
+  process)
+
 (defun %pty-input-forwarder (process)
   (let ((input (pty-process-input-stream process)))
     (unwind-protect
@@ -166,14 +243,20 @@
 
 (defun %pty-resize-forwarder (process)
   (unwind-protect
-       (loop
-         while (member (pty-process-state process) '(:running :stopped))
-         do (when (consume-terminal-resize-p)
-              (multiple-value-bind (rows cols) (%pty-terminal-dimensions)
-                (ignore-errors
-                  (%set-pty-window-size
-                   (pty-process-master-fd process) rows cols))))
-            (sleep 0.01))
+       (loop with generation = nil
+             while (and (member (pty-process-state process) '(:running :stopped))
+                        (or (not (pty-process-relay-p process))
+                            (let ((thread (pty-process-output-thread process)))
+                              (and thread (sb-thread:thread-alive-p thread)))))
+             do (when (if (pty-process-relay-p process)
+                          (not (eql generation *terminal-resize-generation*))
+                          (consume-terminal-resize-p))
+                  (setf generation *terminal-resize-generation*)
+                  (multiple-value-bind (rows cols) (%pty-terminal-dimensions)
+                    (ignore-errors
+                      (%set-pty-window-size
+                       (pty-process-master-fd process) rows cols))))
+                (sleep 0.01))
     (setf (pty-process-resize-thread process) nil)))
 
 (defun %start-pty-input-forwarder (process)
@@ -234,6 +317,7 @@
     (%join-pty-thread (pty-process-output-thread process))
     (%join-pty-thread (pty-process-input-thread process))
     (%join-pty-thread (pty-process-resize-thread process))
+    (%join-pty-thread (pty-process-pipeline-status-thread process))
     (when (pty-process-stream process)
       (ignore-errors (close (pty-process-stream process))))
     (pty-close (pty-process-master-fd process) nil))
@@ -260,9 +344,237 @@
   (setf (pty-process-input-thread process) nil)
   (kill-process (- (pty-process-pgid process)) :sigcont)
   (setf (pty-process-state process) :running)
-  (when (pty-process-input-stream process)
-    (%start-pty-input-forwarder process))
+  (cond ((and (pty-process-relay-p process)
+              (pty-process-relay-foreground-p process))
+         (setf (pty-process-input-thread process)
+               (sb-thread:make-thread (lambda () (%pty-relay-input process))
+                                      :name "nshell PTY relay input")))
+        ((pty-process-input-stream process)
+         (%start-pty-input-forwarder process)))
   process)
+
+(defun %pty-pipeline-send-status (stream state statuses)
+  (let ((*print-readably* t) (*print-circle* nil))
+    (prin1 (list state statuses) stream)
+    (terpri stream)
+    (finish-output stream)))
+
+(defun %pty-pipeline-stage-codes (stages)
+  (mapcar (lambda (stage)
+            (if (integerp stage)
+                stage
+                (if (eq :stopped (process-status stage))
+                    (+ 128 sb-unix:sigtstp)
+                    (process-exit-status-code stage))))
+          stages))
+
+(defun %run-pty-pipeline-helper (config-fd status-fd)
+  (with-open-stream (config (sb-sys:make-fd-stream config-fd :input t
+                                                   :external-format :utf-8 :auto-close t))
+    (with-open-stream (status (sb-sys:make-fd-stream status-fd :output t
+                                                    :external-format :utf-8 :auto-close t))
+      (let* ((*read-eval* nil)
+             (request (read config nil nil))
+             (argvs (first request))
+             (environments (second request))
+             (pipefail-p (third request))
+             (redirects (fourth request)))
+        (unless (and (consp argvs) (every (lambda (argv) (and (consp argv) (every #'stringp argv))) argvs)
+                     (listp environments) (= (length argvs) (length environments))
+                     (every (lambda (environment) (and (listp environment) (every #'stringp environment)))
+                            environments)
+                     (listp redirects) (= (length argvs) (length redirects))
+                     (every (lambda (stage)
+                              (and (listp stage)
+                                   (every (lambda (entry)
+                                            (and (consp entry) (eq (car entry) :<)
+                                                 (stringp (cdr entry))))
+                                          stage)))
+                            redirects)
+                     (member pipefail-p '(nil t)))
+          (error "invalid PTY pipeline request"))
+        (let ((commands (mapcar (lambda (argv)
+                                  (nshell.domain.parsing:make-command-node
+                                   (first argv)
+                                   (mapcar #'nshell.domain.parsing:make-command-arg (rest argv))))
+                                argvs)))
+          (multiple-value-bind (processes stages)
+              (spawn-pipeline-async commands :redirects redirects :start-p nil
+                                             :stage-environments environments)
+            (let ((pgid (and processes (process-pid (first processes))))
+                  (complete nil))
+              (unwind-protect
+                   (progn
+                     (when pgid
+                       (set-foreground-pgroup pgid)
+                       (process-continue-group pgid processes))
+                     (loop
+                       for states = (mapcar #'process-status processes)
+                       do (cond
+                            ((every (lambda (state) (member state '(:exited :signaled))) states)
+                             (let ((codes (%pty-pipeline-stage-codes stages)))
+                               (%pty-pipeline-send-status status :exited codes)
+                               (setf complete t)
+                               (return (if pipefail-p
+                                           (or (find-if-not #'zerop codes) 0)
+                                           (car (last codes))))))
+                            ((and (member :stopped states)
+                                  (every (lambda (state) (member state '(:exited :signaled :stopped))) states))
+                             (%pty-pipeline-send-status status :stopped (%pty-pipeline-stage-codes stages))
+                             (sb-posix:kill (sb-posix:getpid) sb-unix:sigstop)
+                             (process-continue-group pgid processes))
+                            (t (sleep 0.01)))))
+                (unless complete (%abort-pipeline (reverse processes) nil))))))))))
+
+(defun run-pty-helper (arguments)
+  (when (and (= (length arguments) 3) (equal (first arguments) "--pipeline"))
+    (let ((config-fd (parse-integer (second arguments) :junk-allowed nil))
+          (status-fd (parse-integer (third arguments) :junk-allowed nil)))
+      (unless (and (>= config-fd 3) (>= status-fd 3) (/= config-fd status-fd))
+        (return-from run-pty-helper 2))
+      (return-from run-pty-helper (%run-pty-pipeline-helper config-fd status-fd))))
+  (unless (and (equal (first arguments) "--") (second arguments))
+    (return-from run-pty-helper 2))
+  (let* ((command (second arguments))
+         (args (cddr arguments)))
+    (multiple-value-bind (resolved environment) (%prepare-external-command command)
+      (unless resolved
+        (%report-external-command-not-found command)
+        (return-from run-pty-helper 127))
+      (%with-pty-exec-vectors (argv envp resolved args environment)
+        (multiple-value-bind (read-fd write-fd) (%spawn-pipe)
+          (let ((child nil) (complete nil))
+            (unwind-protect
+                 (progn
+                   (setf child (sb-posix:fork))
+                   (when (zerop child)
+                     (handler-case
+                         (progn
+                           (%pty-close-fd write-fd)
+                           (sb-posix:setpgid 0 0)
+                           (unless (eql (%pty-read-ready-byte read-fd) 1)
+                             (sb-posix:_exit 127))
+                           (%pty-close-fd read-fd)
+                           (sb-sys:enable-interrupt sb-unix:sigpipe :default)
+                           (%execve resolved argv envp)
+                           (sb-posix:_exit 127))
+                       (error () (sb-posix:_exit 127))))
+                   (%pty-close-fd read-fd)
+                   (setf read-fd nil)
+                   (sb-posix:setpgid child child)
+                   (set-foreground-pgroup child)
+                   (unless (%pty-write-ready-byte write-fd 1)
+                     (error "PTY helper could not start child"))
+                   (%pty-close-fd write-fd)
+                   (setf write-fd nil)
+                   (loop
+                     (multiple-value-bind (pid state detail)
+                         (wait-job child :untraced t)
+                       (declare (ignore pid))
+                       (case state
+                         (:stopped
+                          (sb-posix:kill (sb-posix:getpid) sb-unix:sigstop)
+                          (sb-posix:kill (- child) sb-unix:sigcont))
+                         (:exited
+                          (setf complete t)
+                          (return detail))
+                         (:signaled
+                          (setf complete t)
+                          (sb-sys:enable-interrupt detail :default)
+                          (sb-posix:kill (sb-posix:getpid) detail)
+                          (return (+ 128 detail)))
+                         (:no-child (error "PTY helper lost child status"))))))
+              (when read-fd (%pty-close-fd read-fd))
+              (when write-fd (%pty-close-fd write-fd))
+              (when (and child (plusp child) (not complete))
+                (ignore-errors (sb-posix:kill child sb-unix:sigkill))
+                (ignore-errors (sb-posix:waitpid child 0))))))))))
+
+(defun %spawn-pty-relay-terminal-command (command args)
+  (multiple-value-bind (resolved environment) (%prepare-external-command command)
+    (let ((helper (current-executable-path)))
+      (when (and resolved helper)
+        (multiple-value-bind (rows cols) (%pty-terminal-dimensions)
+          (pty-spawn helper (list* "--pty-helper" "--" resolved args)
+                     :rows rows :cols cols :environment environment
+                     :terminal-attributes (nshell.infrastructure.terminal::%read-termios 0)))))))
+
+(defun %pty-pipeline-read-events (process fd)
+  (unwind-protect
+       (handler-case
+           (with-open-stream (stream (sb-sys:make-fd-stream fd :input t
+                                                           :external-format :utf-8 :auto-close t))
+             (let ((*read-eval* nil))
+               (loop for event = (read stream nil nil)
+                     while event
+                     do (unless (and (listp event) (= (length event) 2)
+                                     (member (first event) '(:stopped :exited))
+                                     (listp (second event))
+                                     (every (lambda (code) (typep code '(integer 0 255)))
+                                            (second event)))
+                          (error "invalid PTY pipeline status"))
+                        (sb-thread:with-mutex ((pty-process-pipeline-status-lock process))
+                          (setf (pty-process-pipeline-status-events process)
+                                (nconc (pty-process-pipeline-status-events process) (list event))))
+                        (sb-thread:signal-semaphore (pty-process-pipeline-status-ready process)))))
+         (error (condition)
+           (setf (pty-process-pipeline-status-error process) condition)))
+    (sb-thread:signal-semaphore (pty-process-pipeline-status-ready process))))
+
+(defun pty-pipeline-next-status (process)
+  (unless (sb-thread:wait-on-semaphore (pty-process-pipeline-status-ready process) :timeout 5)
+    (error "PTY pipeline status timed out"))
+  (sb-thread:with-mutex ((pty-process-pipeline-status-lock process))
+    (or (pop (pty-process-pipeline-status-events process))
+        (error "PTY pipeline status unavailable: ~a" (pty-process-pipeline-status-error process)))))
+
+(defun %spawn-pty-relay-pipeline (commands redirects environments pipefail-p)
+  (let ((helper (current-executable-path))
+        (config-read nil) (config-write nil) (status-read nil) (status-write nil)
+        (process nil) (complete nil))
+    (unless helper (return-from %spawn-pty-relay-pipeline nil))
+    (unwind-protect
+         (progn
+           (multiple-value-setq (config-read config-write) (%spawn-pipe))
+           (multiple-value-setq (status-read status-write) (%spawn-pipe))
+           (multiple-value-bind (rows cols) (%pty-terminal-dimensions)
+             (setf process
+                   (pty-spawn helper (list "--pty-helper" "--pipeline"
+                                           (write-to-string config-read) (write-to-string status-write))
+                              :rows rows :cols cols :environment (%get-environment)
+                              :terminal-attributes (nshell.infrastructure.terminal::%read-termios 0)
+                              :preserve-fds (list config-read status-write))))
+           (%pty-close-fd config-read) (setf config-read nil)
+           (%pty-close-fd status-write) (setf status-write nil)
+           (let ((fd status-read))
+             (setf (pty-process-pipeline-status-thread process)
+                   (sb-thread:make-thread (lambda () (%pty-pipeline-read-events process fd))
+                                          :name "nshell PTY pipeline status")))
+           (setf status-read nil)
+           (with-open-stream (config (sb-sys:make-fd-stream config-write :output t
+                                                            :external-format :utf-8 :auto-close t))
+             (setf config-write nil)
+             (let* ((argvs (mapcar (lambda (command)
+                                     (cons (nshell.domain.parsing:command-node-command command)
+                                           (mapcar #'nshell.domain.parsing:arg-value
+                                                   (nshell.domain.parsing:command-node-args command))))
+                                   commands))
+                    (default-environment (%get-environment))
+                    (stage-environments
+                      (loop for index below (length commands)
+                            collect (or (nth index environments) default-environment)))
+                    (*print-readably* t) (*print-circle* nil))
+               (prin1 (list argvs stage-environments (not (null pipefail-p))
+                            (or redirects (make-list (length commands))))
+                      config)
+               (terpri config)))
+           (setf complete t)
+           process)
+      (dolist (fd (list config-read config-write status-read status-write))
+        (when fd (%pty-close-fd fd)))
+      (when (and process (not complete))
+        (ignore-errors (kill-process (pty-process-pid process) :sigkill))
+        (ignore-errors (pty-process-wait process))))))
 
 (defun %spawn-pty-terminal-command (command args)
   (multiple-value-bind (resolved environment)

@@ -35,6 +35,39 @@ not exist yet."
   (format nil "s_t~5,'0D" index))
 
 (describe "interactive output collector"
+  (it "joins UTF-8 sequences split between relay reads"
+    (with-machine-store-root (root)
+      (let* ((collector (nshell.feature.machine:make-interactive-output-collector :root root))
+             (octets (nshell.util:utf-8-octets "猫")))
+        (nshell.feature.machine:interactive-output-begin collector)
+        (nshell.feature.machine:interactive-output-append
+         collector (nshell.util:octets-to-string (subseq octets 0 1)))
+        (nshell.feature.machine:interactive-output-append
+         collector (nshell.util:octets-to-string (subseq octets 1)))
+        (nshell.feature.machine:interactive-output-finish collector :denylist-values '("猫"))
+        (expect "[REDACTED]" :to-equal
+                (nshell.feature.machine:interactive-output-read collector 1)))))
+
+  (it "publishes detached job output without mixing an active command"
+    (with-machine-store-root (root)
+      (let* ((collector (nshell.feature.machine:make-interactive-output-collector :root root))
+             (job (nshell.feature.machine::interactive-output-detach collector)))
+        (nshell.feature.machine:interactive-output-begin collector)
+        (nshell.feature.machine:interactive-output-append collector "first")
+        (nshell.feature.machine:interactive-output-finish collector)
+        (nshell.feature.machine:interactive-output-append job "job secret!")
+        (nshell.feature.machine:interactive-output-begin collector)
+        (nshell.feature.machine:interactive-output-append collector "second")
+        (nshell.feature.machine::interactive-output-publish
+         collector job :denylist-values '("secret!"))
+        (nshell.feature.machine:interactive-output-finish collector)
+        (expect "second" :to-equal
+                (nshell.feature.machine:interactive-output-read collector 1))
+        (expect "job [REDACTED]" :to-equal
+                (nshell.feature.machine:interactive-output-read collector 2))
+        (expect "first" :to-equal
+                (nshell.feature.machine:interactive-output-read collector 3)))))
+
   (it "keeps bounded command output in newest-first order"
     (with-machine-store-root (root)
       (let ((collector (nshell.feature.machine::make-interactive-output-collector
@@ -154,6 +187,50 @@ not exist yet."
             (nshell.presentation::%execute-command-line "(error \"boom\")"))
           (expect (search "boom" (or (nshell.application:last-command-output-tail) ""))
                   :to-be-truthy)))))
+
+  (it "uses merged relay output for ai why and keeps non-relay stderr separate"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (let* ((collector (nshell.feature.machine:make-interactive-output-collector :root root))
+               (nshell.application::*interactive-error-reader*
+                 (lambda (index)
+                   (nshell.feature.machine:interactive-output-read collector index :stream :diagnostic))))
+          (nshell.feature.machine:interactive-output-begin collector)
+          (let ((hooks (nshell.presentation::%make-repl-pty-relay-hooks collector)))
+            (funcall (getf hooks :output)
+                     (sb-ext:string-to-octets (format nil "normal~%diagnostic~%") :external-format :utf-8)))
+          (nshell.feature.machine:interactive-output-finish collector)
+          (expect (format nil "normal~%diagnostic~%") :to-equal
+                  (nshell.application:last-command-output-tail))
+          (nshell.feature.machine:interactive-output-begin collector)
+          (nshell.feature.machine:interactive-output-append collector (format nil "ordinary stdout~%"))
+          (nshell.feature.machine:interactive-output-append collector (format nil "ordinary stderr~%") :stream :stderr)
+          (nshell.feature.machine:interactive-output-finish collector)
+          (expect (format nil "ordinary stderr~%") :to-equal
+                  (nshell.application:last-command-output-tail))))))
+
+  (it "preserves relay terminal bytes and normalizes CRLF"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine:make-interactive-output-collector :root root)))
+        (nshell.feature.machine:interactive-output-begin collector)
+        (nshell.feature.machine::interactive-output-mark-merged collector)
+        (nshell.feature.machine:interactive-output-append
+         collector (format nil "~c[31mred~c[0m~c~c" #\Esc #\Esc #\Return #\Newline))
+        (nshell.feature.machine:interactive-output-finish collector)
+        (expect (format nil "~c[31mred~c[0m~%" #\Esc #\Esc) :to-equal
+                (nshell.feature.machine:interactive-output-read collector 1)))))
+
+  (it "redacts secrets split by relay terminal escapes"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine:make-interactive-output-collector :root root)))
+        (nshell.feature.machine:interactive-output-begin collector)
+        (nshell.feature.machine::interactive-output-mark-merged collector)
+        (nshell.feature.machine:interactive-output-append
+         collector (format nil "secret~c[31mvalue~c[0m~%" #\Esc #\Esc))
+        (nshell.feature.machine:interactive-output-finish collector :denylist-values '("secretvalue"))
+        (let* ((text (nshell.feature.machine:interactive-output-read collector 1))
+               (visible (nshell.feature.machine:clean-output-text text)))
+          (expect (search "secretvalue" visible) :to-be-null)))))
 
   (it "handles a pruned session and bounds retained command names"
     (with-machine-store-root (root)

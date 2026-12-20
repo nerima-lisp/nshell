@@ -147,8 +147,7 @@
   (cond
     ((pty-process-p proc)
      (progn
-       (unless (member (pty-process-status proc) '(:exited :signaled))
-         (pty-process-wait proc))
+       (pty-process-wait proc)
        (or (pty-process-exit-status proc) 0)))
     ((native-process-p proc) (%native-process-exit-status-code proc))
     (t

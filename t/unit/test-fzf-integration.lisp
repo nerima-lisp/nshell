@@ -1,5 +1,30 @@
 (in-package #:nshell/test)
 
+(describe "fzf terminal restoration"
+  (it "preserves the original terminal snapshot when fzf signals an error"
+    (let ((snapshot :original) (events nil))
+      (with-temporary-functions
+          (('nshell.presentation::%repl-external-command-available-p (lambda (&rest args) (declare (ignore args)) #p"/tmp/fzf"))
+           ('nshell.presentation::sync-exported-environment (lambda () nil))
+           ('nshell.infrastructure.terminal:ansi-disable-sgr-mouse (lambda () nil))
+           ('nshell.infrastructure.terminal:ansi-disable-bracketed-paste (lambda () nil))
+           ('nshell.infrastructure.terminal:ansi-disable-focus-reporting (lambda () nil))
+           ('nshell.infrastructure.terminal:ansi-enable-bracketed-paste (lambda () nil))
+           ('nshell.infrastructure.terminal:ansi-enable-focus-reporting (lambda () nil))
+           ('nshell.infrastructure.terminal:restore-terminal-mode
+            (lambda (&key preserve-snapshot-p)
+              (push (list :restore preserve-snapshot-p) events)
+              (unless preserve-snapshot-p (setf snapshot nil))))
+           ('nshell.infrastructure.terminal:enable-raw-mode
+            (lambda (&key preserve-snapshot-p)
+              (push (list :raw preserve-snapshot-p) events)
+              (unless preserve-snapshot-p (setf snapshot :modified))))
+           ('nshell.infrastructure.acl:run-external-exec
+            (lambda (&rest args) (declare (ignore args)) (error "fzf failed"))))
+        (handler-case (nshell.presentation::%fzf-selections nil) (error () nil))
+        (expect :original :to-be snapshot)
+        (expect '((:restore t) (:raw t)) :to-equal (nreverse events))))))
+
 (describe "fzf key integration"
   (it "uses fzf for default keys and preserves explicit bindings"
     (with-fresh-input-dispatch-bindings

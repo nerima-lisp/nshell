@@ -231,7 +231,7 @@ or by the variable that selects them, such as
 .IR $XDG_STATE_HOME ,
 never by their real path. Review the draft before posting it.
 .SH KEY BINDINGS
-The default Emacs-style bindings use \fBC\-\fR for Ctrl
+The Emacs-style bindings, enabled with \fBset +o vi\fR, use \fBC\-\fR for Ctrl
 and \fBM\-\fR for Alt (Meta).
 \fBC\-a\fR moves to the start of the line; \fBC\-e\fR moves to the end,
 or accepts the autosuggestion when already at the end.
@@ -251,10 +251,9 @@ runs the selected entry, and
 .B ESC
 restores the line that was being typed.
 .PP
-Setting the environment variable
-.B NSHELL_VI_MODE
-to a non-empty value other than 0, false, or no (case-insensitive)
-enables vi key bindings at startup. Use
+Interactive sessions start with vi key bindings in insert mode.
+In insert mode, \fBC\-_\fR opens the editor.
+Use
 .B set -o vi
 or
 .B set +o vi
@@ -474,14 +473,6 @@ does, when set to a non-empty value other than 0, false, or no
 is a usage error.
 .B \-\-safe
 enables safe mode whatever the value.
-.TP
-.B NSHELL_VI_MODE
-When set to a non-empty value other than 0, false, or no (case-insensitive),
-enables vi key bindings at startup. The interactive commands
-.B set -o vi
-and
-.B set +o vi
-enable and disable them during a session.
 .TP
 .B NSHELL_GREETING
 Printed at interactive startup in place of the version banner. An empty value

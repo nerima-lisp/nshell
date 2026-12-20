@@ -15,12 +15,17 @@
         (if (not (zerop status))
             (values output status)
             (let* ((text (uiop:read-file-string path))
-                   (end (position (code-char 0) text))
-                   (directory (and end (= end (1- (length text))) (subseq text 0 end))))
-              (if (and directory (plusp (length directory))
-                       (host-kit:directory-exists-p directory))
-                  (nshell.application::%builtin-cd context (list directory))
-                  (values output status))))))))
+                   (end (length text)))
+              (when (and (plusp end) (char= (char text (1- end)) (code-char 0)))
+                (decf end))
+              (when (and (plusp end) (char= (char text (1- end)) #\Newline))
+                (decf end))
+              (let ((directory (subseq text 0 end)))
+                (if (and (plusp (length directory))
+                         (not (find (code-char 0) directory))
+                         (host-kit:directory-exists-p directory))
+                    (nshell.application::%builtin-cd context (list directory))
+                    (values output status)))))))))
 
 (defparameter *yazi-command-binding*
   (nshell.application:make-shell-function-binding

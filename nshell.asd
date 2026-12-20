@@ -692,6 +692,7 @@
    (:file "unit/test-machine-output-economy")
    (:file "unit/test-machine-output-store")
    (:file "unit/test-machine-json-command")
+   (:file "unit/test-skill-examples")
    (:file "unit/test-error-diagnostic")
    (:file "unit/test-danger-display")
    (:file "main-test")

@@ -878,6 +878,7 @@
       # The fish vi key table test reads t/unit/data/fish-vi-table.json.
       sourceInclude = [
         ./flake.nix
+        ./skills
         ./.github/workflows/daily-fuzz.yml
         ./docs/src/getting-started.org
         ./docs/src/reference/builtins.org

@@ -17,6 +17,37 @@ def measurement(shift=0):
 
 
 class RatchetTests(unittest.TestCase):
+    def test_rss_tolerance_boundary_and_time_is_unchanged(self):
+        for ceiling, margin in ((10000.0, 256.0), (100000.0, 500.0)):
+            with self.subTest(ceiling=ceiling):
+                baseline = {name: {"base": 10.0, "stat": stat, "unit": "KiB" if kind == "rss" else "ms"}
+                            for name, kind, stat in ratchet.REQUIRED}
+                accepted = {"rss.idle_kb": {"value": ceiling, "stat": "median", "unit": "KiB"}}
+                data = measurement()
+                metric = next(m for m in data["metrics"] if m["name"] == "rss.idle_kb")
+                for block in metric["blocks"]:
+                    block["B"] = [[ceiling + margin], [ceiling + margin]]
+                verdict, rows = ratchet.judge(data, baseline, accepted)
+                self.assertEqual(verdict, "pass")
+                rss = next(row for row in rows if row["metric"] == "rss.idle_kb")
+                self.assertEqual(rss["accepted_ceiling"], ceiling)
+                self.assertEqual(rss["tolerance_kib"], margin)
+                for block in metric["blocks"]:
+                    block["B"] = [[ceiling + margin + 1], [ceiling + margin + 1]]
+                self.assertEqual(ratchet.judge(data, baseline, accepted)[0], "fail")
+        data = measurement()
+        for block in data["metrics"][0]["blocks"]:
+            block["B"] = [[10.01], [10.01]]
+        self.assertEqual(ratchet.judge(data, baseline, {})[0], "fail")
+        data = measurement()
+        rss = next(m for m in data["metrics"] if m["name"] == "rss.idle_kb")
+        for block in rss["blocks"]:
+            block["B"] = [[266.0], [266.0]]
+        self.assertEqual(ratchet.judge(data, baseline, {})[0], "pass")
+        for block in rss["blocks"]:
+            block["B"] = [[267.0], [267.0]]
+        self.assertEqual(ratchet.judge(data, baseline, {})[0], "fail")
+
     def test_accepted_ceiling_and_v070_difference(self):
         baseline = {name: {"base": 10.0, "stat": stat, "unit": "KiB" if kind == "rss" else "ms"}
                     for name, kind, stat in ratchet.REQUIRED}

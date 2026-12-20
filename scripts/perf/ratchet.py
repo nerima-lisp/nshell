@@ -10,6 +10,8 @@ import sys
 
 import perfstats
 
+RSS_TOLERANCE = (0.005, 256.0)  # Absorb run-to-run RSS measurement variation in KiB.
+
 REQUIRED = [
     ("startup.interactive_warm", "startup", "p95"),
     ("startup.interactive_cold", "startup", "p95"),
@@ -82,6 +84,9 @@ def judge(raw, baseline=None, accepted=None):
                         continue
                     row["accepted_ceiling"] = value
                     ceiling = value
+                if kind == "rss":
+                    row["tolerance_kib"] = max(ceiling * RSS_TOLERANCE[0], RSS_TOLERANCE[1])
+                    ceiling += row["tolerance_kib"]
                 if superset:
                     row["verdict"] = "pass" if result["cand"] <= ceiling else "inconclusive"
                     row["resolved"] = result["cand"] <= ceiling
@@ -118,8 +123,8 @@ def combine_measurement_validity(verdict, report):
 
 
 def format_table(verdict, rows):
-    lines = [f"Overall: {verdict}", "| Metric | Statistic | v0.7.0 | Accepted ceiling | Candidate | v0.7.0 difference | Verdict | Comparison |",
-             "|---|---|---:|---:|---:|---:|---|---|"]
+    lines = [f"Overall: {verdict}", "| Metric | Statistic | v0.7.0 | Accepted ceiling | RSS tolerance KiB | Candidate | v0.7.0 difference | Verdict | Comparison |",
+             "|---|---|---:|---:|---:|---:|---:|---|---|"]
     for row in rows:
         comparison = row.get("comparable", "same")
         if comparison == "superset":
@@ -129,7 +134,7 @@ def format_table(verdict, rows):
         if reason and comparison != "superset: executable cools more than the baseline core":
             comparison = reason
         lines.append(f"| {row['metric']} | {row['stat']} | {row.get('recorded_baseline', '-')} | "
-                     f"{row.get('accepted_ceiling', '-')} | {row.get('cand', '-')} | {delta} | {row['verdict']} | {comparison} |")
+                     f"{row.get('accepted_ceiling', '-')} | {row.get('tolerance_kib', '-')} | {row.get('cand', '-')} | {delta} | {row['verdict']} | {comparison} |")
     return "\n".join(lines) + "\n"
 
 

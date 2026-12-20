@@ -11,7 +11,7 @@ if id nshelltest >/dev/null 2>&1; then
 fi
 
 binary=$(readlink -f "$1")
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/nshell-ssh.XXXXXXXX")
+scratch=$(mktemp -d /run/nshell-ssh.XXXXXXXX)
 created_user=0
 server_pid=
 cleanup() {

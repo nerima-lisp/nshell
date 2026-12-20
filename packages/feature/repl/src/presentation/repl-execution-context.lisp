@@ -94,15 +94,20 @@
                      (nshell.feature.machine:interactive-output-append collector text)))))
      :background (lambda ()
                    (sb-thread:with-mutex (lock)
+                     (nshell.feature.machine::interactive-output-skip-finish collector)
                      (setf foreground-p nil stopped-p t)))
      :foreground (lambda ()
                    (sb-thread:with-mutex (lock)
+                     (nshell.feature.machine::interactive-output-skip-finish collector)
                      (setf foreground-p t)))
      :finish (lambda ()
                (sb-thread:with-mutex (lock)
                  (when stopped-p
                    (nshell.feature.machine::interactive-output-publish
-                    collector job :denylist-values denylist-values)))))))
+                    collector job :denylist-values
+                    (append denylist-values
+                            (%assistant-environment-denylist-values
+                             (nshell.domain.environment:env-bindings (ensure-environment)))))))))))
 
 (defvar *repl-shell-function-registry-owner* nil)
   (defvar *repl-shell-function-registry* nil)

@@ -1,5 +1,13 @@
 (in-package #:nshell/test)
 
+(defun %require-test-relay-binary ()
+  (let ((binary (host-kit:getenv "NSHELL_BIN")))
+    (unless (and binary (probe-file binary))
+      (if (host-kit:getenv "CI")
+          (error "PTY relay tests require NSHELL_BIN")
+          (skip "PTY relay tests require a built NSHELL_BIN")))
+    binary))
+
 (describe "interactive clipboard builtin"
   (it "reports usage instead of reading the terminal"
     #-(or darwin linux)
@@ -122,7 +130,7 @@
     (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)
     (skip-when-pty-unavailable "launches real nshell under a PTY"
-      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+      (let* ((binary (%require-test-relay-binary))
              (program (or binary (%absolute-sbcl-executable)))
              (arguments (unless binary (%nshell-main-pty-arguments)))
              (pty nil))
@@ -154,7 +162,7 @@
     (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)
     (skip-when-pty-unavailable "launches real nshell under a PTY"
-      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+      (let* ((binary (%require-test-relay-binary))
              (program (or binary (%absolute-sbcl-executable)))
              (arguments (unless binary (%nshell-main-pty-arguments)))
              (pty nil))
@@ -187,7 +195,7 @@
     #+(or darwin linux)
     (skip-when-pty-unavailable "launches real nshell under a PTY"
       (host-kit:with-temporary-directory (directory)
-        (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+        (let* ((binary (%require-test-relay-binary))
                (program (or binary (%absolute-sbcl-executable)))
                (arguments (append (unless binary (%nshell-main-pty-arguments)) (list "--private")))
                (cache (namestring directory))
@@ -218,7 +226,7 @@
     (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)
     (skip-when-pty-unavailable "launches real nshell under a PTY"
-      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+      (let* ((binary (%require-test-relay-binary))
              (program (or binary (%absolute-sbcl-executable)))
              (arguments (unless binary (%nshell-main-pty-arguments)))
              (pty nil))
@@ -249,7 +257,7 @@
     (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)
     (skip-when-pty-unavailable "launches real nshell under a PTY"
-      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+      (let* ((binary (%require-test-relay-binary))
              (program (or binary (%absolute-sbcl-executable)))
              (arguments (unless binary (%nshell-main-pty-arguments)))
              (environment (cons "S5_SECRET=relay-secret-value!" (%e2e-child-environment)))
@@ -278,7 +286,7 @@
     (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)
     (skip-when-pty-unavailable "launches real nshell under a PTY"
-      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+      (let* ((binary (%require-test-relay-binary))
              (program (or binary (%absolute-sbcl-executable)))
              (arguments (unless binary (%nshell-main-pty-arguments)))
              (pty nil))
@@ -312,7 +320,7 @@
     (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)
     (skip-when-pty-unavailable "launches real nshell under a PTY"
-      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+      (let* ((binary (%require-test-relay-binary))
              (program (or binary (%absolute-sbcl-executable)))
              (arguments (unless binary (%nshell-main-pty-arguments)))
              (pty nil))
@@ -341,7 +349,7 @@
     (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)
     (skip-when-pty-unavailable "launches real nshell under a PTY"
-      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+      (let* ((binary (%require-test-relay-binary))
              (program (or binary (%absolute-sbcl-executable)))
              (arguments (unless binary (%nshell-main-pty-arguments)))
              (pty nil))
@@ -370,7 +378,7 @@
     (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)
     (skip-when-pty-unavailable "launches real nshell under a PTY"
-      (let* ((binary (host-kit:getenv "NSHELL_BIN"))
+      (let* ((binary (%require-test-relay-binary))
              (program (or binary (%absolute-sbcl-executable)))
              (arguments (unless binary (%nshell-main-pty-arguments)))
              (pty nil))

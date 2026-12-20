@@ -14,6 +14,7 @@
   (sequence 0 :type (integer 0 *))
   (names nil :type list)
   (merged-p nil)
+  (skip-finish-p nil)
   (stdout (make-interactive-output-part) :type interactive-output-part)
   (stderr (make-interactive-output-part) :type interactive-output-part)
   (lock (sb-thread:make-mutex :name "interactive output collector")))
@@ -82,10 +83,12 @@
                 (:stderr (interactive-output-collector-stderr collector)))))
     (sb-thread:with-mutex ((interactive-output-collector-lock collector))
       (unless (or (interactive-output-collector-private-p collector)
-                  (and (eq stream :stdout) (interactive-output-part-truncated-p part)))
+                  (and (eq stream :stdout) (interactive-output-part-truncated-p part)
+                       (not (interactive-output-collector-merged-p collector))))
         (loop for character across text
               for bytes = (length (nshell.util:utf-8-octets (string character)))
-              do (if (eq stream :stderr)
+              do (if (or (eq stream :stderr)
+                         (interactive-output-collector-merged-p collector))
                      (%interactive-output-append-tail collector part character bytes)
                    (if (> (+ bytes (interactive-output-part-bytes part))
                         (interactive-output-collector-max-bytes collector))
@@ -147,7 +150,8 @@
 (defun %interactive-output-part-text (collector part stream denylist-values)
     (let* ((buffer (interactive-output-part-buffer part))
            (start (interactive-output-part-start part))
-           (start (if (and (eq stream :stderr) (interactive-output-part-truncated-p part))
+           (start (if (and (or (eq stream :stderr) (interactive-output-collector-merged-p collector))
+                           (interactive-output-part-truncated-p part))
                       (if (interactive-output-part-sensitive-p part)
                           (length buffer)
                           (let ((newline (position #\Newline buffer :start start)))
@@ -159,13 +163,13 @@
                     raw))
            (probe (and (interactive-output-collector-merged-p collector)
                        (%interactive-output-redaction-probe raw)))
+           (rendered (and probe (clean-output-text raw)))
            (safe-raw-p
              (and probe
                   (string= (string-right-trim '(#\Newline) probe)
-                           (string-right-trim
-                            '(#\Newline)
-                            (nshell.feature.assistant:redact-lines
-                             probe :denylist-values denylist-values)))))
+                           (string-right-trim '(#\Newline) (nshell.feature.assistant:redact-lines probe :denylist-values denylist-values)))
+                  (string= (string-right-trim '(#\Newline) rendered)
+                           (string-right-trim '(#\Newline) (nshell.feature.assistant:redact-lines rendered :denylist-values denylist-values)))))
            (clean (if safe-raw-p raw (clean-output-text raw)))
            (clean (if (and (eq stream :stdout) (interactive-output-part-truncated-p part))
                       (%interactive-output-remove-partial-secret clean denylist-values)
@@ -220,8 +224,15 @@
                                :except session))
       written)))
 
+(defun interactive-output-skip-finish (collector)
+  (sb-thread:with-mutex ((interactive-output-collector-lock collector))
+    (setf (interactive-output-collector-skip-finish-p collector) t)))
+
 (defun interactive-output-finish (collector &key denylist-values)
-  (interactive-output-publish collector collector :denylist-values denylist-values))
+  (let ((skip-p (sb-thread:with-mutex ((interactive-output-collector-lock collector))
+                  (prog1 (interactive-output-collector-skip-finish-p collector)
+                    (setf (interactive-output-collector-skip-finish-p collector) nil)))))
+    (or skip-p (interactive-output-publish collector collector :denylist-values denylist-values))))
 
 (defun interactive-output-read (collector index &key (stream :stdout))
   (check-type index (integer 1 *))

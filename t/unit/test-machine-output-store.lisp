@@ -34,6 +34,67 @@ not exist yet."
 (defun machine-store-session-name (index)
   (format nil "s_t~5,'0D" index))
 
+(describe "relay redaction and diagnostic tail regressions"
+  (it "redacts denylist values split by non-CSI terminal escapes"
+    (dolist (escape (list (format nil "~c(B" #\Esc)
+                          (format nil "~c)0" #\Esc)
+                          (format nil "~c#8" #\Esc)))
+      (with-machine-store-root (root)
+        (let ((collector (nshell.feature.machine:make-interactive-output-collector :root root)))
+          (nshell.feature.machine:interactive-output-begin collector)
+          (nshell.feature.machine::interactive-output-mark-merged collector)
+          (nshell.feature.machine:interactive-output-append collector
+            (format nil "sec~aret~avalue~%" escape escape))
+          (nshell.feature.machine:interactive-output-finish collector :denylist-values '("secretvalue"))
+          (let ((visible (nshell.feature.machine:clean-output-text
+                          (nshell.feature.machine:interactive-output-read collector 1))))
+            (expect (search "secretvalue" visible) :to-be-null))))))
+  (it "keeps the final line of long merged output for ai why"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (let* ((collector (nshell.feature.machine:make-interactive-output-collector :root root))
+               (nshell.application::*interactive-error-reader*
+                 (lambda (index) (nshell.feature.machine:interactive-output-read collector index :stream :diagnostic)))
+               (hooks (nshell.presentation::%make-repl-pty-relay-hooks collector)))
+          (nshell.feature.machine:interactive-output-begin collector)
+          (funcall (getf hooks :output)
+                   (sb-ext:string-to-octets (format nil "~a~%END-SENTINEL~%" (make-string 48000 :initial-element #\x))))
+          (nshell.feature.machine:interactive-output-finish collector)
+          (expect (search "END-SENTINEL" (or (nshell.application:last-command-output-tail) "")) :to-be-truthy))))))
+
+(describe "relay stopped job publication regressions"
+  (it "redacts values added to the environment before a background job finishes"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (let* ((collector (nshell.feature.machine:make-interactive-output-collector :root root))
+               (hooks (nshell.presentation::%make-repl-pty-relay-hooks collector)))
+          (funcall (getf hooks :output) (sb-ext:string-to-octets (format nil "before~%late-value-42~%")))
+          (funcall (getf hooks :background))
+          (repl-test-set-env "S5_SECRET" "late-value-42" t)
+          (funcall (getf hooks :finish))
+          (let ((saved (nshell.feature.machine:interactive-output-read collector 1)))
+            (expect (search "late-value-42" saved) :to-be-null)
+            (expect (search "[REDACTED]" saved) :to-be-truthy))))))
+  (it "publishes one complete output after stop and foreground resume"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (let* ((collector (nshell.feature.machine:make-interactive-output-collector :root root))
+               (nshell.presentation::*interactive-output-collector* collector)
+               (hooks nil))
+          (nshell.presentation::%call-with-interactive-output-collection
+           (lambda ()
+             (setf hooks (nshell.presentation::%make-repl-pty-relay-hooks collector))
+             (funcall (getf hooks :output) (sb-ext:string-to-octets (format nil "before~%")))
+             (funcall (getf hooks :background))))
+          (nshell.presentation::%call-with-interactive-output-collection
+           (lambda ()
+             (funcall (getf hooks :foreground))
+             (funcall (getf hooks :output) (sb-ext:string-to-octets (format nil "after~%")))
+             (funcall (getf hooks :finish))))
+          (expect (nshell.feature.machine:interactive-output-read collector 1)
+                  :to-equal (format nil "before~%after~%"))
+          (expect (nshell.feature.machine:interactive-output-read collector 2) :to-be-null))))))
+
 (describe "interactive output collector"
   (it "joins UTF-8 sequences split between relay reads"
     (with-machine-store-root (root)

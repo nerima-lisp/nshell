@@ -495,10 +495,12 @@ head insertion HISTORY-PREVIOUS relies on."
              (nshell.infrastructure.acl:current-environment-value "HOME"))
            (old-xdg
              (nshell.infrastructure.acl:current-environment-value "XDG_DATA_HOME"))
-           (home (format nil "/tmp/nshell-history-migrate-home-~d/"
-                         (random 1000000)))
-           (xdg (format nil "/tmp/nshell-history-migrate-data-~d/"
-                        (random 1000000)))
+           (home (format nil "~a/" (sb-posix:mkdtemp
+                                    (namestring (merge-pathnames "nshell-history-migrate-home-XXXXXX"
+                                                                 (uiop:temporary-directory))))))
+           (xdg (format nil "~a/" (sb-posix:mkdtemp
+                                   (namestring (merge-pathnames "nshell-history-migrate-data-XXXXXX"
+                                                                (uiop:temporary-directory))))))
            (legacy (merge-pathnames ".nshell_history" (pathname home)))
            (destination (merge-pathnames #P"nshell/history"
                                          (uiop:ensure-directory-pathname xdg)))
@@ -569,16 +571,7 @@ head insertion HISTORY-PREVIOUS relies on."
             (delete-file
              (nshell.infrastructure.persistence::%history-lock-path destination)))
           (when (probe-file legacy)
-            (delete-file legacy))
-          (ignore-errors
-            (sb-posix:rmdir
-             (namestring
-              (merge-pathnames #P"nshell/"
-                               (uiop:ensure-directory-pathname xdg)))))
-          (ignore-errors
-            (sb-posix:rmdir (namestring (uiop:ensure-directory-pathname xdg))))
-          (ignore-errors
-            (sb-posix:rmdir (namestring (uiop:ensure-directory-pathname home))))))))
+            (delete-file legacy))))))
   (it "file-history-recovers-after-invalid-bytes-without-losing-records"
     "Invalid bytes between frames do not hide the suffix or block a later append."
     (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-invalid-XXXXXX"))

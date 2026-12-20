@@ -114,6 +114,23 @@ jobs:
           mkdir -p "$RUNNER_TEMP/diff-home" "$RUNNER_TEMP/diff-config" "$RUNNER_TEMP/diff-data" "$RUNNER_TEMP/diff-state" "$RUNNER_TEMP/diff-cache"
           nix develop -c env HOME="$RUNNER_TEMP/diff-home" XDG_CONFIG_HOME="$RUNNER_TEMP/diff-config" XDG_DATA_HOME="$RUNNER_TEMP/diff-data" XDG_STATE_HOME="$RUNNER_TEMP/diff-state" XDG_CACHE_HOME="$RUNNER_TEMP/diff-cache" python3 -B scripts/test_bash_expansion.py
 
+      - name: Verify Emacs shell-mode and vterm
+        run: |
+          nix build --impure --out-link "$RUNNER_TEMP/nshell-emacs" --expr '
+            let
+              flake = builtins.getFlake (toString ./.);
+              pkgs = flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+            in (pkgs.emacsPackagesFor pkgs.emacs-nox).emacsWithPackages (epkgs: [ epkgs.vterm ])
+          '
+          for mode in shell vterm; do
+            state="$RUNNER_TEMP/nshell-emacs-$mode"
+            mkdir -p "$state/home" "$state/config" "$state/data" "$state/state" "$state/cache"
+            nix develop -c env HOME="$state/home" XDG_CONFIG_HOME="$state/config" \
+              XDG_DATA_HOME="$state/data" XDG_STATE_HOME="$state/state" XDG_CACHE_HOME="$state/cache" \
+              NSHELL_AI_COMMAND=/nonexistent NSHELL_BIN="$RUNNER_TEMP/nshell-bin/bin/nshell" \
+              NSHELL_EMACS_MODE="$mode" "$RUNNER_TEMP/nshell-emacs/bin/emacs" --batch -l scripts/test-emacs.el
+          done
+
       - name: Check fuzz, soak and performance test tools
         run: |
           python3 -B scripts/test_daily_fuzz.py

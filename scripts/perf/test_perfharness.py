@@ -219,6 +219,22 @@ class JsonProbeTests(unittest.TestCase):
 
 
 class LargeHistoryFixtureTests(unittest.TestCase):
+    def test_measurement_fixtures_use_current_history_and_output_versions(self):
+        root = Path(tempfile.mkdtemp(prefix="perf-schema-test-"))
+        print(f"performance schema test directory: {root}")
+        with mock.patch.object(perfharness, "BIG_DIR_ENTRIES", 2), \
+             mock.patch.object(perfharness, "HISTORY_ENTRIES", 10):
+            fixtures = perfharness.make_fixtures(root)
+        for key, count in (("history", 10), ("large_history", 100_000)):
+            data = fixtures[key].read_bytes()
+            self.assertTrue(data.startswith(b"#nshell-history schema_version=4\n"))
+            self.assertEqual(data.count(perfharness.HISTORY_PREFIX), count)
+        isolation = perfharness.Isolation(root, fixtures["history"])
+        version = isolation.home / "cache" / "nshell" / "out" / "VERSION"
+        self.assertEqual(version.read_text(encoding="ascii"), "1\n")
+        self.assertEqual(version.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(version.parent.stat().st_mode & 0o777, 0o700)
+
     def test_large_history_contains_100000_framed_records(self):
         stream = io.BytesIO()
         with mock.patch.object(Path, "open", return_value=contextlib.nullcontext(stream)):

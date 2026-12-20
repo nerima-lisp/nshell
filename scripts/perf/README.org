@@ -91,7 +91,7 @@ Every nshell process gets a fresh temporary =HOME= and XDG directories, ~NSHELL_
 | =startup.command_true=            | =nshell --command true= until exit                                                                     |
 | =startup.json_command_true=       | =nshell --json --command true= until exit; =n/a= while a binary does not support =--json=              |
 
-The 100,000-record fixture starts with the current history schema header, so it measures an already migrated file. The v0.7.0 baseline reports that header as invalid and continues reading its records.
+Both history fixtures start with the current schema header, and each process receives an output store with VERSION 1. The candidate therefore measures already migrated state. The v0.7.0 baseline reports the history header as invalid and continues reading its records.
 
 =n/a= requires that the binary rejects =--json= as a usage error: exit 1 with the usage text on stderr. Any other probe outcome (a timeout, another exit status, output that is not JSON) leaves the metric unmeasured, which makes it inconclusive.
 

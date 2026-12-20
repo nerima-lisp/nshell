@@ -134,6 +134,7 @@ other, or of the wrong file type."
   (let ((directory (logior sb-posix:o-rdonly sb-posix:o-directory)))
     (%with-private-descriptor (root-fd nil (%without-trailing-slash root) directory
                                        sb-posix:s-ifdir "the output store root")
+      (%output-version-writable-p root)
       (%with-private-descriptor (session-fd root-fd id directory sb-posix:s-ifdir
                                             (format nil "session ~A" id))
         ;; O_NONBLOCK: opening a FIFO put in the file's place must not wait.

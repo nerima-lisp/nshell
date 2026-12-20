@@ -1,0 +1,126 @@
+(in-package #:nshell/test)
+
+(defun %schema-test-bytes (path)
+  (with-open-file (stream path :direction :input :element-type '(unsigned-byte 8))
+    (let ((bytes (make-array (file-length stream) :element-type '(unsigned-byte 8))))
+      (read-sequence bytes stream)
+      bytes)))
+
+(describe "history-schema-tests"
+  (it "history-migrates-unversioned-file-with-byte-exact-backup"
+    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-schema-XXXXXX"))
+           (path (format nil "~a/history" directory))
+           (backup (format nil "~a.pre-v0-1" path))
+           (lock (format nil "~a.lock" path))
+           (nshell.infrastructure.persistence:*history-file-path-override* path))
+      (unwind-protect
+           (progn
+             (with-open-file (stream path :direction :output :if-exists :error :external-format :utf-8)
+               (nshell.infrastructure.persistence::%append-history-record
+                stream (nshell.infrastructure.persistence::%make-history-record-from-values :text "old")))
+             (let ((original (%schema-test-bytes path)))
+               (expect '("old") :to-equal
+                       (mapcar #'nshell.infrastructure.persistence:history-record-text
+                               (nshell.infrastructure.persistence:load-history-file)))
+               (expect t :to-be (not (null (probe-file backup))))
+               (when (probe-file backup)
+                 (expect t :to-be (equalp original (%schema-test-bytes backup))))
+               (with-open-file (stream path :direction :input :external-format :utf-8)
+                 (expect "#nshell-history schema_version=4" :to-equal (read-line stream)))))
+        (dolist (file (list path backup lock))
+          (when (probe-file file) (delete-file file)))
+        (sb-posix:rmdir directory))))
+  (it "history-future-schema-is-read-only"
+    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-future-XXXXXX"))
+           (path (format nil "~a/history" directory))
+           (lock (format nil "~a.lock" path))
+           (nshell.infrastructure.persistence:*history-file-path-override* path))
+      (unwind-protect
+           (progn
+             (with-open-file (stream path :direction :output :if-exists :error :external-format :utf-8)
+               (format stream "#nshell-history schema_version=99~%")
+               (nshell.infrastructure.persistence::%append-history-record
+                stream (nshell.infrastructure.persistence::%make-history-record-from-values :text "future")))
+             (sb-posix:chmod path #o444)
+             (let ((original (%schema-test-bytes path))
+                   (*error-output* (make-string-output-stream))
+                   (nshell.infrastructure.persistence::*history-file-mutations-enabled-p* t))
+               (expect '("future") :to-equal
+                       (mapcar #'nshell.infrastructure.persistence:history-record-text
+                               (nshell.infrastructure.persistence:load-history-file)))
+               (expect nil :to-be (nshell.infrastructure.persistence:append-history-entry "new"))
+               (expect nil :to-be (nshell.infrastructure.persistence:clear-history-file))
+               (expect nil :to-be (nshell.infrastructure.persistence:clear-history-file))
+               (expect t :to-be (equalp original (%schema-test-bytes path)))
+               (expect #o444 :to-equal (logand #o777 (sb-posix:stat-mode (sb-posix:stat path))))
+               (expect 1 :to-equal (count #\Newline (get-output-stream-string *error-output*)))))
+        (dolist (file (list path lock (format nil "~a.corrupt-1" path)))
+          (when (probe-file file) (delete-file file)))
+        (sb-posix:rmdir directory))))
+  (it "history-migrates-an-old-header-even-with-a-duplicate-current-header"
+    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-mixed-XXXXXX"))
+           (path (format nil "~a/history" directory))
+           (backup (format nil "~a.pre-v3-1" path))
+           (lock (format nil "~a.lock" path))
+           (nshell.infrastructure.persistence:*history-file-path-override* path))
+      (unwind-protect
+           (progn
+             (with-open-file (stream path :direction :output :if-exists :error)
+               (format stream "#nshell-history schema_version=3~%#nshell-history schema_version=4~%")
+               (nshell.infrastructure.persistence::%append-history-record
+                stream (nshell.infrastructure.persistence::%make-history-record-from-values :text "mixed")))
+             (let ((original (%schema-test-bytes path)))
+               (expect '("mixed") :to-equal
+                       (mapcar #'nshell.infrastructure.persistence:history-record-text
+                               (nshell.infrastructure.persistence:load-history-file)))
+               (expect t :to-be (not (null (probe-file backup))))
+               (when (probe-file backup)
+                 (expect t :to-be (equalp original (%schema-test-bytes backup))))))
+        (dolist (file (list path backup lock))
+          (when (probe-file file) (delete-file file)))
+        (sb-posix:rmdir directory))))
+  (it "history-migration-failure-keeps-the-original-and-warns-once"
+    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-readonly-XXXXXX"))
+           (path (format nil "~a/history" directory))
+           (lock (format nil "~a.lock" path))
+           (nshell.infrastructure.persistence:*history-file-path-override* path))
+      (unwind-protect
+           (progn
+             (with-open-file (stream path :direction :output :if-exists :error)
+               (nshell.infrastructure.persistence::%append-history-record
+                stream (nshell.infrastructure.persistence::%make-history-record-from-values :text "safe")))
+             (with-open-file (stream lock :direction :output :if-exists :error))
+             (sb-posix:chmod lock #o600)
+             (let ((original (%schema-test-bytes path))
+                   (warnings (make-string-output-stream)))
+               (sb-posix:chmod directory #o500)
+               (let ((*error-output* warnings))
+                 (dotimes (attempt 2)
+                   (declare (ignorable attempt))
+                   (expect '("safe") :to-equal
+                           (mapcar #'nshell.infrastructure.persistence:history-record-text
+                                   (nshell.infrastructure.persistence:load-history-file)))))
+               (expect t :to-be (equalp original (%schema-test-bytes path)))
+               (expect 1 :to-equal (count #\Newline (get-output-stream-string warnings)))))
+        (sb-posix:chmod directory #o700)
+        (dolist (file (list path lock))
+          (when (probe-file file) (delete-file file)))
+        (sb-posix:rmdir directory))))
+  (it "read-only-history-does-not-migrate-or-create-a-lock"
+    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-private-XXXXXX"))
+           (path (format nil "~a/history" directory))
+           (lock (format nil "~a.lock" path))
+           (nshell.infrastructure.persistence:*history-file-path-override* path))
+      (unwind-protect
+           (progn
+             (with-open-file (stream path :direction :output :if-exists :error)
+               (nshell.infrastructure.persistence::%append-history-record
+                stream (nshell.infrastructure.persistence::%make-history-record-from-values :text "private")))
+             (let ((original (%schema-test-bytes path)))
+               (expect '("private") :to-equal
+                       (mapcar #'nshell.infrastructure.persistence:history-record-text
+                               (nshell.infrastructure.persistence:load-history-file :read-only-p t)))
+               (expect t :to-be (equalp original (%schema-test-bytes path)))
+               (expect nil :to-be (probe-file lock))))
+        (when (probe-file path) (delete-file path))
+        (sb-posix:rmdir directory)))))

@@ -9,6 +9,10 @@
   "Prefix for metadata-bearing length-framed history records.")
 (defparameter +history-record-prefix+ +history-record-v3-prefix+
   "Prefix used when appending new history records.")
+(defparameter +history-schema-version+ 4)
+(defparameter +history-schema-prefix+ "#nshell-history schema_version=")
+(defparameter +invalid-history-character+ (code-char #xd800))
+(defvar *history-schema-warnings* (make-hash-table :test (function equal)))
 (defparameter +max-history-entry-length+ (* 1024 1024)
   "Maximum number of characters stored in one history entry.")
 
@@ -181,27 +185,35 @@ an in-place rewrite changes the inode or the times."
                :host (getf payload-value :host))))))
     (error () nil)))
 
+(defun %history-schema-value (line)
+  (let ((size (length +history-schema-prefix+)))
+    (when (and (> (length line) size)
+               (string= +history-schema-prefix+ line :end2 size)
+               (every (lambda (character) (char<= #\0 character #\9))
+                      (subseq line size)))
+      (parse-integer line :start size))))
+
 (defun %read-history-record (stream)
   (let ((header (read-line stream nil :eof)))
-    (if (eq header :eof)
-        (values nil :eof)
-        (multiple-value-bind (version length) (%history-record-header header)
-          (if length
-              (let ((payload (make-string length)))
-                (if (= length (read-sequence payload stream))
-                    (let ((separator (read-char stream nil nil)))
-                      (if (eql separator #\Newline)
-                          (case version
-                            (:v2 (values
-                                  (%make-history-record-from-values :text payload)
-                                  :entry))
-                            (:v3 (let ((record (%history-record-payload-value payload)))
-                                   (if record
-                                       (values record :entry)
-                                       (values nil :invalid)))))
-                          (values nil :truncated)))
-                    (values nil :truncated)))
-              (values nil :invalid))))))
+    (cond
+      ((eq header :eof) (values nil :eof))
+      ((%history-schema-value header) (values (%history-schema-value header) :schema))
+      (t
+       (multiple-value-bind (version length) (%history-record-header header)
+         (if length
+             (let ((payload (make-string length)))
+               (if (= length (read-sequence payload stream))
+                   (let ((separator (read-char stream nil nil)))
+                     (if (eql separator #\Newline)
+                         (if (find +invalid-history-character+ payload)
+                             (values nil :invalid)
+                             (case version
+                               (:v2 (values (%make-history-record-from-values :text payload) :entry))
+                               (:v3 (let ((record (%history-record-payload-value payload)))
+                                      (if record (values record :entry) (values nil :invalid))))))
+                         (values nil :truncated)))
+                   (values nil :truncated)))
+             (values nil :invalid)))))))
 
   (defun %next-history-record-position (stream damaged-position)
     (when (integerp damaged-position)
@@ -210,25 +222,28 @@ an in-place rewrite changes the inode or the times."
       (loop for candidate-position = (file-position stream)
             for header = (read-line stream nil :eof)
             until (eq header :eof)
-            when (nth-value 1 (%history-record-header header))
+            when (or (%history-schema-value header)
+                     (nth-value 1 (%history-record-header header)))
               return candidate-position)))
 
   (defun %read-history-records (stream)
     (loop with entries = nil
           with problem = nil
+          with schema = nil
+          with newest-schema = nil
           do (let ((start (file-position stream)))
                (multiple-value-bind (entry status) (%read-history-record stream)
                  (case status
-                   (:eof
-                    (return (values (nreverse entries) problem)))
-                   (:entry
-                    (push entry entries))
+                   (:eof (return (values (nreverse entries) problem schema newest-schema)))
+                   (:entry (push entry entries))
+                   (:schema (setf schema (min (or schema entry) entry)
+                                  newest-schema (max (or newest-schema entry) entry)))
                    ((:invalid :truncated)
                     (setf problem (or problem status))
                     (let ((next (%next-history-record-position stream start)))
                       (if next
                           (file-position stream next)
-                          (return (values (nreverse entries) problem))))))))))
+                          (return (values (nreverse entries) problem schema newest-schema))))))))))
 
   (defun %dedupe-history-records (records)
     (let ((seen (make-hash-table :test #'equal)))
@@ -263,6 +278,12 @@ an in-place rewrite changes the inode or the times."
             (%single-line-history-message (namestring path))
             (%single-line-history-message condition)))
 
+
+(defun %report-history-schema-once (operation path condition)
+  (let ((key (list operation (namestring path))))
+    (unless (gethash key *history-schema-warnings*)
+      (setf (gethash key *history-schema-warnings*) t)
+      (%report-history-error operation path condition))))
 
 (defun %append-history-record (stream record)
   (let ((payload (%history-record-payload record)))
@@ -323,7 +344,7 @@ an in-place rewrite changes the inode or the times."
                   (sb-sys:make-fd-stream
                    fd :input t :output append
                    :element-type 'character
-                   :external-format '(:utf-8 :replacement #\Replacement_Character)
+                   :external-format (list :utf-8 :replacement +invalid-history-character+)
                    :auto-close t
                    :pathname (pathname path))))
         (error (condition)
@@ -374,6 +395,203 @@ an in-place rewrite changes the inode or the times."
                    (error condition))))
           finally (error "Unable to allocate a temporary history file.")))
 
+  (defun %fsync-history-directory (path)
+    (let ((fd (sb-posix:open (namestring (uiop:pathname-directory-pathname path))
+                             sb-posix:o-rdonly)))
+      (unwind-protect (sb-posix:fsync fd)
+        (sb-posix:close fd))))
+
+  (defun %backup-corrupt-history (path &key (fix-mode-p t) (suffix ".corrupt-"))
+    (let ((input-fd (%open-history-descriptor path sb-posix:o-rdonly)))
+      (unwind-protect
+           (progn
+             (%validate-history-descriptor input-fd path :secure-mode-p fix-mode-p)
+             (let* ((remaining (sb-posix:stat-size (sb-posix:fstat input-fd)))
+                    (output-fd
+                      (loop for index from 1 to 1000000
+                            for backup = (format nil "~a~a~d" (namestring path) suffix index)
+                            do (handler-case
+                                   (return (sb-posix:open
+                                            backup
+                                            (logior sb-posix:o-wronly sb-posix:o-creat
+                                                    sb-posix:o-excl sb-posix:o-nofollow)
+                                            #o600))
+                                 (sb-posix:syscall-error (condition)
+                                   (unless (= (sb-posix:syscall-errno condition)
+                                              sb-posix:eexist)
+                                     (error condition))))
+                            finally (error "No free corrupt history backup name."))))
+               (unwind-protect
+                    (progn
+                      (%validate-history-descriptor output-fd path)
+                      (let ((input (sb-sys:make-fd-stream
+                                    (sb-posix:dup input-fd) :input t
+                                    :element-type '(unsigned-byte 8) :auto-close t))
+                            (output (sb-sys:make-fd-stream
+                                     (sb-posix:dup output-fd) :output t
+                                     :element-type '(unsigned-byte 8) :auto-close t)))
+                        (unwind-protect
+                             (let ((buffer (make-array 65536 :element-type '(unsigned-byte 8))))
+                               (loop while (plusp remaining)
+                                     do (let ((count (read-sequence
+                                                      buffer input :end (min remaining 65536))))
+                                          (when (zerop count)
+                                            (error "History changed while being backed up."))
+                                          (write-sequence buffer output :end count)
+                                          (decf remaining count)))
+                               (finish-output output)
+                               (sb-posix:fsync output-fd))
+                          (close input)
+                          (close output)))
+                      (%fsync-history-directory path))
+                 (sb-posix:close output-fd))))
+        (sb-posix:close input-fd))))
+
+  (defun %history-archive-indices (path)
+    (let* ((prefix (concatenate (quote string) (file-namestring (pathname path)) "."))
+           (directory (sb-posix:opendir
+                       (namestring (uiop:pathname-directory-pathname path)))))
+      (unwind-protect
+           (loop for entry = (sb-posix:readdir directory)
+                 until (sb-alien:null-alien entry)
+                 for name = (sb-posix:dirent-name entry)
+                 for suffix = (and (> (length name) (length prefix))
+                                   (string= prefix name :end2 (length prefix))
+                                   (subseq name (length prefix)))
+                 when (and suffix (every (lambda (character)
+                                           (char<= #\0 character #\9))
+                                         suffix))
+                   collect (progn
+                             (when (> (length suffix) 7)
+                               (error "History archive number is too large."))
+                             (let ((index (parse-integer suffix)))
+                               (unless (and (plusp index) (<= index 1000000)
+                                            (string= suffix (write-to-string index)))
+                                 (error "Invalid history archive number: ~a." suffix))
+                               index)))
+        (sb-posix:closedir directory))))
+
+  (defun %history-archive-path (path index)
+    (format nil "~a.~d" (namestring path) index))
+
+  (defun %history-temporary-name-p (name prefix)
+    (when (and (uiop:string-prefix-p prefix name) (uiop:string-suffix-p name ".tmp"))
+      (let* ((end (- (length name) 4))
+             (dot (position #\. name :start (length prefix) :end end)))
+        (and dot (> dot (length prefix)) (< (1+ dot) end)
+             (every #'digit-char-p (subseq name (length prefix) dot))
+             (every (lambda (character) (digit-char-p character 36))
+                    (subseq name (1+ dot) end))))))
+
+  (defun %resume-history-archive-install (path)
+    (let* ((archive (%history-archive-path path 1))
+           (stat (handler-case (sb-posix:lstat archive)
+                   (sb-posix:syscall-error (condition)
+                     (if (= (sb-posix:syscall-errno condition) sb-posix:enoent)
+                         (return-from %resume-history-archive-install nil)
+                         (error condition)))))
+           (prefix (concatenate 'string (file-namestring (pathname path)) "."))
+           (directory-path (uiop:pathname-directory-pathname path)))
+      (when (= (sb-posix:stat-nlink stat) 2)
+        (unless (and (sb-posix:s-isreg (sb-posix:stat-mode stat))
+                     (= (sb-posix:stat-uid stat) (sb-posix:getuid)))
+          (error "Unsafe interrupted history archive."))
+        (let ((directory (sb-posix:opendir (namestring directory-path))))
+          (unwind-protect
+               (loop for entry = (sb-posix:readdir directory)
+                     until (sb-alien:null-alien entry)
+                     for name = (sb-posix:dirent-name entry)
+                     when (%history-temporary-name-p name prefix)
+                       do (let* ((candidate (merge-pathnames name directory-path))
+                                 (candidate-stat (sb-posix:lstat (namestring candidate))))
+                            (when (and (= (sb-posix:stat-dev stat) (sb-posix:stat-dev candidate-stat))
+                                       (= (sb-posix:stat-ino stat) (sb-posix:stat-ino candidate-stat)))
+                              (sb-posix:unlink (namestring candidate))
+                              (%fsync-history-directory path)
+                              (return t))))
+            (sb-posix:closedir directory))))))
+
+  (defun %resume-history-archive-link (path indices)
+    (loop for destination in indices
+          for source = (1- destination)
+          when (member source indices)
+            do (let* ((source-path (%history-archive-path path source))
+                      (destination-path (%history-archive-path path destination))
+                      (left (sb-posix:lstat source-path))
+                      (right (sb-posix:lstat destination-path)))
+                 (when (and (= (sb-posix:stat-dev left) (sb-posix:stat-dev right))
+                            (= (sb-posix:stat-ino left) (sb-posix:stat-ino right)))
+                   (unless (and (sb-posix:s-isreg (sb-posix:stat-mode left))
+                                (= (sb-posix:stat-uid left) (sb-posix:getuid))
+                                (= (sb-posix:stat-nlink left) 2))
+                     (error "Unsafe interrupted history archive."))
+                   (sb-posix:unlink source-path)
+                   (%fsync-history-directory path)
+                   (return source)))))
+
+  (defun %shift-history-archives (path)
+    (%resume-history-archive-install path)
+    (let* ((indices (sort (%history-archive-indices path) (function >)))
+           (resumed (%resume-history-archive-link path indices)))
+      (when resumed
+        (setf indices (remove-if (lambda (index) (>= index resumed)) indices)))
+      (when (and indices (= (first indices) 1000000))
+        (error "History archive limit reached."))
+      (dolist (index indices)
+        (let* ((source (%history-archive-path path index))
+               (destination (%history-archive-path path (1+ index)))
+               (fd (%open-history-descriptor source sb-posix:o-rdonly)))
+          (unwind-protect
+               (progn
+                 (%validate-history-descriptor fd source)
+                 (let ((before (sb-posix:fstat fd)))
+                   (sb-posix:link source destination)
+                   (%fsync-history-directory path)
+                   (let ((after (sb-posix:lstat source))
+                         (linked (sb-posix:lstat destination)))
+                     (unless (and (= (sb-posix:stat-dev before) (sb-posix:stat-dev after)
+                                     (sb-posix:stat-dev linked))
+                                  (= (sb-posix:stat-ino before) (sb-posix:stat-ino after)
+                                     (sb-posix:stat-ino linked)))
+                       (error "History archive changed during rotation.")))
+                   (sb-posix:unlink source)
+                   (%fsync-history-directory path)))
+            (sb-posix:close fd))))))
+
+  (defun %write-history-archive (path records)
+    (multiple-value-bind (temporary-path fd) (%create-history-temporary-file path)
+      (let ((fd-open-p t))
+        (unwind-protect
+             (progn
+               (%validate-history-descriptor fd temporary-path)
+               (let ((stream (sb-sys:make-fd-stream
+                              fd :output t :element-type (quote character)
+                              :external-format :utf-8 :auto-close t
+                              :pathname temporary-path)))
+                 (setf fd-open-p nil)
+                 (unwind-protect
+                      (progn
+                        (format stream "~a~d~%" +history-schema-prefix+ +history-schema-version+)
+                        (dolist (record records) (%append-history-record stream record))
+                        (finish-output stream)
+                        (sb-posix:fsync fd))
+                   (close stream)))
+               (sb-posix:link (namestring temporary-path) (%history-archive-path path 1))
+               (%fsync-history-directory path))
+          (when fd-open-p (sb-posix:close fd))
+          (sb-posix:unlink (namestring temporary-path))))))
+
+  (defun %cap-history-records (path records)
+    (let ((overflow (- (length records) 100000)))
+      (if (plusp overflow)
+          (let ((older (subseq records 0 overflow))
+                (newer (nthcdr overflow records)))
+            (%shift-history-archives path)
+            (%write-history-archive path older)
+            (%write-history-records-atomically path newer)
+            newer)
+          records)))
+
   (defun %write-history-records-atomically (path records)
     (multiple-value-bind (temporary-path fd)
         (%create-history-temporary-file path)
@@ -390,6 +608,7 @@ an in-place rewrite changes the inode or the times."
                  (setf fd-open-p nil)
                  (unwind-protect
                       (progn
+                        (format stream "~a~d~%" +history-schema-prefix+ +history-schema-version+)
                         (dolist (record records)
                           (%append-history-record stream record))
                         (finish-output stream)
@@ -543,20 +762,41 @@ ORIGIN is one origin keyword or a list of acceptable origins."
             (%read-history-records file))
           (values nil nil))))
 
-  (defun %load-history-under-lock (path legacy-path)
-    (if (%history-file-present-p path)
-        (%read-history-path path)
-        (if (and legacy-path (%history-file-present-p legacy-path))
-            (multiple-value-bind (records status)
-                (%read-history-path legacy-path :fix-mode-p nil)
-              (let ((records (%dedupe-history-records records)))
-                (when (or records (null status))
-                  (%write-history-records-atomically path records))
-                (values records status)))
-            (values nil nil))))
+  (defun %prepare-history-file (source target &key legacy-p)
+    (multiple-value-bind (records problem schema newest-schema)
+        (%read-history-path source :fix-mode-p nil)
+      (let ((old-version (or schema 0)))
+        (when (> (or newest-schema 0) +history-schema-version+)
+          (%report-history-schema-once "read future schema" source newest-schema)
+          (return-from %prepare-history-file (values records :future)))
+        (handler-case
+            (progn
+              (when problem
+                (%backup-corrupt-history source :fix-mode-p nil))
+              (when (< old-version +history-schema-version+)
+                (%backup-corrupt-history source :fix-mode-p nil
+                                         :suffix (format nil ".pre-v~d-" old-version)))
+              (when (or problem (< old-version +history-schema-version+) legacy-p)
+                (%write-history-records-atomically target records))
+              (setf records (%cap-history-records target records))
+              (unless legacy-p
+                (with-open-stream (stream (%open-history-stream target))
+                  (declare (ignore stream))))
+              (values records problem))
+          (error (condition)
+            (%report-history-schema-once "migrate" source condition)
+            (values records :migration-failed))))))
 
-  (defun load-history-file ()
+  (defun %load-history-under-lock (path legacy-path)
+    (cond
+      ((%history-file-present-p path) (%prepare-history-file path path))
+      ((and legacy-path (%history-file-present-p legacy-path))
+       (%prepare-history-file legacy-path path :legacy-p t))
+      (t (values nil nil))))
+
+  (defun load-history-file (&key read-only-p)
     "Return v3 records oldest first, promoting v2 records with NIL metadata.
+READ-ONLY-P prevents migration, repair, and permission changes.
 The second value is true when the file was read or is absent, and NIL when the
 read failed and was reported."
     (let ((path (history-file-path)))
@@ -568,6 +808,17 @@ read failed and was reported."
                  (legacy-present
                    (and legacy-path
                         (%history-file-present-p legacy-path))))
+            (when (and read-only-p (or destination-present legacy-present))
+              (let ((source (if destination-present path legacy-path)))
+                (multiple-value-bind (records problem schema newest-schema)
+                    (%read-history-path source :fix-mode-p nil)
+                  (declare (ignore schema))
+                  (when (> (or newest-schema 0) +history-schema-version+)
+                    (%report-history-schema-once "read future schema" source newest-schema))
+                  (when problem
+                    (%report-history-error "read" source
+                                           (format nil "~a history record" problem)))
+                  (return-from load-history-file (values records t)))))
             (if (not (or destination-present legacy-present))
                 (values nil t)
                 (progn
@@ -578,7 +829,7 @@ read failed and was reported."
                        path
                        (lambda ()
                          (%load-history-under-lock path legacy-path)))
-                    (when status
+                    (when (and status (not (member status (quote (:future :migration-failed)))))
                       (%report-history-error
                        "read" path
                        (format nil "~a history record" status)))
@@ -588,36 +839,56 @@ read failed and was reported."
           (values nil nil)))))
 
   (defun %append-history-record-under-lock (path record)
-    (let ((stream (%open-history-stream path :append t))
-          (closed-p nil))
+    (let* ((present (%history-file-present-p path))
+           (stream (%open-history-stream path :append (not present) :fix-mode-p nil))
+           (closed-p nil))
       (unwind-protect
-           (multiple-value-bind (records status)
-               (%read-history-records stream)
-             (let* ((unique (%dedupe-history-records records))
-                    (repaired-p (or status
-                                    (/= (length unique) (length records))))
+           (multiple-value-bind (records problem schema newest-schema) (%read-history-records stream)
+             (let* ((old-version (or schema 0))
                     (already-present
-                      (find (history-record-text record) unique
-                            :key #'history-record-text
-                            :test #'string=)))
+                      (find (history-record-text record) records
+                            :key (function history-record-text) :test (function string=)))
+                    (over-limit (> (+ (length records) (if already-present 0 1)) 100000)))
                (cond
-                 (repaired-p
-                  (close stream)
-                  (setf closed-p t)
-                  (%write-history-records-atomically
-                   path
-                   (if already-present
-                       unique
-                       (append unique (list record)))))
-                 (already-present
-                  t)
-                 (t
+                 ((> (or newest-schema 0) +history-schema-version+)
+                  (%report-history-schema-once "read future schema" path newest-schema)
+                  nil)
+                 ((not present)
                   (file-position stream :end)
+                  (format stream "~a~d~%" +history-schema-prefix+ +history-schema-version+)
                   (%append-history-record stream record)
                   (finish-output stream)
+                  t)
+                 ((or problem over-limit (< old-version +history-schema-version+))
+                  (close stream)
+                  (setf closed-p t)
+                  (handler-case
+                      (progn
+                        (when problem (%backup-corrupt-history path :fix-mode-p nil))
+                        (when (< old-version +history-schema-version+)
+                          (%backup-corrupt-history path
+                            :fix-mode-p nil
+                            :suffix (format nil ".pre-v~d-" old-version)))
+                        (let ((updated (if already-present records (append records (list record)))))
+                          (if over-limit
+                              (%cap-history-records path updated)
+                              (%write-history-records-atomically path updated)))
+                        t)
+                    (error (condition)
+                      (%report-history-schema-once "migrate" path condition)
+                      nil)))
+                 (already-present
+                  (%validate-history-descriptor (sb-sys:fd-stream-fd stream) path)
+                  t)
+                 (t
+                  (close stream)
+                  (setf closed-p t)
+                  (with-open-stream (output (%open-history-stream path :append t))
+                    (file-position output :end)
+                    (%append-history-record output record)
+                    (finish-output output))
                   t))))
-        (unless closed-p
-          (close stream)))))
+        (unless closed-p (close stream)))))
 
   (defun append-history-entry (text &key timestamp cwd exit-code duration-ms origin host)
     (let ((path (history-file-path)))
@@ -638,8 +909,7 @@ read failed and was reported."
               (%call-with-history-file-lock
                path
                (lambda ()
-                 (%append-history-record-under-lock path record)))
-              t))
+                 (%append-history-record-under-lock path record)))))
         (error (condition)
           (%report-history-error "append to" path condition)
           nil))))
@@ -658,6 +928,8 @@ read failed and was reported."
                       path
                       (unless *history-file-path-override*
                         (%legacy-history-file-path)))
+                   (when (member status '(:future :migration-failed))
+                     (return-from %mutate-history-file nil))
                    (when status
                      (error "Unable to read history records: ~a." status))
                    (multiple-value-bind (updated-records changed-p)

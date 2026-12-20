@@ -10,12 +10,15 @@ Run: python3 -B scripts/perf/test_perfharness.py
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import os
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -213,6 +216,30 @@ class JsonProbeTests(unittest.TestCase):
     def test_other_nonzero_exit_is_a_measurement_failure(self):
         with self.assertRaises(perfharness.HarnessError):
             self.probe("printf 'boom\\n' >&2; exit 1")
+
+
+class LargeHistoryFixtureTests(unittest.TestCase):
+    def test_large_history_contains_100000_framed_records(self):
+        stream = io.BytesIO()
+        with mock.patch.object(Path, "open", return_value=contextlib.nullcontext(stream)):
+            perfharness.write_history_fixture(Path("history"), 100_000, schema_header=True)
+        data = stream.getvalue()
+        self.assertTrue(data.startswith(b"#nshell-history schema_version=4\n"))
+        self.assertEqual(data.count(perfharness.HISTORY_PREFIX), 100_000)
+        self.assertIn(b"NSHELL_P07_RECORD_99999", data)
+
+    def test_temporary_tree_is_kept_when_requested(self):
+        with mock.patch.dict(os.environ, {"NSHELL_PERF_KEEP_TEMP": "1"}), \
+             mock.patch.object(perfharness.shutil, "rmtree") as remove:
+            perfharness.remove_temporary_tree(Path("/tmp/perf-example"))
+            remove.assert_not_called()
+
+    def test_temporary_tree_is_removed_by_default(self):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+             mock.patch.object(perfharness.shutil, "rmtree") as remove:
+            path = Path("/tmp/perf-example")
+            perfharness.remove_temporary_tree(path)
+            remove.assert_called_once_with(path, ignore_errors=True)
 
 
 if __name__ == "__main__":

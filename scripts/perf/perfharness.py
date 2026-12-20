@@ -84,6 +84,11 @@ class HarnessError(RuntimeError):
     pass
 
 
+def remove_temporary_tree(path: Path) -> None:
+    if os.environ.get("NSHELL_PERF_KEEP_TEMP") != "1":
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def uptime() -> str:
     return subprocess.run(["uptime"], check=True, capture_output=True, text=True).stdout.strip()
 
@@ -124,7 +129,7 @@ class Isolation:
         return env
 
     def remove(self) -> None:
-        shutil.rmtree(self.home, ignore_errors=True)
+        remove_temporary_tree(self.home)
 
 
 class Session:
@@ -376,6 +381,18 @@ class ColdLauncher:
 
 # --- fixtures -------------------------------------------------------------
 
+def write_history_fixture(path: Path, count: int, schema_header: bool = False) -> None:
+    with path.open("xb") as stream:
+        if schema_header:
+            stream.write(b"#nshell-history schema_version=4\n")
+        for index in range(count):
+            payload = (
+                f'(:text "echo NSHELL_P07_RECORD_{index:05d}" :timestamp {1_700_000_000 + index} '
+                ':cwd "/p07" :exit-code 0 :duration-ms 1 :origin :typed :host "p07")'
+            ).encode("ascii")
+            stream.write(HISTORY_PREFIX + str(len(payload)).encode("ascii") + b"\n" + payload + b"\n")
+
+
 def make_fixtures(root: Path) -> dict[str, Path]:
     work = root / "work"
     big = work / "big"
@@ -392,14 +409,10 @@ def make_fixtures(root: Path) -> dict[str, Path]:
     if entries != BIG_DIR_ENTRIES + 1:
         raise HarnessError(f"fixture big/ has {entries} entries, expected {BIG_DIR_ENTRIES + 1}")
     history = root / "history-10k"
-    with history.open("xb") as stream:
-        for index in range(HISTORY_ENTRIES):
-            payload = (
-                f'(:text "echo NSHELL_P07_RECORD_{index:05d}" :timestamp {1_700_000_000 + index} '
-                ':cwd "/p07" :exit-code 0 :duration-ms 1 :origin :typed :host "p07")'
-            ).encode("ascii")
-            stream.write(HISTORY_PREFIX + str(len(payload)).encode("ascii") + b"\n" + payload + b"\n")
-    return {"work": work, "history": history}
+    large_history = root / "history-100k"
+    write_history_fixture(history, HISTORY_ENTRIES)
+    write_history_fixture(large_history, 100_000, schema_header=True)
+    return {"work": work, "history": history, "large_history": large_history}
 
 
 # --- measurement primitives ----------------------------------------------
@@ -409,8 +422,8 @@ def new_marker() -> str:
 
 
 def start_session(argv: list[str], fixtures: dict[str, Path], root: Path,
-                  history: bool = False) -> tuple[Session, Isolation, bytes, int]:
-    isolation = Isolation(root, fixtures["history"] if history else None)
+                  history: bool = False, history_large: bool = False) -> tuple[Session, Isolation, bytes, int]:
+    isolation = Isolation(root, fixtures["large_history" if history_large else "history"] if history else None)
     marker = new_marker()
     session = Session(argv, fixtures["work"], isolation.env(marker))
     marker_bytes = marker.encode()
@@ -436,8 +449,8 @@ def history_guard(session: Session) -> str | None:
 
 
 def measure_interactive(binary: Path, fixtures: dict[str, Path], root: Path, history: bool,
-                        guard: bool) -> dict[str, Any]:
-    session, isolation, _, elapsed_ns = start_session([str(binary)], fixtures, root, history)
+                        guard: bool, history_large: bool = False) -> dict[str, Any]:
+    session, isolation, _, elapsed_ns = start_session([str(binary)], fixtures, root, history, history_large)
     try:
         result: dict[str, Any] = {"value": elapsed_ns / 1e6}
         if guard and history:
@@ -678,6 +691,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
              lambda arm, guard: measure_interactive(binaries[arm], fixtures, root, False, guard)),
             (Metric("startup.interactive_history_10k", "startup", "ms", 2 * args.startup_blocks),
              lambda arm, guard: measure_interactive(binaries[arm], fixtures, root, True, guard)),
+            (Metric("startup.interactive_history_100k", "startup", "ms", 2 * args.startup_blocks),
+             lambda arm, guard: measure_interactive(binaries[arm], fixtures, root, True, guard, True)),
             (cold_metric, lambda arm, guard: measure_cold(cold[arm], fixtures, root)),
             (Metric("startup.c_true", "startup", "ms", 2 * args.startup_blocks),
              lambda arm, guard: measure_command([str(binaries[arm]), "-c", "true"], fixtures, root)),
@@ -776,7 +791,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     except (HarnessError, OSError) as error:
         raw["fatal_error"] = f"{type(error).__name__}: {error}"
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        remove_temporary_tree(root)
         raw["uptime"]["after"] = uptime()
         raw["metrics"] = [metric.data for metric in metrics]
     return raw

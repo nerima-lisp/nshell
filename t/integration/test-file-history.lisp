@@ -184,6 +184,7 @@ REPL refresh does not read it again."
               :origin :agent
               :host "alpha")
              (with-open-file (stream test-path :direction :input)
+               (expect "#nshell-history schema_version=4" :to-equal (read-line stream))
                (expect nshell.infrastructure.persistence::+history-record-v3-prefix+
                        :to-equal (subseq (read-line stream)
                                          0
@@ -548,6 +549,7 @@ head insertion HISTORY-PREVIOUS relies on."
                        (logand #o777
                                (sb-posix:stat-mode (sb-posix:stat destination))))
                (with-open-file (stream destination :direction :input)
+                 (expect "#nshell-history schema_version=4" :to-equal (read-line stream))
                  (let* ((header (read-line stream))
                         (prefix nshell.infrastructure.persistence::+history-record-v3-prefix+))
                    (expect prefix :to-equal (subseq header 0 (length prefix)))))
@@ -577,12 +579,13 @@ head insertion HISTORY-PREVIOUS relies on."
             (sb-posix:rmdir (namestring (uiop:ensure-directory-pathname xdg))))
           (ignore-errors
             (sb-posix:rmdir (namestring (uiop:ensure-directory-pathname home))))))))
-  (it "file-history-recovers-after-invalid-bytes-and-repairs-duplicates"
+  (it "file-history-recovers-after-invalid-bytes-without-losing-records"
     "Invalid bytes between frames do not hide the suffix or block a later append."
-    (let* ((test-path (format nil "/tmp/nshell-test-history-invalid-utf8-~d"
-                              (random 1000000)))
+    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-invalid-XXXXXX"))
+           (test-path (format nil "~a/history" directory))
            (lock-path
-             (nshell.infrastructure.persistence::%history-lock-path test-path)))
+             (nshell.infrastructure.persistence::%history-lock-path test-path))
+           (original-bytes nil))
       (flet ((frame (text)
                (with-output-to-string (stream)
                  (nshell.infrastructure.persistence::%append-history-record
@@ -611,6 +614,7 @@ head insertion HISTORY-PREVIOUS relies on."
                    (write-byte 255 stream)
                    (write-byte 10 stream)
                    (write-sequence after stream)))
+               (setf original-bytes (file-bytes test-path))
                (let* ((nshell.infrastructure.persistence:*history-file-path-override*
                         (pathname test-path))
                       (capture (make-string-output-stream))
@@ -621,27 +625,37 @@ head insertion HISTORY-PREVIOUS relies on."
                          :to-equal
                          (mapcar #'nshell.infrastructure.persistence:history-record-text
                                  records))
-                 (expect 1 :to-equal (count (code-char 10) notice)))
+                 (expect 1 :to-equal (count (code-char 10) notice))
+                 (expect t :to-be
+                         (not (null (probe-file (format nil "~a.corrupt-1" test-path))))))
                (let* ((nshell.infrastructure.persistence:*history-file-path-override*
                         (pathname test-path))
                       (capture (make-string-output-stream)))
+                 (let ((appended (let ((*error-output* capture))
+                                   (nshell.infrastructure.persistence:append-history-entry
+                                    "after repair"))))
+                   (expect "" :to-equal (get-output-stream-string capture))
+                   (expect t :to-be appended))
                  (let ((*error-output* capture))
-                   (expect t :to-be
-                           (nshell.infrastructure.persistence:append-history-entry
-                            "after repair")))
-                 (expect "" :to-equal (get-output-stream-string capture))
-                 (let ((*error-output* capture))
-                   (expect '("repeat" "suffix" "after repair")
+                   (expect '("repeat" "repeat" "suffix" "after repair")
                            :to-equal
                            (mapcar
                             #'nshell.infrastructure.persistence:history-record-text
                             (nshell.infrastructure.persistence:load-history-file))))
                  (expect "" :to-equal (get-output-stream-string capture)))
-               (expect nil :to-be (find 255 (file-bytes test-path))))
+               (expect nil :to-be (find 255 (file-bytes test-path)))
+               (let ((backup (format nil "~a.corrupt-1" test-path)))
+                 (expect t :to-be (not (null (probe-file backup))))
+                 (when (probe-file backup)
+                   (expect t :to-be (equalp original-bytes (file-bytes backup))))))
+          (dolist (backup (list (format nil "~a.corrupt-1" test-path)
+                                (format nil "~a.pre-v0-1" test-path)))
+            (when (probe-file backup) (delete-file backup)))
           (setf nshell.infrastructure.persistence:*history-file-path-override* nil)
           (progn (when (probe-file test-path) (delete-file test-path)) (let ((lock-path (nshell.infrastructure.persistence::%history-lock-path test-path))) (when (probe-file lock-path) (delete-file lock-path))))
           (when (probe-file lock-path)
-            (delete-file lock-path))))
+            (delete-file lock-path))
+          (sb-posix:rmdir directory)))
 ))
   (it "file-history-rejects-trailing-plist-junk"
     "A v3 payload with non-whitespace after its plist is skipped."

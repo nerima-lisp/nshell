@@ -39,18 +39,25 @@
         (when end
           (parse-integer output :start begin :end end))))))
 
-(defun %call-with-job-pty (function)
+(defun %call-with-job-pty (function &key binary-required)
   #-(or darwin linux)
   (skip "PTY tests are only supported on Darwin and Linux")
   #+(or darwin linux)
   (skip-when-pty-unavailable "launches real nshell under a PTY"
-    (let ((program (%absolute-sbcl-executable)) (pty nil) (groups nil))
+    (let* ((binary (and binary-required (uiop:getenv "NSHELL_BIN")))
+           (binary (and binary (probe-file binary) binary))
+           (program (or binary (%absolute-sbcl-executable)))
+           (pty nil) (groups nil))
+      (when (and binary-required (null binary))
+        (if (uiop:getenv "CI")
+            (error "The PTY typeahead test requires NSHELL_BIN")
+            (skip "The PTY typeahead test requires NSHELL_BIN")))
       (unless program
         (skip "requires an absolute SBCL runtime path"))
       (unwind-protect
            (progn
              (setf pty (%e2e-pty-spawn
-                        program (%nshell-main-pty-arguments) :rows 24 :cols 100))
+                        program (unless binary (%nshell-main-pty-arguments)) :rows 24 :cols 100))
              (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
                (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
                (funcall function pty fd
@@ -68,6 +75,72 @@
           (dolist (pgid groups)
             (ignore-errors (nshell.infrastructure.acl:kill-process (- pgid) 9)))
           (%terminate-pty-process pty))))))
+
+(describe "foreground typeahead"
+  (it "delivers input to a foreground command that reads the terminal"
+    (:tags (quote (:foreground-typeahead)))
+    (%call-with-job-pty
+     (lambda (pty fd remember-group)
+       (%e2e-pty-write-line fd "sh -c 'printf \"job-%s:<%s>\\n\" reader \"$$\"; IFS= read -r line; printf \"S5_CHILD_<%s>\\n\" \"$line\"'")
+       (let* ((output (%job-pty-await fd (lambda (text) (%job-marker-pid text "reader"))))
+              (state (%job-process-state (%job-marker-pid output "reader"))))
+         (when state (funcall remember-group (first state)))
+         (%e2e-pty-write-line fd "input-to-child")
+         (expect (search "S5_CHILD_<input-to-child>"
+                         (%e2e-pty-read-until fd (format nil "~c]133;D;0" (code-char 27))))
+                 :to-be-truthy)
+         (%e2e-pty-write-line fd "exit 0")
+         (%assert-pty-child-exit pty)))
+     :binary-required t))
+  (it "preserves input typed while a foreground command is running"
+    (:tags (quote (:foreground-typeahead)))
+    (%call-with-job-pty
+     (lambda (pty fd remember-group)
+       (%e2e-pty-write-line fd "sh -c 'printf \"job-%s:<%s>\\n\" typeahead \"$$\"; sleep 2'")
+       (let* ((output (%job-pty-await fd (lambda (text) (%job-marker-pid text "typeahead"))))
+              (state (%job-process-state (%job-marker-pid output "typeahead"))))
+         (when state (funcall remember-group (first state)))
+         (%e2e-pty-write-line fd "printf 'S5_TYPE_%s\\n' retained")
+         (expect (search "S5_TYPE_retained" (%e2e-pty-read-until fd "S5_TYPE_retained"))
+                 :to-be-truthy)
+         (%e2e-pty-write-line fd "exit 0")
+         (%assert-pty-child-exit pty)))
+     :binary-required t))
+  (it "does not save terminal output from a foreground external command"
+    (:tags (quote (:foreground-typeahead)))
+    (%call-with-job-pty
+     (lambda (pty fd remember-group)
+       (declare (ignore remember-group))
+       (%e2e-pty-write-line fd "sh -c 'printf \"S5_EXTERNAL_%s\\n\" visible'")
+       (expect (search "S5_EXTERNAL_visible"
+                       (%job-pty-await fd (lambda (text)
+                                            (and (search "S5_EXTERNAL_visible" text)
+                                                 (search (format nil "~c]133;D;0" (code-char 27)) text)))))
+               :to-be-truthy)
+       (%e2e-pty-write-line fd "(out)")
+       (let* ((terminal-output (%job-pty-await fd (lambda (text)
+                                                     (and (search (format nil "~c]133;C" (code-char 27)) text)
+                                                          (search (format nil "~c]133;D;0" (code-char 27)) text)))))
+              (start (search (format nil "~c]133;C" (code-char 27)) terminal-output :from-end t)))
+         (expect start :to-be-truthy)
+         (expect (and start (search "S5_EXTERNAL_visible" terminal-output :start2 start)) :to-be-null))
+       (%e2e-pty-write-line fd "exit 0")
+       (%assert-pty-child-exit pty))
+     :binary-required t))
+  (it "preserves typeahead for an external pipeline"
+    (:tags (quote (:foreground-typeahead)))
+    (%call-with-job-pty
+     (lambda (pty fd remember-group)
+       (%e2e-pty-write-line fd "sh -c 'printf \"job-%s:<%s>\\n\" pipeline \"$$\" > /dev/tty; sleep 2' | cat")
+       (let* ((output (%job-pty-await fd (lambda (text) (%job-marker-pid text "pipeline"))))
+              (state (%job-process-state (%job-marker-pid output "pipeline"))))
+         (when state (funcall remember-group (first state)))
+         (%e2e-pty-write-line fd "printf 'S5_PIPE_%s\\n' retained")
+         (expect (search "S5_PIPE_retained" (%e2e-pty-read-until fd "S5_PIPE_retained"))
+                 :to-be-truthy)
+         (%e2e-pty-write-line fd "exit 0")
+         (%assert-pty-child-exit pty)))
+     :binary-required t)))
 
 (defun %assert-pty-job-lifecycle (pipeline-p)
   (%call-with-job-pty

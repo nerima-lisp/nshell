@@ -590,8 +590,6 @@ line of JSON and run nothing.  The exit status is the envelope's status."
                  ;; short-circuit before the feature parser, which would parse them
                  ;; as options.
                  (cond
-                   ((equal "--pty-helper" (first arguments))
-                    (nshell.infrastructure.acl::run-pty-helper (rest arguments)))
                    ((null arguments)
                     ;; The common stdin batch path does not need a CLI specification.
                     (%establish-safe-mode nil)

@@ -328,7 +328,7 @@ repeated crashes happens only after the cleanup has restored the terminal."
           (lambda (index)
             (when *interactive-output-collector*
               (nshell.feature.machine:interactive-output-read
-               *interactive-output-collector* index :stream :diagnostic))))
+               *interactive-output-collector* index :stream :stderr))))
         (nshell.application::*interactive-clipboard-writer*
           (lambda (text)
             (nshell.infrastructure.terminal:copy-to-clipboard text)))

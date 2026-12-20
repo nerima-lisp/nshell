@@ -92,7 +92,7 @@ def remaining(limit=5):
 
 
 def process(pid):
-    result = subprocess.run(['ps', '-o', 'pgid=', '-o', 'stat=', '-o', 'ppid=', '-o', 'tpgid=', '-p', str(pid)],
+    result = subprocess.run(['ps', '-o', 'pgid=', '-o', 'stat=', '-o', 'ppid=', '-p', str(pid)],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             timeout=remaining(1), env=environment)
     if result.returncode == 1 and not result.stdout.strip():
@@ -100,9 +100,9 @@ def process(pid):
     if result.returncode != 0:
         raise RuntimeError('ps observation failed')
     fields = result.stdout.split()
-    if len(fields) != 4:
+    if len(fields) != 3:
         raise RuntimeError('invalid ps observation')
-    return int(fields[0]), fields[1].decode('ascii'), int(fields[2]), int(fields[3])
+    return int(fields[0]), fields[1].decode('ascii'), int(fields[2])
 
 
 class Session:
@@ -271,20 +271,6 @@ try:
     label = 'job-' + nonce
     command = ("sh -c 'printf \"rel-%%s:<%%s>\\n\" %s \"$$\" > /dev/tty; exec sleep 30'\n" % label).encode()
 
-    def foreground_job(pid):
-        observed = process(pid)
-        if observed is None or observed[0] != pid or observed[3] != pid or 'T' in observed[1]:
-            return False
-        foreground = session.foreground()
-        if foreground == pid:
-            return True
-        if foreground != session.pid or termios.tcgetattr(session.master)[3] & termios.ISIG:
-            return False
-        try:
-            return os.getsid(pid) != os.getsid(session.pid)
-        except ProcessLookupError:
-            return False
-
     def launch_job():
         start = len(session.output)
         session.send(command)
@@ -304,7 +290,8 @@ try:
         if observed is None or observed[0] != pid or pid == session.pid:
             raise RuntimeError('foreground job lacks an independent real PGID')
         jobs[pid] = observed[0]
-        session.wait(lambda: foreground_job(pid))
+        session.wait(lambda: session.foreground() == pid and process(pid) is not None
+                     and 'T' not in process(pid)[1])
         return pid
 
     def interrupt_job(pid):
@@ -345,7 +332,7 @@ try:
     _, end = session.expect(rb'\[1\][ +\-]*\s*Running\b', start, b'jobs\n')
     session.expect(re.escape(prompt), end)
     session.send(b'fg 1\n')
-    session.wait(lambda: foreground_job(pid))
+    session.wait(lambda: session.foreground() == pid)
     interrupt_job(pid)
     check(stage)
     stage = 'multiline cross-line editing'

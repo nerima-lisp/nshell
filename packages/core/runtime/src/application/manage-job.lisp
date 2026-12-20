@@ -13,11 +13,6 @@
                           (gethash job-id process-registry))))
          (pids (nshell.domain.execution:job-known-pids job)))
     (cond
-      ((and (= (length processes) 1)
-            (nshell.infrastructure.acl::pty-process-p (first processes))
-            (nshell.infrastructure.acl::pty-process-relay-p (first processes)))
-       (nshell.infrastructure.acl:process-continue (first processes))
-       t)
       (pgid
        (nshell.infrastructure.acl:process-continue-group pgid processes))
       (processes
@@ -57,11 +52,7 @@
             (or ,previous (%shell-process-group-id))))))))
 
 (defun %run-terminal-command (context command args)
-  (let* ((hooks (and *foreground-pty-relay-factory*
-                     (funcall *foreground-pty-relay-factory*)))
-         (process (if hooks
-                      (nshell.infrastructure.acl::%spawn-pty-relay-terminal-command command args)
-                      (nshell.infrastructure.acl:%spawn-terminal-command command args))))
+  (let ((process (nshell.infrastructure.acl:%spawn-terminal-command command args)))
     (unless process
       (write-string
        (nshell.infrastructure.acl:%external-command-not-found-message command)
@@ -73,76 +64,23 @@
            (progn
              (setf *foreground-job-pgid* pgid)
              (%set-acl-foreground-pgid pgid)
-             (flet ((wait-for-command ()
-                      (if (eq :stopped (%wait-terminal-processes (list process)))
-                          (let* ((monitor (shell-context-job-monitor context))
-                                 (id (nshell.domain.job-control:monitor-add-background-job
-                                      monitor (list pgid)
-                                      (%string-join (cons command args) " ")
-                                      :pipefail-p (shell-context-pipefail-p context))))
-                            (when hooks
-                              (nshell.infrastructure.acl::pty-relay-set-foreground process nil))
-                            (%store-shell-process-registry-entry context id process)
-                            (nshell.domain.job-control:suspend-job monitor id nil)
-                            (values nil (+ 128 sb-unix:sigtstp)))
-                          (values nil (nshell.infrastructure.acl:process-exit-status-code process)))))
-               (if hooks
-                   (nshell.infrastructure.terminal::call-with-pty-relay-mode
-                    0 nil (lambda ()
-                            (nshell.infrastructure.acl::%start-pty-relay process hooks)
-                            (wait-for-command)))
-                   (%with-terminal-foreground-pgroup pgid
-                     (nshell.infrastructure.acl:process-continue process)
-                     (wait-for-command)))))
+             (%with-terminal-foreground-pgroup pgid
+               (nshell.infrastructure.acl:process-continue process)
+               (if (eq :stopped (%wait-terminal-processes (list process)))
+                   (let* ((monitor (shell-context-job-monitor context))
+                          (id (nshell.domain.job-control:monitor-add-background-job
+                               monitor (list pgid)
+                               (%string-join (cons command args) " ")
+                               :pipefail-p (shell-context-pipefail-p context))))
+                     (%store-shell-process-registry-entry context id process)
+                     (nshell.domain.job-control:suspend-job monitor id nil)
+                     (values nil (+ 128 sb-unix:sigtstp)))
+                   (values nil (nshell.infrastructure.acl:process-exit-status-code
+                                process)))))
         (setf *foreground-job-pgid* nil)
         (%set-acl-foreground-pgid nil)))))
 
-(defun %run-terminal-pty-pipeline (context commands redirects hooks)
-  (let* ((process (nshell.infrastructure.acl::%spawn-pty-relay-pipeline
-                   commands redirects *pipeline-stage-environments* (shell-context-pipefail-p context)))
-         (pgid (nshell.infrastructure.acl:process-pid process)))
-    (unwind-protect
-         (progn
-           (setf *foreground-job-pgid* pgid)
-           (%set-acl-foreground-pgid pgid)
-           (nshell.infrastructure.terminal::call-with-pty-relay-mode
-            0 nil
-            (lambda ()
-              (nshell.infrastructure.acl::%start-pty-relay process hooks)
-              (if (eq :stopped (%wait-terminal-processes (list process)))
-                  (let* ((event (nshell.infrastructure.acl::pty-pipeline-next-status process))
-                         (monitor (shell-context-job-monitor context))
-                         (id (nshell.domain.job-control:monitor-add-background-job
-                              monitor (list pgid)
-                              (%string-join
-                               (mapcar (lambda (command)
-                                         (%string-join
-                                          (cons (nshell.domain.parsing:command-node-command command)
-                                                (%line-command-args command)) " "))
-                                       commands) " | ")
-                              :pipefail-p (shell-context-pipefail-p context))))
-                    (unless (eq (first event) :stopped) (error "PTY pipeline stop status missing"))
-                    (nshell.infrastructure.acl::pty-relay-set-foreground process nil)
-                    (%store-shell-process-registry-entry context id process)
-                    (nshell.domain.job-control:suspend-job monitor id nil)
-                    (values nil (+ 128 sb-unix:sigtstp) (second event)))
-                  (let* ((code (nshell.infrastructure.acl:process-exit-status-code process))
-                         (event (nshell.infrastructure.acl::pty-pipeline-next-status process)))
-                    (unless (eq (first event) :exited) (error "PTY pipeline exit status missing"))
-                    (values nil code (second event)))))))
-      (setf *foreground-job-pgid* nil)
-      (%set-acl-foreground-pgid nil))))
-
 (defun %run-terminal-pipeline (context commands redirects)
-  (when (and *foreground-pty-relay-factory*
-             (notany (lambda (entry) (eq (car entry) :<)) (first redirects))
-             (every (lambda (stage)
-                      (every (lambda (entry)
-                               (and (consp entry) (eq (car entry) :<) (stringp (cdr entry))))
-                             stage))
-                    redirects))
-    (return-from %run-terminal-pipeline
-      (%run-terminal-pty-pipeline context commands redirects (funcall *foreground-pty-relay-factory*))))
   (multiple-value-bind (processes stage-results)
       (nshell.infrastructure.acl:spawn-pipeline-async
        commands :redirects redirects :start-p nil
@@ -208,36 +146,18 @@
                (progn
                  (%set-acl-foreground-pgid pgid)
                  (nshell.domain.job-control:foreground-job job-monitor job-id)
-                 (let* ((processes (and process-registry
-                                        (%job-process-list
-                                         (gethash job-id process-registry))))
-                        (relay (and (= (length processes) 1)
-                                    (nshell.infrastructure.acl::pty-process-p (first processes))
-                                    (nshell.infrastructure.acl::pty-process-relay-p (first processes))
-                                    (first processes))))
-                   (flet ((resume-and-wait ()
-                            (%continue-job job-id job process-registry)
-                            (if processes
-                                (%wait-registered-foreground-job
-                                 job job-id job-monitor process-registry processes)
-                                (funcall (symbol-function '%wait-job-pgid)
-                                         job job-id job-monitor))))
-                     (return-from fg
-                       (if relay
-                           (nshell.infrastructure.terminal::call-with-pty-relay-mode
-                            0 nil
-                            (lambda ()
-                              (nshell.infrastructure.acl::pty-relay-set-foreground relay t)
-                              (multiple-value-prog1 (resume-and-wait)
-                                (let ((stopped-p (eq :stopped (nshell.infrastructure.acl:process-status relay))))
-                                  (when (nshell.infrastructure.acl::pty-process-pipeline-status-thread relay)
-                                    (let ((event (nshell.infrastructure.acl::pty-pipeline-next-status relay)))
-                                      (unless (eq (first event) (if stopped-p :stopped :exited))
-                                        (error "PTY pipeline status does not match job state"))))
-                                  (when stopped-p
-                                    (nshell.infrastructure.acl::pty-relay-set-foreground relay nil))))))
-                           (%with-terminal-foreground-pgroup pgid
-                             (resume-and-wait)))))))
+                 (%with-terminal-foreground-pgroup
+                   pgid
+                   (let ((processes (and process-registry
+                                         (%job-process-list
+                                          (gethash job-id process-registry)))))
+                     (%continue-job job-id job process-registry)
+                     (if processes
+                         (return-from fg
+                           (%wait-registered-foreground-job
+                            job job-id job-monitor process-registry processes))
+                         (funcall (symbol-function '%wait-job-pgid)
+                                  job job-id job-monitor)))))
             (setf *foreground-job-pgid* nil)
             (%set-acl-foreground-pgid nil)))
         job))))
@@ -277,20 +197,12 @@
     (when job
       (let* ((pgid (nshell.domain.execution:job-control-pgid job))
              (pids (nshell.domain.execution:job-known-pids job))
-             (processes (and process-registry
-                             (%job-process-list (gethash job-id process-registry))))
-             (relay (and (= (length processes) 1)
-                         (nshell.infrastructure.acl::pty-process-p (first processes))
-                         (nshell.infrastructure.acl::pty-process-relay-p (first processes))
-                         (first processes)))
              (was-stopped-p (nshell.domain.execution:job-stopped-p job)))
         (labels ((send-job-signal (sent-signal)
                    (if (nshell.infrastructure.acl:process-continue-signal-p
                         sent-signal)
                        (%continue-job job-id job process-registry)
                        (cond
-                         (relay
-                          (nshell.infrastructure.acl::pty-relay-signal relay sent-signal))
                          (pgid
                           (nshell.infrastructure.acl:kill-process
                            (- pgid) sent-signal)

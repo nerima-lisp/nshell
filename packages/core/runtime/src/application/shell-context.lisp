@@ -6,7 +6,6 @@
 (in-package #:nshell.application)
 
 (defvar *foreground-terminal-runner* nil)
-(defvar *foreground-pty-relay-factory* nil)
 (defvar *exec-terminal-output* nil)
 (defvar *exec-terminal-error* nil)
 

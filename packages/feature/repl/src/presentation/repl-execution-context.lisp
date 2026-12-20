@@ -75,40 +75,6 @@
        (unwind-protect (funcall thunk)
          (when stream (setf (repl-collector-stream-collector stream) nil)))))))
 
-(defun %make-repl-pty-relay-hooks (collector)
-  (let ((job (nshell.feature.machine::interactive-output-detach collector))
-        (lock (sb-thread:make-mutex :name "relay output"))
-        (foreground-p t)
-        (stopped-p nil)
-        (denylist-values
-          (%assistant-environment-denylist-values
-           (nshell.domain.environment:env-bindings (ensure-environment)))))
-    (list
-     :output (lambda (octets)
-               (let ((text (nshell.util:octets-to-string octets)))
-                 (sb-thread:with-mutex (lock)
-                   (nshell.feature.machine::interactive-output-mark-merged job)
-                   (nshell.feature.machine:interactive-output-append job text)
-                   (when foreground-p
-                     (nshell.feature.machine::interactive-output-mark-merged collector)
-                     (nshell.feature.machine:interactive-output-append collector text)))))
-     :background (lambda ()
-                   (sb-thread:with-mutex (lock)
-                     (nshell.feature.machine::interactive-output-skip-finish collector)
-                     (setf foreground-p nil stopped-p t)))
-     :foreground (lambda ()
-                   (sb-thread:with-mutex (lock)
-                     (nshell.feature.machine::interactive-output-skip-finish collector)
-                     (setf foreground-p t)))
-     :finish (lambda ()
-               (sb-thread:with-mutex (lock)
-                 (when stopped-p
-                   (nshell.feature.machine::interactive-output-publish
-                    collector job :denylist-values
-                    (append denylist-values
-                            (%assistant-environment-denylist-values
-                             (nshell.domain.environment:env-bindings (ensure-environment)))))))))))
-
 (defvar *repl-shell-function-registry-owner* nil)
   (defvar *repl-shell-function-registry* nil)
   (defvar *repl-migration-warning-state* nil)
@@ -174,26 +140,20 @@
 
 (defun %call-with-cooked-terminal (thunk)
   (when (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
-    (let ((*standard-output* (if (typep *standard-output* 'repl-collector-stream)
-                                 (repl-collector-stream-target *standard-output*)
-                                 *standard-output*)))
-      (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
-      (nshell.infrastructure.terminal:ansi-disable-bracketed-paste)
-      (nshell.infrastructure.terminal:ansi-disable-focus-reporting)
-      (finish-output)))
+    (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
+    (nshell.infrastructure.terminal:ansi-disable-bracketed-paste)
+    (nshell.infrastructure.terminal:ansi-disable-focus-reporting)
+    (finish-output))
   (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t)
   (unwind-protect (funcall thunk)
     (nshell.infrastructure.terminal:restore-terminal-mode
      0 :preserve-snapshot-p t)
     (nshell.infrastructure.terminal:enable-raw-mode)
     (when (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
-      (let ((*standard-output* (if (typep *standard-output* 'repl-collector-stream)
-                                   (repl-collector-stream-target *standard-output*)
-                                   *standard-output*)))
-        (nshell.infrastructure.terminal:ansi-enable-bracketed-paste)
-        (nshell.infrastructure.terminal:ansi-enable-focus-reporting)
-        (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
-        (finish-output)))))
+      (nshell.infrastructure.terminal:ansi-enable-bracketed-paste)
+      (nshell.infrastructure.terminal:ansi-enable-focus-reporting)
+      (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
+      (finish-output))))
 
 (defun %execute-with-repl-shell-context (thunk)
   (let ((context (%make-repl-shell-context))
@@ -222,12 +182,6 @@
                            ((typep *error-output* 'repl-collector-stream)
                             (cons *error-output*
                                   (repl-collector-stream-target *error-output*))))))
-              (nshell.application::*foreground-pty-relay-factory*
-                (and nshell.application:*foreground-terminal-runner*
-                     *interactive-output-collector*
-                     (not *interactive-output-private-p*)
-                     (nshell.infrastructure.acl:current-executable-path)
-                     (lambda () (%make-repl-pty-relay-hooks *interactive-output-collector*))))
               (*standard-output* (or collector-stream *standard-output*))
               (*error-output* (or error-stream *error-output*)))
          (unwind-protect

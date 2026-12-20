@@ -13,8 +13,6 @@
   root private-p max-bytes session
   (sequence 0 :type (integer 0 *))
   (names nil :type list)
-  (merged-p nil)
-  (skip-finish-p nil)
   (stdout (make-interactive-output-part) :type interactive-output-part)
   (stderr (make-interactive-output-part) :type interactive-output-part)
   (lock (sb-thread:make-mutex :name "interactive output collector")))
@@ -29,7 +27,6 @@
 
 (defun interactive-output-begin (collector)
   (sb-thread:with-mutex ((interactive-output-collector-lock collector))
-    (setf (interactive-output-collector-merged-p collector) nil)
     (dolist (part (list (interactive-output-collector-stdout collector)
                         (interactive-output-collector-stderr collector)))
       (setf (fill-pointer (interactive-output-part-buffer part)) 0
@@ -38,10 +35,6 @@
             (interactive-output-part-marker-window part) ""
             (interactive-output-part-sensitive-p part) nil
             (interactive-output-part-truncated-p part) nil))))
-
-(defun interactive-output-mark-merged (collector)
-  (sb-thread:with-mutex ((interactive-output-collector-lock collector))
-    (setf (interactive-output-collector-merged-p collector) t)))
 
 (defun %interactive-output-mark-sensitive (part character)
   (let* ((marker "-----BEGIN ")
@@ -83,12 +76,10 @@
                 (:stderr (interactive-output-collector-stderr collector)))))
     (sb-thread:with-mutex ((interactive-output-collector-lock collector))
       (unless (or (interactive-output-collector-private-p collector)
-                  (and (eq stream :stdout) (interactive-output-part-truncated-p part)
-                       (not (interactive-output-collector-merged-p collector))))
+                  (and (eq stream :stdout) (interactive-output-part-truncated-p part)))
         (loop for character across text
               for bytes = (length (nshell.util:utf-8-octets (string character)))
-              do (if (or (eq stream :stderr)
-                         (interactive-output-collector-merged-p collector))
+              do (if (eq stream :stderr)
                      (%interactive-output-append-tail collector part character bytes)
                    (if (> (+ bytes (interactive-output-part-bytes part))
                         (interactive-output-collector-max-bytes collector))
@@ -117,60 +108,16 @@
                 do (setf longest size))))
     (subseq text 0 (- (length text) longest))))
 
-(defun %interactive-output-normalize-crlf (text)
-  (with-output-to-string (out)
-    (loop for index from 0 below (length text)
-          for char = (char text index)
-          do (if (and (char= char #\Return)
-                      (< (1+ index) (length text))
-                      (char= (char text (1+ index)) #\Newline))
-                 (progn (write-char #\Newline out) (incf index))
-                 (write-char char out)))))
-
-(defun %interactive-output-redaction-probe (text)
-  (with-output-to-string (out)
-    (loop with index = 0
-          while (< index (length text))
-          for char = (char text index)
-          for code = (char-code char)
-          do (cond
-               ((= code #x1b)
-                (cond ((>= (1+ index) (length text)) (incf index))
-                      ((char= (char text (1+ index)) #\[)
-                       (setf index (%skip-csi text (+ index 2))))
-                      ((member (char text (1+ index)) '(#\] #\P #\X #\^ #\_ #\\))
-                       (incf index 2))
-                      (t (incf index))))
-               ((= code #x9b) (setf index (%skip-csi text (1+ index))))
-               ((or (< code #x20) (<= #x7f code #x9f))
-                (when (member code '(#x09 #x0a)) (write-char char out))
-                (incf index))
-               (t (write-char char out) (incf index))))))
-
 (defun %interactive-output-part-text (collector part stream denylist-values)
     (let* ((buffer (interactive-output-part-buffer part))
            (start (interactive-output-part-start part))
-           (start (if (and (or (eq stream :stderr) (interactive-output-collector-merged-p collector))
-                           (interactive-output-part-truncated-p part))
+           (start (if (and (eq stream :stderr) (interactive-output-part-truncated-p part))
                       (if (interactive-output-part-sensitive-p part)
                           (length buffer)
                           (let ((newline (position #\Newline buffer :start start)))
                             (if newline (1+ newline) (length buffer))))
                       start))
-           (raw (nshell.util:normalize-raw-bytes (subseq buffer start)))
-           (raw (if (interactive-output-collector-merged-p collector)
-                    (%interactive-output-normalize-crlf raw)
-                    raw))
-           (probe (and (interactive-output-collector-merged-p collector)
-                       (%interactive-output-redaction-probe raw)))
-           (rendered (and probe (clean-output-text raw)))
-           (safe-raw-p
-             (and probe
-                  (string= (string-right-trim '(#\Newline) probe)
-                           (string-right-trim '(#\Newline) (nshell.feature.assistant:redact-lines probe :denylist-values denylist-values)))
-                  (string= (string-right-trim '(#\Newline) rendered)
-                           (string-right-trim '(#\Newline) (nshell.feature.assistant:redact-lines rendered :denylist-values denylist-values)))))
-           (clean (if safe-raw-p raw (clean-output-text raw)))
+           (clean (clean-output-text (subseq buffer start)))
            (clean (if (and (eq stream :stdout) (interactive-output-part-truncated-p part))
                       (%interactive-output-remove-partial-secret clean denylist-values)
                       clean))
@@ -181,66 +128,35 @@
                      text)))
       (%interactive-output-prefix text (interactive-output-collector-max-bytes collector))))
 
-(defun interactive-output-detach (collector)
-  (make-interactive-output-collector
-   :root (interactive-output-collector-root collector)
-   :private-p (interactive-output-collector-private-p collector)
-   :max-bytes (interactive-output-collector-max-bytes collector)))
-
-(defun interactive-output-publish (collector source &key denylist-values)
-  (unless (or (interactive-output-collector-private-p collector)
-              (interactive-output-collector-private-p source))
-    (let ((session nil) (written nil))
-      (sb-thread:with-mutex ((interactive-output-collector-lock collector))
-        (setf session
-              (if (interactive-output-collector-session collector)
-                  (reopen-output-session (interactive-output-collector-session collector)
-                                         :root (interactive-output-collector-root collector))
-                  (setf (interactive-output-collector-session collector)
-                        (open-output-session :root (interactive-output-collector-root collector)))))
-        (when session
-          (let* ((number (incf (interactive-output-collector-sequence collector)))
-                 (stdout-name (format nil "interactive-~d.txt" number))
-                 (stderr-name (format nil "interactive-~d.stderr.txt" number)))
-            (flet ((write-parts ()
-                     (and (output-session-write
-                           session stdout-name
-                           (%interactive-output-part-text source (interactive-output-collector-stdout source) :stdout denylist-values))
-                          (output-session-write
-                           session stderr-name
-                           (%interactive-output-part-text source (interactive-output-collector-stderr source) :stderr denylist-values)))))
-              (setf written
-                    (if (eq collector source)
-                        (write-parts)
-                        (sb-thread:with-mutex ((interactive-output-collector-lock source))
-                          (write-parts)))))
-            (when written
-              (push (list stdout-name stderr-name (interactive-output-collector-merged-p source))
-                    (interactive-output-collector-names collector))
-              (when (> (length (interactive-output-collector-names collector)) 100)
-                (setf (cdr (nthcdr 99 (interactive-output-collector-names collector))) nil))))))
-      (when written
-        (prune-output-sessions :root (interactive-output-collector-root collector)
-                               :except session))
-      written)))
-
-(defun interactive-output-skip-finish (collector)
-  (sb-thread:with-mutex ((interactive-output-collector-lock collector))
-    (setf (interactive-output-collector-skip-finish-p collector) t)))
-
 (defun interactive-output-finish (collector &key denylist-values)
-  (let ((skip-p (sb-thread:with-mutex ((interactive-output-collector-lock collector))
-                  (prog1 (interactive-output-collector-skip-finish-p collector)
-                    (setf (interactive-output-collector-skip-finish-p collector) nil)))))
-    (or skip-p (interactive-output-publish collector collector :denylist-values denylist-values))))
+  (unless (interactive-output-collector-private-p collector)
+    (let* ((session (if (interactive-output-collector-session collector)
+                        (reopen-output-session (interactive-output-collector-session collector)
+                                               :root (interactive-output-collector-root collector))
+                        (setf (interactive-output-collector-session collector)
+                              (open-output-session :root (interactive-output-collector-root collector)))))
+           (number (incf (interactive-output-collector-sequence collector)))
+           (stdout-name (format nil "interactive-~d.txt" number))
+           (stderr-name (format nil "interactive-~d.stderr.txt" number)))
+      (when (and session
+                 (sb-thread:with-mutex ((interactive-output-collector-lock collector))
+                   (and (output-session-write
+                         session stdout-name
+                         (%interactive-output-part-text collector (interactive-output-collector-stdout collector) :stdout denylist-values))
+                        (output-session-write
+                         session stderr-name
+                         (%interactive-output-part-text collector (interactive-output-collector-stderr collector) :stderr denylist-values)))))
+        (push (cons stdout-name stderr-name) (interactive-output-collector-names collector))
+        (when (> (length (interactive-output-collector-names collector)) 100)
+          (setf (cdr (nthcdr 99 (interactive-output-collector-names collector))) nil))
+        (prune-output-sessions :root (interactive-output-collector-root collector)
+                               :except session)
+        t))))
 
 (defun interactive-output-read (collector index &key (stream :stdout))
   (check-type index (integer 1 *))
   (let* ((names (nth (1- index) (interactive-output-collector-names collector)))
-        (name (ecase stream
-                (:stdout (first names))
-                (:stderr (second names))
-                (:diagnostic (if (third names) (first names) (second names)))))
+        (name (ecase stream (:stdout (car names)) (:stderr (cdr names))))
         (session (interactive-output-collector-session collector)))
     (when (and name session)
       (handler-case

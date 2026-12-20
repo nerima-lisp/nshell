@@ -130,11 +130,7 @@
 (defun shell-sigwinch-handler (signal info context)
   "Record terminal resize events for the main loop."
   (declare (ignore signal info context))
-  (setf *terminal-resized* t
-        *terminal-resize-generation*
-        (if (= *terminal-resize-generation* most-positive-fixnum)
-            0
-            (1+ *terminal-resize-generation*))))
+  (setf *terminal-resized* t))
 
 (defun consume-sigint-received-p ()
   "Return and clear the pending SIGINT notification."

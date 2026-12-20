@@ -104,54 +104,6 @@ under test. sb-posix does not name either constant, hence the literals."
           (sb-alien:slot storage 'nshell.infrastructure.terminal::output-speed))))
 
 (describe "terminal-raw-mode-tests"
-  (it "relay mode restores terminal attributes when the relay fails"
-    #-(or darwin linux)
-    (skip "PTY-backed terminal tests are only supported on Darwin and Linux")
-    #+(or darwin linux)
-    (skip-when-pty-unavailable "opens PTYs to test relay cleanup"
-      (with-pty-pair (physical-master physical-slave)
-        (with-pty-pair (relay-master relay-slave)
-          (let ((before-local (%settings-lflag physical-slave))
-                (before-input (%iflag physical-slave))
-                (before-output (%oflag physical-slave))
-                (entered nil))
-            (expect (lambda ()
-                      (nshell.infrastructure.terminal::call-with-pty-relay-mode
-                       physical-slave relay-slave
-                       (lambda () (setf entered t) (error "relay failed"))))
-                    :to-throw 'simple-error)
-            (expect entered :to-be-truthy)
-            (expect before-local :to-equal (%settings-lflag physical-slave))
-            (expect before-input :to-equal (%iflag physical-slave))
-            (expect before-output :to-equal (%oflag physical-slave)))))))
-
-  (it "relay mode copies slave attributes and restores the physical terminal"
-    #-(or darwin linux)
-    (skip "PTY-backed terminal tests are only supported on Darwin and Linux")
-    #+(or darwin linux)
-    (skip-when-pty-unavailable "opens PTYs to test relay mode"
-     (with-pty-pair (physical-master physical-slave)
-      (with-pty-pair (relay-master relay-slave)
-        (let ((before-local (%settings-lflag physical-slave))
-              (before-input (%iflag physical-slave))
-              (before-output (%oflag physical-slave))
-              (entered nil))
-          (nshell.infrastructure.terminal::call-with-pty-relay-mode
-           physical-slave relay-slave
-           (lambda ()
-             (setf entered t)
-             (expect (%flag-set-p (%lflag physical-slave) sb-posix:isig) :to-be-falsy)
-             (expect (%flag-set-p (%lflag physical-slave) sb-posix:icanon) :to-be-falsy)
-             (expect (%flag-set-p (%lflag physical-slave) sb-posix:echo) :to-be-falsy)
-             (expect (%flag-set-p (%oflag physical-slave) sb-posix:opost) :to-be-falsy)
-             (expect before-local :to-equal (%settings-lflag relay-slave))
-             (expect before-input :to-equal (%iflag relay-slave))
-             (expect before-output :to-equal (%oflag relay-slave))))
-          (expect entered :to-be-truthy)
-          (expect before-local :to-equal (%settings-lflag physical-slave))
-          (expect before-input :to-equal (%iflag physical-slave))
-          (expect before-output :to-equal (%oflag physical-slave)))))))
-
   (it "raw-mode-clears-only-the-line-editor-flags"
     "Raw mode turns off ICANON/ECHO/IXON/IXOFF and leaves ISIG and OPOST set.
 

@@ -154,53 +154,6 @@ disabled so ^Y and ^O reach the editor."
             sb-posix:vdisable)))
   termios)
 
-(defun %relay-raw-termios (termios)
-  (%raw-termios termios)
-  (sb-sys:with-pinned-objects (termios)
-    (let ((native (sb-alien:sap-alien (sb-sys:vector-sap termios)
-                                     (* native-termios))))
-      (setf (sb-alien:slot (sb-alien:deref native)
-                           #+linux 'input-flags #-linux 'sb-posix::iflag)
-            (logandc2 (sb-alien:slot (sb-alien:deref native)
-                                    #+linux 'input-flags #-linux 'sb-posix::iflag)
-                      (logior sb-posix:ignbrk sb-posix:brkint sb-posix:parmrk
-                              sb-posix:istrip sb-posix:inlcr sb-posix:igncr
-                              sb-posix:icrnl sb-posix:ixon))
-            (sb-alien:slot (sb-alien:deref native)
-                           #+linux 'output-flags #-linux 'sb-posix::oflag)
-            (logandc2 (sb-alien:slot (sb-alien:deref native)
-                                    #+linux 'output-flags #-linux 'sb-posix::oflag)
-                      sb-posix:opost)
-            (sb-alien:slot (sb-alien:deref native)
-                           #+linux 'local-flags #-linux 'sb-posix::lflag)
-            (logandc2 (sb-alien:slot (sb-alien:deref native)
-                                    #+linux 'local-flags #-linux 'sb-posix::lflag)
-                      (logior sb-posix:isig sb-posix:iexten sb-posix:echonl))
-            (sb-alien:slot (sb-alien:deref native)
-                           #+linux 'control-flags #-linux 'sb-posix::cflag)
-            (logior (logandc2 (sb-alien:slot (sb-alien:deref native)
-                                            #+linux 'control-flags #-linux 'sb-posix::cflag)
-                              (logior sb-posix:csize sb-posix:parenb))
-                    sb-posix:cs8)
-            (sb-alien:deref (sb-alien:slot (sb-alien:deref native)
-                                           #+linux 'control-chars #-linux 'sb-posix::cc)
-                            sb-posix:vmin) 1
-            (sb-alien:deref (sb-alien:slot (sb-alien:deref native)
-                                           #+linux 'control-chars #-linux 'sb-posix::cc)
-                            sb-posix:vtime) 0)))
-  termios)
-
-(defun call-with-pty-relay-mode (physical-fd slave-fd thunk)
-  (let* ((original (%read-termios physical-fd))
-         (raw (%relay-raw-termios (copy-seq original))))
-    (when slave-fd
-      (%apply-termios slave-fd original))
-    (unwind-protect
-         (progn
-           (%apply-termios physical-fd raw)
-           (funcall thunk))
-      (%apply-termios physical-fd original))))
-
 (defun enable-raw-mode (&optional (fd 0))
   "Switch FD to nshell's raw mode for character-by-character input.
 Remembers the settings FD had before its first raw-mode enable so

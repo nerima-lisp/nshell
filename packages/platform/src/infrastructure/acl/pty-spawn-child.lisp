@@ -126,7 +126,7 @@
       (%signal-pty-child-ready ready-fd +pty-child-ready-error+)
       (%pty-child-fail))))
 #+darwin
-(defun %pty-darwin-bootstrap-spawn (program args environment slave-name &optional preserve-fds)
+(defun %pty-darwin-bootstrap-spawn (program args environment slave-name)
   (let ((bootstrap-path (current-environment-value "NSHELL_PTY_BOOTSTRAP"))
         (read-fd nil)
         (write-fd nil)
@@ -209,7 +209,7 @@
              (%spawn-add-file-actions
               (sb-alien:alien-sap actions)
               nil
-              (cons write-fd preserve-fds))
+              (list write-fd))
              (%spawn-configure-attributes
               (sb-alien:alien-sap attributes)
               nil

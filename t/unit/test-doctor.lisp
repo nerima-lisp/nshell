@@ -72,6 +72,7 @@
       (let* ((path (merge-pathnames "init.lisp" root))
              (nshell.infrastructure.persistence::*config-file-path-override* path)
              (nshell.application:*safe-mode-p* nil)
+             (nshell.presentation::*vi-mode-enabled* nil)
              (nshell.presentation::*input-dispatch-bindings* (make-hash-table :test #'eq))
              (nshell.presentation::*input-dispatch-user-keys* (make-hash-table :test #'eq)))
         (%bug-report-write-file path (format nil "(echo init-marker)~%(abbr -a ls expanded)~%(alias aa bb)~%(alias bb aa)~%(bind ctrl-a redraw)~%"))

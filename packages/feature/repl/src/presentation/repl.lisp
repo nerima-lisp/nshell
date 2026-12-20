@@ -201,8 +201,11 @@ It returns true when it consumed the key.")
                         :ignore nil nil (list :shared-session-update t)))
                      (%poll-assistant-model-event)))
                (and *interactive-terminal-installed-p*
-                    *suggestion-worker-state*
-                    #'%poll-suggestion-worker-event)))
+                    (or *suggestion-worker-state* *file-picker-worker*)
+                    (lambda ()
+                      (or (%poll-file-picker-event)
+                          (and *suggestion-worker-state*
+                               (%poll-suggestion-worker-event)))))))
             (event (unless (nshell.feature.assistant:assistant-model-event-p raw-event) raw-event)))
        (cond
          ((not *running*)
@@ -234,6 +237,8 @@ It returns true when it consumed the key.")
              (lambda ()
                (let ((*preserve-transient-panel-on-next-prompt-p* t))
                  (render-prompt-cont))))
+            ((getf (nshell.domain.input:key-event-data event) :file-picker-result)
+             (lambda () (render-prompt-cont)))
             ((getf (nshell.domain.input:key-event-data event)
                    :suggestion-worker-result)
              (lambda ()
@@ -310,6 +315,24 @@ Setup is not guarded by crash recovery: a failure there ends the session as
 before. Every later trampoline step is. A --safe restart the user accepted after
 repeated crashes happens only after the cleanup has restored the terminal."
   (let ((*vi-mode-enabled* nil)
+        (*interactive-output-enabled-p* nil)
+        (*interactive-output-private-p* private-p)
+        (*interactive-output-collector* nil)
+        (*file-picker-worker* nil)
+        (nshell.application::*interactive-output-reader*
+          (lambda (index)
+            (when *interactive-output-collector*
+              (nshell.feature.machine:interactive-output-read
+               *interactive-output-collector* index))))
+        (nshell.application::*interactive-error-reader*
+          (lambda (index)
+            (when *interactive-output-collector*
+              (nshell.feature.machine:interactive-output-read
+               *interactive-output-collector* index :stream :stderr))))
+        (nshell.application::*interactive-clipboard-writer*
+          (lambda (text)
+            (nshell.infrastructure.terminal:copy-to-clipboard text)))
+        (nshell.application::*interactive-view-handler* #'%interactive-record-pager)
         (*history-loading-enabled-p* history-p)
         (*history-persistence-enabled-p* (and history-p (not private-p)))
         (nshell.infrastructure.persistence:*history-file-mutations-enabled-p*
@@ -322,6 +345,7 @@ repeated crashes happens only after the cleanup has restored the terminal."
      :config-path config-path
      :history-p history-p
      :private-p private-p)
+    (setf *interactive-output-enabled-p* t)
     (when greeting-p
       (print-session-greeting))
     (let ((exit-code
@@ -354,7 +378,7 @@ repeated crashes happens only after the cleanup has restored the terminal."
                         (ignore-errors (nshell.feature.assistant:assistant-model-stop))
                      (restore-interactive-terminal))
                 (unwind-protect
-                     (%stop-suggestion-worker)
+                     (progn (%stop-file-picker-worker) (%stop-suggestion-worker))
                   (%completion-help-drain-workers)))
               (format t "Goodbye!~%"))))
       (if *safe-reexec-requested-p*

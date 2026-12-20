@@ -34,6 +34,134 @@ not exist yet."
 (defun machine-store-session-name (index)
   (format nil "s_t~5,'0D" index))
 
+(describe "interactive output collector"
+  (it "keeps bounded command output in newest-first order"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine::make-interactive-output-collector
+                        :root root :max-bytes 4)))
+        (nshell.feature.machine::interactive-output-begin collector)
+        (nshell.feature.machine::interactive-output-append collector "abc ")
+        (nshell.feature.machine::interactive-output-append collector "def")
+        (nshell.feature.machine::interactive-output-finish collector)
+        (nshell.feature.machine::interactive-output-begin collector)
+        (nshell.feature.machine::interactive-output-append collector "xy")
+        (nshell.feature.machine::interactive-output-finish collector)
+        (expect "xy" :to-equal
+                (nshell.feature.machine::interactive-output-read collector 1))
+        (expect "abc " :to-equal
+                (nshell.feature.machine::interactive-output-read collector 2)))))
+
+  (it "does not create a store in private mode"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine::make-interactive-output-collector
+                        :root root :private-p t)))
+        (nshell.feature.machine::interactive-output-begin collector)
+        (nshell.feature.machine::interactive-output-append collector "private")
+        (nshell.feature.machine::interactive-output-finish collector)
+        (expect (machine-store-exists-p root) :to-be-null))))
+
+  (it "redacts credential-shaped output before writing it"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine:make-interactive-output-collector :root root)))
+        (nshell.feature.machine:interactive-output-begin collector)
+        (nshell.feature.machine:interactive-output-append collector "abcdefghijklmnopqrstuvwxyz")
+        (nshell.feature.machine:interactive-output-finish collector)
+        (expect "[REDACTED]" :to-equal
+                (nshell.feature.machine:interactive-output-read collector 1)))))
+
+  (it "does not save an incomplete token at the byte limit"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine:make-interactive-output-collector
+                        :root root :max-bytes 4)))
+        (nshell.feature.machine:interactive-output-begin collector)
+        (nshell.feature.machine:interactive-output-append collector "abcdef")
+        (nshell.feature.machine:interactive-output-finish collector)
+        (expect "" :to-equal
+                (nshell.feature.machine:interactive-output-read collector 1)))))
+
+  (it "removes terminal control sequences from stored output"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine:make-interactive-output-collector :root root)))
+        (nshell.feature.machine:interactive-output-begin collector)
+        (nshell.feature.machine:interactive-output-append
+         collector (format nil "~c[31mred~c[0m~%" #\Esc #\Esc))
+        (nshell.feature.machine:interactive-output-finish collector)
+        (expect (format nil "red~%") :to-equal
+                (nshell.feature.machine:interactive-output-read collector 1)))))
+
+  (it "keeps stderr separate for failure explanations"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (let ((nshell.presentation::*interactive-output-collector*
+                (nshell.feature.machine:make-interactive-output-collector :root root)))
+          (declare (special nshell.presentation::*interactive-output-collector*))
+          (expect "failure" :to-equal
+                  (with-output-to-string (*error-output*)
+                    (nshell.presentation::%execute-with-repl-shell-context
+                     (lambda (context)
+                       (declare (ignore context))
+                       (write-string "failure" *error-output*)
+                       (values nil 1)))))
+          (expect "failure" :to-equal
+                  (nshell.feature.machine:interactive-output-read
+                   nshell.presentation::*interactive-output-collector* 1 :stream :stderr))))))
+
+  (it "retains the end of stderr when it exceeds the limit"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine:make-interactive-output-collector
+                        :root root :max-bytes 8)))
+        (nshell.feature.machine:interactive-output-begin collector)
+        (nshell.feature.machine:interactive-output-append
+         collector (format nil "first~%last~%") :stream :stderr)
+        (nshell.feature.machine:interactive-output-finish collector)
+        (expect (format nil "last~%") :to-equal
+                (nshell.feature.machine:interactive-output-read collector 1 :stream :stderr)))))
+
+  (it "does not expose a truncated multiline credential block"
+    (with-machine-store-root (root)
+      (let ((collector (nshell.feature.machine:make-interactive-output-collector
+                        :root root :max-bytes 16)))
+        (nshell.feature.machine:interactive-output-begin collector)
+        (dolist (part (list "-----BE" "GIN TEST-----" (format nil "~%short~%short~%")))
+          (nshell.feature.machine:interactive-output-append collector part :stream :stderr))
+        (nshell.feature.machine:interactive-output-finish collector)
+        (expect "" :to-equal
+                (nshell.feature.machine:interactive-output-read collector 1 :stream :stderr)))))
+
+  (it "copies lisp and returned output while keeping it visible"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (let ((nshell.presentation::*interactive-output-collector*
+                (nshell.feature.machine::make-interactive-output-collector :root root)))
+          (declare (special nshell.presentation::*interactive-output-collector*))
+          (expect "direct returned" :to-equal
+                  (capture-standard-output
+                    (nshell.presentation::%execute-with-repl-shell-context
+                     (lambda (context)
+                       (declare (ignore context))
+                       (write-string "direct ")
+                       (values "returned" 0)))))
+          (expect "direct returned" :to-equal
+                  (nshell.feature.machine::interactive-output-read
+                   nshell.presentation::*interactive-output-collector* 1))))))
+
+  (it "finishes a command before reading the stored output"
+    (with-machine-store-root (root)
+      (with-repl-test-state
+        (let ((nshell.presentation::*interactive-output-collector*
+                (nshell.feature.machine:make-interactive-output-collector :root root)))
+          (declare (special nshell.presentation::*interactive-output-collector*))
+          (capture-standard-output
+            (nshell.presentation::%call-with-interactive-output-collection
+             (lambda ()
+               (nshell.presentation::%execute-with-repl-shell-context
+                (lambda (context)
+                  (declare (ignore context))
+                  (values "command output" 0))))))
+          (expect "command output" :to-equal
+                  (nshell.feature.machine:interactive-output-read
+                   nshell.presentation::*interactive-output-collector* 1)))))))
+
 (describe "machine output store"
   ;; Retained: Checks the process environment and home-directory fallback.
   (it "puts the root under an absolute XDG_CACHE_HOME, else under HOME"

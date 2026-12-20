@@ -1,5 +1,57 @@
 (in-package #:nshell.presentation)
 
+(defvar *interactive-output-collector* nil)
+(defvar *interactive-output-enabled-p* nil)
+(defvar *interactive-output-private-p* nil)
+(defvar *interactive-output-active-p* nil)
+
+(defun %call-with-interactive-output-collection (thunk)
+  (when (and *interactive-output-enabled-p* (null *interactive-output-collector*))
+    (setf *interactive-output-collector*
+          (nshell.feature.machine:make-interactive-output-collector
+           :private-p *interactive-output-private-p*)))
+  (if (or *interactive-output-active-p* (null *interactive-output-collector*))
+      (funcall thunk)
+      (let ((*interactive-output-active-p* t))
+        (nshell.feature.machine:interactive-output-begin *interactive-output-collector*)
+        (unwind-protect (funcall thunk)
+          (unless (or *interactive-output-private-p*
+                      (nshell.feature.machine:interactive-output-finish
+                       *interactive-output-collector*))
+            (format *error-output* "nshell: could not save command output~%"))))))
+
+(defclass repl-collector-stream (sb-gray:fundamental-character-output-stream)
+  ((target :initarg :target :reader repl-collector-stream-target)
+   (kind :initarg :kind :reader repl-collector-stream-kind)
+   (collector :initarg :collector :accessor repl-collector-stream-collector)))
+
+(defmethod sb-gray:stream-write-char ((stream repl-collector-stream) character)
+  (let ((text (string character)))
+    (nshell.infrastructure.acl:write-string-with-raw-bytes
+     text (repl-collector-stream-target stream))
+    (let ((collector (repl-collector-stream-collector stream)))
+      (when collector
+        (nshell.feature.machine:interactive-output-append
+         collector text :stream (repl-collector-stream-kind stream)))))
+  character)
+
+(defmethod sb-gray:stream-write-string ((stream repl-collector-stream) string
+                                        &optional (start 0) end)
+  (let ((end (or end (length string))))
+    (nshell.infrastructure.acl:write-string-with-raw-bytes
+     string (repl-collector-stream-target stream) :start start :end end)
+    (let ((collector (repl-collector-stream-collector stream)))
+      (when collector
+        (nshell.feature.machine:interactive-output-append
+         collector (subseq string start end) :stream (repl-collector-stream-kind stream)))))
+  string)
+
+(defmethod sb-gray:stream-force-output ((stream repl-collector-stream))
+  (force-output (repl-collector-stream-target stream)))
+
+(defmethod sb-gray:stream-finish-output ((stream repl-collector-stream))
+  (finish-output (repl-collector-stream-target stream)))
+
 (defvar *repl-shell-function-registry-owner* nil)
   (defvar *repl-shell-function-registry* nil)
   (defvar *repl-migration-warning-state* nil)
@@ -87,12 +139,29 @@
                (interactive-stream-p *standard-input*)
                (interactive-stream-p *standard-output*)
                #'%call-with-cooked-terminal)))
-    (multiple-value-bind (output code)
-        (funcall thunk context)
-      (%sync-repl-shell-context context (or code 0))
-      (when output
-        (nshell.infrastructure.acl:write-string-with-raw-bytes output *standard-output*))
-      (values output (or code 0)))))
+    (%call-with-interactive-output-collection
+     (lambda ()
+       (let* ((collector-stream
+                (when *interactive-output-collector*
+                  (make-instance 'repl-collector-stream :target *standard-output*
+                                 :kind :stdout :collector *interactive-output-collector*)))
+              (error-stream
+                (when *interactive-output-collector*
+                  (make-instance 'repl-collector-stream :target *error-output*
+                                 :kind :stderr :collector *interactive-output-collector*)))
+              (*standard-output* (or collector-stream *standard-output*))
+              (*error-output* (or error-stream *error-output*)))
+         (unwind-protect
+              (multiple-value-bind (output code)
+                  (funcall thunk context)
+                (%sync-repl-shell-context context (or code 0))
+                (when output
+                  (nshell.infrastructure.acl:write-string-with-raw-bytes output *standard-output*))
+                (values output (or code 0)))
+           (when collector-stream
+             (setf (repl-collector-stream-collector collector-stream) nil))
+           (when error-stream
+             (setf (repl-collector-stream-collector error-stream) nil))))))))
 
 (defmacro %with-repl-shell-context ((context) &body body)
   `(%execute-with-repl-shell-context

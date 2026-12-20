@@ -1,5 +1,73 @@
 (in-package #:nshell/test)
 
+(describe "file picker enumeration"
+  (it "does not wait for a cancelled worker blocked in the filesystem"
+    (let* ((gate (sb-thread:make-semaphore :count 0))
+           (worker (nshell.presentation::%make-file-picker-worker))
+           (nshell.presentation::*file-picker-worker* worker)
+           (thread (sb-thread:make-thread (lambda () (sb-thread:wait-on-semaphore gate)))))
+      (declare (special nshell.presentation::*file-picker-worker*))
+      (setf (nshell.presentation::%file-picker-worker-thread worker) thread)
+      (let ((stopper (sb-thread:make-thread
+                      (lambda ()
+                        (let ((nshell.presentation::*file-picker-worker* worker))
+                          (nshell.presentation::%stop-file-picker-worker))))))
+        (unwind-protect
+             (progn
+               (expect :finished :to-be
+                       (sb-thread:join-thread stopper :timeout 1 :default :timed-out))
+               (expect t :to-be (sb-thread:thread-alive-p thread))
+               (expect t :to-be (nshell.presentation::%file-picker-worker-cancelled worker)))
+          (sb-thread:signal-semaphore gate)
+          (sb-thread:join-thread stopper :default nil)
+          (sb-thread:join-thread thread :default nil)))))
+
+  (it "enumerates files without following directory symlinks and honors cancellation"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((subdirectory (merge-pathnames "sub/" directory))
+             (file (merge-pathnames "sub/example.txt" directory))
+             (link (merge-pathnames "loop" subdirectory)))
+        (ensure-directories-exist subdirectory)
+        (with-open-file (stream file :direction :output :if-exists :error)
+          (write-string "example" stream))
+        (sb-posix:symlink (namestring directory) (namestring link))
+        (expect '("sub/example.txt")
+                :to-equal
+                (nshell.presentation::%file-picker-files (namestring directory)
+                                                        (constantly nil)))
+        (expect nil :to-equal
+                (nshell.presentation::%file-picker-files (namestring directory)
+                                                        (constantly t)))))))
+
+(describe "clipboard command selection"
+  (it-each (("pbcopy") ("wl-copy") ("xclip"))
+      "uses a fake ~a executable with the expected arguments"
+      (program)
+    (host-kit:with-temporary-directory (directory)
+      (let* ((executable (merge-pathnames program directory))
+             (arguments-path (merge-pathnames "arguments" directory))
+             (input-path (merge-pathnames "input" directory))
+             (old-path (host-kit:getenv "PATH")))
+        (with-open-file (out executable :direction :output :if-exists :error)
+          (format out "#!/bin/sh~%printf '%s\\n' \"$#\" \"$@\" > ~a~%/bin/cat > ~a~%"
+                  (nshell.domain.parsing::%shell-quote (namestring arguments-path))
+                  (nshell.domain.parsing::%shell-quote (namestring input-path))))
+        (sb-posix:chmod (namestring executable) #o700)
+        (unwind-protect
+             (progn
+               (sb-posix:setenv "PATH" (namestring directory) 1)
+               (let ((nshell.infrastructure.terminal::*clipboard-host-writer*
+                       #'nshell.infrastructure.terminal::%write-host-clipboard))
+                 (expect :host :to-be
+                         (nshell.infrastructure.terminal:copy-to-clipboard
+                          "sample text" (make-string-output-stream))))
+               (expect (if (string= program "xclip")
+                           (format nil "2~%-selection~%clipboard") "0") :to-equal
+                       (string-right-trim '(#\Newline) (uiop:read-file-string arguments-path)))
+               (expect "sample text" :to-equal (uiop:read-file-string input-path)))
+          (if old-path (sb-posix:setenv "PATH" old-path 1)
+              (sb-posix:unsetenv "PATH")))))))
+
 (describe "repl-tests"
   (it "repl-state-tables-are-isolated-and-resettable"
     "REPL table state is dynamically isolated and can be reset as one unit."

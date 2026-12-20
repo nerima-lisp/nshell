@@ -29,6 +29,7 @@
     (:history-token-newer (%process-history-token-newer-output-event))
     (:edit-command (%process-edit-command-output-event))
     (:fzf-file (%fzf-file-output-event))
+    (:file-picker (%file-picker-output-event))
     (:fzf-directory (%fzf-directory-output-event))
     (:copy (%process-copy-output-event))
     (:redraw (%process-redraw-output-event))

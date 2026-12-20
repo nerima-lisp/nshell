@@ -48,10 +48,10 @@
      "Check the expression at the reported position and the Common Lisp message."
      "示した式の位置と CL のメッセージを確かめる")
     ("E_NOT_IMPLEMENTED" :error 1
-     "A form that is not implemented yet was called (out, view, clip)."
-     "まだ実装していない形式を呼んだ (out・view・clip)"
-     "Wait for the implementation."
-     "実装を待つ")
+     "An unavailable form was called."
+     "利用できない形式を呼んだ"
+     "Check the implementation or use an interactive session."
+     "実装または対話セッションを確認する")
     ("E_QUERY_LIMIT" :error 1
      "A (?- …) query or a query method call exceeded its inference or wall-clock budget; no partial answer is returned."
      "(?- …) の問い合わせか query メソッドが、推論の上限または壁時計の期限を超えた。途中までの答えは返さない"

@@ -1,5 +1,36 @@
 (in-package #:nshell/test)
 
+(describe "nix environment proposals"
+  (it "requires a matching project file and an available command"
+    (expect '("nix develop") :to-equal
+            (nshell.domain.prompting:nix-environment-proposals t nil nil t nil nil))
+    (expect '("nix-shell") :to-equal
+            (nshell.domain.prompting:nix-environment-proposals nil t nil nil t nil))
+    (expect '("nix-shell") :to-equal
+            (nshell.domain.prompting:nix-environment-proposals t t nil nil t nil))
+    (expect '("direnv allow") :to-equal
+            (nshell.domain.prompting:nix-environment-proposals nil nil t t t t))
+    (expect nil :to-equal
+            (nshell.domain.prompting:nix-environment-proposals t t nil nil nil nil))))
+
+(describe "nix proposal output"
+  (it "does not print proposals outside an interactive terminal"
+    (host-kit:with-temporary-directory (directory)
+      (with-open-file (stream (merge-pathnames "flake.nix" directory)
+                              :direction :output :if-exists :error)
+        (write-string "{}" stream))
+      (let ((nshell.presentation::*interactive-terminal-installed-p* nil)
+            (nshell.presentation::*agent-session* nil)
+            (nshell.presentation::*nix-proposal-directory* nil))
+        (with-temporary-functions
+            (('nshell.presentation::boundary-current-directory
+              (lambda () (namestring directory)))
+             ('nshell.presentation::%repl-external-command-available-p
+              (lambda (name) (and (string= name "nix") name))))
+          (expect "" :to-equal
+                  (capture-standard-output
+                    (nshell.presentation::%nix-proposal-postexec-hook "true" 0 0))))))))
+
 (describe "direnv environment integration"
   (it "keeps the environment when direnv reports no changes"
     (let ((nshell.presentation::*environment*

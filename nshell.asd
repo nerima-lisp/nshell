@@ -128,6 +128,7 @@
                  (:file "domain/mcp")
                  (:file "infrastructure/output-store")
                  (:file "infrastructure/output-reader")
+                 (:file "infrastructure/interactive-output")
                  (:file "infrastructure/output-sink")
                  (:file "infrastructure/session-socket")))
    (:file "util/struct-macros")

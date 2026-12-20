@@ -811,13 +811,66 @@ CL EVAL in NSHELL.USER.")
 
   (it "signals E_NOT_IMPLEMENTED for future value forms"
     (let ((context (make-test-shell-context)))
-      (dolist (source '("(out)" "(view)" "(clip)"))
+      (dolist (source '("(view)"))
         (expect (handler-case
                     (progn (nshell.application:evaluate-reader-result-in-context
                             context (first (nshell.domain.parsing:read-submission
                                             source :reader-context :sexp))) nil)
                   (nshell.application:wp-interface-not-implemented () t))
                 :to-be-truthy))))
+
+  (it "reads previous command output as numbered line records"
+    (let ((context (make-test-shell-context))
+          (nshell.application::*interactive-output-reader*
+            (lambda (index)
+              (case index
+                (1 (format nil "one~%two~%"))
+                (2 "older")))))
+      (flet ((evaluate (source)
+               (nshell.application:evaluate-reader-result-in-context
+                context (first (nshell.domain.parsing:read-submission
+                                source :reader-context :sexp)))))
+        (expect '((:line 1 :text "one") (:line 2 :text "two"))
+                :to-equal (evaluate "(out)"))
+        (expect '((:line 1 :text "older")) :to-equal (evaluate "(out -2)"))
+        (expect (lambda () (evaluate "(out 0)")) :to-throw 'error))))
+
+  (it "uses the last ten stderr lines for failure explanations"
+    (let ((nshell.application::*interactive-error-reader*
+            (lambda (index)
+              (declare (ignore index))
+              (format nil "~{~a~%~}" (loop for n from 1 to 12 collect n)))))
+      (declare (special nshell.application::*interactive-error-reader*))
+      (expect (format nil "~{~a~%~}" (loop for n from 3 to 12 collect n))
+              :to-equal (nshell.application:last-command-output-tail))))
+
+  (it "sends a value or previous output to the clipboard boundary"
+    (let ((context (make-test-shell-context))
+          (written nil)
+          (nshell.application::*interactive-output-reader*
+            (lambda (index) (and (= index 1) "previous"))))
+      (let ((nshell.application::*interactive-clipboard-writer*
+              (lambda (text) (push text written))))
+        (declare (special nshell.application::*interactive-clipboard-writer*))
+        (flet ((evaluate (source)
+                 (nshell.application:evaluate-reader-result-in-context
+                  context (first (nshell.domain.parsing:read-submission
+                                  source :reader-context :sexp)))))
+          (evaluate "(clip \"hello\")")
+          (evaluate "(clip)")
+          (expect '("previous" "hello") :to-equal written)))))
+
+  (it "opens previous output as records through the pager boundary"
+    (let ((context (make-test-shell-context))
+          (shown nil)
+          (nshell.application::*interactive-output-reader*
+            (lambda (index) (and (= index 1) (format nil "one~%two~%")))))
+      (let ((nshell.application::*interactive-view-handler*
+              (lambda (records) (setf shown records))))
+        (declare (special nshell.application::*interactive-view-handler*))
+        (nshell.application:evaluate-reader-result-in-context
+         context (first (nshell.domain.parsing:read-submission "(view)" :reader-context :sexp)))
+        (expect '((:line 1 :text "one") (:line 2 :text "two")) :to-equal shown))))
 
   (it "returns structured builtin values"
     (let ((context (make-test-shell-context)))

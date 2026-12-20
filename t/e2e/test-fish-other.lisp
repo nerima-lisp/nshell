@@ -1,5 +1,75 @@
 (in-package #:nshell/test)
 
+(describe "interactive output reuse"
+  (it "stores builtin output and opens the record pager"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn
+                          program (%nshell-main-pty-arguments)
+                          :environment
+                          (append (list "TERM=xterm-256color" "NSHELL_PROMPT=S5_OUT_PROMPT> ")
+                                  (remove-if (lambda (entry)
+                                               (or (uiop:string-prefix-p "TERM=" entry)
+                                                   (uiop:string-prefix-p "NSHELL_PROMPT=" entry)))
+                                             (%e2e-child-environment)))
+                          :rows 24 :cols 80))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "echo S5_OUTPUT_$((1+1))")
+                 (%e2e-pty-read-until fd "S5_OUTPUT_2" :process-id pid)
+                 (%e2e-pty-write-line fd "(out)")
+                 (expect (search "S5_OUTPUT_2"
+                                 (%e2e-pty-read-until fd "S5_OUTPUT_2" :process-id pid))
+                         :to-be-truthy)
+                 (%e2e-pty-write-line fd "(view)")
+                 (%e2e-pty-read-until fd "Filter:" :process-id pid)
+                 (nshell.infrastructure.acl:pty-write fd (string (code-char 27)))
+                 (%e2e-pty-read-until fd "S5_OUT_PROMPT" :process-id pid)
+                 (%e2e-pty-write-line fd "/bin/test -t 1")
+                 (%e2e-pty-write-line fd "echo TTY_$?")
+                 (%e2e-pty-read-until fd "TTY_0" :process-id pid)
+                 (%e2e-pty-write-line fd "exit 0")
+                 (%assert-pty-child-exit pty)))
+          (%terminate-pty-process pty))))))
+
+(describe "interactive file picker"
+  (it "inserts a selected file into the command line"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (directory)
+        (let ((program (%absolute-sbcl-executable)) (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (with-open-file (stream (merge-pathnames "s5_unique_candidate.txt" directory)
+                                  :direction :output :if-exists :error)
+            (write-line "S5_PICKED_CONTENT" stream))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program (%nshell-main-pty-arguments)
+                            :environment (%e2e-child-environment) :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-ready fd pid)
+                   (%e2e-pty-write-line fd
+                                        (format nil "cd ~a" (nshell.domain.parsing::%shell-quote
+                                                              (namestring directory))))
+                   (nshell.infrastructure.acl:pty-write fd (format nil "cat ~ct" (code-char 27)))
+                   (%e2e-pty-read-until fd "s5_unique_candidate.txt" :process-id pid)
+                   (nshell.infrastructure.acl:pty-write fd (format nil "s5_uniq~c~c" #\Return #\Return))
+                   (%e2e-pty-read-until fd "S5_PICKED_CONTENT" :process-id pid)
+                   (%e2e-pty-write-line fd "exit 0")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)))))))
+
 (describe "fish migration terminal integrations"
   (it "command-not-found invokes nix-index for the missing command"
     #-(or darwin linux)

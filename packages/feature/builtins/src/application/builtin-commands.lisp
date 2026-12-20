@@ -4,6 +4,23 @@
 (define-builtin %builtin-echo (context args) (context)
   (values (format nil "~{~a~^ ~}~%" args) 0))
 
+(define-builtin %builtin-clip (context args) (context)
+  (cond
+    (args (%builtin-usage "clip" "clip" 2))
+    ((not *interactive-clipboard-writer*)
+     (values (format nil "clip: clipboard is unavailable~%") 1))
+    (t
+     (let ((text (make-string-output-stream)))
+       (loop for character = (read-char *standard-input* nil nil)
+             for count from 0
+             while character
+             do (when (>= count 1048576)
+                  (return-from %builtin-clip
+                    (values (format nil "clip: input exceeds 1048576 characters~%") 1)))
+                (write-char character text))
+       (funcall *interactive-clipboard-writer* (get-output-stream-string text))
+       (values nil 0)))))
+
 
 (defun %normalize-directory-path (path &optional base)
   (let* ((path (etypecase path

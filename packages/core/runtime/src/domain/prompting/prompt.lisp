@@ -3,6 +3,11 @@
 ;;; (failed exit code/duration/time/assistant usage).
 (in-package #:nshell.domain.prompting)
 
+(defun nix-environment-proposals (flake-p shell-p envrc-p nix-p nix-shell-p direnv-p)
+  (append (when (and flake-p nix-p) (list "nix develop"))
+          (when (and shell-p nix-shell-p) (list "nix-shell"))
+          (when (and envrc-p direnv-p) (list "direnv allow"))))
+
 (defparameter *git-status-resolver*
   (lambda (directory)
     (declare (ignore directory))

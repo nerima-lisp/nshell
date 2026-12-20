@@ -1,5 +1,25 @@
 (in-package #:nshell.presentation)
 
+(defvar *nix-proposal-directory* nil)
+
+(defun %nix-proposal-postexec-hook (text status duration)
+  (declare (ignore text status duration))
+  (when (or *agent-session* (not *interactive-terminal-installed-p*))
+    (return-from %nix-proposal-postexec-hook nil))
+  (let ((directory (boundary-current-directory)))
+    (unless (equal directory *nix-proposal-directory*)
+      (setf *nix-proposal-directory* directory)
+      (let ((base (uiop:ensure-directory-pathname directory)))
+        (dolist (proposal
+                 (nshell.domain.prompting:nix-environment-proposals
+                  (probe-file (merge-pathnames "flake.nix" base))
+                  (probe-file (merge-pathnames "shell.nix" base))
+                  (probe-file (merge-pathnames ".envrc" base))
+                  (%repl-external-command-available-p "nix")
+                  (%repl-external-command-available-p "nix-shell")
+                  (%repl-external-command-available-p "direnv")))
+          (format t "~&Suggestion: ~a~%" proposal))))))
+
 (defun %direnv-valid-environment-entry-p (name value)
   (and (stringp name)
        (plusp (length name))

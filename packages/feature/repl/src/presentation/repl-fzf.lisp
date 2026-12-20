@@ -1,5 +1,98 @@
 (in-package #:nshell.presentation)
 
+(defstruct (%file-picker-worker (:constructor %make-file-picker-worker ()))
+  (mutex (sb-thread:make-mutex :name "file picker"))
+  thread cancelled done files)
+
+(defvar *file-picker-worker* nil)
+
+(defun %file-picker-files (root cancelled-p)
+  (let ((directories (list (cons (uiop:ensure-directory-pathname root) "")))
+        (files nil)
+        (visited 0))
+    (loop while (and directories (< visited 10000) (not (funcall cancelled-p)))
+          for (directory . prefix) = (pop directories)
+          do (ignore-errors
+               (let ((stream (sb-posix:opendir (namestring directory))))
+                 (unwind-protect
+                      (loop for entry = (sb-posix:readdir stream)
+                            while (and entry (not (sb-alien:null-alien entry))
+                                       (< visited 10000) (not (funcall cancelled-p)))
+                            for name = (nshell.infrastructure.acl::%filesystem-dirent-name entry)
+                            unless (member name '("." "..") :test #'string=)
+                              do (incf visited)
+                                 (let* ((relative (concatenate 'string prefix name))
+                                        (path (concatenate 'string (namestring directory) name))
+                                        (mode (ignore-errors (sb-posix:stat-mode (sb-posix:lstat path)))))
+                                   (when mode
+                                     (cond
+                                       ((sb-posix:s-isreg mode) (push relative files))
+                                       ((sb-posix:s-isdir mode)
+                                        (push (cons (uiop:ensure-directory-pathname path)
+                                                    (concatenate 'string relative "/"))
+                                              directories))))))
+                   (sb-posix:closedir stream)))))
+    (unless (funcall cancelled-p) (sort files #'string<))))
+
+(defun %cancel-file-picker-worker ()
+  (when *file-picker-worker*
+    (sb-thread:with-mutex ((%file-picker-worker-mutex *file-picker-worker*))
+      (setf (%file-picker-worker-cancelled *file-picker-worker*) t))))
+
+(defun %stop-file-picker-worker ()
+  (when *file-picker-worker*
+    (%cancel-file-picker-worker)
+    (let ((thread (%file-picker-worker-thread *file-picker-worker*)))
+      (unless (and thread (sb-thread:thread-alive-p thread))
+        (when thread (sb-thread:join-thread thread :default nil))
+        (setf *file-picker-worker* nil))))
+  :finished)
+
+(defun %start-file-picker-worker ()
+  (%stop-file-picker-worker)
+  (when *file-picker-worker* (return-from %start-file-picker-worker nil))
+  (let* ((worker (%make-file-picker-worker))
+         (root (namestring (host-kit:getcwd))))
+    (setf *file-picker-worker* worker
+          (%file-picker-worker-thread worker)
+          (sb-thread:make-thread
+           (lambda ()
+             (let ((files (%file-picker-files
+                           root (lambda ()
+                                  (sb-thread:with-mutex ((%file-picker-worker-mutex worker))
+                                    (%file-picker-worker-cancelled worker))))))
+               (sb-thread:with-mutex ((%file-picker-worker-mutex worker))
+                 (setf (%file-picker-worker-files worker) files
+                       (%file-picker-worker-done worker) t))))
+           :name "nshell file picker"))
+    t))
+
+(defun %poll-file-picker-event ()
+  (when *file-picker-worker*
+    (unless (and *input-state*
+                 (getf (input-state-completion-pager *input-state*) :file-picker))
+      (%cancel-file-picker-worker))
+    (let ((done (sb-thread:with-mutex ((%file-picker-worker-mutex *file-picker-worker*))
+                  (%file-picker-worker-done *file-picker-worker*))))
+      (when done
+        (let ((worker *file-picker-worker*))
+          (setf *file-picker-worker* nil)
+          (sb-thread:join-thread (%file-picker-worker-thread worker))
+          (when (and (not (%file-picker-worker-cancelled worker)) *input-state*
+                     (getf (input-state-completion-pager *input-state*) :file-picker))
+            (setf *input-state*
+                  (copy-input-state-with *input-state* :last-candidates
+                                         (%file-picker-worker-files worker)))
+            (nshell.domain.input:make-key-event :ignore nil nil
+                                                (list :file-picker-result t))))))))
+
+(defun %file-picker-output-event ()
+  (setf *input-state* (start-file-picker *input-state* nil))
+  (unless (%start-file-picker-worker)
+    (setf *input-state* (clear-completion-session-state *input-state*))
+    (format *error-output* "~&File search is still stopping; try again later.~%"))
+  (lambda () (render-prompt-cont)))
+
 (defun %fzf-prompt-hook (directory status)
   (declare (ignore directory status))
   (setf *fzf-available-p* (not (null (%repl-external-command-available-p "fzf")))))

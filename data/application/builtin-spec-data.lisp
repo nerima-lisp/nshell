@@ -14,6 +14,7 @@
     ("bind" . %builtin-bind)
     ("builtin" . %builtin-builtin)
     ("cd" . %builtin-cd)
+    ("clip" . %builtin-clip)
     ("command" . %builtin-command)
     ("complete" . %builtin-complete)
     ("dirs" . %builtin-dirs)

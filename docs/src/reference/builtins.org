@@ -1,9 +1,13 @@
 #+TITLE: Built-in commands
 Run =help= inside nshell for per-command detail, and =type NAME= to check whether a name resolves to a builtin, a function, or an external program.
 
-=.=, =[=, =agent=, =ai=, =ai-provider=, =alias=, =abbr=, =bg=, =bind=, =builtin=, =cd=, =command=, =complete=, =dirs=, =disown=, =echo=, =eval=, =exec=, =exit=, =export=, =false=, =fg=, =functions=, =help=, =history=, =jobs=, =kill=, =popd=, =printf=, =prompt=, =pushd=, =pwd=, =read=, =set=, =source=, =string=, =test=, =theme=, =true=, =type=, =unset=, =wait=, =which=.
+=.=, =[=, =agent=, =ai=, =ai-provider=, =alias=, =abbr=, =bg=, =bind=, =builtin=, =cd=, =clip=, =command=, =complete=, =dirs=, =disown=, =echo=, =eval=, =exec=, =exit=, =export=, =false=, =fg=, =functions=, =help=, =history=, =jobs=, =kill=, =popd=, =printf=, =prompt=, =pushd=, =pwd=, =read=, =set=, =source=, =string=, =test=, =theme=, =true=, =type=, =unset=, =wait=, =which=.
 
 * Notes on a few of them
+=clip= copies standard input to the clipboard. =(clip VALUE)= copies a value, and =(clip)= copies the previous saved output.
+
+Interactive sessions save up to 32 KiB per output stream for each command that nshell handles. =(out)= returns the previous output as line records, and =(out -2)= returns the one before it. =(view)= opens those records in a pager; use =/= to filter, =s= to sort, =c= to choose a column, and Escape to close it. Output written directly to the terminal by a foreground external command is not saved. =--private= saves no output.
+
 A bare line that starts a command with =and=, =or=, =not=, =break=, =continue=, or =function= is rejected with =E_UNSUPPORTED_SYNTAX= before any of the input runs; the message shows the equivalent S-expression, such as =(and (cmd1) (cmd2))= for =cmd1; and cmd2=. =count=, =contains=, =seq=, =math=, =prevd=, =nextd=, and =pipeline-graph= are no longer builtins: the names run an external program of that name if one is on =PATH=.
 
 =abbr= registers an abbreviation that expands inline as you type, so history records the expanded command. Prefer it to =alias= when you want the short form only while typing.

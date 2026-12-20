@@ -1,5 +1,19 @@
 (in-package #:nshell/test)
 
+(describe "file insertion"
+  (it "filters filenames fuzzily and inserts the selected file"
+    (with-fresh-input-dispatch-bindings
+      (let ((initial (input-state :buffer "cat " :cursor-pos 4)))
+        (multiple-value-bind (state event) (reduce-once initial :alt-t)
+          (expect :file-picker :to-be event)
+          (let* ((picker (nshell.presentation::start-file-picker
+                          state '("alpha" "beta")))
+                 (first (nth-value 0 (reduce-once picker :char #\b)))
+                 (second (nth-value 0 (reduce-once first :char #\t)))
+                 (selected (nth-value 0 (reduce-once second :enter))))
+            (expect "cat 'beta'" :to-equal
+                    (nshell.presentation:input-state-buffer selected))))))))
+
 (defun %fresh-shift-tab-wraps-p (state)
   (let ((candidates (nshell.presentation:input-state-last-candidates state)))
     (multiple-value-bind (next-state next-output) (reduce-once state :shift-tab)

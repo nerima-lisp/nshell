@@ -1,5 +1,7 @@
 (in-package #:nshell.presentation)
 
+(defvar *interactive-terminal-installed-p*)
+
 ;;; A table of text cells, drawn within a terminal width.  The inline table of a
 ;;; record value (ux/U9) and the (view) pager of P5-5 both draw through
 ;;; RENDER-RECORD-TABLE, so truncation, alignment and bars look the same in each.
@@ -167,3 +169,118 @@ STYLE-FUNCTION, when given, is called as (ROLE TEXT) with ROLE :HEADER, :CELL,
           (write-line "⇒")
           (dolist (line (render-record-table columns rows :width width)) (write-line line))
           t)))))
+
+(defun render-record-pager (records &key (query "") sort-key columns
+                                         (offset 0) (height 20) (width 80))
+  (check-type query string)
+  (check-type offset (integer 0 *))
+  (check-type height (integer 0 *))
+  (check-type width (integer 0 *))
+  (unless (or (null records) (%record-value-rows-p records))
+    (error "The pager requires a list of records."))
+  (let ((keys nil))
+    (dolist (row records)
+      (loop for tail on row by #'cddr do (pushnew (car tail) keys :test #'eq)))
+    (setf keys (nreverse keys))
+    (when (and sort-key (not (member sort-key keys)))
+      (error "Unknown sort column."))
+    (when (and columns (not (and (ignore-errors (list-length columns))
+                                 (every (lambda (key) (member key keys)) columns))))
+      (error "Unknown selected column."))
+    (let* ((selected (or columns keys))
+           (filtered (remove-if-not
+                      (lambda (row)
+                        (or (zerop (length query))
+                            (some (lambda (key)
+                                    (search query (%record-value-cell-text (getf row key))
+                                            :test #'char-equal))
+                                  keys)))
+                      records))
+           (numeric-sort-p (and sort-key (every (lambda (row) (realp (getf row sort-key))) filtered)))
+           (ordered (if sort-key
+                        (stable-sort (copy-list filtered)
+                                     (lambda (left right)
+                                       (let ((a (getf left sort-key))
+                                             (b (getf right sort-key)))
+                                         (if numeric-sort-p
+                                             (< a b)
+                                             (string-lessp (%record-value-cell-text a)
+                                                           (%record-value-cell-text b))))))
+                        filtered))
+           (start (min offset (length ordered)))
+           (end (min (length ordered) (+ start height)))
+           (page (subseq ordered start end))
+           (table-columns
+             (mapcar (lambda (key)
+                       (let ((values (mapcar (lambda (row) (getf row key)) page)))
+                         (if (and values (every #'realp values))
+                             (list :header (string-downcase (symbol-name key))
+                                   :align :right :bar-values values)
+                             (list :header (string-downcase (symbol-name key))))))
+                     selected))
+           (table-rows (mapcar (lambda (row)
+                                 (mapcar (lambda (key) (%record-value-cell-text (getf row key)))
+                                         selected))
+                               page)))
+      (render-record-table table-columns table-rows :width width))))
+
+(defun %interactive-record-pager (records)
+  (unless (or (null records) (%record-value-rows-p records))
+    (error "The pager requires a list of records."))
+  (unless (and *interactive-terminal-installed-p*
+               (nshell.infrastructure.terminal:terminal-control-sequences-supported-p))
+    (error "view requires an interactive terminal."))
+  (let ((keys nil) (query "") (offset 0) (sort-index -1) (column-index -1)
+        (searching nil)
+        (*standard-output* (if (typep *standard-output* 'repl-collector-stream)
+                               (repl-collector-stream-target *standard-output*)
+                               *standard-output*)))
+    (dolist (row records)
+      (loop for tail on row by #'cddr do (pushnew (car tail) keys :test #'eq)))
+    (setf keys (nreverse keys))
+    (nshell.infrastructure.terminal:ansi-enable-alternate-screen)
+    (unwind-protect
+         (loop
+           (let* ((rows (%transient-panel-terminal-rows))
+                  (height (max 0 (- rows 3)))
+                  (width (max 0 (1- (terminal-width))))
+                  (lines (render-record-pager
+                          records :query query :offset offset :height height :width width
+                          :sort-key (and (>= sort-index 0) (nth sort-index keys))
+                          :columns (and (>= column-index 0) (list (nth column-index keys))))))
+             (nshell.infrastructure.terminal:ansi-clear-screen)
+             (nshell.infrastructure.terminal:ansi-move-cursor 1 1)
+             (write-string (%truncate-string-to-width (format nil "Filter: ~a" query) width))
+             (loop for line in lines for row from 2 below rows
+                   do (nshell.infrastructure.terminal:ansi-move-cursor row 1)
+                      (write-string line))
+             (when (> rows 1)
+               (nshell.infrastructure.terminal:ansi-move-cursor rows 1)
+               (write-string (%truncate-string-to-width
+                              "/ filter · s sort · c columns · ↑↓ scroll · Esc close" width)))
+             (finish-output)
+             (let* ((event (nshell.infrastructure.terminal:read-key-event
+                            :interrupt-predicate
+                            (lambda () (nshell.infrastructure.acl:consume-sigint-received-p))))
+                    (kind (and event (nshell.domain.input:key-event-type event)))
+                    (character (and event (nshell.domain.input:key-event-char event))))
+               (cond
+                 ((or (null event) (member kind '(:escape :ctrl-c))) (return))
+                 (searching
+                  (case kind
+                    (:enter (setf searching nil))
+                    (:backspace (when (plusp (length query))
+                                  (setf query (subseq query 0 (1- (length query))) offset 0)))
+                    (:char (when (and character (>= (char-code character) 32) (< (length query) 256))
+                             (setf query (concatenate 'string query (string character)) offset 0)))))
+                 ((eq kind :up) (setf offset (max 0 (1- offset))))
+                 ((eq kind :down) (setf offset (min (length records) (1+ offset))))
+                 ((eq kind :page-up) (setf offset (max 0 (- offset height))))
+                 ((eq kind :page-down) (setf offset (min (length records) (+ offset height))))
+                 ((and (eq kind :char) character)
+                  (case character
+                    (#\/ (setf searching t))
+                    (#\s (when keys (setf sort-index (1- (mod (+ sort-index 2) (1+ (length keys)))) offset 0)))
+                    (#\c (when keys (setf column-index (1- (mod (+ column-index 2) (1+ (length keys)))))))))))))
+      (nshell.infrastructure.terminal:ansi-disable-alternate-screen)
+      (finish-output))))

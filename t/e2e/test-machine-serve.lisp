@@ -47,6 +47,7 @@ output lines, its exit code and its stderr."
         (multiple-value-bind (output exit-code stderr)
             (%serve-e2e-serve program directory lines)
           (expect exit-code :to-equal 0)
+          (unless (equal stderr "") (error "serve stderr: ~S" stderr))
           (expect stderr :to-equal "")
           (let ((messages
                   (mapcar (lambda (line)
@@ -105,4 +106,25 @@ output lines, its exit code and its stderr."
                (list "--eval" (%nshell-main-form '("--serve")))))))
 
   (it "serves one session from the built executable"
-    (%serve-e2e-check-session (list (%json-golden-binary) "--serve"))))
+    (%serve-e2e-check-session (list (%json-golden-binary) "--serve")))
+  (it "exits cleanly after background output and an approval refusal"
+    (let ((program (list (%json-golden-binary) "--serve")))
+      (dotimes (attempt 30)
+        (host-kit:with-temporary-directory (directory)
+          (let* ((bg (merge-pathnames "bg.txt" directory))
+                 (path (sb-ext:native-namestring bg)))
+            (with-open-file (out bg :direction :output :if-exists :supersede)
+              (write-string "SERVE_E2E_BG" out))
+            (multiple-value-bind (output exit-code stderr)
+                (%serve-e2e-serve program directory
+                                  (list (%serve-run 1 (format nil "cat ~A &" path))
+                                        (%serve-run 2 "sleep 0.1")))
+              (unless (equal stderr "")
+                (error "attempt ~D stderr: ~S" (1+ attempt) stderr))
+              (expect exit-code :to-equal 0)
+              (expect (length output) :to-equal 2)
+              (let ((first (json-kit:parse (first output)))
+                    (second (json-kit:parse (second output))))
+                (expect (json-at first "result" "ok") :to-equal t)
+                (expect (json-at second "result" "error" "code")
+                        :to-equal "E_NEEDS_APPROVAL")))))))))

@@ -28,10 +28,10 @@
   "steps": [
     {
       "type": "keys",
-      "text": "if"
+      "text": "i"
     },
     {
-      "type": "wait_input",
+      "type": "wait_screen",
       "contains": "if",
       "timeout_seconds": 10
     },

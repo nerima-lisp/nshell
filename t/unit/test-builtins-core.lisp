@@ -82,6 +82,11 @@
         :code 1
         :output (format nil "help: no help for missing~%"))))
 
+  (it "s5 review help describes clip"
+    (with-builtins-context (context)
+      (assert-builtin-call (context "help" '("clip"))
+        :code 0 :contains '("clip"))))
+
   (it "printf-emits-octal-escapes-as-single-octets"
     "An octal escape names one octet, in the format and in a %b argument, as bash does."
     (with-builtins-context (context)

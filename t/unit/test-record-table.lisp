@@ -3,6 +3,17 @@
 (defun record-table-columns ()
   (list (list :header "name") (list :header "type") (list :header "size" :align :right)))
 
+(describe "record pager"
+  (it "filters, sorts, selects columns and renders a bounded page"
+    (let ((lines (nshell.presentation::render-record-pager
+                  '((:name "beta" :kind "file") (:name "alpha" :kind "file")
+                    (:name "other" :kind "dir"))
+                  :query "file" :sort-key :name :columns '(:name)
+                  :offset 0 :height 1 :width 40)))
+      (expect (some (lambda (line) (search "alpha" line)) lines) :to-be-truthy)
+      (expect nil :to-be (some (lambda (line) (search "beta" line)) lines))
+      (expect nil :to-be (some (lambda (line) (search "kind" line)) lines)))))
+
 (describe "record table"
   (it "aligns columns to their widest cell"
     (expect '("name     type  size"

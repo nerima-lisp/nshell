@@ -6,8 +6,25 @@
 (in-package #:nshell.application)
 
 (defvar *foreground-terminal-runner* nil)
+(defvar *exec-terminal-output* nil)
+(defvar *exec-terminal-error* nil)
 
-(defun last-command-output-tail () nil)
+(defvar *interactive-output-reader* nil)
+(defvar *interactive-error-reader* nil)
+(defvar *interactive-clipboard-writer* nil)
+(defvar *interactive-view-handler* nil)
+
+(defun last-command-output-tail ()
+  (let ((text (and *interactive-error-reader*
+                   (funcall *interactive-error-reader* 1))))
+    (when (and (stringp text) (plusp (length text)))
+      (let ((lines (loop with length = (length text)
+                         for start = 0 then end
+                         for end = (let ((newline (position #\Newline text :start start)))
+                                     (if newline (1+ newline) length))
+                         while (< start length)
+                         collect (subseq text start end))))
+        (format nil "~{~a~}" (last lines 10))))))
 
 (defvar *safe-mode-p* nil
   "True when the process runs in safe mode (--safe or NSHELL_SAFE).

@@ -83,6 +83,8 @@ of ux/U6, its builders, and its JSON serialization.")
              #:approval-request-input #:approval-request-cwd
              ;; Output store
              #:output-store-root
+             #:make-interactive-output-collector #:interactive-output-begin
+             #:interactive-output-append #:interactive-output-finish #:interactive-output-read
              #:output-session #:output-session-p
              #:output-session-id #:output-session-directory
              #:open-output-session

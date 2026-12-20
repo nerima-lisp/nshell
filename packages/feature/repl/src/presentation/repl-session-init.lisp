@@ -270,10 +270,12 @@ skipped, while history still follows HISTORY-P."
         nshell.application:*prompt-format-query-handler* (function current-prompt-format)
         nshell.application:*prompt-preview-handler* (function preview-prompt-format))
   (setf *vi-mode-enabled* t)
+  (setf *nix-proposal-directory* nil)
   (nshell.application:register-shell-hook :prompt #'%direnv-prompt-hook)
   (nshell.application:register-shell-hook :prompt #'%zoxide-prompt-hook)
   (nshell.application:register-shell-hook :prompt #'%yazi-prompt-hook)
   (nshell.application:register-shell-hook :prompt #'%fzf-prompt-hook)
+  (nshell.application:register-shell-hook :postexec #'%nix-proposal-postexec-hook)
   (nshell.application:register-shell-hook :cd #'%zoxide-cd-hook)
   (nshell.application:register-shell-hook :command-not-found #'%nix-index-command-not-found-hook)
   (progn

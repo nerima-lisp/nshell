@@ -35,8 +35,6 @@ capture capture-lines capture-json status run with-env glob files out str view c
 | defcmd                                    | E_PARSE                             | E_PARSE |
 | defun・define-shell-function・alias・abbr | 警告し、nshell migrate でも知らせる | E_PARSE |
 
-out・view・clip・?- は、実装されるまで E_NOT_IMPLEMENTED を返す。
-
 * 2.3 衝突表
 CL にもあり、シェルでもよく使う 5 つはコマンドとして扱います。Lisp の方は cl: をつけて呼びます。
 

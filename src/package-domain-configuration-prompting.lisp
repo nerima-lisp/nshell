@@ -31,7 +31,8 @@ status and the clock arrive through the *GIT-STATUS-RESOLVER* and
 *PROMPT-TIME-RESOLVER* hooks so that rendering a prompt stays deterministic.")
     (:use #:cl)
     (:import-from #:nshell.util #:define-value-struct)
-    (:export #:make-prompt-model #:prompt-model-hostname #:prompt-model-cwd
+    (:export #:nix-environment-proposals
+             #:make-prompt-model #:prompt-model-hostname #:prompt-model-cwd
              #:prompt-model-directory #:prompt-model-exit-code
              #:prompt-model-duration-ms #:prompt-model-segments
              #:prompt-model-right-segments #:prompt-segment

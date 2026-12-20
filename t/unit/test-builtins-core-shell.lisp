@@ -1,5 +1,15 @@
 (in-package #:nshell/test)
 
+(describe "clipboard builtin"
+  (it "copies piped input through the clipboard boundary"
+    (with-builtins-context (context)
+      (let ((written nil))
+        (let ((nshell.application::*interactive-clipboard-writer*
+                (lambda (text) (setf written text))))
+          (with-input-from-string (*standard-input* "streamed text")
+            (assert-builtin-call (context "clip" nil) :code 0))
+          (expect "streamed text" :to-equal written))))))
+
 (describe "builtin-tests"
   (it "read-stores-stdin-line-in-current-environment"
     "read consumes one stdin line and stores it as a shell variable."

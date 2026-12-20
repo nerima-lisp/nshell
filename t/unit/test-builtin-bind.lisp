@@ -48,7 +48,9 @@
     (with-fresh-input-dispatch-bindings
       (expect :emit :to-equal (%dispatch-action-kind-for-key :alt-e))
       (expect :edit-command :to-equal (%dispatch-action-value-for-key :alt-e))
-      (dolist (key '(:alt-c :alt-l :alt-u :alt-t))
+      (expect :file-picker :to-be
+              (nshell.presentation::input-dispatch-binding-action-name :alt-t))
+      (dolist (key '(:alt-c :alt-l :alt-u))
         (expect :none :to-be
                 (nshell.presentation::input-dispatch-binding-action-name key)))))
 

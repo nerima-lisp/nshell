@@ -2276,6 +2276,43 @@ reports what evaluation would do."
 
 (declaim (ftype function run-shell-query))
 
+(defun %eval-out-form (context form reader-result lexical-environment operator)
+  (%check-special-form-arity operator form 0 1)
+  (let* ((index (if (rest form)
+                    (%eval-form context (second form) reader-result lexical-environment :value)
+                    -1))
+         (text (progn
+                 (check-type index (integer * -1))
+                 (and *interactive-output-reader*
+                      (funcall *interactive-output-reader* (- index))))))
+    (when text
+      (with-input-from-string (stream text)
+        (loop for number from 1
+              for line = (read-line stream nil nil)
+              while line
+              collect (list :line number :text line))))))
+
+(defun %eval-clip-form (context form reader-result lexical-environment operator)
+  (%check-special-form-arity operator form 0 1)
+  (unless *interactive-clipboard-writer*
+    (%signal-unimplemented-wp-interface "P5" operator))
+  (let ((value (if (rest form)
+                   (%eval-form context (second form) reader-result lexical-environment :value)
+                   (and *interactive-output-reader* (funcall *interactive-output-reader* 1)))))
+    (funcall *interactive-clipboard-writer*
+             (if (stringp value) value (if value (princ-to-string value) "")))
+    nil))
+
+(defun %eval-view-form (context form reader-result lexical-environment operator)
+  (%check-special-form-arity operator form 0 1)
+  (unless *interactive-view-handler*
+    (%signal-unimplemented-wp-interface "P5" operator))
+  (funcall *interactive-view-handler*
+           (if (rest form)
+               (%eval-form context (second form) reader-result lexical-environment :value)
+               (%eval-out-form context '(out) reader-result lexical-environment operator)))
+  nil)
+
 (defun %eval-new-value-form (context form reader-result lexical-environment operator head position)
   (cond
     ((member head '("capture" "capture-lines" "capture-json" "status" "run") :test #'string=)
@@ -2287,6 +2324,9 @@ reports what evaluation would do."
     ((string= head "files")
      (%eval-files-form context form reader-result lexical-environment operator))
     ((string= head "str") (%eval-str-form context form reader-result lexical-environment))
+    ((string= head "out") (%eval-out-form context form reader-result lexical-environment operator))
+    ((string= head "clip") (%eval-clip-form context form reader-result lexical-environment operator))
+    ((string= head "view") (%eval-view-form context form reader-result lexical-environment operator))
     ((string= head "?-") (run-shell-query context (rest form)))
     (t (%signal-unimplemented-wp-interface (if (string= head "out") "P4" "P5") operator))))
 

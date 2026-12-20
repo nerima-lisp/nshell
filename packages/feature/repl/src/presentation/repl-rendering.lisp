@@ -1,5 +1,7 @@
 (in-package #:nshell.presentation)
 
+(defvar *file-picker-worker* nil)
+
 (defun %active-matching-delimiter-spans (&optional provided-scan-result)
   (when *input-state*
     (let* ((source (input-state-buffer *input-state*))
@@ -199,7 +201,7 @@
                    :suggestion :clear)
                   state *input-state*
                   pager (input-state-completion-pager state))))
-        (when candidates
+        (when (or candidates (and pager (getf pager :file-picker)))
           (let* ((pager-active-p (not (null pager)))
                  (visible-candidates
                    (if pager-active-p
@@ -262,7 +264,9 @@
                              :terminal-width terminal-width
                              :max-rows (max 0 (- row-budget (length visible)))
                              :footer footer
-                      :empty-message (when pager-active-p "No matches")
+                      :empty-message (when pager-active-p
+                                       (if (and (getf pager :file-picker) *file-picker-worker*)
+                                           "Searching..." "No matches"))
                       :preview-lines preview-lines
                       :theme (nshell.domain.configuration:config-theme *config*))))))))))
               (%reserve-completion-output (count #\Newline output))

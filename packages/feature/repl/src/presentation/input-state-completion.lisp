@@ -76,6 +76,21 @@
                      state
                      (completion-cycle-edit-for-selection selection))
                     :complete))))))
+(defun start-file-picker (state candidates)
+  (copy-input-state-with state
+                         :last-candidates candidates
+                         :completion-base-buffer (input-state-buffer state)
+                         :completion-base-cursor (input-state-cursor-pos state)
+                         :completion-pager (list :query "" :index 0 :file-picker t)
+                         :suggestion :clear))
+
+(defun %file-picker-match-p (query text)
+  (loop with start = 0
+        for character across query
+        for position = (position character text :start start :test #'char-equal)
+        always position
+        do (setf start (1+ position))))
+
 (defun completion-pager-filtered-candidates (state)
   (let* ((query (getf (input-state-completion-pager state) :query ""))
          (candidates (input-state-last-candidates state)))
@@ -83,7 +98,9 @@
         candidates
         (remove-if-not
          (lambda (candidate)
-           (search query (%candidate-text candidate) :test #'char-equal))
+           (if (getf (input-state-completion-pager state) :file-picker)
+               (%file-picker-match-p query (%candidate-text candidate))
+               (search query (%candidate-text candidate) :test #'char-equal)))
          candidates))))
 (defun reduce-completion-pager-input-state (state key-event)
   (let* ((pager (input-state-completion-pager state))
@@ -91,11 +108,14 @@
          (selected-index (getf pager :index 0))
          (type (nshell.domain.input:key-event-type key-event)))
     (labels ((update (new-query new-index)
-                     (values (copy-input-state-with
+                     (let ((updated (copy-list pager)))
+                       (setf (getf updated :query) new-query
+                             (getf updated :index) new-index)
+                       (values (copy-input-state-with
                               state
                               :completion-pager
-                              (list :query new-query :index new-index))
-                             :redraw))
+                              updated)
+                             :redraw)))
              (move-selection (delta)
                              (let* ((candidates (completion-pager-filtered-candidates state))
                                     (last-index (max 0 (1- (length candidates)))))
@@ -108,7 +128,15 @@
                                                        (input-state-buffer state)))
                                       (base-cursor (or (input-state-completion-base-cursor state)
                                                        (input-state-cursor-pos state))))
-                                 (if candidate
+                                 (if (and candidate (getf pager :file-picker))
+                                     (let* ((text (%candidate-text candidate))
+                                            (quoted (if (eq (nshell.domain.parsing:submission-reader-context base-buffer) :sexp)
+                                                        (prin1-to-string text)
+                                                        (nshell.domain.parsing::%shell-quote text)))
+                                            (inserted (nth-value 0 (insert-string-at-cursor state quoted))))
+                                       (values (copy-input-state-clearing-completion inserted :suggestion :clear)
+                                               :suggest-update))
+                                   (if candidate
                                      (multiple-value-bind (buffer cursor)
                                          (apply-completion base-buffer candidate :cursor base-cursor)
                                        (values (copy-input-state-clearing-completion
@@ -117,7 +145,7 @@
                                                 :cursor-pos cursor
                                                 :suggestion :clear)
                                                :redraw))
-                                   (values state :redraw))))
+                                   (values state :redraw)))))
              (append-query (text) (let ((added (with-output-to-string (out) (loop with remaining = (max 0 (- +max-input-buffer-size+ (length query))) for char across text while (plusp remaining) when (graphic-char-p char) do (write-char char out) (decf remaining))))) (update (concatenate 'string query added) 0))))
       (case type
         (:char

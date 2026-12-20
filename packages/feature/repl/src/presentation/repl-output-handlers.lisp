@@ -98,7 +98,6 @@ it here first -- as the reset-based wrapper does -- makes CLEAR-RENDERED-PROMPT
 believe nothing is rendered, so it erases only the current line and leaves the
 wrapped line's other rows on screen as stale duplicates."
   `(progn
-     (clear-rendered-completions)
      ,@body
      (lambda () (render-prompt-cont))))
 
@@ -1026,17 +1025,17 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
               (handler-case
                   (funcall evaluator)
                 (nshell.domain.parsing:sexp-reader-error (condition)
-                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
+                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (%write-condition-diagnostic *error-output* condition text (terminal-width)))
                   (%set-command-failure-state 2)
                   2)
                 (nshell.application:sexp-evaluation-syntax-error (condition)
-                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
+                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (%write-condition-diagnostic *error-output* condition text (terminal-width)))
                   1)
                 (nshell.application:lisp-evaluation-error (condition)
-                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (format (%repl-lisp-diagnostic-stream) "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
+                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (%write-condition-diagnostic (%repl-lisp-diagnostic-stream) condition text (terminal-width)))
                   1)
                 (nshell.application:command-macro-expansion-error (condition)
-                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (format *error-output* "~a~%" (format nil "~{~a~^~%~}" (format-condition-diagnostic-lines condition text (terminal-width)))))
+                  (progn (setf pending-diagnostic-fix (single-diagnostic-fix-input (condition-error-diagnostic condition text))) (%write-condition-diagnostic *error-output* condition text (terminal-width)))
                   1))
               (execute-ast ast))
           0))))

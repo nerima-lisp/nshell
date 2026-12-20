@@ -1,5 +1,40 @@
 (in-package #:nshell/test)
 
+(describe "kitty image preview under a PTY"
+  (it "shows an Alt-T image and deletes it on Ctrl-C"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (directory)
+        (let ((saved (uiop:getcwd)) (pty nil) (program (%absolute-sbcl-executable)))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (with-open-file (stream (merge-pathnames "pixel.png" directory)
+                                  :direction :output :if-exists :error
+                                  :element-type (quote (unsigned-byte 8)))
+            (write-sequence (make-array 70 :element-type (quote (unsigned-byte 8))
+                            :initial-contents (quote (137 80 78 71 13 10 26 10 0 0 0 13 73 72 68 82 0 0 0 1 0 0 0 1 8 6 0 0 0 31 21 196 137 0 0 0 13 73 68 65 84 120 218 99 252 207 192 240 31 0 5 5 2 0 95 200 241 210 0 0 0 0 73 69 78 68 174 66 96 130))) stream))
+          (unwind-protect
+               (progn
+                 (uiop:chdir directory)
+                 (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments)
+                              :environment (append (list "TERM=xterm-kitty" "KITTY_WINDOW_ID=1")
+                                             (remove-if (lambda (entry)
+                                                          (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
+                                                                (quote ("TERM=" "KITTY_WINDOW_ID=" "TMUX=" "STY="))))
+                                                        (%e2e-child-environment)))
+                              :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-ready fd pid)
+                   (nshell.infrastructure.acl:pty-write fd (format nil "~ct" #\Esc))
+                   (expect (search "_Ga=T,f=100" (%e2e-pty-read-until fd "_Ga=T,f=100" :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+                   (expect (search "_Ga=d,d=I" (%e2e-pty-read-until fd "_Ga=d,d=I" :process-id pid)) :to-be-truthy)
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)
+            (uiop:chdir saved)))))))
+
 (describe "interactive clipboard builtin"
   (it "reports usage instead of reading the terminal"
     #-(or darwin linux)

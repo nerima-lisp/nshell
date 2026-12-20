@@ -5,10 +5,8 @@
 (defun %render-prompt-after-terminal-resize ()
   (if (and *input-state* (member (input-state-mode *input-state*) (quote (:palette :vi-palette))))
       (progn (%render-command-palette) (lambda () (read-key-cont)))
-      (progn
-        (clear-rendered-completions)
-        (let ((*preserve-transient-panel-on-next-prompt-p* t))
-          (render-prompt-cont)))))
+      (let ((*preserve-transient-panel-on-next-prompt-p* t))
+        (render-prompt-cont))))
 
 (defun %read-key-event-for-current-mode (interrupt-predicate
                                          &optional idle-predicate)

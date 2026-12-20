@@ -1,5 +1,18 @@
 (in-package #:nshell/test)
 
+(describe "file picker symlinks"
+  (it "includes links to regular files without traversing directory links"
+    (host-kit:with-temporary-directory (directory)
+      (let ((file (merge-pathnames "pixel.png" directory))
+            (link (merge-pathnames "alias.png" directory))
+            (directory-link (merge-pathnames "directory-link" directory)))
+        (with-open-file (stream file :direction :output :if-exists :error)
+          (write-string "test" stream))
+        (sb-posix:symlink (namestring file) (namestring link))
+        (sb-posix:symlink (namestring directory) (namestring directory-link))
+        (expect (quote ("alias.png" "pixel.png")) :to-equal
+                (nshell.presentation::%file-picker-files (namestring directory) (constantly nil)))))))
+
 (describe "file picker enumeration"
   (it "does not wait for a cancelled worker blocked in the filesystem"
     (let* ((gate (sb-thread:make-semaphore :count 0))

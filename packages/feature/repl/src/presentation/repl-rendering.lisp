@@ -43,7 +43,26 @@
             (error () 24))))
     (max 0 (- terminal-rows (or *prompt-rendered-lines* 0) 1
               (if *status-line-rendered-p* 1 0)))))
+(defvar *completion-preview-image-cache* nil)
+
+(defun %cached-preview-image (path)
+  (let ((stamp (ignore-errors (nshell.infrastructure.acl::path-stat-stamp path))))
+    (if (and stamp *completion-preview-image-cache*
+             (equal (list path stamp) (subseq *completion-preview-image-cache* 0 2)))
+        (third *completion-preview-image-cache*)
+        (let ((image (nshell.infrastructure.acl::read-preview-image path)))
+          (setf *completion-preview-image-cache*
+                (and stamp (list path stamp image)))
+          image))))
+
 (defun %candidate-preview-lines (candidate input cursor width)
+  (setf *completion-preview-image* nil)
+  (when (eq (%candidate-kind candidate) :file)
+    (let ((image (%cached-preview-image (%candidate-text candidate))))
+      (when image
+        (setf *completion-preview-image* image)
+        (return-from %candidate-preview-lines
+          (list (%image-preview-fallback (%candidate-text candidate) image))))))
   (let* ((kind (%candidate-kind candidate))
          (text (%candidate-text candidate))
          (description (%candidate-description candidate))
@@ -146,7 +165,20 @@
         (loop repeat rows do (terpri))
         (nshell.infrastructure.terminal:ansi-cursor-up (+ offset rows))
         (nshell.infrastructure.terminal:ansi-cursor-column (1+ column)))))
-  (defun %render-current-completion-results () (let* ((state *input-state*)
+  (defun %completion-preview-protocol (image)
+  (when (and image (getf image :valid-p)
+             *interactive-terminal-installed-p*
+             (interactive-stream-p *standard-output*)
+             (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+             *terminal-capabilities*)
+    (case (nshell.infrastructure.terminal:terminal-feature-form *terminal-capabilities* :image)
+      (:kitty (when (eq (getf image :format) :png) :kitty))
+      (:iterm2 :iterm2))))
+
+(defun %render-current-completion-results () (let ((finished nil))
+  (unwind-protect
+       (multiple-value-prog1
+           (let* ((state *input-state*)
          (candidates (and state (input-state-last-candidates state)))
          (pager (and state (input-state-completion-pager state)))
          (row-budget (%completion-pager-row-budget))
@@ -160,6 +192,7 @@
                     candidate-index
                     0)))
          (pager-was-active-p (not (null pager))))
+    (setf *completion-preview-image* nil)
     (flet ((preview-for (preview-candidates preview-index)
              (let ((candidate
                      (and (integerp preview-index)
@@ -168,7 +201,9 @@
                           (nth preview-index preview-candidates))))
                (when candidate
                  (%candidate-preview-lines
-                  candidate
+                  (if (and (getf pager :file-picker) (stringp candidate))
+                      (nshell.domain.completion:make-candidate candidate :kind :file)
+                      candidate)
                   (or (input-state-completion-base-buffer state) (input-state-buffer state))
                   (or (input-state-completion-base-cursor state) (input-state-cursor-pos state))
                   terminal-width)))))
@@ -233,6 +268,7 @@
                              (if (plusp count) (1+ selected-index) 0)
                              count))))
             (let* ((lines 0)
+                   (danger-count 0)
                    (output (with-output-to-string (*standard-output*)
                              (setf lines (progn (multiple-value-bind (danger-lines level)
                          (if (member (input-state-mode state)
@@ -252,6 +288,7 @@
                                       (:block :error)))
                               (theme (nshell.domain.configuration:config-theme
                                       *config*)))
+                         (setf danger-count (length visible))
                          (dolist (line visible)
                            (terpri)
                            (when (>= terminal-width 3)
@@ -274,7 +311,21 @@
                     (%render-transient-output-below-prompt
                      (lambda ()
                        (write-string output)
-                       lines)))))))))))
+                       (let ((protocol (%completion-preview-protocol *completion-preview-image*)))
+                         (when (and protocol visible-candidates preview-lines
+                                    (>= terminal-width 40) (> lines danger-count))
+                           (let* ((left-width (floor (max 0 (- terminal-width 4)) 2))
+                                  (columns (max 1 (- (1- terminal-width) 3 left-width)))
+                                  (up (- (count #\Newline output) danger-count 1)))
+                             (when (plusp up) (nshell.infrastructure.terminal:ansi-cursor-up up))
+                             (nshell.infrastructure.terminal:ansi-cursor-column (+ left-width 4))
+                             (unless *preview-image-id*
+                               (setf *preview-image-id* (1+ (random #xfffffffe))))
+                             (%display-preview-image *standard-output* *completion-preview-image*
+                                                     protocol columns *preview-image-id*))))
+                       lines)))))))))
+         (setf finished t))
+    (unless finished (%clear-preview-image))))))
 
 (defun %render-edit-buffer-line
     (line absolute-start theme selection-start selection-end matching-spans
@@ -421,6 +472,26 @@
         (nshell.infrastructure.terminal:ansi-clear-line)
         (format t "~C" #\Return))))
 
+(defun %call-with-synchronized-redraw (stream enabled-p thunk)
+  (if enabled-p
+      (unwind-protect
+           (progn
+             (format stream "~c[?2026h" #\Esc)
+             (funcall thunk))
+        (sb-sys:without-interrupts
+          (format stream "~c[?2026l" #\Esc)
+          (finish-output stream)))
+      (funcall thunk)))
+
+(defun %synchronized-redraw-p ()
+  (and *interactive-terminal-installed-p*
+       (interactive-stream-p *standard-output*)
+       (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+       *terminal-capabilities*
+       (eq :dec-2026
+           (nshell.infrastructure.terminal:terminal-feature-form
+            *terminal-capabilities* :sync-output))))
+
 (defun render-prompt-cont ()
   (let ((transient-panel-content
           (when *preserve-transient-panel-on-next-prompt-p*
@@ -431,15 +502,26 @@
       (return-from render-prompt-cont +repl-exit+))
     (reap-background-jobs)
     (%export-prompt-state)
-    (clear-rendered-transient-panel)
-    (clear-rendered-search-results)
-    (clear-rendered-prompt)
+    (let ((hook-was-pending-p *prompt-hook-pending-p*))
+      (when hook-was-pending-p
+        (clear-rendered-completions)
+        (clear-rendered-transient-panel)
+        (clear-rendered-search-results)
+        (clear-rendered-prompt))
     (when *prompt-hook-pending-p*
       (setf *prompt-hook-pending-p* nil)
       (refresh-repl-command-path-stamps)
       (%refresh-history-from-file)
       (nshell.application:run-shell-hooks
        :prompt (boundary-current-directory) *last-exit-code*))
+    (%call-with-synchronized-redraw
+     *standard-output* (%synchronized-redraw-p)
+     (lambda ()
+       (unless hook-was-pending-p
+         (clear-rendered-completions)
+         (clear-rendered-transient-panel)
+         (clear-rendered-search-results)
+         (clear-rendered-prompt))
     (let* ((terminal-width (terminal-width))
            (prompt-width
              (progn
@@ -537,4 +619,4 @@
              (t :normal)))
           (write-string (cl-tty-kit:ansi-set-cursor-style :default))))
     (finish-output)
-    (lambda () (read-key-cont))))
+    (lambda () (read-key-cont)))))))

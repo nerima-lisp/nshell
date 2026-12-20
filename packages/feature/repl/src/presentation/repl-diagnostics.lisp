@@ -209,6 +209,44 @@
                (line (1+ (count #\Newline source :end start)))
                (column (- start (or (position #\Newline source :end start :from-end t) -1)))
                (path-text (map (quote string) (lambda (char) (let ((code (char-code char))) (cond ((< code 32) (code-char (+ #x2400 code))) ((= code 127) (code-char #x2421)) ((<= 128 code 159) (code-char #xfffd)) (t char)))) (princ-to-string path))))
-          (let* ((code (nshell.domain.diagnostics:error-diagnostic-code diagnostic)) (header-end (or (position-if (lambda (row) (search code row)) lines) 0))) (append (subseq lines 0 (1+ header-end)) (%ai-panel-wrap-line (format nil "  ~a:~d:~d" path-text line column) (max 1 width)) (nthcdr (1+ header-end) lines))))
+          (let* ((code (nshell.domain.diagnostics:error-diagnostic-code diagnostic)) (header-end (or (position-if (lambda (row) (search code row)) lines) 0))) (let ((path-lines (%ai-panel-wrap-line (format nil "  ~a:~d:~d" path-text line column) (max 1 width))))
+                   (values (append (subseq lines 0 (1+ header-end)) path-lines (nthcdr (1+ header-end) lines))
+                           (1+ header-end) (length path-lines) path))))
         lines)))
+
+(defun %diagnostic-link-lines (lines start count uri hyperlink-p)
+  (loop for line in lines for index from 0
+        collect (if (and start (<= start index) (< index (+ start count)))
+                    (if (and uri hyperlink-p)
+                        (format nil "~c]8;;~a~c\\~a~c]8;;~c\\" #\Esc uri #\Esc line #\Esc #\Esc)
+                        (format nil "~c[4m~a~c[24m" #\Esc line #\Esc))
+                    line)))
+
+(defun %write-condition-diagnostic (stream condition source width)
+  (multiple-value-bind (lines start count path)
+      (format-condition-diagnostic-lines condition source width)
+    (let* ((collector-p (typep stream (quote repl-collector-stream)))
+           (target (if collector-p (repl-collector-stream-target stream) stream))
+           (terminal-p (and start *interactive-terminal-installed-p*
+                            (interactive-stream-p target)
+                            (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)))
+           (uri (and path (ignore-errors
+                            (%file-uri-for-path
+                             (namestring (merge-pathnames (pathname path) (uiop:getcwd)))))))
+           (hyperlink-p (and *terminal-capabilities*
+                             (eq :osc-8 (nshell.infrastructure.terminal:terminal-feature-form
+                                          *terminal-capabilities* :hyperlink)))))
+      (if terminal-p
+          (progn
+            (%call-with-terminal-link-cleanup
+             target (lambda ()
+                      (dolist (line (%diagnostic-link-lines lines start count uri hyperlink-p))
+                        (format target "~a~%" line))))
+            (when collector-p
+              (let ((collector (repl-collector-stream-collector stream)))
+                (when collector
+                  (nshell.feature.machine:interactive-output-append
+                   collector (format nil "~{~a~%~}" lines)
+                   :stream (repl-collector-stream-kind stream))))))
+          (dolist (line lines) (format stream "~a~%" line))))))
 

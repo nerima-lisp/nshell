@@ -245,17 +245,6 @@ an in-place rewrite changes the inode or the times."
                           (file-position stream next)
                           (return (values (nreverse entries) problem schema newest-schema))))))))))
 
-  (defun %dedupe-history-records (records)
-    (let ((seen (make-hash-table :test #'equal)))
-      (loop with unique = nil
-            for record in records
-            for text = (history-record-text record)
-            unless (gethash text seen)
-              do (setf (gethash text seen) t)
-                 (push record unique)
-            finally (return (nreverse unique)))))
-
-
   (defun %single-line-history-message (value)
     (let* ((text (princ-to-string value))
            (limit (min 240 (length text))))

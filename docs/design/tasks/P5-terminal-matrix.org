@@ -9,5 +9,6 @@
 | TERM=screen-256color | Linux の実 PTY でコマンドを実行する。screen や tmux のプロセスは起動しない | 未記入 |
 | VS Code・JetBrains の環境取得に使う -ilc | 設定の環境変数がコマンドに渡り、設定の標準出力が混ざらないことを確認する | 未記入 |
 | ssh・scp・rsync の非対話起動 | Linux の =scripts/test-ssh-login.sh= で ssh の標準出力と終了コード、scp（既定の SFTP と =-O= の legacy SCP）と rsync の往復転送を確認する | 未記入 |
+| Emacs shell-mode・vterm | Linux のバッチ Emacs で =scripts/test-emacs.el= を実行し、両モードの入力、出力、終了と shell-mode の =TERM=dumb= を確認する | 未記入 |
 
-実際の screen、外部 SSH 環境や対話 SSH、Emacs、VS Code、JetBrains、GUI 端末の接続は、これらの CI 試験では確認しない。
+実際の screen、外部 SSH 環境や対話 SSH、Emacs の表示と操作、VS Code、JetBrains、GUI 端末の接続は、これらの CI 試験では確認しない。

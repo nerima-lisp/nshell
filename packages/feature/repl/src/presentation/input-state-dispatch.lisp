@@ -168,6 +168,26 @@ for every bindable key-event type."
   (mapcar (lambda (row) (%input-dispatch-name-string (first row)))
           +input-dispatch-action-table+))
 
+(defun input-dispatch-default-bindings ()
+  (copy-tree +default-input-dispatch-bindings+))
+
+(defun doctor-key-facts ()
+  (let ((facts nil))
+    (dolist (entry (input-dispatch-default-bindings))
+      (let* ((key (car entry))
+             (default (cdr entry))
+             (name (%input-dispatch-name-string key)))
+        (multiple-value-bind (binding present-p) (gethash key *input-dispatch-bindings*)
+          (when (gethash key *input-dispatch-user-keys*)
+            (cond ((not present-p) (push (list :erased name default) facts))
+                  ((not (equal binding default))
+                   (push (list :overwritten name default binding) facts))))
+          (when present-p
+            (cond ((stringp binding) (push (list :command name binding) facts))
+                  ((not (assoc binding +input-dispatch-action-table+))
+                   (push (list :invalid name binding) facts)))))))
+    (nreverse facts)))
+
 (defun input-dispatch-get-binding (key-name)
   "Return the action name bound to KEY-NAME and T, or NIL and NIL when
 KEY-NAME does not name a bindable key."

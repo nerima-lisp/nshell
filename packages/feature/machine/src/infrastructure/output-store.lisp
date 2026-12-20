@@ -109,6 +109,27 @@ never changed: a directory with group or other bits is refused."
                (unless (%errno-p condition sb-posix:eexist) (error condition))))
         finally (error "Cannot allocate an output version temporary file.")))
 
+(defun %current-output-version-p (path)
+  (let ((fd (sb-posix:open path (logior sb-posix:o-rdonly sb-posix:o-nofollow
+                                        sb-posix:o-nonblock))))
+    (unwind-protect
+         (let ((opened (sb-posix:fstat fd))
+               (current (sb-posix:lstat path)))
+           (when (or (%private-descriptor-refusal fd sb-posix:s-ifreg)
+                     (/= (sb-posix:stat-dev opened) (sb-posix:stat-dev current))
+                     (/= (sb-posix:stat-ino opened) (sb-posix:stat-ino current))
+                     (> (sb-posix:stat-size opened) 32))
+             (error "Unsafe output version file."))
+           (with-open-stream (stream (sb-sys:make-fd-stream
+                                      (sb-posix:dup fd) :input t
+                                      :external-format :utf-8 :auto-close t))
+             (let ((line (read-line stream nil nil)))
+               (and line (plusp (length line))
+                    (every (lambda (character) (char<= #\0 character #\9)) line)
+                    (= (parse-integer line) 1)
+                    (eq (read-line stream nil :eof) :eof)))))
+      (sb-posix:close fd))))
+
 (defun %migrate-output-version-zero (root fd)
   (let* ((path (concatenate 'string root "VERSION"))
          (lock-path (concatenate 'string root ".VERSION.lock"))
@@ -125,7 +146,10 @@ never changed: a directory with group or other bits is refused."
                  (current (sb-posix:lstat path)))
              (unless (and (= (sb-posix:stat-dev original) (sb-posix:stat-dev current))
                           (= (sb-posix:stat-ino original) (sb-posix:stat-ino current)))
-               (error "Output version changed during migration.")))
+               (return-from %migrate-output-version-zero
+                 (if (%current-output-version-p path)
+                     t
+                     (error "Output version changed during migration.")))))
            (let ((bytes (make-array (sb-posix:stat-size (sb-posix:fstat fd))
                                     :element-type '(unsigned-byte 8))))
              (sb-posix:lseek fd 0 sb-posix:seek-set)
@@ -185,7 +209,11 @@ never changed: a directory with group or other bits is refused."
                         (finish-output output)
                         (sb-posix:fsync temporary-fd))
                       (sb-posix:rename temporary path)
-                      (setf temporary nil))
+                      (setf temporary nil)
+                      (let ((directory (sb-posix:open (%without-trailing-slash root)
+                                                       (logior sb-posix:o-rdonly sb-posix:o-directory
+                                                               sb-posix:o-nofollow))))
+                        (unwind-protect (sb-posix:fsync directory) (sb-posix:close directory))))
                  (when temporary-fd (sb-posix:close temporary-fd))
                  (when temporary (sb-posix:unlink temporary)))))
            t)

@@ -73,3 +73,41 @@
         (let ((*error-output* (make-string-output-stream)))
           (expect nil :to-be (nshell.feature.machine:open-output-session :root root)))
         (expect "untouched" :to-equal (uiop:read-file-string target))))))
+
+(describe "output-concurrent-migration-tests"
+  (it "accepts-a-version-migrated-while-waiting-for-the-lock"
+    (with-machine-store-root (root)
+      (sb-posix:mkdir (string-right-trim "/" root) #o700)
+      (let ((version (concatenate 'string root "VERSION")))
+        (with-open-file (stream version :direction :output :if-exists :error)
+          (format stream "0~%"))
+        (sb-posix:chmod version #o600)
+        (let ((first (sb-posix:open version sb-posix:o-rdonly))
+              (second (sb-posix:open version sb-posix:o-rdonly)))
+          (unwind-protect
+               (progn
+                 (expect t :to-be (nshell.feature.machine::%migrate-output-version-zero root first))
+                 (expect t :to-be (nshell.feature.machine::%migrate-output-version-zero root second))
+                 (expect (format nil "1~%") :to-equal (uiop:read-file-string version)))
+            (sb-posix:close first)
+            (sb-posix:close second))))))
+  (it "refuses-a-future-version-installed-while-waiting"
+    (with-machine-store-root (root)
+      (sb-posix:mkdir (string-right-trim "/" root) #o700)
+      (let ((version (concatenate 'string root "VERSION"))
+            (replacement (concatenate 'string root "replacement")))
+        (with-open-file (stream version :direction :output :if-exists :error)
+          (format stream "0~%"))
+        (sb-posix:chmod version #o600)
+        (let ((old (sb-posix:open version sb-posix:o-rdonly)))
+          (unwind-protect
+               (progn
+                 (with-open-file (stream replacement :direction :output :if-exists :error)
+                   (format stream "99~%"))
+                 (sb-posix:chmod replacement #o600)
+                 (sb-posix:rename replacement version)
+                 (expect t :to-be
+                         (handler-case (progn (nshell.feature.machine::%migrate-output-version-zero root old) nil)
+                           (error () t)))
+                 (expect (format nil "99~%") :to-equal (uiop:read-file-string version)))
+            (sb-posix:close old)))))))

@@ -124,3 +124,22 @@
                (expect nil :to-be (probe-file lock))))
         (when (probe-file path) (delete-file path))
         (sb-posix:rmdir directory)))))
+
+(describe "history-first-schema-tests"
+  (it "ignores-contradictory-headers-after-the-first-line"
+    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-first-schema-XXXXXX"))
+           (path (format nil "~a/history" directory))
+           (nshell.infrastructure.persistence:*history-file-path-override* path)
+           (nshell.infrastructure.persistence::*history-file-mutations-enabled-p* t))
+      (format t "History schema test directory: ~a~%" directory)
+      (with-open-file (stream path :direction :output :if-exists :error)
+        (format stream "#nshell-history schema_version=4~%#nshell-history schema_version=99~%")
+        (nshell.infrastructure.persistence::%append-history-record
+         stream (nshell.infrastructure.persistence::%make-history-record-from-values :text "existing"))
+        (format stream "#nshell-history schema_version=99~%"))
+      (expect t :to-be (nshell.infrastructure.persistence:append-history-entry "new"))
+      (expect '("existing" "new") :to-equal
+              (mapcar #'nshell.infrastructure.persistence:history-record-text
+                      (nshell.infrastructure.persistence:load-history-file)))
+      (expect t :to-be (nshell.infrastructure.persistence:clear-history-file))
+      (expect nil :to-be (nshell.infrastructure.persistence:load-history-file)))))

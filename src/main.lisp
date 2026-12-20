@@ -505,13 +505,18 @@ line of JSON and run nothing.  The exit status is the envelope's status."
           (return-from %run-import 1))
           (multiple-value-bind (selected overflow)
               (%select-fish-history records existing *fish-import-history-limit*)
-            (dolist (record selected)
-              (unless (nshell.infrastructure.persistence:append-history-entry
-                       (car record) :timestamp (cdr record))
-                (format *error-output* "import: failed to append history.~%")
-                (return-from %run-import 1)))
-            (format t "Processed ~d fish history entries; skipped ~d entries (~d invalid, ~d over limit).~%"
-                    (length selected) (+ rejected overflow) rejected overflow)
+            (let ((processed 0))
+              (dolist (record selected)
+                (let ((result (nshell.infrastructure.persistence:append-history-entry
+                               (car record) :timestamp (cdr record)
+                               :max-entries *fish-import-history-limit*)))
+                  (cond ((eq result :full) (incf overflow))
+                        ((null result)
+                         (format *error-output* "import: failed to append history.~%")
+                         (return-from %run-import 1))
+                        (t (incf processed)))))
+              (format t "Processed ~d fish history entries; skipped ~d entries (~d invalid, ~d over limit).~%"
+                      processed (+ rejected overflow) rejected overflow))
             0)))
     (error (condition)
       (format *error-output* "import: ~a~%" condition)

@@ -889,7 +889,7 @@ read failed and was reported."
           (%report-history-error "read" path condition)
           (values nil nil)))))
 
-  (defun %append-history-record-under-lock (path record)
+  (defun %append-history-record-under-lock (path record &key max-entries)
     (let* ((present (%history-file-present-p path))
            (stream (%open-history-stream path :append (not present) :fix-mode-p nil))
            (closed-p nil))
@@ -904,6 +904,9 @@ read failed and was reported."
                  ((> (or newest-schema 0) +history-schema-version+)
                   (%report-history-schema-once "read future schema" path newest-schema)
                   nil)
+                 ((and max-entries (not already-present) (>= (length records) max-entries))
+                  (%validate-history-descriptor (sb-sys:fd-stream-fd stream) path)
+                  :full)
                  ((not present)
                   (file-position stream :end)
                   (format stream "~a~d~%" +history-schema-prefix+ +history-schema-version+)
@@ -941,7 +944,9 @@ read failed and was reported."
                   t))))
         (unless closed-p (close stream)))))
 
-  (defun append-history-entry (text &key timestamp cwd exit-code duration-ms origin host)
+  (defun append-history-entry (text &key timestamp cwd exit-code duration-ms origin host max-entries)
+    "Append TEXT unless already present. With MAX-ENTRIES, return :FULL instead of exceeding the limit."
+    (check-type max-entries (or null (integer 0 *)))
     (let ((path (history-file-path)))
       (handler-case
           (progn
@@ -960,7 +965,7 @@ read failed and was reported."
               (%call-with-history-file-lock
                path
                (lambda ()
-                 (%append-history-record-under-lock path record)))))
+                 (%append-history-record-under-lock path record :max-entries max-entries)))))
         (error (condition)
           (%report-history-error "append to" path condition)
           nil))))

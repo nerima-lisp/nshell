@@ -87,6 +87,34 @@
                           (nshell.infrastructure.persistence:load-history-file)))
           (expect (probe-file archive) :to-be-null)))))
 
+  (it "does not rotate when another writer fills the last slot"
+    (:tags '(:fish-import))
+    (host-kit:with-temporary-directory (root)
+      (let* ((fish (merge-pathnames "fish_history" root))
+             (history (merge-pathnames "history" root))
+             (nshell.infrastructure.persistence::*fish-history-path-override* fish)
+             (nshell.infrastructure.persistence:*history-file-path-override* history)
+             (nshell::*fish-import-history-limit* 2)
+             (original (symbol-function 'nshell.infrastructure.persistence:append-history-entry))
+             (status nil))
+        (declare (special nshell::*fish-import-history-limit*))
+        (%bug-report-write-file fish (format nil "- cmd: imported~%  when: 1~%"))
+        (expect (funcall original "existing") :to-be-truthy)
+        (let ((output
+                (with-output-to-string (*standard-output*)
+                  (with-temporary-functions
+                      (('nshell.infrastructure.persistence:append-history-entry
+                        (lambda (text &rest args)
+                          (expect (funcall original "concurrent") :to-be-truthy)
+                          (apply original text args))))
+                    (setf status (nshell::%run-import nil))))))
+          (expect 0 :to-equal status)
+          (expect (search "skipped 1" output) :to-be-truthy))
+        (expect '("existing" "concurrent") :to-equal
+                (mapcar #'nshell.infrastructure.persistence:history-record-text
+                        (nshell.infrastructure.persistence:load-history-file)))
+        (expect (probe-file (merge-pathnames "history.1" root)) :to-be-null))))
+
   (it "treats negative and out-of-range fish timestamps as absent"
     (:tags '(:fish-import))
     (let ((source (format nil "- cmd: negative~%  when: -1~%- cmd: large~%  when: 9223372036854775808~%- cmd: positive~%  when: +1~%- cmd: padded~%  when: 000000000000000000001~%")))

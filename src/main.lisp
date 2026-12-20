@@ -461,6 +461,69 @@ line of JSON and run nothing.  The exit status is the envelope's status."
  "explain"
  "Classify INPUT and print its explain envelope as JSON; run nothing."
  '%run-explain)
+
+(defvar *fish-import-history-limit* 100000)
+
+(defun %select-fish-history (records existing limit)
+  (let ((seen (make-hash-table :test #'equal))
+        (remaining (max 0 (- limit (length existing))))
+        (selected nil)
+        (overflow 0))
+    (dolist (record existing)
+      (setf (gethash (nshell.infrastructure.persistence:history-record-text record) seen) t))
+    (dolist (record (reverse records))
+      (unless (gethash (car record) seen)
+        (setf (gethash (car record) seen) t)
+        (if (plusp remaining)
+            (progn (push record selected) (decf remaining))
+            (incf overflow))))
+    (values selected overflow)))
+
+(defun %run-import (arguments)
+  (%establish-safe-mode nil)
+  (when arguments
+    (format *error-output* "import: no arguments are accepted.~%")
+    (return-from %run-import 1))
+  (handler-case
+      (multiple-value-bind (records rejected)
+          (with-open-file (stream (nshell.infrastructure.persistence::%fish-history-path)
+                                  :direction :input
+                                  :external-format (list :utf-8 :replacement
+                                                         nshell.infrastructure.persistence::+invalid-history-character+))
+            (nshell.infrastructure.persistence::read-fish-history stream))
+        (multiple-value-bind (existing loaded-p)
+            (nshell.infrastructure.persistence:load-history-file)
+          (unless loaded-p
+            (format *error-output* "import: failed to load existing history.~%")
+            (return-from %run-import 1))
+        (when (and (null nshell.infrastructure.persistence:*history-file-path-override*)
+                   (nshell.infrastructure.persistence::%history-file-present-p
+                    (nshell.infrastructure.persistence::%legacy-history-file-path))
+                   (not (nshell.infrastructure.persistence::%history-file-present-p
+                         (nshell.infrastructure.persistence:history-file-path))))
+          (format *error-output* "import: failed to migrate existing history.~%")
+          (return-from %run-import 1))
+          (multiple-value-bind (selected overflow)
+              (%select-fish-history records existing *fish-import-history-limit*)
+            (let ((processed 0))
+              (dolist (record selected)
+                (let ((result (nshell.infrastructure.persistence:append-history-entry
+                               (car record) :timestamp (cdr record)
+                               :max-entries *fish-import-history-limit*)))
+                  (cond ((eq result :full) (incf overflow))
+                        ((null result)
+                         (format *error-output* "import: failed to append history.~%")
+                         (return-from %run-import 1))
+                        (t (incf processed)))))
+              (format t "Processed ~d fish history entries; skipped ~d entries (~d invalid, ~d over limit).~%"
+                      processed (+ rejected overflow) rejected overflow))
+            0)))
+    (error (condition)
+      (format *error-output* "import: ~a~%" condition)
+      1)))
+
+(nshell.feature.command-line:register-subcommand
+ "import" "Import fish command history." '%run-import)
   (defun %run-migrate (arguments)
   (if (/= (length arguments) 1)
       (%print-startup-option-error "migrate takes exactly one FILE argument")

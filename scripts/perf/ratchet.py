@@ -4,13 +4,16 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 import perfstats
 
 RSS_TOLERANCE = (0.005, 256.0)  # Absorb run-to-run RSS measurement variation in KiB.
+QUIET_LOAD_PER_CPU = 0.5
 
 REQUIRED = [
     ("startup.interactive_warm", "startup", "p95"),
@@ -30,13 +33,26 @@ def validate_accepted_update(old, new):
         previous = old.get("metrics", {}).get(name)
         if previous and (entry.get("stat") != previous.get("stat") or entry.get("unit") != previous.get("unit")):
             raise ValueError(f"{name}: ceiling statistic and unit cannot change")
+        if previous and not name.startswith("rss.") and entry["value"] > previous["value"]:
+            raise ValueError(f"{name}: timing ceilings can only be lowered")
         if previous is None or entry["value"] > previous["value"]:
             reason = entry.get("increase_reason", "").strip()
             if not reason or (previous and reason == previous.get("increase_reason", "")):
                 raise ValueError(f"{name}: a new reason is required for an increased ceiling")
 
 
-def judge(raw, baseline=None, accepted=None):
+def load_context(raw, cpu_count):
+    values = {}
+    for key in ("before", "after"):
+        match = re.search(r"load averages?:\s*([0-9]+(?:\.[0-9]+)?)", raw.get("uptime", {}).get(key, ""))
+        values[key] = float(match.group(1)) if match else None
+    limit = cpu_count * QUIET_LOAD_PER_CPU if isinstance(cpu_count, int) and cpu_count > 0 else None
+    quiet = limit is not None and all(value is not None and value <= limit for value in values.values())
+    return {"before": values["before"], "after": values["after"], "logical_cpus": cpu_count,
+            "quiet_limit": limit, "quiet": quiet}
+
+
+def judge(raw, baseline=None, accepted=None, load=None):
     rows = []
     metrics = raw.get("metrics", [])
     for name, kind, stat in REQUIRED:
@@ -96,6 +112,9 @@ def judge(raw, baseline=None, accepted=None):
                     row["resolved"] = result["cand"] <= ceiling
                     if row["verdict"] == "fail":
                         row["reason"] = "candidate exceeds the applicable ceiling"
+        if kind != "rss" and load is not None and not load["quiet"]:
+            row.update(verdict="inconclusive", resolved=False,
+                       reason="load exceeds quiet limit or is unavailable")
     if any(row["verdict"] == "fail" for row in rows):
         verdict = "fail"
     elif raw.get("fatal_error") or any(row["verdict"] == "inconclusive" for row in rows):
@@ -122,8 +141,11 @@ def combine_measurement_validity(verdict, report):
     return verdict
 
 
-def format_table(verdict, rows):
-    lines = [f"Overall: {verdict}", "| Metric | Statistic | v0.7.0 | Accepted ceiling | RSS tolerance KiB | Candidate | v0.7.0 difference | Verdict | Comparison |",
+def format_table(verdict, rows, load=None):
+    lines = [f"Overall: {verdict}"]
+    if load is not None:
+        lines.append(f"Load average (1 min): before={load['before']}, after={load['after']}, quiet limit={load['quiet_limit']} ({load['logical_cpus']} logical CPUs)")
+    lines += ["| Metric | Statistic | v0.7.0 | Accepted ceiling | RSS tolerance KiB | Candidate | v0.7.0 difference | Verdict | Comparison |",
              "|---|---|---:|---:|---:|---:|---:|---|---|"]
     for row in rows:
         comparison = row.get("comparable", "same")
@@ -131,8 +153,8 @@ def format_table(verdict, rows):
             comparison = "superset: executable cools more than the baseline core"
         delta = f"{row['v070_delta_pct']:+.1f}%" if "v070_delta_pct" in row else "-"
         reason = row.get("reason", "")
-        if reason and comparison != "superset: executable cools more than the baseline core":
-            comparison = reason
+        if reason:
+            comparison = f"{comparison}; {reason}" if row.get("comparable") == "superset" else reason
         lines.append(f"| {row['metric']} | {row['stat']} | {row.get('recorded_baseline', '-')} | "
                      f"{row.get('accepted_ceiling', '-')} | {row.get('tolerance_kib', '-')} | {row.get('cand', '-')} | {delta} | {row['verdict']} | {comparison} |")
     return "\n".join(lines) + "\n"
@@ -166,15 +188,16 @@ def main():
         baseline = recorded["budget_statistics"]
         raw = json.loads((args.out / "raw.json").read_text(encoding="utf-8"))
         accepted = json.loads(args.accepted.read_text(encoding="utf-8"))["metrics"] if args.accepted.exists() else {}
-        verdict, rows = judge(raw, baseline, accepted)
+        load = load_context(raw, os.cpu_count())
+        verdict, rows = judge(raw, baseline, accepted, load)
         report = json.loads((args.out / "verdict.json").read_text(encoding="utf-8"))
         verdict = combine_measurement_validity(verdict, report)
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         print(error, file=sys.stderr)
         return 2
-    result = json.dumps({"verdict": verdict, "rows": rows, "historical_comparison": report}, indent=2)
+    result = json.dumps({"verdict": verdict, "load": load, "rows": rows, "historical_comparison": report}, indent=2)
     (args.out / "ratchet.json").write_text(result + "\n", encoding="utf-8")
-    table = format_table(verdict, rows)
+    table = format_table(verdict, rows, load)
     (args.out / "ratchet.txt").write_text(table, encoding="utf-8")
     print(table, end="")
     return {"pass": 0, "fail": 1, "inconclusive": 3}[verdict]

@@ -38,9 +38,9 @@ cpuslot -- lockf LOCKFILE scripts/perf/noise.sh --out NOISE_DIR CANDIDATE_BINARY
 cpuslot -- lockf LOCKFILE python3 -B scripts/perf/ratchet.py --noise NOISE_DIR/noise.json --base BASELINE_BINARY --candidate CANDIDATE_BINARY --out RESULT_DIR
 #+end_src
 
-The check runs =compare.sh= and shows the recorded v0.7.0 statistic and percentage difference beside each result. It uses p95 for warm and cold startup and the prompt, p99 for keys and Tab, and median RSS. It judges against the accepted v0.9.0 ceiling when present, or the v0.7.0 statistic otherwise. RSS measurements vary between runs, so RSS rows allow the greater of 0.5% of the applicable ceiling or 256 KiB; the table shows this tolerance separately from the ceiling. Timing rows have no tolerance. The historical A/B comparison remains in =verdict.json= and is informational for this budget check. Missing samples, failed correctness guards and unavailable Tab measurements are inconclusive. A standalone executable cools more than the baseline core. Its cold row carries =comparable: superset=: a result at or below the applicable ceiling passes, while a result above it is inconclusive. Exit codes are 0 for pass, 1 for fail, 2 for invalid input and 3 for inconclusive.
+The check runs =compare.sh= and shows the recorded v0.7.0 statistic and percentage difference beside each result. It uses p95 for warm and cold startup and the prompt, p99 for keys and Tab, and median RSS. It judges against the accepted v0.9.0 ceiling when present, or the v0.7.0 statistic otherwise. RSS measurements vary between runs, so RSS rows allow the greater of 0.5% of the applicable ceiling or 256 KiB; the table shows this tolerance separately from the ceiling. Timing rows have no tolerance. They are judged only when the one-minute load average both before and after the run is at most half the logical CPU count. This limit leaves capacity for unrelated work; above it, timing differences can reflect contention rather than a regression. Missing load information also makes timing inconclusive. RSS remains judged at any load and is the effective gate on a busy host. The historical A/B comparison remains in =verdict.json= and is informational for this budget check. Missing samples, failed correctness guards and unavailable Tab measurements are inconclusive. A standalone executable cools more than the baseline core. Its cold row carries =comparable: superset=: a result at or below the applicable ceiling passes, while a result above it is inconclusive. Exit codes are 0 for pass, 1 for fail, 2 for invalid input and 3 for inconclusive.
 
-To lower a ceiling after a better measurement, first run the noise command above, then run three measurements on the same host:
+The timing ceilings were measured under high load and are reference values. Re-measure on the same host when both one-minute load averages are at most half the logical CPU count. First run the noise command above, then run three measurements:
 
 #+begin_src sh
 for RUN in 1 2 3; do
@@ -48,13 +48,13 @@ for RUN in 1 2 3; do
 done
 #+end_src
 
-Use the worst valid statistic of the three for each timing, and replace a ceiling only when the new value is lower. Record the three runs, load averages and date in =baseline/accepted-v0.9.0.json=. Check the change against the previous file with:
+Use the worst valid statistic of the three for each timing. Timing ceilings may only be lowered. Record the three runs, load averages and date in =baseline/accepted-v0.9.0.json=. Check the change against the previous file with:
 
 #+begin_src sh
 python3 -B scripts/perf/ratchet.py --check-accepted OLD_CEILINGS scripts/perf/baseline/accepted-v0.9.0.json
 #+end_src
 
-An increase needs a new reason in the changed entry and an explanation in the pull request. The pull request check compares the file with its base revision. Measurements on a busy host can produce loose timing ceilings; recorded RSS ceilings do not include the separate measurement tolerance.
+An RSS ceiling increase needs a new reason in the changed entry and an explanation in the pull request. The pull request check compares the file with its base revision. Recorded RSS ceilings do not include the separate measurement tolerance.
 
 Use one dedicated state directory for all four soak runs. Each invocation defaults to six hours. The JSON action list in =scripts/perf/soak-script.json= can be replaced with =--script FILE=.
 Each ={run}= in an action's input is replaced with the run number, so the default script creates a distinct history entry on each run.

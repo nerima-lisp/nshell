@@ -17,6 +17,32 @@ def measurement(shift=0):
 
 
 class RatchetTests(unittest.TestCase):
+    def test_load_gate_preserves_rss_and_quiet_timing_failures(self):
+        baseline = {name: {"base": 10.0, "stat": stat, "unit": "KiB" if kind == "rss" else "ms"}
+                    for name, kind, stat in ratchet.REQUIRED}
+        data = measurement()
+        data["uptime"] = {"before": "load averages: 8.00 4.0 3.0", "after": "load averages: 8.01 4.0 3.0"}
+        for block in data["metrics"][0]["blocks"]:
+            block["B"] = [[20.0], [20.0]]
+        load = ratchet.load_context(data, 16)
+        verdict, rows = ratchet.judge(data, baseline, {}, load)
+        self.assertEqual(verdict, "inconclusive")
+        self.assertTrue(all(row["verdict"] == "inconclusive" and "load" in row["reason"]
+                            for row in rows if not row["metric"].startswith("rss.")))
+        self.assertTrue(all(row["verdict"] == "pass" for row in rows if row["metric"].startswith("rss.")))
+        self.assertIn("8.01", ratchet.format_table(verdict, rows, load))
+        rss = next(m for m in data["metrics"] if m["name"] == "rss.idle_kb")
+        for block in rss["blocks"]:
+            block["B"] = [[267.0], [267.0]]
+        self.assertEqual(ratchet.judge(data, baseline, {}, load)[0], "fail")
+        for block in rss["blocks"]:
+            block["B"] = [[10.0], [10.0]]
+        data["uptime"]["after"] = "load average: 8.00, 4.0, 3.0"
+        quiet = ratchet.load_context(data, 16)
+        self.assertEqual(ratchet.judge(data, baseline, {}, quiet)[0], "fail")
+        data["uptime"]["before"] = "unavailable"
+        self.assertEqual(ratchet.judge(data, baseline, {}, ratchet.load_context(data, 16))[0], "inconclusive")
+
     def test_rss_tolerance_boundary_and_time_is_unchanged(self):
         for ceiling, margin in ((10000.0, 256.0), (100000.0, 500.0)):
             with self.subTest(ceiling=ceiling):
@@ -66,15 +92,21 @@ class RatchetTests(unittest.TestCase):
         self.assertEqual(ratchet.judge(data, baseline, {})[0], "fail")
 
     def test_increasing_an_existing_ceiling_requires_new_reason(self):
-        old = {"metrics": {"startup.interactive_warm": {"value": 10, "increase_reason": "previous"}}}
-        new = {"metrics": {"startup.interactive_warm": {"value": 11, "increase_reason": "previous"}}}
+        old = {"metrics": {"rss.idle_kb": {"value": 10, "increase_reason": "previous"}}}
+        new = {"metrics": {"rss.idle_kb": {"value": 11, "increase_reason": "previous"}}}
         with self.assertRaises(ValueError):
             ratchet.validate_accepted_update(old, new)
-        new["metrics"]["startup.interactive_warm"]["increase_reason"] = "New measurement after a documented change"
+        new["metrics"]["rss.idle_kb"]["increase_reason"] = "New measurement after a documented change"
         ratchet.validate_accepted_update(old, new)
-        new["metrics"]["startup.interactive_warm"]["value"] = 9
-        new["metrics"]["startup.interactive_warm"]["increase_reason"] = ""
+        new["metrics"]["rss.idle_kb"]["value"] = 9
+        new["metrics"]["rss.idle_kb"]["increase_reason"] = ""
         ratchet.validate_accepted_update(old, new)
+
+    def test_timing_ceiling_cannot_increase_even_with_reason(self):
+        old = {"metrics": {"startup.interactive_warm": {"value": 10}}}
+        new = {"metrics": {"startup.interactive_warm": {"value": 11, "increase_reason": "measured again"}}}
+        with self.assertRaises(ValueError):
+            ratchet.validate_accepted_update(old, new)
 
     def test_initial_ceiling_requires_reason(self):
         new = {"metrics": {"startup.interactive_warm": {"value": 11}}}

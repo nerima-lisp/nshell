@@ -1,7 +1,7 @@
 {
   "schema": "nshell-accepted-performance/1",
   "host_type": "macOS arm64",
-  "measurement_note": "Three runs on a shared, heavily loaded host; timing ceilings may be loose. RSS values have no added margin. Cold executable cooling is a superset of the v0.7.0 core-only method.",
+  "measurement_note": "Three runs on a shared, heavily loaded host; timing ceilings are reference values and may be loose. Re-measure on a quiet host. RSS values have no added margin. Cold executable cooling is a superset of the v0.7.0 core-only method.",
   "noise": {
     "complete": true,
     "load_before": [

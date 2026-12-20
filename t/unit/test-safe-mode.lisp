@@ -399,6 +399,103 @@ afterwards removes every NSHELL.USER symbol whose name starts with NAME."
                   :to-be-truthy))))))
 
 (describe "safe-mode-entry-points"
+  (it "machine-server-safe-mode-blocks-function-autoload"
+    (:tags (quote (:machine-safe)))
+    (dolist (server '("--mcp" "--serve"))
+      (dolist (flag '(nil t))
+        (%safe-test-call-with-autoload-probe
+         (lambda (name config-home marker root)
+           (declare (ignore marker root))
+           (let ((found :not-called))
+             (flet ((start (&rest args)
+                      (declare (ignore args))
+                      (setf found
+                            (nth-value 1
+                                       (nshell.application:lookup-shell-function
+                                        (nshell.application:context-shell-function-registry
+                                         (nshell.feature.machine:make-machine-context))
+                                        name)))
+                      0))
+               (with-safe-test-process-environment
+                   (("XDG_CONFIG_HOME" (namestring config-home)) ("NSHELL_SAFE" "0"))
+                 (with-safe-session-state ()
+                   (with-process-safe-mode (nil)
+                     (with-temporary-functions
+                         (('nshell.feature.machine:run-mcp-server #'start)
+                          ('nshell.feature.machine:run-serve-server #'start))
+                       (expect 0 :to-equal
+                               (%safe-test-invoke-main
+                                (append (list server) (when flag (list "--safe"))))))))))
+             (expect (not flag) :to-be found)))))))
+
+  (it "machine-servers-establish-safe-mode-before-dispatch"
+    (:tags (quote (:machine-safe)))
+    (dolist (server '("--mcp" "--serve"))
+      (dolist (case '((nil "0" nil) (t "0" t) (nil "1" t)))
+        (destructuring-bind (flag environment expected) case
+          (let ((observed :not-called))
+            (with-safe-test-process-environment (("NSHELL_SAFE" environment))
+              (with-process-safe-mode (nil)
+                (with-temporary-functions
+                    (('nshell.feature.machine:run-mcp-server
+                      (lambda (&rest args) (declare (ignore args))
+                        (setf observed nshell.application:*safe-mode-p*) 0))
+                     ('nshell.feature.machine:run-serve-server
+                      (lambda (&rest args) (declare (ignore args))
+                        (setf observed nshell.application:*safe-mode-p*) 0)))
+                  (expect 0 :to-equal
+                          (%safe-test-invoke-main
+                           (append (list server) (when flag (list "--safe"))))))))
+            (expect (list server expected) :to-equal (list server observed)))))))
+
+  (it "machine-attach-rejects-safe-before-dispatch"
+    (:tags (quote (:machine-safe)))
+    (dolist (server '("--mcp" "--serve"))
+      (dolist (case '((t "0" "--safe") (nil "1" "NSHELL_SAFE")
+                      (nil "0" nil)))
+        (destructuring-bind (flag environment source) case
+          (let ((dispatched nil) (status nil) (errors nil))
+            (with-safe-test-process-environment (("NSHELL_SAFE" environment))
+              (with-process-safe-mode (nil)
+                (with-temporary-functions
+                    (('nshell.feature.machine:run-mcp-server
+                      (lambda (&rest args) (declare (ignore args)) (setf dispatched t) 0))
+                     ('nshell.feature.machine:run-attach-proxy
+                      (lambda (&rest args) (declare (ignore args)) (setf dispatched t) 0)))
+                  (setf errors
+                        (with-output-to-string (*error-output*)
+                          (setf status
+                                (nshell::%run-parsed-invocation
+                                 (nth-value 0 (nshell::%parse-cli-arguments
+                                               (append (list server "--attach")
+                                                       (when flag (list "--safe"))))))))))))
+            (expect (if source 1 0) :to-equal status)
+            (expect (not source) :to-be dispatched)
+            (when source
+              (expect (search (format nil "~a and --attach cannot be used together" source)
+                              errors) :to-be-truthy)
+              (expect (search +usage-synopsis-line+ errors) :to-be-truthy)))))))
+
+  (it "machine-server-rejects-safe-with-config"
+    (:tags (quote (:machine-safe)))
+    (dolist (server '("--mcp" "--serve"))
+      (dolist (case '((t "0" "--safe") (nil "1" "NSHELL_SAFE")))
+        (destructuring-bind (flag environment source) case
+          (with-safe-test-process-environment (("NSHELL_SAFE" environment))
+            (with-process-safe-mode (nil)
+              (let ((status nil)
+                    (errors (make-string-output-stream)))
+                (let ((*error-output* errors))
+                  (setf status
+                        (nshell::%run-parsed-invocation
+                         (nth-value 0
+                                    (nshell::%parse-cli-arguments
+                                     (append (list server "--config" "custom.lisp")
+                                             (when flag (list "--safe"))))))))
+                (expect 1 :to-equal status)
+                (expect (search (format nil "~a and --config cannot be used together" source)
+                                (get-output-stream-string errors)) :to-be-truthy))))))))
+
   (it "safe-mode-stops-function-autoloading-in-non-interactive-runs"
     (flet ((run (entry &key safe-flag-p (nshell-safe "0"))
              ;; Return (exit-status-zero-p autoloaded-p) for one MAIN run that

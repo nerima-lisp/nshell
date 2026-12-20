@@ -2530,6 +2530,7 @@ child as running, so those reads must pause instead of counting as progress."
                    (%e2e-pty-await-ready fd pid)
                    (nshell.infrastructure.acl:pty-write fd "cat ")
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 20)))
+                   (%e2e-pty-read-until fd "s5_fzf_file" :process-id pid)
                    (nshell.infrastructure.acl:pty-write fd (string #\Newline))
                    (expect (search "S5_FZF_CONTENT"
                                    (%e2e-pty-read-until fd "S5_FZF_CONTENT" :process-id pid))

@@ -82,6 +82,34 @@
           (expect 1 :to-equal (nshell::%run-import nil))
           (expect (probe-file history) :to-be-null)))))
 
+  (it "establishes safe mode before importing without loading configuration"
+    (:tags '(:fish-import))
+    (host-kit:with-temporary-directory (root)
+      (let* ((fish (merge-pathnames "fish_history" root))
+             (history (merge-pathnames "nshell-history" root))
+             (config (merge-pathnames "init.lisp" root))
+             (marker (merge-pathnames "config-ran" root))
+             (nshell.infrastructure.persistence::*fish-history-path-override* fish)
+             (nshell.infrastructure.persistence:*history-file-path-override* history)
+             (nshell.infrastructure.persistence::*config-file-path-override* config)
+             (observed nil)
+             (*standard-output* (make-broadcast-stream)))
+        (%bug-report-write-file fish (format nil "- cmd: sample~%  when: 1~%"))
+        (%bug-report-write-file config (format nil "(touch ~a)~%" (namestring marker)))
+        (with-process-safe-mode (nil)
+          (with-safe-test-process-environment (("NSHELL_SAFE" "1"))
+            (let ((reader (symbol-function 'nshell.infrastructure.persistence::read-fish-history)))
+              (with-temporary-functions
+                  (('nshell.infrastructure.persistence::read-fish-history
+                    (lambda (stream)
+                      (push nshell.application:*safe-mode-p* observed)
+                      (funcall reader stream))))
+                (expect 0 :to-equal (%bug-report-main '("import")))
+                (sb-posix:setenv "NSHELL_SAFE" "0" 1)
+                (expect 0 :to-equal (%bug-report-main '("import")))))))
+        (expect '(nil t) :to-equal observed)
+        (expect (probe-file marker) :to-be-null))))
+
   (it "reserves import and permits explicit script paths"
     (:tags '(:fish-import))
     (let ((calls nil))

@@ -463,6 +463,7 @@ line of JSON and run nothing.  The exit status is the envelope's status."
  '%run-explain)
 
 (defun %run-import (arguments)
+  (%establish-safe-mode nil)
   (when arguments
     (format *error-output* "import: no arguments are accepted.~%")
     (return-from %run-import 1))

@@ -147,8 +147,8 @@ build reads the same way."
             (%bug-report-script-call (list "--safe" "bug-report"))))
 
   (it "an-unregistered-word-still-runs-a-script"
-    (expect (list 31 (list "doctor" (list "--x"))) :to-equal
-            (%bug-report-script-call (list "doctor" "--x")))
+    (expect (list 31 (list "unregistered-probe" (list "--x"))) :to-equal
+            (%bug-report-script-call (list "unregistered-probe" "--x")))
     (expect (list 31 (list "Bug-Report" nil)) :to-equal
             (%bug-report-script-call (list "Bug-Report"))))
 
@@ -197,7 +197,7 @@ build reads the same way."
         (expect (search "nshell -- NAME" help) :to-be-truthy))
       (expect 41 :to-equal (%bug-report-main (list "p06-probe" "x" "--y")))
       (expect (list "x" "--y") :to-equal received)
-      (expect (list "bug-report" "explain" "migrate" "p06-probe") :to-equal
+      (expect (list "bug-report" "doctor" "explain" "migrate" "p06-probe") :to-equal
               (mapcar #'first (nshell.feature.command-line:subcommand-summaries))))
     (expect (find "p06-probe" (nshell.feature.command-line:subcommand-summaries)
                   :key #'first :test #'string=)

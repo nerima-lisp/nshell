@@ -90,6 +90,7 @@
                  (:file "domain/classify-rules")
                  (:file "domain/diagnose-rules")
                  (:file "domain/evaluate")
+                 (:file "domain/doctor")
                  (:file "domain/query")))
    (:module "feature-assistant"
     :pathname "../packages/feature/assistant/src"
@@ -441,6 +442,7 @@
 	   (:file "presentation/repl-assistant-poll" :pathname "../packages/feature/assistant/src/presentation/repl-assistant-poll")
 	   (:file "presentation/repl-assistant-progress" :pathname "../packages/feature/assistant/src/presentation/repl-assistant-progress")
 	   (:file "presentation/repl" :pathname "../packages/feature/repl/src/presentation/repl")
+   (:file "presentation/doctor" :pathname "../packages/feature/repl/src/presentation/doctor")
 	   (:module "feature-machine-application"
 	    :pathname "../packages/feature/machine/src"
 	    :serial t
@@ -697,6 +699,7 @@
    (:file "unit/test-script-read-whole")
    (:file "unit/test-unsupported-syntax")
    (:file "unit/test-bug-report")
+   (:file "unit/test-doctor")
    (:file "unit/test-machine-methods")
    (:file "unit/test-machine-read-output")
    (:file "unit/test-machine-noninteractive")

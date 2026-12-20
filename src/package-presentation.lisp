@@ -36,7 +36,7 @@ in its interactive, batch, and script forms.")
             #:output-event
             #:exported-environment-strings
             #:run-repl #:run-repl-batch #:*noninteractive-batch-p*
-            #:run-repl-shell-command #:run-repl-script
+            #:run-repl-shell-command #:run-repl-script #:run-doctor
             #:call-with-command-failure-restarts
             #:apply-sexp-structural-edit
             #:trampoline #:with-cps-trampoline #:render-prompt

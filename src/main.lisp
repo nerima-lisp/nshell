@@ -436,6 +436,15 @@ optional decimal fraction, or NIL."
  "Print an issue draft with version, OS, and terminal details; send nothing."
  '%run-bug-report)
 
+(defun %run-doctor (arguments)
+  (%establish-safe-mode nil)
+  (cond ((null arguments) (nshell.presentation:run-doctor))
+        ((equal arguments '("--json")) (nshell.presentation:run-doctor :json-p t))
+        (t (%print-startup-option-error "doctor accepts only --json"))))
+
+(nshell.feature.command-line:register-subcommand
+ "doctor" "Check configuration, terminal keys, and AI providers." '%run-doctor)
+
 (defun %run-explain (arguments)
   "Run `nshell [--json] explain INPUT`: print INPUT's explain envelope as one
 line of JSON and run nothing.  The exit status is the envelope's status."

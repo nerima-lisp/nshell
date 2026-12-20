@@ -12,18 +12,18 @@
            ('nshell.infrastructure.terminal:ansi-enable-bracketed-paste (lambda () nil))
            ('nshell.infrastructure.terminal:ansi-enable-focus-reporting (lambda () nil))
            ('nshell.infrastructure.terminal:restore-terminal-mode
-            (lambda (&key preserve-snapshot-p)
-              (push (list :restore preserve-snapshot-p) events)
+            (lambda (&optional (fd 0) &key preserve-snapshot-p)
+              (push (list :restore fd preserve-snapshot-p) events)
               (unless preserve-snapshot-p (setf snapshot nil))))
            ('nshell.infrastructure.terminal:enable-raw-mode
-            (lambda (&key preserve-snapshot-p)
-              (push (list :raw preserve-snapshot-p) events)
-              (unless preserve-snapshot-p (setf snapshot :modified))))
+            (lambda (&optional (fd 0))
+              (push (list :raw fd) events)
+              (unless snapshot (setf snapshot :modified))))
            ('nshell.infrastructure.acl:run-external-exec
             (lambda (&rest args) (declare (ignore args)) (error "fzf failed"))))
         (handler-case (nshell.presentation::%fzf-selections nil) (error () nil))
         (expect :original :to-be snapshot)
-        (expect '((:restore t) (:raw t)) :to-equal (nreverse events))))))
+        (expect '((:restore 0 t) (:restore 0 t) (:raw 0)) :to-equal (nreverse events))))))
 
 (describe "fzf key integration"
   (it "uses fzf for default keys and preserves explicit bindings"

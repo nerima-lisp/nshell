@@ -15,7 +15,7 @@
       (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
       (nshell.infrastructure.terminal:ansi-disable-bracketed-paste)
       (nshell.infrastructure.terminal:ansi-disable-focus-reporting)
-      (nshell.infrastructure.terminal:restore-terminal-mode :preserve-snapshot-p t)
+      (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t)
       (let ((status
               (unwind-protect
                    (with-open-file (*standard-output* path :direction :output
@@ -27,7 +27,8 @@
                                 (if directory-p
                                     '("--walker=dir,follow,hidden")
                                     '("--walker=file,dir,follow,hidden" "--multi"))))))
-                (nshell.infrastructure.terminal:enable-raw-mode :preserve-snapshot-p t)
+                (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t)
+                (nshell.infrastructure.terminal:enable-raw-mode)
                 (nshell.infrastructure.terminal:ansi-enable-bracketed-paste)
                 (nshell.infrastructure.terminal:ansi-enable-focus-reporting))))
         (when (zerop status)

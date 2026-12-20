@@ -357,16 +357,24 @@ optional decimal fraction, or NIL."
      (%print-version) 0)
     ((%json-option-error invocation)
      (%print-startup-option-error (%json-option-error invocation)))
-    ((cl-cli:option-value invocation :mcp)
-     (let ((attach (cl-cli:option-value invocation :attach)))
-       (if attach
-           (nshell.feature.machine:run-mcp-server :attach attach)
-           (nshell.feature.machine:run-mcp-server))))
-    ((cl-cli:option-value invocation :serve)
-     (let ((attach (cl-cli:option-value invocation :attach)))
-       (if attach
-           (nshell.feature.machine:run-attach-proxy attach)
-           (nshell.feature.machine:run-serve-server))))
+    ((or (cl-cli:option-value invocation :mcp)
+         (cl-cli:option-value invocation :serve))
+     (let* ((flag (cl-cli:option-value invocation :safe))
+            (safe-p (%establish-safe-mode flag))
+            (attach (cl-cli:option-value invocation :attach))
+            (config (cl-cli:option-value invocation :config)))
+       (cond
+         ((and safe-p (or attach config))
+          (%print-startup-option-error
+           (format nil "~a and ~a cannot be used together"
+                   (if flag "--safe" "NSHELL_SAFE")
+                   (if config "--config" "--attach"))))
+         ((cl-cli:option-value invocation :mcp)
+          (if attach
+              (nshell.feature.machine:run-mcp-server :attach attach)
+              (nshell.feature.machine:run-mcp-server)))
+         (attach (nshell.feature.machine:run-attach-proxy attach))
+         (t (nshell.feature.machine:run-serve-server)))))
     (t
      (multiple-value-bind (interactive-p no-config-p config-path no-history-p
                            private-p errexit-p safe-flag-p)

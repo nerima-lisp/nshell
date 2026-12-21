@@ -6,23 +6,48 @@
   "Return the process id of the current Lisp process."
   (sb-posix:getpid))
 
+(defun current-process-group-id ()
+  "Return the process group id of the current Lisp process."
+  (sb-posix:getpgrp))
+
+(sb-alien:define-alien-routine ("sigemptyset" %job-sigemptyset) sb-alien:int
+  (signals sb-sys:system-area-pointer))
+
+(sb-alien:define-alien-routine ("sigaddset" %job-sigaddset) sb-alien:int
+  (signals sb-sys:system-area-pointer)
+  (signal sb-alien:int))
+
+(sb-alien:define-alien-routine ("pthread_sigmask" %job-pthread-sigmask) sb-alien:int
+  (how sb-alien:int)
+  (signals sb-sys:system-area-pointer)
+  (previous sb-sys:system-area-pointer))
+
+(defun %call-with-sigttou-blocked (thunk)
+  (sb-alien:with-alien ((signals (array sb-alien:unsigned-long 16))
+                        (previous (array sb-alien:unsigned-long 16)))
+    (let ((signals-ptr (sb-alien:alien-sap (sb-alien:addr signals)))
+          (previous-ptr (sb-alien:alien-sap (sb-alien:addr previous))))
+      (with-checked-syscall ("sigemptyset" (%job-sigemptyset signals-ptr)))
+      (with-checked-syscall ("sigaddset" (%job-sigaddset signals-ptr sb-unix:sigttou)))
+      (let ((result (%job-pthread-sigmask #+darwin 1 #+linux 0 signals-ptr previous-ptr)))
+        (unless (zerop result)
+          (error "pthread_sigmask failed: ~a" result)))
+      (unwind-protect
+           (funcall thunk)
+        (%job-pthread-sigmask #+darwin 3 #+linux 2 previous-ptr (sb-sys:int-sap 0))))))
+
 (defun set-process-group (pid pgid)
   "Set PID's process group to PGID."
   (sb-posix:setpgid pid pgid))
 
 (defun set-foreground-pgroup (pgid)
   "Make PGID the foreground process group for the controlling terminal."
-  (with-checked-syscall ("tcsetpgrp" (%tcsetpgrp 0 pgid))))
+  (%call-with-sigttou-blocked
+   (lambda () (with-checked-syscall ("tcsetpgrp" (%tcsetpgrp 0 pgid))))))
 
 (defun get-foreground-pgroup ()
   "Return the foreground process group of the controlling terminal."
   (with-checked-syscall ("tcgetpgrp" (%tcgetpgrp 0))))
-
-(defun %current-shell-pgid ()
-  (let ((pgid (and (boundp '*shell-pgid*) *shell-pgid*)))
-    (if (and (integerp pgid) (plusp pgid))
-        pgid
-        (current-process-id))))
 
 (defun %assign-process-group (pid pgid)
   (when (and (integerp pid)
@@ -34,20 +59,27 @@
           (set-process-group pid pgid)
           pgid))))
 
+(defun %foreground-handoff-p (foreground-pgid own-pgid)
+  (and (integerp foreground-pgid) (plusp foreground-pgid)
+       (integerp own-pgid) (plusp own-pgid)
+       (= foreground-pgid own-pgid)))
+
 (defun %call-with-foreground-process-group (pgid thunk)
   (if (not (and (integerp pgid) (plusp pgid)))
       (funcall thunk)
-      (let ((shell-pgid (%current-shell-pgid))
-            (previous-pgid (ignore-errors (get-foreground-pgroup))))
+      (let* ((previous-pgid (ignore-errors (get-foreground-pgroup)))
+             (own-pgid (ignore-errors (current-process-group-id)))
+             (handoff-p (%foreground-handoff-p previous-pgid own-pgid))
+             (handed-off-p nil))
         (unwind-protect
              (progn
                (setf *foreground-pgid* pgid)
-               (ignore-errors (set-foreground-pgroup pgid))
+               (when handoff-p
+                 (setf handed-off-p (ignore-errors (set-foreground-pgroup pgid) t)))
                (funcall thunk))
           (setf *foreground-pgid* 0)
-          (let ((restore-pgid (or previous-pgid shell-pgid)))
-            (when (and (integerp restore-pgid) (plusp restore-pgid))
-              (ignore-errors (set-foreground-pgroup restore-pgid))))))))
+          (when handed-off-p
+            (ignore-errors (set-foreground-pgroup previous-pgid)))))))
 
 (defmacro %with-foreground-process-group (pgid &body body)
   (let ((pgid-var (gensym "PGID-")))

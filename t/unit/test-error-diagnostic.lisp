@@ -1,4 +1,38 @@
 (in-package #:nshell/test)
+
+(describe "short diagnostics hide unavailable fixes"
+  (it "does not retain an unshown correction for Alt-Enter"
+    (:tags '(:ui2-clear))
+    (with-repl-test-state
+      (with-prompt-format-environment '(("NSHELL_DIAGNOSTIC" . "short"))
+        (with-temporary-functions
+            (('nshell.presentation::%repl-known-command-names (lambda () (list "git"))))
+          (setf nshell.presentation::*input-state*
+                (nshell.presentation:make-input-state :buffer "gti status" :cursor-pos 10))
+          (let ((output (with-output-to-string (*error-output*)
+                          (capture-process-output-event :execute))))
+            (expect (search "nshell: Unknown command: gti" output) :to-be-truthy)
+            (expect (search "did you mean" output) :to-be-null)
+            (expect (nshell.presentation::input-state-pending-fix
+                     nshell.presentation::*input-state*) :to-be-null)))))))
+
+(describe "short interactive missing command diagnostics"
+  (it "formats each missing pipeline stage without changing batch diagnostics"
+    (:tags '(:ui2-fish))
+    (with-repl-test-state
+      (with-prompt-format-environment '(("NSHELL_DIAGNOSTIC" . "short"))
+        (with-temporary-functions
+            (('nshell.presentation::%repl-known-command-names (lambda () nil)))
+          (setf nshell.presentation::*input-state*
+                (nshell.presentation:make-input-state :buffer "nshell_missing_a | nshell_missing_b" :cursor-pos 35))
+          (let ((output (with-output-to-string (*error-output*)
+                          (capture-process-output-event :execute))))
+            (expect (search "nshell: Unknown command: nshell_missing_a" output) :to-be-truthy)
+            (expect (search "nshell: Unknown command: nshell_missing_b" output) :to-be-truthy)
+            (expect (search "E_COMMAND_NOT_FOUND" output) :to-be-null))
+          (let ((output (nshell.presentation::noninteractive-missing-command-message
+                         "nshell_missing_a" nil)))
+            (expect (search "E_COMMAND_NOT_FOUND" output) :to-be-truthy)))))))
 (describe "error diagnostic values" (it "preserves a missing message and fix rule" (let* ((fix (nshell.domain.diagnostics:make-diagnostic-fix :input "echo panel-test" :why "rewrite" :rule "diagnose/typo")) (diagnostic (nshell.domain.diagnostics:make-error-diagnostic :code "E_PARSE" :message nil :span (list 2 3) :example nil :fixes (list fix)))) (expect (nshell.domain.diagnostics:error-diagnostic-code diagnostic) :to-equal "E_PARSE") (expect (nshell.domain.diagnostics:error-diagnostic-message diagnostic) :to-be-null) (expect (nshell.domain.diagnostics:error-diagnostic-span diagnostic) :to-equal (list 2 3)) (expect (nshell.domain.diagnostics:diagnostic-fix-rule (first (nshell.domain.diagnostics:error-diagnostic-fixes diagnostic))) :to-equal "diagnose/typo"))))
 (describe "error diagnostic rendering" (it "marks wide source and visualizes control characters" (let* ((source (format nil "a界~cx" (code-char 27))) (diagnostic (nshell.domain.diagnostics:make-error-diagnostic :code "E_PARSE" :message "bad" :span (list 1 1))) (lines (nshell.presentation::format-error-diagnostic-lines diagnostic source 80))) (expect (first lines) :to-equal "✗ bad  E_PARSE") (expect (second lines) :to-equal "  a界␛x") (expect (third lines) :to-equal "   ^^"))) (it "prints only code when message is missing" (expect (first (nshell.presentation::format-error-diagnostic-lines (nshell.domain.diagnostics:make-error-diagnostic :code "E_PARSE") "" 80)) :to-equal "✗ E_PARSE")))
 (describe "reader diagnostic conversion" (it "preserves the cause and input span" (let* ((condition (make-condition (quote nshell.domain.parsing:sexp-reader-error) :source-span (list 1 3) :source-map nil :cause (make-condition (quote simple-error) :format-control "bad input" :format-arguments nil))) (diagnostic (nshell.presentation::condition-error-diagnostic condition "abcd"))) (expect (nshell.domain.diagnostics:error-diagnostic-code diagnostic) :to-equal "E_PARSE") (expect (nshell.domain.diagnostics:error-diagnostic-message diagnostic) :to-equal "bad input") (expect (nshell.domain.diagnostics:error-diagnostic-span diagnostic) :to-equal (list 1 2)))))

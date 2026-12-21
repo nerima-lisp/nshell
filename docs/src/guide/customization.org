@@ -35,7 +35,11 @@ nshell emits styling for 16-color, 256-color, and truecolor terminals. Set =NO_C
 * Customizing the prompt
 Set the left and right prompt formats independently with =prompt left FORMAT= and =prompt right FORMAT=. Each command changes the corresponding prompt for the current session. A format is literal text with ={segment}= placeholders; ={{= and =}}= insert literal braces. Available segments are =path=, =git=, =host=, =user=, =status=, =exit=, =duration=, =time=, =jobs=, and =ai=. Empty segments also remove one adjacent run of spaces.
 
-=prompt show= prints both active formats, and =prompt preview FORMAT= renders a format without installing it. =prompt reset= restores the environment formats or the built-in defaults. Set =NSHELL_PROMPT= and =NSHELL_RIGHT_PROMPT= before starting nshell to provide formats through the environment.
+=prompt show= prints both active formats, and =prompt preview FORMAT= renders a format without installing it. =prompt reset= restores the environment formats or the built-in defaults. Set =NSHELL_PROMPT= and =NSHELL_RIGHT_PROMPT= in the environment or export them from =init.lisp= or =conf.d/*.lisp=.
+
+Set =NSHELL_PROMPT_OK= and =NSHELL_PROMPT_ERROR= to the status text for a successful or failed command. Both default to =❯=. Control characters are removed. Set ~NSHELL_PATH_STYLE=fish~ to shorten all but the last two path components; by default, nshell shortens paths only when they are long or the terminal is narrow. Set =NSHELL_RIGHT_PROMPT= to an empty string to hide the right prompt.
+
+Set ~NSHELL_FAILURE_DETAIL=off~ to hide the status line and AI panel appended after a failed command. Set ~NSHELL_DIAGNOSTIC=short~ to display missing commands in an interactive session as =nshell: Unknown command: NAME=, including commands in pipelines. Both settings are unset by default. They do not disable AI commands or change batch and JSON diagnostics.
 
 #+begin_src text
 prompt left '{user}@{host} {path}{git} $ '

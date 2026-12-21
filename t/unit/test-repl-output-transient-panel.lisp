@@ -1,5 +1,60 @@
 (in-package #:nshell/test)
 
+(describe "transient clearing at the bottom of the terminal"
+  (it "preserves the prompt when the status line is disabled"
+    (:tags '(:ui2-clear))
+    (with-repl-test-state
+      (with-prompt-format-environment '(("NSHELL_STATUS_LINE" . "off"))
+        (setf nshell.presentation::*prompt-rendered-lines* 1
+              nshell.presentation::*prompt-rendered-cursor-row* 0
+              nshell.presentation::*status-line-rendered-p* nil
+              nshell.presentation::*transient-panel-rendered-lines* 1)
+        (let ((output (capture-standard-output
+                        (nshell.presentation:clear-rendered-transient-panel))))
+          (expect (search (esc-sequence "[1B") output) :to-be-truthy)
+          (expect (search (esc-sequence "[A") output) :to-be-null)
+          (let ((screen (make-array 8 :initial-element ""))
+                (row 6)
+                (index 0))
+            (setf (aref screen 6) "prompt true"
+                  (aref screen 7) "indicator")
+            (loop while (< index (length output))
+                  do (cond
+                       ((char= (char output index) #\Return) (incf index))
+                       ((and (char= (char output index) #\Esc)
+                             (< (1+ index) (length output)))
+                        (cond
+                          ((find (char output (1+ index)) "78") (incf index 2))
+                          ((and (<= (+ index 4) (length output))
+                                (string= output (esc-sequence "[1B")
+                                         :start1 index :end1 (+ index 4)))
+                           (setf row (min 7 (1+ row))) (incf index 4))
+                          ((and (<= (+ index 4) (length output))
+                                (string= output (esc-sequence "[2K")
+                                         :start1 index :end1 (+ index 4)))
+                           (setf (aref screen row) "") (incf index 4))
+                          ((and (<= (+ index 3) (length output))
+                                (string= output (esc-sequence "[A")
+                                         :start1 index :end1 (+ index 3)))
+                           (setf row (max 0 (1- row))) (incf index 3))
+                          (t (error "Unexpected terminal sequence at ~D" index))))
+                       (t (error "Unexpected terminal character at ~D" index))))
+            (expect "prompt true" :to-equal (aref screen 6))
+            (expect "" :to-equal (aref screen 7)))
+          (expect 0 :to-equal nshell.presentation::*transient-panel-rendered-lines*)))))
+  (it "keeps the default extra clearing row"
+    (:tags '(:ui2-clear))
+    (with-repl-test-state
+      (with-prompt-format-environment nil
+        (setf nshell.presentation::*prompt-rendered-lines* 1
+              nshell.presentation::*prompt-rendered-cursor-row* 0
+              nshell.presentation::*status-line-rendered-p* nil
+              nshell.presentation::*transient-panel-rendered-lines* 1)
+        (let ((output (capture-standard-output
+                        (nshell.presentation:clear-rendered-transient-panel))))
+          (expect (search (esc-sequence "[2B") output) :to-be-truthy)
+          (expect (search (esc-sequence "[A") output) :to-be-truthy))))))
+
 (describe "AI panel lines"
   (it "wraps the proposal without losing characters"
     (dolist (width (list 1 2 3 5))

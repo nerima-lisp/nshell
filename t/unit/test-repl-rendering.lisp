@@ -234,6 +234,7 @@
           (expect (search "check-ignore" output) :to-be-truthy)))))
 
   (it "repl-completion-clear-restores-cursor-after-erasing-below-prompt"
+    (:tags '(:ui2-clear))
     "Completion clearing should erase the saved menu below the prompt without moving the edit cursor."
     (with-repl-test-state
       (setf nshell.presentation::*prompt-rendered-lines* 3

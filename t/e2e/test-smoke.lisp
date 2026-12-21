@@ -422,6 +422,41 @@ child as running, so those reads must pause instead of counting as progress."
             (expect (search (string #\Escape) message) :to-be-null)
             (expect (< (length message) 1800) :to-be-truthy)))))))
 
+(describe "fish prompt PTY"
+  (it "suppresses the failure line after a command"
+    (:tags '(:ui2-fish-pty))
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "checks the interactive failure display"
+      (let ((pty nil) (program (%absolute-sbcl-executable)))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn
+                          program (%nshell-main-pty-arguments) :rows 24 :cols 100
+                          :environment
+                          (append '("NSHELL_PROMPT={path} {status}"
+                                    "NSHELL_PROMPT_OK=OKFACE "
+                                    "NSHELL_PROMPT_ERROR=ERRFACE "
+                                    "NSHELL_RIGHT_PROMPT="
+                                    "NSHELL_STATUS_LINE=off"
+                                    "NSHELL_FAILURE_DETAIL=off"
+                                    "NSHELL_DIAGNOSTIC=short"
+                                    "NSHELL_GREETING=")
+                                  (%e2e-child-environment))))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (%e2e-pty-write-line fd "false")
+                 (let ((output (%e2e-pty-read-until fd "ERRFACE" :process-id pid)))
+                   (expect (search "ai why (Alt-W)" output) :to-be-null))
+                 (%e2e-pty-write-line fd "nshell_ui2_missing_command")
+                 (let ((output (%e2e-pty-read-until fd "nshell: Unknown command: nshell_ui2_missing_command" :process-id pid)))
+                   (expect (search "E_COMMAND_NOT_FOUND" output) :to-be-null))
+                 (%e2e-pty-write-line fd "exit")
+                 (%assert-pty-child-exit pty 127)))
+          (%terminate-pty-process pty))))))
+
 (describe "e2e-tests"
   (it "e2e-main-tty-batch-builtin-preserves-terminal"
     (skip-when-pty-unavailable "compares terminal settings around actual batch main"
@@ -2257,6 +2292,50 @@ child as running, so those reads must pause instead of counting as progress."
                    (%assert-pty-child-exit pty)))
             (%terminate-pty-process pty)))))))
 (describe "e2e-config-order-scenario-tests"
+  (it "applies a status-line setting exported from conf.d"
+    (:tags '(:ui2-conf-pty))
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "checks the interactive conf.d environment"
+      (host-kit:with-temporary-directory (home)
+        (let* ((program (%absolute-sbcl-executable))
+               (root (namestring (asdf:system-source-directory :nshell)))
+               (arguments (append (list "--noinform" "--disable-debugger")
+                                  (%asdf-bootstrap-forms root)
+                                  (list "--eval" (%nshell-main-form '("--no-history")))))
+               (config-dir (merge-pathnames ".config/" home))
+               (config-file (merge-pathnames "nshell/conf.d/ui.lisp" config-dir))
+               (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (ensure-directories-exist config-file)
+          (with-open-file (stream config-file :direction :output :if-exists :supersede)
+            (write-line "(export \"NSHELL_STATUS_LINE=off\")" stream)
+            (write-line "(export \"NSHELL_PROMPT=UI2CONF> \")" stream)
+            (write-line "(export \"NSHELL_RIGHT_PROMPT=\")" stream))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program arguments :rows 24 :cols 100
+                            :environment
+                            (append (list (format nil "HOME=~a" (namestring home))
+                                          (format nil "XDG_CONFIG_HOME=~a" (namestring config-dir))
+                                          "NSHELL_STATUS_LINE=on")
+                                    (remove-if
+                                     (lambda (entry)
+                                       (or (uiop:string-prefix-p "HOME=" entry)
+                                           (uiop:string-prefix-p "XDG_CONFIG_HOME=" entry)
+                                           (uiop:string-prefix-p "NSHELL_STATUS_LINE=" entry)))
+                                     (%e2e-child-environment)))))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-read-until fd "UI2CONF> " :timeout +e2e-pty-cold-start-timeout+ :process-id pid)
+                   (%e2e-pty-write-line fd "printf 'UI2_CONF_%s\\n' READY")
+                   (let ((output (%e2e-pty-read-until fd "UI2_CONF_READY" :process-id pid)))
+                     (expect (search "jobs 0" output) :to-be-null))
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 4)))
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
   (it "P02 sources init and conf.d in order before input"
     #-(or darwin linux)
     (skip "PTY tests are only supported on Darwin and Linux")

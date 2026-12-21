@@ -1,5 +1,46 @@
 (in-package #:nshell/test)
 
+(describe "fish prompt opt-in"
+  (it "reads settings exported by the running shell"
+    (:tags '(:ui2-fish))
+    (with-repl-test-state
+      (repl-test-set-env "NSHELL_PROMPT_OK" "ok-face" t)
+      (expect (search "ok-face" (capture-render-prompt :left-format "{status}"))
+              :to-be-truthy)))
+  (it "keeps the last two components as fish does"
+    (:tags '(:ui2-fish))
+    (dolist (case '(("/" "/") ("/alpha" "/alpha")
+                    ("/alpha/bravo" "/alpha/bravo")
+                    ("/alpha/bravo/charlie" "/a/bravo/charlie")
+                    ("/alpha/bravo/charlie/delta" "/a/b/charlie/delta")
+                    ("/日本語/作業場/名前/最終" "/日/作/名前/最終")
+                    ("~/.config/fish/functions" "~/.c/fish/functions")))
+      (expect (second case) :to-equal
+              (nshell.presentation::%shorten-path-fish-two (first case)))))
+  (it "renders each status using its visible width"
+    (:tags '(:ui2-fish))
+    (with-prompt-format-environment
+        '(("NSHELL_PROMPT_OK" . "(*´ω｀*) < ")
+          ("NSHELL_PROMPT_ERROR" . "ಥ﹏ಥ < ")
+          ("NSHELL_RIGHT_PROMPT" . ""))
+      (dolist (case '((0 "(*´ω｀*) < ") (127 "ಥ﹏ಥ < ")))
+        (multiple-value-bind (output results)
+            (call-render-prompt :exit-code (first case) :left-format "{status}")
+          (expect (search (second case) output) :to-be-truthy)
+          (expect (nshell.infrastructure.terminal:string-display-width (second case))
+                  :to-equal (first results))))))
+  (it "removes controls from status"
+    (:tags '(:ui2-fish))
+    (let ((text (format nil "a~Cb~Cc~Cd" #\Esc #\Newline (code-char 128))))
+      (expect "abcd" :to-equal (nshell.presentation::%safe-prompt-status text))))
+  (it "previews the configured status"
+    (:tags '(:ui2-fish))
+    (with-repl-test-state
+      (with-prompt-format-environment '(("NSHELL_PROMPT_OK" . "ok-face"))
+        (let ((nshell.presentation::*last-exit-code* 0))
+          (expect (search "ok-face" (nshell.presentation::preview-prompt-format "{status}"))
+                  :to-be-truthy))))))
+
 (describe "prompt-rendering-tests"
   (it "s5 review marks an active Nix environment"
     (with-repl-test-state

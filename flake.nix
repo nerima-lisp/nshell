@@ -331,6 +331,7 @@
       # remain on Ubuntu x86_64.
       systems = [
         "x86_64-linux"
+        "aarch64-linux"
         "aarch64-darwin"
       ];
 
@@ -850,539 +851,553 @@
                 $out/libexec/nshell $out/lib/ld-linux-x86-64.so.2
               perl ${./scripts/verify-release-bundle.pl} $out --no-smoke
             '';
-    in
-    # `mkPackageFlake` spans systems -- it obtains a `pkgs` and its own
-    # cl-nix-forge instance per entry in `systems` -- so the per-system `lib`
-    # instance this function is *taken from* contributes nothing but the
-    # function itself.
-    cl-nix-forge.lib.${builtins.head systems}.mkPackageFlake {
-      inherit systems nixpkgs meta;
-      self = formatSource;
-      pname = "nshell";
+      # `mkPackageFlake` spans systems -- it obtains a `pkgs` and its own
+      # cl-nix-forge instance per entry in `systems` -- so the per-system `lib`
+      # instance this function is *taken from* contributes nothing but the
+      # function itself.
+      generated = cl-nix-forge.lib.${builtins.head systems}.mkPackageFlake {
+        inherit systems nixpkgs meta;
+        self = formatSource;
+        pname = "nshell";
 
-      # Single source of truth for the package version: the `:version` form in
-      # nshell.asd. A release only ever edits the .asd file, every derivation
-      # carrying a version follows automatically, and release.yml refuses to
-      # publish a tag that disagrees with it.
-      asd = ./nshell.asd;
+        # Single source of truth for the package version: the `:version` form in
+        # nshell.asd. A release only ever edits the .asd file, every derivation
+        # carrying a version follows automatically, and release.yml refuses to
+        # publish a tag that disagrees with it.
+        asd = ./nshell.asd;
 
-      # Path literal, not `self`: `lib.fileset` refuses a flake's string-like
-      # `self`. `./.` is the same directory.
-      root = ./.;
-      # Read by the builtin inventory and error-code page consistency tests,
-      # the bug-report golden test, the response envelope schema
-      # conformance test, and the machine --json golden tests, which read
-      # the examples from the two design documents and the t/golden cases.
-      # Language conformance tests also read the v0.7 probe fixture, and
-      # resolve every design `file:line` their rows cite when they load.
-      # The fish vi key table test reads t/unit/data/fish-vi-table.json.
-      sourceInclude = [
-        ./flake.nix
-        ./skills
-        ./.github/workflows/daily-fuzz.yml
-        ./docs/src/getting-started.org
-        ./docs/src/reference/builtins.org
-        ./docs/src/reference/error-codes.org
-        ./scripts/perf
-        ./scripts/measure-nfr-07-09.py
-        ./scripts/daily-fuzz.py
-        ./scripts/test_daily_fuzz.py
-        ./scripts/test_bash_expansion.py
-        ./scripts/test_bash_expansion_policy.py
-        ./scripts/bash-expansion-known-differences.json
-        ./docs/design/conformance/language-probes-v0.7.0.json
-        ./docs/design/language
-        ./docs/design/inventory
-        ./docs/design/proposal/08-robustness.org
-        ./docs/design/tasks/P2-language-and-cuts.org
-        ./t/golden
-        ./t/unit/data
-        ./docs/design/conformance/envelope.schema.json
-        ./docs/design/proposal/02-machine-interface.org
-        ./docs/design/ux/U2-errors.org
-        ./docs/design/ux/U6-response-envelope.org
-      ];
-
-      lispDependencies =
-        ctx: with siblingsFor ctx; [
-          clProlog
-          clParserKit
-          clCli
-          clTtyKit
-          clRegexKit
-          clHistoryKit
-          clHostKit
-          clCodecKit
-          clConcurrentKit
-          clDateKit
-          clJsonKit
-          clOllamaKit
+        # Path literal, not `self`: `lib.fileset` refuses a flake's string-like
+        # `self`. `./.` is the same directory.
+        root = ./.;
+        # Read by the builtin inventory and error-code page consistency tests,
+        # the bug-report golden test, the response envelope schema
+        # conformance test, and the machine --json golden tests, which read
+        # the examples from the two design documents and the t/golden cases.
+        # Language conformance tests also read the v0.7 probe fixture, and
+        # resolve every design `file:line` their rows cite when they load.
+        # The fish vi key table test reads t/unit/data/fish-vi-table.json.
+        sourceInclude = [
+          ./flake.nix
+          ./skills
+          ./.github/workflows/daily-fuzz.yml
+          ./docs/src/getting-started.org
+          ./docs/src/reference/builtins.org
+          ./docs/src/reference/error-codes.org
+          ./scripts/perf
+          ./scripts/measure-nfr-07-09.py
+          ./scripts/daily-fuzz.py
+          ./scripts/test_daily_fuzz.py
+          ./scripts/test_bash_expansion.py
+          ./scripts/test_bash_expansion_policy.py
+          ./scripts/bash-expansion-known-differences.json
+          ./docs/design/conformance/language-probes-v0.7.0.json
+          ./docs/design/language
+          ./docs/design/inventory
+          ./docs/design/proposal/08-robustness.org
+          ./docs/design/tasks/P2-language-and-cuts.org
+          ./t/golden
+          ./t/unit/data
+          ./docs/design/conformance/envelope.schema.json
+          ./docs/design/proposal/02-machine-interface.org
+          ./docs/design/ux/U2-errors.org
+          ./docs/design/ux/U6-response-envelope.org
         ];
 
-      # cl-weave is a dependency of `nshell/test` and `nshell/weave` only (see
-      # nshell.asd), so it is a CHECK dependency: it must not enter the
-      # delivered binary's closure. cl-prolog-kit/weave, which the nshell/weave
-      # suite also loads, needs nothing extra -- it is a secondary system of
-      # cl-prolog-kit, whose whole source tree is already on the registry above.
-      lispCheckDependencies = ctx: [ (siblingsFor ctx).clWeave ];
-
-      packageArgs =
-        ctx:
-        {
-          nativeBuildInputs = [
-            ctx.pkgs.coreutils
-          ]
-          ++ ctx.pkgs.lib.optionals ctx.pkgs.stdenv.hostPlatform.isDarwin [
-            (ptyBootstrapFor ctx)
+        lispDependencies =
+          ctx: with siblingsFor ctx; [
+            clProlog
+            clParserKit
+            clCli
+            clTtyKit
+            clRegexKit
+            clHistoryKit
+            clHostKit
+            clCodecKit
+            clConcurrentKit
+            clDateKit
+            clJsonKit
+            clOllamaKit
           ];
-        }
-        // ptyBootstrapEnvironmentFor ctx;
 
-      # Drives the test checks from this one number, so the contributor-facing
-      # gate and CI cannot drift apart. Bounded so a hung suite fails in half an hour
-      # rather than occupying a runner until GitHub's six-hour job ceiling.
-      timeoutSeconds = 1800;
+        # cl-weave is a dependency of `nshell/test` and `nshell/weave` only (see
+        # nshell.asd), so it is a CHECK dependency: it must not enter the
+        # delivered binary's closure. cl-prolog-kit/weave, which the nshell/weave
+        # suite also loads, needs nothing extra -- it is a secondary system of
+        # cl-prolog-kit, whose whole source tree is already on the registry above.
+        lispCheckDependencies = ctx: [ (siblingsFor ctx).clWeave ];
 
-      # The delivered `nshell` binary: `packages.default`, `apps.default` and
-      # `apps.nshell`, all built from the same `lispDerivation` arguments as
-      # `packages.nshell`. Nothing here repeats what nshell.asd already
-      # declares -- `:build-operation "program-op"`, `:build-pathname "nshell"`
-      # and `:entry-point "nshell:main"` live in the system definition, as does
-      # the `:perform` that dumps the image with `:compression nil` (the one
-      # thing `mkExecutable` cannot pass, and the reason that method exists).
-      #
-      # `installSource = false`: nshell runs only what was dumped into the
-      # image -- its `source` builtin reads shell scripts, and no code path
-      # loads an ASDF system at run time -- so shipping the source closure
-      # beside the binary would buy nothing and cost the whole closure.
-      #
-      # `programPath = "src/nshell"`: cl-nix-forge's `mkExecutable` defaults
-      # to checking `$out/<lispSystem>` (i.e. `$out/nshell`) for the dumped
-      # image, but ASDF's `:build-pathname "nshell"` resolves relative to
-      # this system's own `:pathname "src"`, so `program-op` actually writes
-      # it to `$out/src/nshell` -- confirmed by the `fixupPhase` RPATH-shrink
-      # log naming that exact path. Left at the default, `mkExecutable`
-      # looks in the wrong place and fails with "ASDF program-op did not
-      # create executable nshell" even though the build succeeded; this is
-      # exactly the ASDF-specific detail `programPath`'s own docstring in
-      # cl-nix-forge says to make explicit at this boundary.
-      executable = {
-        installSource = false;
-        programPath = "src/nshell";
-      };
-
-      # docs/orgsite.org + docs/src/, built by orgsite so a broken link or a
-      # page missing from the nav is a build failure. `checks.docs` comes with
-      # it. The fileset is spelled out rather than taking all of ./docs,
-      # because docs/design/ and docs/notes/ are working material that the
-      # site never reads: left in, they would enter the store and make an
-      # edit to a note rebuild the site.
-      docs = {
-        root = ./docs;
-        fileset = lib.fileset.unions [
-          ./docs/orgsite.org
-          ./docs/src
-        ];
-        orgsite = orgsite;
-      };
-
-      # ONE treefmt evaluation drives `nix fmt` and the `checks.formatting`
-      # gate, so the formatter and CI can never disagree about what
-      # "formatted" means. Scope is Nix only: nixfmt (RFC-style) is a
-      # zero-footgun, low-diff formatter, whereas YAML formatters mangle the
-      # GitHub Actions `on:` key and Markdown reformatting would churn the
-      # whole docs tree.
-      treefmt.evalModule = treefmt-nix.lib.evalModule;
-
-      # The cl-weave CLI, which the suites' reporters are documented against.
-      # Interactive only: the registry the shell exports already carries every
-      # system, check dependencies included.
-      devShellPackages =
-        ctx:
-        [
-          cl-weave.packages.${ctx.system}.default
-          paredit-cli.packages.${ctx.system}.default
-        ]
-        # The dependency gate rejects skipped real-shell verification tests.
-        ++ lib.optionals ctx.pkgs.stdenv.hostPlatform.isLinux (
-          with ctx.pkgs;
-          [
-            bash
-            zsh
-            fish
-            ghq
-            mandoc
-            nushell
-            powershell
-            elvish
-          ]
-        );
-
-      overrideOutputs =
-        ctx:
-        let
-          delivery = deliveryFor ctx;
-          specBinEnv = specBinEnvFor ctx;
-          app = ctx.cl.mkApp { drv = delivery; };
-          testApp = ctx.pkgs.writeShellApplication {
-            name = "nshell-test";
-            runtimeInputs = ctx.pkgs.lib.optionals ctx.pkgs.stdenv.hostPlatform.isDarwin [
+        packageArgs =
+          ctx:
+          {
+            nativeBuildInputs = [
+              ctx.pkgs.coreutils
+            ]
+            ++ ctx.pkgs.lib.optionals ctx.pkgs.stdenv.hostPlatform.isDarwin [
               (ptyBootstrapFor ctx)
             ];
-            text = ''
-              ${ctx.pkgs.lib.optionalString ctx.pkgs.stdenv.hostPlatform.isDarwin "export NSHELL_PTY_BOOTSTRAP=${ptyBootstrapPathFor ctx}"}
-              export NSHELL_PTY_MACHINE_SUPERVISOR=${ptyMachineSupervisorPathFor ctx}
-              exec ${ctx.generated.apps.test.program} "$@"
-            '';
-          };
-        in
-        {
-          packages.default = delivery;
-          apps.default = app;
-          apps.nshell = app;
-          apps.test = {
-            type = "app";
-            meta = {
-              description = "Run the complete nshell test suite";
-            };
-            program = "${testApp}/bin/nshell-test";
-          };
+          }
+          // ptyBootstrapEnvironmentFor ctx;
 
-          checks.default = ctx.generated.checks.default.overrideAttrs (
-            previous:
-            {
-              # git: the machine --json golden tests no longer need it; they put a
-              # fixture bin/git script on PATH instead of making a repository.
-              nativeBuildInputs = (previous.nativeBuildInputs or [ ]) ++ [
-                ctx.pkgs.coreutils
-                ctx.pkgs.git
-              ];
-              # The Ollama adapter tests talk to a fake server on a loopback port.
-              __darwinAllowLocalNetworking = true;
-              NSHELL_BIN = "${delivery}/bin/nshell";
-              # The t/golden case runner builds each case's PATH from this.
-              NSHELL_SPEC_BIN_DIR = "${specBinEnv}/bin";
-              postCheck =
-                (ctx.pkgs.lib.optionalString ((previous.postCheck or null) != null) "${previous.postCheck}\n")
-                + ''
-                  printf 'NSHELL_CHECK_PATH=%s\n' "${specBinEnv}/bin"
-                  env NSHELL_SPEC_BIN_DIR="${specBinEnv}/bin" PATH="${specBinEnv}/bin" \
-                    ${ctx.pkgs.sbcl}/bin/sbcl --noinform --non-interactive \
-                    --eval '(require :asdf)' \
-                    --eval '(load "scripts/asdf-runtime.lisp")' \
-                    --eval '(nshell-configure-writable-asdf-output)' \
-                    --eval '(let* ((root (uiop:pathname-directory-pathname (truename "nshell.asd")))
-                                   (parent (uiop:pathname-parent-directory-pathname root)))
-                              (if (uiop:getenv "CL_SOURCE_REGISTRY")
-                                  (progn (asdf:clear-source-registry)
-                                         (asdf:initialize-source-registry))
-                                  (asdf:initialize-source-registry
-                                   `(:source-registry
-                                     (:directory ,root)
-                                     (:tree ,parent)
-                                     :inherit-configuration))))' \
-                    --eval '(setf asdf:*compile-file-warnings-behaviour* :warn asdf:*compile-file-failure-behaviour* :warn)' \
-                    --eval '(asdf:load-asd (truename "nshell.asd"))' \
-                    --eval '(asdf:test-system "nshell/spec")'
-                '';
-            }
-            // ptyBootstrapEnvironmentFor ctx
-          );
+        # Drives the test checks from this one number, so the contributor-facing
+        # gate and CI cannot drift apart. Bounded so a hung suite fails in half an hour
+        # rather than occupying a runner until GitHub's six-hour job ceiling.
+        timeoutSeconds = 1800;
 
-          # The generated shell, plus the aliases this repository's loop is
-          # written in terms of. Appended to the preset's own shellHook rather
-          # than replacing it, so the CL_SOURCE_REGISTRY it exports (the
-          # derivation's own resolved registry, including check dependencies)
-          # is kept.
-          devShells.default = ctx.generated.devShells.default.overrideAttrs (
-            previous:
-            {
-              TZDIR = "${ctx.pkgs.tzdata}/share/zoneinfo";
-              # cl-cli/test/shell-verification needs process-kit, which needs log-kit and
-              # boundary-kit; cl-regex-kit/test needs dataflow-kit through its benchmark system.
-              NSHELL_DEPENDENCY_SOURCE_REGISTRY = "${cl-process-kit}//:${cl-log-kit}//:${cl-boundary-kit}//:${cl-dataflow-kit}//";
-              shellHook = previous.shellHook + ''
-                export NSHELL_ROOT=$PWD
-                alias test='cd "$NSHELL_ROOT" && sbcl --script "$NSHELL_ROOT/run-tests.lisp"'
-                alias test-fast='cd "$NSHELL_ROOT" && sbcl --script "$NSHELL_ROOT/scripts/test-fast.lisp"'
-                alias cov='cd "$NSHELL_ROOT" && NSHELL_COVERAGE_DIR="$NSHELL_ROOT/coverage" sbcl --script "$NSHELL_ROOT/scripts/coverage.lisp"'
-                alias weave='cd "$NSHELL_ROOT" && sbcl --script "$NSHELL_ROOT/scripts/weave.lisp"'
-                echo ""
-                echo "nshell development environment"
-                echo "  test  - Run the full nshell suite (cl-weave, nshell/test)"
-                echo "  test-fast - Run unit, main and static checks, excluding slow tests"
-                echo "  weave - Run the focused completion suite (nshell/weave)"
-                echo "  cov     - Run the test suite and write HTML coverage to coverage/"
-                echo "  sbcl  - Interactive Common Lisp (with cl-weave)"
-                echo ""
-              '';
-            }
-            // ptyBootstrapEnvironmentFor ctx
-          );
-
+        # The delivered `nshell` binary: `packages.default`, `apps.default` and
+        # `apps.nshell`, all built from the same `lispDerivation` arguments as
+        # `packages.nshell`. Nothing here repeats what nshell.asd already
+        # declares -- `:build-operation "program-op"`, `:build-pathname "nshell"`
+        # and `:entry-point "nshell:main"` live in the system definition, as does
+        # the `:perform` that dumps the image with `:compression nil` (the one
+        # thing `mkExecutable` cannot pass, and the reason that method exists).
+        #
+        # `installSource = false`: nshell runs only what was dumped into the
+        # image -- its `source` builtin reads shell scripts, and no code path
+        # loads an ASDF system at run time -- so shipping the source closure
+        # beside the binary would buy nothing and cost the whole closure.
+        #
+        # `programPath = "src/nshell"`: cl-nix-forge's `mkExecutable` defaults
+        # to checking `$out/<lispSystem>` (i.e. `$out/nshell`) for the dumped
+        # image, but ASDF's `:build-pathname "nshell"` resolves relative to
+        # this system's own `:pathname "src"`, so `program-op` actually writes
+        # it to `$out/src/nshell` -- confirmed by the `fixupPhase` RPATH-shrink
+        # log naming that exact path. Left at the default, `mkExecutable`
+        # looks in the wrong place and fails with "ASDF program-op did not
+        # create executable nshell" even though the build succeeded; this is
+        # exactly the ASDF-specific detail `programPath`'s own docstring in
+        # cl-nix-forge says to make explicit at this boundary.
+        executable = {
+          installSource = false;
+          programPath = "src/nshell";
         };
 
-      # Granularity lives here, NOT in extra GitHub Actions jobs: `nix flake
-      # check` evaluates each attribute as its own derivation, in parallel,
-      # with build caching. Add a check here rather than a job in ci.yml. The
-      # two jobs ci.yml does add are the ones this sandbox cannot host: the
-      # real-PTY integration run and the started-binary check on each runner
-      # OS.
-      extraOutputs =
-        ctx:
-        let
-          delivery = deliveryFor ctx;
-          bin = "${delivery}/bin/nshell";
-          specBinEnv = specBinEnvFor ctx;
-          q08FaultSource =
-            ctx.pkgs.runCommand "nshell-q08-fault-source"
-              {
-                nativeBuildInputs = [
-                  ctx.pkgs.python3
-                  paredit-cli.packages.${ctx.system}.default
-                ];
-              }
-              ''
-                python3 ${./t/scenarios/Q08/prepare-fault-source.py} ${ctx.src} "$out"
-              '';
-        in
-        {
-          # The release workflows use an explicit artifact name while the
-          # contributor-facing default package remains unchanged. This is an
-          # additive output, so it belongs in extraOutputs. Unlike
-          # `packages.default` (`delivery`, a Nix-store-relative wrapper),
-          # `releaseBundle` is `releaseBundleFor`'s relocatable, portable
-          # repackaging of the same dumped image -- see its definition for
-          # why the two cannot be the same derivation.
-          packages.releaseBundle = releaseBundleFor ctx;
+        # docs/orgsite.org + docs/src/, built by orgsite so a broken link or a
+        # page missing from the nav is a build failure. `checks.docs` comes with
+        # it. The fileset is spelled out rather than taking all of ./docs,
+        # because docs/design/ and docs/notes/ are working material that the
+        # site never reads: left in, they would enter the store and make an
+        # edit to a note rebuild the site.
+        docs = {
+          root = ./docs;
+          fileset = lib.fileset.unions [
+            ./docs/orgsite.org
+            ./docs/src
+          ];
+          orgsite = orgsite;
+        };
 
-          # The fixed bin the t/golden cases and t/spec probes put on PATH, so
-          # the ci.yml jobs that run nshell/test outside this sandbox can pass
-          # the same directory as NSHELL_SPEC_BIN_DIR.
-          packages.spec-bin = specBinEnv;
+        # ONE treefmt evaluation drives `nix fmt` and the `checks.formatting`
+        # gate, so the formatter and CI can never disagree about what
+        # "formatted" means. Scope is Nix only: nixfmt (RFC-style) is a
+        # zero-footgun, low-diff formatter, whereas YAML formatters mangle the
+        # GitHub Actions `on:` key and Markdown reformatting would churn the
+        # whole docs tree.
+        treefmt.evalModule = treefmt-nix.lib.evalModule;
 
-          # Q03 uses a real storage-condition without imposing a process-wide
-          # address-space limit. Keep its small dynamic space in a separate
-          # executable so the default deliverable retains its normal capacity.
-          packages.q03 = ctx.cl.mkExecutable {
-            args = ctx.lispDerivationArgs;
-            dynamicSpaceSize = 256;
-            programPath = "src/nshell";
-          };
-
-          packages.q08-fault-injected = ctx.cl.mkExecutable {
-            args = ctx.lispDerivationArgs // {
-              pname = "nshell-q08-fault-injected";
-              src = q08FaultSource;
-            };
-            programPath = "src/nshell";
-          };
-
-          devShells.scenarios = ctx.pkgs.mkShell {
-            nativeBuildInputs = with ctx.pkgs; [
-              python3
-              sbcl
-              tmux
-              coreutils
+        # The cl-weave CLI, which the suites' reporters are documented against.
+        # Interactive only: the registry the shell exports already carries every
+        # system, check dependencies included.
+        devShellPackages =
+          ctx:
+          lib.optionals (ctx.system != "aarch64-linux") [
+            cl-weave.packages.${ctx.system}.default
+            paredit-cli.packages.${ctx.system}.default
+          ]
+          # The dependency gate rejects skipped real-shell verification tests.
+          ++ lib.optionals ctx.pkgs.stdenv.hostPlatform.isLinux (
+            with ctx.pkgs;
+            [
               bash
-              git
-            ];
-            NSHELL_SCENARIO_EXTRA_PATH = ctx.pkgs.lib.makeBinPath [
-              ctx.pkgs.tmux
-              ctx.pkgs.coreutils
-              ctx.pkgs.bash
-              ctx.pkgs.git
-            ];
+              zsh
+              fish
+              ghq
+              mandoc
+              nushell
+              powershell
+              elvish
+            ]
+          );
+
+        overrideOutputs =
+          ctx:
+          let
+            delivery = deliveryFor ctx;
+            specBinEnv = specBinEnvFor ctx;
+            app = ctx.cl.mkApp { drv = delivery; };
+            testApp = ctx.pkgs.writeShellApplication {
+              name = "nshell-test";
+              runtimeInputs = ctx.pkgs.lib.optionals ctx.pkgs.stdenv.hostPlatform.isDarwin [
+                (ptyBootstrapFor ctx)
+              ];
+              text = ''
+                ${ctx.pkgs.lib.optionalString ctx.pkgs.stdenv.hostPlatform.isDarwin "export NSHELL_PTY_BOOTSTRAP=${ptyBootstrapPathFor ctx}"}
+                export NSHELL_PTY_MACHINE_SUPERVISOR=${ptyMachineSupervisorPathFor ctx}
+                exec ${ctx.generated.apps.test.program} "$@"
+              '';
+            };
+          in
+          {
+            packages.default = delivery;
+            apps.default = app;
+            apps.nshell = app;
+            apps.test = {
+              type = "app";
+              meta = {
+                description = "Run the complete nshell test suite";
+              };
+              program = "${testApp}/bin/nshell-test";
+            };
+
+            checks.default = ctx.generated.checks.default.overrideAttrs (
+              previous:
+              {
+                # git: the machine --json golden tests no longer need it; they put a
+                # fixture bin/git script on PATH instead of making a repository.
+                nativeBuildInputs = (previous.nativeBuildInputs or [ ]) ++ [
+                  ctx.pkgs.coreutils
+                  ctx.pkgs.git
+                ];
+                # The Ollama adapter tests talk to a fake server on a loopback port.
+                __darwinAllowLocalNetworking = true;
+                NSHELL_BIN = "${delivery}/bin/nshell";
+                # The t/golden case runner builds each case's PATH from this.
+                NSHELL_SPEC_BIN_DIR = "${specBinEnv}/bin";
+                postCheck =
+                  (ctx.pkgs.lib.optionalString ((previous.postCheck or null) != null) "${previous.postCheck}\n")
+                  + ''
+                    printf 'NSHELL_CHECK_PATH=%s\n' "${specBinEnv}/bin"
+                    env NSHELL_SPEC_BIN_DIR="${specBinEnv}/bin" PATH="${specBinEnv}/bin" \
+                      ${ctx.pkgs.sbcl}/bin/sbcl --noinform --non-interactive \
+                      --eval '(require :asdf)' \
+                      --eval '(load "scripts/asdf-runtime.lisp")' \
+                      --eval '(nshell-configure-writable-asdf-output)' \
+                      --eval '(let* ((root (uiop:pathname-directory-pathname (truename "nshell.asd")))
+                                     (parent (uiop:pathname-parent-directory-pathname root)))
+                                (if (uiop:getenv "CL_SOURCE_REGISTRY")
+                                    (progn (asdf:clear-source-registry)
+                                           (asdf:initialize-source-registry))
+                                    (asdf:initialize-source-registry
+                                     `(:source-registry
+                                       (:directory ,root)
+                                       (:tree ,parent)
+                                       :inherit-configuration))))' \
+                      --eval '(setf asdf:*compile-file-warnings-behaviour* :warn asdf:*compile-file-failure-behaviour* :warn)' \
+                      --eval '(asdf:load-asd (truename "nshell.asd"))' \
+                      --eval '(asdf:test-system "nshell/spec")'
+                  '';
+              }
+              // ptyBootstrapEnvironmentFor ctx
+            );
+
+            # The generated shell, plus the aliases this repository's loop is
+            # written in terms of. Appended to the preset's own shellHook rather
+            # than replacing it, so the CL_SOURCE_REGISTRY it exports (the
+            # derivation's own resolved registry, including check dependencies)
+            # is kept.
+            devShells.default = ctx.generated.devShells.default.overrideAttrs (
+              previous:
+              {
+                TZDIR = "${ctx.pkgs.tzdata}/share/zoneinfo";
+                # cl-cli/test/shell-verification needs process-kit, which needs log-kit and
+                # boundary-kit; cl-regex-kit/test needs dataflow-kit through its benchmark system.
+                NSHELL_DEPENDENCY_SOURCE_REGISTRY = "${cl-process-kit}//:${cl-log-kit}//:${cl-boundary-kit}//:${cl-dataflow-kit}//";
+                shellHook = previous.shellHook + ''
+                  export NSHELL_ROOT=$PWD
+                  alias test='cd "$NSHELL_ROOT" && sbcl --script "$NSHELL_ROOT/run-tests.lisp"'
+                  alias test-fast='cd "$NSHELL_ROOT" && sbcl --script "$NSHELL_ROOT/scripts/test-fast.lisp"'
+                  alias cov='cd "$NSHELL_ROOT" && NSHELL_COVERAGE_DIR="$NSHELL_ROOT/coverage" sbcl --script "$NSHELL_ROOT/scripts/coverage.lisp"'
+                  alias weave='cd "$NSHELL_ROOT" && sbcl --script "$NSHELL_ROOT/scripts/weave.lisp"'
+                  echo ""
+                  echo "nshell development environment"
+                  echo "  test  - Run the full nshell suite (cl-weave, nshell/test)"
+                  echo "  test-fast - Run unit, main and static checks, excluding slow tests"
+                  echo "  weave - Run the focused completion suite (nshell/weave)"
+                  echo "  cov     - Run the test suite and write HTML coverage to coverage/"
+                  echo "  sbcl  - Interactive Common Lisp (with cl-weave)"
+                  echo ""
+                '';
+              }
+              // ptyBootstrapEnvironmentFor ctx
+            );
+
           };
 
-          checks = {
-            login-delivery =
-              (ctx.cl.mkScriptCheck {
-                drv = ctx.package;
-                entryPoint = "scripts/test-login-delivery.lisp";
-                name = "nshell-login-delivery";
-                timeoutSeconds = 1800;
-              }).overrideAttrs
-                (previous: {
-                  nativeBuildInputs = (previous.nativeBuildInputs or [ ]) ++ [
-                    ctx.pkgs.bash
-                    ctx.pkgs.coreutils
-                  ];
-                  NSHELL_DELIVERY_BIN = bin;
-                });
-
-            home-manager =
-              let
-                evaluate =
-                  extra:
-                  lib.evalModules {
-                    specialArgs = {
-                      pkgs = ctx.pkgs;
-                    };
-                    modules = [
-                      homeManagerModule
-                      ({ lib, ... }: {
-                        options.home.packages = lib.mkOption {
-                          type = lib.types.listOf lib.types.package;
-                          default = [ ];
-                        };
-                      })
-                      extra
-                    ];
-                  };
-                disabled = evaluate { };
-                enabled = evaluate { programs.nshell.enable = true; };
-                overridden = evaluate {
-                  programs.nshell.enable = true;
-                  programs.nshell.package = ctx.pkgs.hello;
-                };
-              in
-              assert disabled.config.home.packages == [ ];
-              assert enabled.config.home.packages == [ delivery ];
-              assert overridden.config.home.packages == [ ctx.pkgs.hello ];
-              assert delivery.shellPath == "/bin/nshell";
-              ctx.pkgs.runCommand "nshell-home-manager-evaluation" { } ''
-                touch "$out"
-              '';
-
-            # The focused cl-weave completion suite (nshell/weave), through the
-            # same script a developer runs locally. `checks.default` covers
-            # run-tests.lisp and is generated.
-            weave =
-              (ctx.cl.mkScriptCheck {
-                drv = ctx.package;
-                entryPoint = "scripts/weave.lisp";
-                name = "nshell-weave-suite";
-                timeoutSeconds = 1800;
-              }).overrideAttrs
-                (_: ptyBootstrapEnvironmentFor ctx);
-
-            # Generate the sb-cover report and enforce the configured source
-            # expression minimum. The report also records the distance from
-            # the aspirational 100% target without making an unsupported
-            # claim that structural sb-cover forms are executable.
-            coverage =
-              (ctx.cl.mkScriptCheck {
-                drv = ctx.package;
-                entryPoint = "scripts/coverage.lisp";
-                name = "nshell-src-coverage";
-                timeoutSeconds = 1800;
-              }).overrideAttrs
-                (
-                  previous:
-                  {
-                    # The machine --json golden tests no longer need git; they put a
-                    # fixture bin/git script on PATH instead of making a repository.
-                    nativeBuildInputs = (previous.nativeBuildInputs or [ ]) ++ [ ctx.pkgs.git ];
-                    # The t/golden case runner, as in checks.default.
-                    NSHELL_BIN = bin;
-                    NSHELL_SPEC_BIN_DIR = "${specBinEnv}/bin";
-                  }
-                  // ptyBootstrapEnvironmentFor ctx
-                );
-
-            # Keep every Lisp source structurally readable before the more
-            # expensive ASDF checks run. This is the same paredit executable
-            # used by the contributor workflow, applied one file at a time so
-            # a malformed form cannot disappear in an empty selector.
-            syntax =
-              ctx.pkgs.runCommand "nshell-lisp-syntax"
-                {
-                  nativeBuildInputs = [ paredit-cli.packages.${ctx.system}.default ];
-                }
-                ''
-                  set -euo pipefail
-
-                  file_count=0
-                  while IFS= read -r file; do
-                    TERM=dumb paredit inspect check --file "$file"
-                    file_count=$((file_count + 1))
-                  done < <(find ${formatSource}/src ${formatSource}/t ${formatSource}/scripts \
-                    -type f -name '*.lisp' -print)
-
-                  test "$file_count" -gt 0
-                  printf '%s\n' "$file_count Lisp sources passed paredit syntax check"
-                  touch "$out"
-                '';
-
-            # Verify the delivered package compiles and the image dumps.
-            build = delivery;
-
-            # The scenario runner's own tests. No batch scenario remains, so the
-            # sandbox runs no scenarios; PTY scenarios need a controlling
-            # terminal and run in the non-sandboxed scenarios workflow.
-            scenario-runner-tests =
-              ctx.pkgs.runCommand "nshell-scenario-runner-tests"
+        # Granularity lives here, NOT in extra GitHub Actions jobs: `nix flake
+        # check` evaluates each attribute as its own derivation, in parallel,
+        # with build caching. Add a check here rather than a job in ci.yml. The
+        # two jobs ci.yml does add are the ones this sandbox cannot host: the
+        # real-PTY integration run and the started-binary check on each runner
+        # OS.
+        extraOutputs =
+          ctx:
+          let
+            delivery = deliveryFor ctx;
+            bin = "${delivery}/bin/nshell";
+            specBinEnv = specBinEnvFor ctx;
+            q08FaultSource =
+              ctx.pkgs.runCommand "nshell-q08-fault-source"
                 {
                   nativeBuildInputs = [
                     ctx.pkgs.python3
-                    ctx.pkgs.coreutils
-                    ctx.pkgs.bash
+                    paredit-cli.packages.${ctx.system}.default
                   ];
                 }
                 ''
-                  set -euo pipefail
+                  python3 ${./t/scenarios/Q08/prepare-fault-source.py} ${ctx.src} "$out"
+                '';
+          in
+          {
+            # The release workflows use an explicit artifact name while the
+            # contributor-facing default package remains unchanged. This is an
+            # additive output, so it belongs in extraOutputs. Unlike
+            # `packages.default` (`delivery`, a Nix-store-relative wrapper),
+            # `releaseBundle` is `releaseBundleFor`'s relocatable, portable
+            # repackaging of the same dumped image -- see its definition for
+            # why the two cannot be the same derivation.
+            packages.releaseBundle = releaseBundleFor ctx;
 
-                  python3 ${self}/scripts/test-run-scenarios.py
+            # The fixed bin the t/golden cases and t/spec probes put on PATH, so
+            # the ci.yml jobs that run nshell/test outside this sandbox can pass
+            # the same directory as NSHELL_SPEC_BIN_DIR.
+            packages.spec-bin = specBinEnv;
+
+            # Q03 uses a real storage-condition without imposing a process-wide
+            # address-space limit. Keep its small dynamic space in a separate
+            # executable so the default deliverable retains its normal capacity.
+            packages.q03 = ctx.cl.mkExecutable {
+              args = ctx.lispDerivationArgs;
+              dynamicSpaceSize = 256;
+              programPath = "src/nshell";
+            };
+
+            packages.q08-fault-injected = ctx.cl.mkExecutable {
+              args = ctx.lispDerivationArgs // {
+                pname = "nshell-q08-fault-injected";
+                src = q08FaultSource;
+              };
+              programPath = "src/nshell";
+            };
+
+            devShells.scenarios = ctx.pkgs.mkShell {
+              nativeBuildInputs = with ctx.pkgs; [
+                python3
+                sbcl
+                tmux
+                coreutils
+                bash
+                git
+              ];
+              NSHELL_SCENARIO_EXTRA_PATH = ctx.pkgs.lib.makeBinPath [
+                ctx.pkgs.tmux
+                ctx.pkgs.coreutils
+                ctx.pkgs.bash
+                ctx.pkgs.git
+              ];
+            };
+
+            checks = {
+              login-delivery =
+                (ctx.cl.mkScriptCheck {
+                  drv = ctx.package;
+                  entryPoint = "scripts/test-login-delivery.lisp";
+                  name = "nshell-login-delivery";
+                  timeoutSeconds = 1800;
+                }).overrideAttrs
+                  (previous: {
+                    nativeBuildInputs = (previous.nativeBuildInputs or [ ]) ++ [
+                      ctx.pkgs.bash
+                      ctx.pkgs.coreutils
+                    ];
+                    NSHELL_DELIVERY_BIN = bin;
+                  });
+
+              home-manager =
+                let
+                  evaluate =
+                    extra:
+                    lib.evalModules {
+                      specialArgs = {
+                        pkgs = ctx.pkgs;
+                      };
+                      modules = [
+                        homeManagerModule
+                        ({ lib, ... }: {
+                          options.home.packages = lib.mkOption {
+                            type = lib.types.listOf lib.types.package;
+                            default = [ ];
+                          };
+                        })
+                        extra
+                      ];
+                    };
+                  disabled = evaluate { };
+                  enabled = evaluate { programs.nshell.enable = true; };
+                  overridden = evaluate {
+                    programs.nshell.enable = true;
+                    programs.nshell.package = ctx.pkgs.hello;
+                  };
+                in
+                assert disabled.config.home.packages == [ ];
+                assert enabled.config.home.packages == [ delivery ];
+                assert overridden.config.home.packages == [ ctx.pkgs.hello ];
+                assert delivery.shellPath == "/bin/nshell";
+                ctx.pkgs.runCommand "nshell-home-manager-evaluation" { } ''
                   touch "$out"
                 '';
 
-            # Smoke test: the dumped image runs real shell operations. This is
-            # the in-sandbox half; ci.yml's `binary` job repeats it outside the
-            # sandbox, where a genuine terminal exists.
-            smoke-test = ctx.pkgs.runCommand "nshell-smoke-test" { buildInputs = [ delivery ]; } ''
-              set -euo pipefail
+              # The focused cl-weave completion suite (nshell/weave), through the
+              # same script a developer runs locally. `checks.default` covers
+              # run-tests.lisp and is generated.
+              weave =
+                (ctx.cl.mkScriptCheck {
+                  drv = ctx.package;
+                  entryPoint = "scripts/weave.lisp";
+                  name = "nshell-weave-suite";
+                  timeoutSeconds = 1800;
+                }).overrideAttrs
+                  (_: ptyBootstrapEnvironmentFor ctx);
 
-              echo "=== nshell smoke test ==="
+              # Generate the sb-cover report and enforce the configured source
+              # expression minimum. The report also records the distance from
+              # the aspirational 100% target without making an unsupported
+              # claim that structural sb-cover forms are executable.
+              coverage =
+                (ctx.cl.mkScriptCheck {
+                  drv = ctx.package;
+                  entryPoint = "scripts/coverage.lisp";
+                  name = "nshell-src-coverage";
+                  timeoutSeconds = 1800;
+                }).overrideAttrs
+                  (
+                    previous:
+                    {
+                      # The machine --json golden tests no longer need git; they put a
+                      # fixture bin/git script on PATH instead of making a repository.
+                      nativeBuildInputs = (previous.nativeBuildInputs or [ ]) ++ [ ctx.pkgs.git ];
+                      # The t/golden case runner, as in checks.default.
+                      NSHELL_BIN = bin;
+                      NSHELL_SPEC_BIN_DIR = "${specBinEnv}/bin";
+                    }
+                    // ptyBootstrapEnvironmentFor ctx
+                  );
 
-              run_nshell() {
-                "${ctx.pkgs.coreutils}/bin/timeout" --foreground --kill-after=30s 180s "${bin}"
-              }
+              # Keep every Lisp source structurally readable before the more
+              # expensive ASDF checks run. This is the same paredit executable
+              # used by the contributor workflow, applied one file at a time so
+              # a malformed form cannot disappear in an empty selector.
+              syntax =
+                ctx.pkgs.runCommand "nshell-lisp-syntax"
+                  {
+                    nativeBuildInputs = [ paredit-cli.packages.${ctx.system}.default ];
+                  }
+                  ''
+                    set -euo pipefail
 
-              # Verify binary exists and is executable
-              test -x "${bin}" || {
-                echo "FAIL: binary not found or not executable at ${bin}"
-                exit 1
-              }
-              echo "PASS: binary exists and is executable"
+                    file_count=0
+                    while IFS= read -r file; do
+                      TERM=dumb paredit inspect check --file "$file"
+                      file_count=$((file_count + 1))
+                    done < <(find ${formatSource}/src ${formatSource}/t ${formatSource}/scripts \
+                      -type f -name '*.lisp' -print)
 
-              # Test 1: echo a string
-              echo "echo hello" | run_nshell > output 2>&1
-              grep -q hello output || {
-                echo "FAIL: 'echo hello' - expected 'hello' in output"
-                echo "got: $(cat output)"
-                exit 1
-              }
-              echo "PASS: echo hello"
+                    test "$file_count" -gt 0
+                    printf '%s\n' "$file_count Lisp sources passed paredit syntax check"
+                    touch "$out"
+                  '';
 
-              # Test 2: pipeline
-              echo "echo hello world | grep world" | run_nshell > output2 2>&1
-              grep -q world output2 || {
-                echo "FAIL: pipeline grep - expected 'world' in output"
-                echo "got: $(cat output2)"
-                exit 1
-              }
-              echo "PASS: pipeline with grep"
+              # Verify the delivered package compiles and the image dumps.
+              build = delivery;
 
-              # Test 3: cd and pwd (verify pwd output is correct, not matching prompt echo)
-              echo "cd /tmp ; pwd" | run_nshell > output3 2>&1
-              # pwd should output exactly /private/tmp (macOS) or /tmp (Linux)
-              { grep "/tmp" output3 | grep -v "~" | grep -v ">" ; } || {
-                echo "FAIL: 'cd /tmp ; pwd' - expected /tmp in output"
-                echo "got: $(cat output3 | head -c 2000)"
-                exit 1
-              }
-              echo "PASS: cd && pwd"
+              # The scenario runner's own tests. No batch scenario remains, so the
+              # sandbox runs no scenarios; PTY scenarios need a controlling
+              # terminal and run in the non-sandboxed scenarios workflow.
+              scenario-runner-tests =
+                ctx.pkgs.runCommand "nshell-scenario-runner-tests"
+                  {
+                    nativeBuildInputs = [
+                      ctx.pkgs.python3
+                      ctx.pkgs.coreutils
+                      ctx.pkgs.bash
+                    ];
+                  }
+                  ''
+                    set -euo pipefail
 
-              # All tests passed
-              echo ""
-              echo "All smoke tests passed successfully!"
-              touch $out
-            '';
+                    python3 ${self}/scripts/test-run-scenarios.py
+                    touch "$out"
+                  '';
+
+              # Smoke test: the dumped image runs real shell operations. This is
+              # the in-sandbox half; ci.yml's `binary` job repeats it outside the
+              # sandbox, where a genuine terminal exists.
+              smoke-test = ctx.pkgs.runCommand "nshell-smoke-test" { buildInputs = [ delivery ]; } ''
+                set -euo pipefail
+
+                echo "=== nshell smoke test ==="
+
+                run_nshell() {
+                  "${ctx.pkgs.coreutils}/bin/timeout" --foreground --kill-after=30s 180s "${bin}"
+                }
+
+                # Verify binary exists and is executable
+                test -x "${bin}" || {
+                  echo "FAIL: binary not found or not executable at ${bin}"
+                  exit 1
+                }
+                echo "PASS: binary exists and is executable"
+
+                # Test 1: echo a string
+                echo "echo hello" | run_nshell > output 2>&1
+                grep -q hello output || {
+                  echo "FAIL: 'echo hello' - expected 'hello' in output"
+                  echo "got: $(cat output)"
+                  exit 1
+                }
+                echo "PASS: echo hello"
+
+                # Test 2: pipeline
+                echo "echo hello world | grep world" | run_nshell > output2 2>&1
+                grep -q world output2 || {
+                  echo "FAIL: pipeline grep - expected 'world' in output"
+                  echo "got: $(cat output2)"
+                  exit 1
+                }
+                echo "PASS: pipeline with grep"
+
+                # Test 3: cd and pwd (verify pwd output is correct, not matching prompt echo)
+                echo "cd /tmp ; pwd" | run_nshell > output3 2>&1
+                # pwd should output exactly /private/tmp (macOS) or /tmp (Linux)
+                { grep "/tmp" output3 | grep -v "~" | grep -v ">" ; } || {
+                  echo "FAIL: 'cd /tmp ; pwd' - expected /tmp in output"
+                  echo "got: $(cat output3 | head -c 2000)"
+                  exit 1
+                }
+                echo "PASS: cd && pwd"
+
+                # All tests passed
+                echo ""
+                echo "All smoke tests passed successfully!"
+                touch $out
+              '';
+            };
           };
-        };
-    }
+      };
+    in
+    generated
     // {
+      packages = generated.packages // {
+        aarch64-linux = builtins.removeAttrs generated.packages.aarch64-linux [
+          "docs"
+          "q08-fault-injected"
+          "releaseBundle"
+        ];
+      };
+      checks = generated.checks // {
+        aarch64-linux = builtins.removeAttrs generated.checks.aarch64-linux [
+          "docs"
+          "syntax"
+        ];
+      };
       homeManagerModules.default = homeManagerModule;
     };
 }

@@ -323,12 +323,13 @@ by the kernel and never reaches this handler."
         (expect 0 :to-equal nshell.infrastructure.acl::*foreground-pgid*))))
 
   (it "foreground-process-group-context-restores-previous-pgid"
-    "Foreground process-group context tracks the child pgid and restores the shell pgid."
+    "Foreground process-group context tracks the child pgid and restores the previous pgid."
     (let ((sets nil)
-          (nshell.infrastructure.acl::*shell-pgid* 1000)
           (nshell.infrastructure.acl::*foreground-pgid* 0))
       (with-temporary-functions
           (('nshell.infrastructure.acl:get-foreground-pgroup
+            (lambda () 1000))
+           ('nshell.infrastructure.acl::current-process-group-id
             (lambda () 1000))
            ('nshell.infrastructure.acl:set-foreground-pgroup
             (lambda (pgid)
@@ -345,12 +346,13 @@ by the kernel and never reaches this handler."
           (expect '(1000 4321) :to-equal sets)))))
 
   (it "foreground-process-group-context-restores-after-error"
-    "Foreground process-group context must restore shell state when the command fails."
+    "Foreground process-group context restores the previous pgid when the command fails."
     (let ((sets nil)
-          (nshell.infrastructure.acl::*shell-pgid* 1000)
           (nshell.infrastructure.acl::*foreground-pgid* 0))
       (with-temporary-functions
           (('nshell.infrastructure.acl:get-foreground-pgroup
+            (lambda () 1000))
+           ('nshell.infrastructure.acl::current-process-group-id
             (lambda () 1000))
            ('nshell.infrastructure.acl:set-foreground-pgroup
             (lambda (pgid)
@@ -365,6 +367,22 @@ by the kernel and never reaches this handler."
           (expect :caught :to-be result)
           (expect 0 :to-equal nshell.infrastructure.acl::*foreground-pgid*)
           (expect '(1000 4321) :to-equal sets)))))
+
+  (it "background-process-group-skips-terminal-handoff"
+    (let ((sets nil)
+          (nshell.infrastructure.acl::*foreground-pgid* 0))
+      (with-temporary-functions
+          (('nshell.infrastructure.acl:get-foreground-pgroup (lambda () 4321))
+           ('nshell.infrastructure.acl::current-process-group-id (lambda () 1000))
+           ('nshell.infrastructure.acl:set-foreground-pgroup
+            (lambda (pgid) (push pgid sets))))
+        (expect :done :to-be
+                (nshell.infrastructure.acl::%call-with-foreground-process-group
+                 5678 (lambda ()
+                        (expect 5678 :to-equal nshell.infrastructure.acl::*foreground-pgid*)
+                        :done)))
+        (expect sets :to-be-null)
+        (expect 0 :to-equal nshell.infrastructure.acl::*foreground-pgid*))))
 
   (it "reap-children-empty-when-no-children"
     "Reaping with no changed children returns an empty list."
@@ -382,13 +400,6 @@ by the kernel and never reaches this handler."
     (expect (lambda ()
               (nshell.infrastructure.acl::%signal-number :not-a-signal))
             :to-throw 'error))
-
-  (it "current-shell-pgid-falls-back-to-process-id"
-    "A missing shell process-group id falls back to the current process id."
-    (let ((nshell.infrastructure.acl::*shell-pgid* nil))
-      (expect (sb-posix:getpid)
-              :to-equal
-              (nshell.infrastructure.acl::%current-shell-pgid))))
 
   (it "assign-process-group-validates-and-forwards-positive-identifiers"
     "Valid process-group assignments use the syscall seam and invalid ids are ignored."

@@ -154,15 +154,8 @@ dropping Ctrl-Z for waits that cannot observe a stop."
                        process-substitution-resources)
                       (let* ((pid (nshell.infrastructure.acl:process-pid process))
                              (pgid (and (integerp pid) (plusp pid) pid)))
-                        ;; Isolate the child in its own process group and hand
-                        ;; the terminal to it for the duration of the wait, so
-                        ;; a terminal-generated Ctrl-C/Ctrl-Z reaches the child
-                        ;; instead of nshell itself -- the same pattern
-                        ;; RUN-EXTERNAL already uses. Unconditional like there:
-                        ;; %WITH-FOREGROUND-PROCESS-GROUP's TCSETPGRP calls are
-                        ;; wrapped in IGNORE-ERRORS, so this is a no-op when
-                        ;; there is no controlling terminal (batch mode, a
-                        ;; redirected pipeline stage, `-c`/script execution).
+                        ;; Isolate the child for group signals; hand it the terminal
+                        ;; only when the shell is in the terminal's foreground group.
                         (flet ((finish-process ()
                                  (%finish-external-pipeline-process
                                   process stdout-buffer stderr-buffer

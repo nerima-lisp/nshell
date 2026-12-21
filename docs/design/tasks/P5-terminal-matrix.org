@@ -1,14 +1,14 @@
 #+TITLE: リリースごとの端末確認表
 
-リリース候補の CI の結果を確認し、該当するリリース列に結果と実行 URL を記入する。表には CI が実行する条件だけを載せる。
+リリース候補の CI の結果を確認し、該当するリリース列に結果と実行 URL を記入する。表には CI が実行する条件だけを載せる。候補 SHA は =56479150c78870a6a4f39ab08d6da618f7fb3681=。
 
 | 条件 | CI で確認する範囲 | リリース候補 |
 |------+-------------------+--------------|
-| PTY 対話端末 | Linux の実 PTY で起動、入力、終了を確認する | 未記入 |
-| tmux | Linux の PTY シナリオ D09 で接続、切断、再接続、終了を確認する | 未記入 |
-| TERM=screen-256color | Linux の実 PTY でコマンドを実行する。screen や tmux のプロセスは起動しない | 未記入 |
-| VS Code・JetBrains の環境取得に使う -ilc | 設定の環境変数がコマンドに渡り、設定の標準出力が混ざらないことを確認する | 未記入 |
-| ssh・scp・rsync の非対話起動 | Linux の =scripts/test-ssh-login.sh= で ssh の標準出力と終了コード、scp（既定の SFTP と =-O= の legacy SCP）と rsync の往復転送を確認する | 未記入 |
-| Emacs shell-mode・vterm | Linux のバッチ Emacs で =scripts/test-emacs.el= を実行し、両モードの入力、出力、終了と shell-mode の =TERM=dumb= を確認する | 未記入 |
+| PTY 対話端末 | Linux の実 PTY で起動、入力、終了を確認する | [[https://github.com/nerima-lisp/nshell/actions/runs/50663926968/job/156342078768][PASS]] |
+| tmux | Linux の PTY シナリオ D09 で接続、切断、再接続、終了を確認する | [[https://github.com/nerima-lisp/nshell/actions/runs/50663926978/job/156332678975][PASS]] |
+| TERM=screen-256color | Linux の実 PTY でコマンドを実行する。screen や tmux のプロセスは起動しない | [[https://github.com/nerima-lisp/nshell/actions/runs/50663926968/job/156342078768][PASS]] |
+| VS Code・JetBrains の環境取得に使う -ilc | 設定の環境変数がコマンドに渡り、設定の標準出力が混ざらないことを確認する | [[https://github.com/nerima-lisp/nshell/actions/runs/50663926968/job/156342078768][PASS]] |
+| ssh・scp・rsync の非対話起動 | Linux の =scripts/test-ssh-login.sh= で ssh の標準出力と終了コード、scp（既定の SFTP と =-O= の legacy SCP）と rsync の往復転送を確認する | [[https://github.com/nerima-lisp/nshell/actions/runs/50663926968/job/156342078768][PASS]] |
+| Emacs shell-mode・vterm | Linux のバッチ Emacs で =scripts/test-emacs.el= を実行し、両モードの入力、出力、終了と shell-mode の =TERM=dumb= を確認する | [[https://github.com/nerima-lisp/nshell/actions/runs/50663926968/job/156342078768][PASS]] |
 
 実際の screen、外部 SSH 環境や対話 SSH、Emacs の表示と操作、VS Code、JetBrains、GUI 端末の接続は、これらの CI 試験では確認しない。

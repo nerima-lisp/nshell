@@ -1,0 +1,11 @@
+#+TITLE: P6 fuzz 判定の記録
+
+候補 SHA は =56479150c78870a6a4f39ab08d6da618f7fb3681=。この SHA の [[https://github.com/nerima-lisp/nshell/actions/runs/50664114972][手動 daily-fuzz]] は成功し、ログに次の完走件数がある。
+
+#+begin_example
+NFR08_COUNTS reader=100000 scanner=100000 input_state=0 seed=20261220
+#+end_example
+
+2026-12-07 以降の daily-fuzz 実行は、この手動実行と [[https://github.com/nerima-lisp/nshell/actions/runs/50611626086][日次実行]] の 2 件で、どちらも成功した。2026-12-21 に確認した公開 open issue は #33 と #34 の 2 件で、タイトルとラベルに fuzz またはクラッシュに該当するものはなかった。観測した実行と公開 issue の範囲では未解決クラッシュは 0 件。未報告の障害はこの記録では確認できない。
+
+同じ候補 SHA の [[https://github.com/nerima-lisp/nshell/actions/runs/50663926968][CI]]、[[https://github.com/nerima-lisp/nshell/actions/runs/50663926978][Scenario corpus]]、[[https://github.com/nerima-lisp/nshell/actions/runs/50663926989][Publish documentation]] も成功した。

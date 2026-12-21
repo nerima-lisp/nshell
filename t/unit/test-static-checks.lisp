@@ -760,10 +760,10 @@
           (it "matches documented platforms to the flake"
               (let ((flake (uiop:read-file-string (merge-pathnames "flake.nix" (static-check-project-root))))
                     (doc (uiop:read-file-string (merge-pathnames "docs/src/getting-started.org" (static-check-project-root)))))
-                (dolist (text '("systems = [" "\"x86_64-linux\"" "\"aarch64-darwin\""))
+                (dolist (text '("systems = [" "\"x86_64-linux\"" "\"aarch64-darwin\"" "\"aarch64-linux\""))
                   (expect (search text flake) :to-be-truthy))
-                (dolist (text '("Apple Silicon macOS (=aarch64-darwin=) and x86-64 Linux"
-                                "=x86_64-linux=" "It does not declare an Intel macOS target."))
+                (dolist (text '("Apple Silicon macOS (=aarch64-darwin=)" "x86-64 Linux (=x86_64-linux=)"
+                                "ARM64 Linux (=aarch64-linux=)" "It does not declare an Intel macOS target."))
                   (expect (search text doc) :to-be-truthy))))
           (it "documents registration as a login shell"
               (let ((doc (uiop:read-file-string (merge-pathnames "docs/src/getting-started.org" (static-check-project-root)))))

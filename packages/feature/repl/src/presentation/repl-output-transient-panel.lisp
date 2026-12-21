@@ -18,19 +18,19 @@
          (funcall renderer))
     (nshell.infrastructure.terminal:ansi-restore-cursor)))
 
-(defun %clear-rendered-transient-output (rendered-lines)
+(defun %clear-rendered-transient-output (rendered-lines &optional bounded-p)
   (when (plusp rendered-lines)
     (nshell.infrastructure.terminal:ansi-save-cursor)
     (unwind-protect
          (progn
            (let ((rows (+ (%transient-output-row-offset)
                           rendered-lines
-                          1)))
+                          (if bounded-p 0 1))))
              (when (plusp rows)
                (nshell.infrastructure.terminal:ansi-cursor-down rows)))
            (format t "~C" #\Return)
            (nshell.infrastructure.terminal:ansi-clear-line)
-           (loop repeat rendered-lines
+           (loop repeat (if bounded-p (1- rendered-lines) rendered-lines)
                  do
              (format t "~C[A" #\Esc)
              (nshell.infrastructure.terminal:ansi-clear-line)))
@@ -42,7 +42,10 @@
 
 (defun clear-rendered-transient-panel ()
   (when (plusp *transient-panel-rendered-lines*)
-    (%clear-rendered-transient-output *transient-panel-rendered-lines*))
+    (%clear-rendered-transient-output
+     *transient-panel-rendered-lines*
+     (member (funcall *prompt-format-environment-reader* "NSHELL_STATUS_LINE")
+             '("off" "0" "false") :test #'string-equal)))
   (reset-rendered-transient-panel-state))
 
 (defun %uri-safe-input-p (value)

@@ -5,7 +5,8 @@
 ;; the ASDF serial order, so they need a forward SPECIAL declaration here to
 ;; avoid an undefined-variable warning.
 (declaim (special *last-exit-code* *last-command-duration-ms*
-                  *failure-explain-available-p* *config*))
+                  *failure-explain-available-p* *config*
+                  *prompt-format-environment-reader*))
 
 (defconstant +path-shorten-threshold-width+ 40
   "A cwd wider than this many columns is shortened fish-style regardless of
@@ -70,6 +71,14 @@ component untouched."
                 (mapcar #'%shorten-path-component (butlast parts))
                 (car (last parts))))))
 
+(defun %shorten-path-fish-two (path)
+  (multiple-value-bind (leader parts) (%path-leader-and-parts path)
+    (if (or (null leader) (<= (length parts) 2))
+        path
+        (format nil "~a/~{~a~^/~}" leader
+                (append (mapcar #'%shorten-path-component (butlast parts 2))
+                        (last parts 2))))))
+
 (defun %should-shorten-path-p (path terminal-width)
   (let ((width (nshell.infrastructure.terminal:string-display-width path)))
     (or (> width +path-shorten-threshold-width+)
@@ -98,9 +107,13 @@ dropped, and (when narrow) its interior components cut fish-style."
                           (concatenate 'string "~" (subseq cwd (length home)))
                           cwd))
          (trimmed (%strip-trailing-slash substituted)))
-    (if (%should-shorten-path-p trimmed terminal-width)
-        (%shorten-path-fish-style trimmed)
-        trimmed)))
+    (cond
+      ((and (not nshell.application:*safe-mode-p*)
+            (equal (funcall *prompt-format-environment-reader* "NSHELL_PATH_STYLE") "fish"))
+       (%shorten-path-fish-two trimmed))
+      ((%should-shorten-path-p trimmed terminal-width)
+       (%shorten-path-fish-style trimmed))
+      (t trimmed))))
 
 (defun %truncate-string-to-width (text width)
   "Longest prefix of TEXT whose terminal width is at most WIDTH.
@@ -319,7 +332,7 @@ builtin, overriding both this and NSHELL_PROMPT.")
   "As *PROMPT-LEFT-FORMAT*, for the right prompt and NSHELL_RIGHT_PROMPT.")
 
 (defparameter *prompt-format-environment-reader*
-  (lambda (variable) (nshell.infrastructure.acl:current-environment-value variable))
+  (lambda (variable) (nshell.domain.environment:env-get (ensure-environment) variable))
   "Function of one environment-variable NAME returning its value or NIL. A
 hook, like *PROMPT-REMOTE-SESSION-P*, so tests can force NSHELL_PROMPT /
 NSHELL_RIGHT_PROMPT without depending on the real process environment.")
@@ -329,7 +342,28 @@ NSHELL_RIGHT_PROMPT without depending on the real process environment.")
   ;; format cannot keep the shell from drawing a usable prompt.
   (unless nshell.application:*safe-mode-p*
     (let ((value (funcall *prompt-format-environment-reader* variable)))
-      (and value (plusp (length value)) value))))
+      (and value (or (plusp (length value))
+                     (string= variable "NSHELL_RIGHT_PROMPT")) value))))
+
+(defun %safe-prompt-status (text)
+  (remove-if (lambda (character)
+               (let ((code (char-code character)))
+                 (or (<= code #x1f) (<= #x7f code #x9f))))
+             text))
+
+(defun %customize-status-segments (segments)
+  (mapcar (lambda (segment)
+            (let* ((kind (nshell.domain.prompting:prompt-segment-kind segment))
+                   (name (case kind (:exit "NSHELL_PROMPT_OK")
+                                    (:exit-error "NSHELL_PROMPT_ERROR")))
+                   (value (and name (not nshell.application:*safe-mode-p*)
+                               (string= (nshell.domain.prompting:prompt-segment-text segment) "❯")
+                               (funcall *prompt-format-environment-reader* name))))
+              (if value
+                  (nshell.domain.prompting:make-prompt-segment
+                   (%safe-prompt-status value) kind)
+                  segment)))
+          segments))
 
 (defun %effective-prompt-format (override variable)
   "OVERRIDE (set by the PROMPT builtin) wins; otherwise fall back to the
@@ -368,7 +402,8 @@ return the resulting text, without installing it as the active format."
          (theme (nshell.domain.configuration:config-theme *config*)))
     (%colored-segments-string
      theme
-     (%format-segments format pm *failure-explain-available-p*))))
+     (%customize-status-segments
+      (%format-segments format pm *failure-explain-available-p*)))))
 
 (defun render-prompt (config last-exit &key (last-command-duration-ms nil)
                                       (failure-explain-p nil)
@@ -387,9 +422,10 @@ side names a format."
                     (when nshell.application:*safe-mode-p*
                       (list (nshell.domain.prompting:make-prompt-segment
                              +safe-mode-prompt-marker+ :literal)))
-                    (if left-format
-                        (%format-segments left-format pm failure-explain-p)
-                        (nshell.domain.prompting:render-prompt-model pm))))
+                    (%customize-status-segments
+                     (if left-format
+                         (%format-segments left-format pm failure-explain-p)
+                         (nshell.domain.prompting:render-prompt-model pm)))))
          (right-segments (if right-format
                              (%format-segments right-format pm failure-explain-p)
                              (%right-prompt-segments pm failure-explain-p))))

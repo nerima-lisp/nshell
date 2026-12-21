@@ -1040,7 +1040,28 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
               (execute-ast ast))
           0))))
        cwd text :enabled (not *agent-session*))))
-       (let ((recorded-exit-code (progn (let* ((diagnostics (nreverse (first missing-diagnostics))) (with-fixes (remove-if-not (lambda (diagnostic) (nshell.domain.diagnostics:error-diagnostic-fixes diagnostic)) diagnostics))) (when diagnostics (setf pending-diagnostic-fix (and (= (length with-fixes) 1) (single-diagnostic-fix-input (first with-fixes)))) (dolist (diagnostic diagnostics) (format *error-output* "~{~a~%~}" (format-error-diagnostic-lines diagnostic text (terminal-width) :offer-apply-p (= (length with-fixes) 1)))))) (if (integerp exit-code) exit-code 1))))
+       (let ((recorded-exit-code
+               (progn
+                 (let* ((diagnostics (nreverse (first missing-diagnostics)))
+                        (with-fixes (remove-if-not
+                                     (lambda (diagnostic)
+                                       (nshell.domain.diagnostics:error-diagnostic-fixes diagnostic))
+                                     diagnostics))
+                        (short-p (equal (funcall *prompt-format-environment-reader*
+                                                 "NSHELL_DIAGNOSTIC")
+                                        "short")))
+                   (when diagnostics
+                     (setf pending-diagnostic-fix
+                           (and (not short-p) (= (length with-fixes) 1)
+                                (single-diagnostic-fix-input (first with-fixes))))
+                     (dolist (diagnostic diagnostics)
+                       (format *error-output* "~{~a~%~}"
+                               (if short-p
+                                   (list (short-missing-command-line diagnostic))
+                                   (format-error-diagnostic-lines
+                                    diagnostic text (terminal-width)
+                                    :offer-apply-p (= (length with-fixes) 1)))))))
+                 (if (integerp exit-code) exit-code 1))))
          (let ((duration-ms (%elapsed-command-duration-ms
                              start-time
                              (boundary-monotonic))))
@@ -1051,6 +1072,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
            (progn
   (when (and *interactive-terminal-installed-p*
              (not *agent-session*)
+             (not (equal (funcall *prompt-format-environment-reader* "NSHELL_FAILURE_DETAIL") "off"))
              (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
              (not (zerop recorded-exit-code)))
     (terpri)
@@ -1065,8 +1087,11 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                     *command-not-found-command*
                     (not *agent-session*))
                (setf *command-not-found-fallback-text* text
-                       *preserve-transient-panel-on-next-prompt-p* t
-                       *transient-panel-content* '("⌃] で AI に聞く"))
+                       *preserve-transient-panel-on-next-prompt-p*
+                       (not (equal (funcall *prompt-format-environment-reader* "NSHELL_FAILURE_DETAIL") "off"))
+                       *transient-panel-content*
+                       (unless (equal (funcall *prompt-format-environment-reader* "NSHELL_FAILURE_DETAIL") "off")
+                         '("⌃] で AI に聞く")))
              (progn
                (when (and *agent-session*
                           (= recorded-exit-code 127)

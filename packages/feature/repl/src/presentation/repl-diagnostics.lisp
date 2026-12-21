@@ -15,6 +15,20 @@
 (defun report-parse-diagnostics (result &optional (stream *error-output*))
   (dolist (line (format-parse-diagnostic-lines result))
     (format stream "~a~%" line)))
+
+(defun short-missing-command-line (diagnostic)
+  (let* ((message (nshell.domain.diagnostics:error-diagnostic-message diagnostic))
+         (suffix ": command not found")
+         (name (subseq message 0 (- (length message) (length suffix)))))
+    (format nil "nshell: Unknown command: ~a"
+            (map 'string
+                 (lambda (char)
+                   (let ((code (char-code char)))
+                     (cond ((< code 32) (code-char (+ #x2400 code)))
+                           ((= code 127) (code-char #x2421))
+                           ((<= 128 code 159) (code-char #xfffd))
+                           (t char))))
+                 name))))
 (defun format-error-diagnostic-lines (diagnostic source width &key (offer-apply-p t))
   (labels ((visible (text)
              (map (quote string)

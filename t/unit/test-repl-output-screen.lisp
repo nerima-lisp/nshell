@@ -68,10 +68,9 @@ prompt is drawn."
                (write-string "x")))))
   (it "reports a history expansion error below the whole input"
     (let ((buffer (format nil "!nosuch~%second")))
-      (expect '("ns> !nosuch" "> second")
-              :to-equal
-              (subseq (%screen-after-enter
-                       buffer 0
-                       (lambda ()
-                         (nshell.presentation::%execute-new-reader-command-line buffer)))
-                      0 2)))))
+      (let ((rows (%screen-after-enter
+                   buffer 0
+                   (lambda ()
+                     (nshell.presentation::%execute-new-reader-command-line buffer)))))
+        (expect '("ns> !nosuch" "> second") :to-equal (subseq rows 0 2))
+        (expect (uiop:string-prefix-p "nshell: " (third rows)) :to-be-truthy)))))

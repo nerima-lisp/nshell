@@ -63,9 +63,10 @@ when QUERY does not occur in TEXT."
     (and (plusp width) (fit badges))))
 
 (defun %search-header-text (query count)
-  (if (zerop count)
-      (format nil "search: ~a (no matches)" query)
-      (format nil "search: ~a" query)))
+  (let ((line (substitute #\↳ #\Newline query)))
+    (if (zerop count)
+        (format nil "search: ~a (no matches)" line)
+        (format nil "search: ~a" line))))
 
 (defun %search-result-row (match query selected-p width theme)
   (let* ((metadata (%search-result-metadata match))

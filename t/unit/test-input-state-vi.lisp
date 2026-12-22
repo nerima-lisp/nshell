@@ -128,7 +128,7 @@
                                       ((deleted) :char #\%))
         (is-input-state deleted :buffer "xy" :cursor-pos 1 :mode :vi-command))))
 
-  (it "vi-cc-keeps-the-line-break-and-J-joins-with-one-space"
+  (it "vi-cc-keeps-the-line-break-and-counted-J-joins-once"
     (with-vi-command-state (cmd (input-state :buffer (format nil "abc~%def~%ghi")
                                               :cursor-pos 5))
       (with-reduced-input-states cmd (((pending) :char #\c)
@@ -139,7 +139,7 @@
                                               :cursor-pos 1))
       (with-reduced-input-states cmd (((counted) :char #\3)
                                       ((joined) :char #\J))
-        (is-input-state joined :buffer "abc def ghi" :cursor-pos 7
+        (is-input-state joined :buffer (format nil "abc  def~%ghi") :cursor-pos 3
                                :mode :vi-command))))
 
   (it "vi-cW-changes-up-to-the-end-of-a-bigword"
@@ -530,10 +530,10 @@
                                         ((reversed) :char #\,)
                                         ((t-pending) :char #\T)
                                         ((t-found) :char #\a))
-        (expect 4 :to-equal (nshell.presentation:input-state-cursor-pos found))
-        (expect 6 :to-equal (nshell.presentation:input-state-cursor-pos repeated))
-        (expect 4 :to-equal (nshell.presentation:input-state-cursor-pos reversed))
-        (expect 3 :to-equal (nshell.presentation:input-state-cursor-pos t-found))))
+        (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos found))
+        (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos repeated))
+        (expect 0 :to-equal (nshell.presentation:input-state-cursor-pos reversed))
+        (expect 0 :to-equal (nshell.presentation:input-state-cursor-pos t-found))))
     (let ((state (input-state :buffer "abacaba"
                               :cursor-pos 0
                               :mode :vi-command)))
@@ -572,7 +572,7 @@ three"
                                         ((second) :char #\g))
         (expect 4 :to-equal (nshell.presentation:input-state-cursor-pos second)))))
 
-  ;; Retained: yw/yy/p/P pin kill-ring and newline output; gen-input-state never yields vi mode.
+
   (it "yanks, deletes, and puts characterwise and linewise text"
     (let ((state (input-state :buffer "one two"
                               :cursor-pos 1
@@ -584,13 +584,11 @@ three"
       (with-reduced-input-states state (((pending) :char #\y)
                                         ((line-yanked) :char #\y)
                                         ((pasted) :char #\p))
-        (expect "one two
-one two" :to-equal (nshell.presentation:input-state-buffer pasted)))
+        (expect "one twoone two" :to-equal (nshell.presentation:input-state-buffer pasted)))
       (with-reduced-input-states state (((pending) :char #\y)
                                         ((line-yanked) :char #\y)
                                         ((before) :char #\P))
-        (expect "one two
-one two" :to-equal (nshell.presentation:input-state-buffer before))))
+        (expect "one twone twoo" :to-equal (nshell.presentation:input-state-buffer before))))
     (let ((state (input-state :buffer "ab"
                               :cursor-pos 0
                               :mode :vi-command
@@ -600,7 +598,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
       (with-reduced-input-state (pasted) (reduce-once state :char #\P)
         (expect "Xab" :to-equal (nshell.presentation:input-state-buffer pasted)))))
 
-  ;; Retained: diw, daw and di( need :vi-d/:vi-c pending modes, which gen-input-state never makes.
+
   (it "applies inner and around word and paired text objects"
     (let ((state (input-state :buffer "one two"
                               :cursor-pos 1
@@ -618,7 +616,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
                               :mode :vi-command)))
       (with-reduced-input-states state (((operator) :char #\c)
                                         ((object) :char #\i)
-                                        ((pair) :char #\()
+                                        ((pair) :char #\b)
                                         ((inserted) :char #\X))
         (expect "say (X) now" :to-equal (nshell.presentation:input-state-buffer inserted))
         (expect :insert :to-be (nshell.presentation:input-state-mode inserted)))))
@@ -704,7 +702,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
                     #\$ :d)))
       (expect 4 :to-equal
               (nshell.presentation::vi-operator-edit-start backward))
-      (expect 8 :to-equal
+      (expect 9 :to-equal
               (nshell.presentation::vi-operator-edit-end backward))
       (expect 0 :to-equal
               (nshell.presentation::vi-operator-edit-start line-start))
@@ -981,7 +979,7 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
       (with-vi-command-state (state (input-state :buffer "echo hi" :cursor-pos 7))
         (multiple-value-bind (next output) (keys state #\0 #\" #\* #\y #\y)
           (expect :copy :to-be output)
-          (expect (format nil "echo hi~%") :to-equal (first (nshell.presentation:input-state-kill-ring next))))))
+          (expect "echo hi" :to-equal (first (nshell.presentation:input-state-kill-ring next))))))
     (it "plus-register-yank-works-with-a-motion"
       (with-vi-command-state (state (input-state :buffer "echo hi" :cursor-pos 7))
         (multiple-value-bind (next output) (keys state #\0 #\" #\+ #\y #\w)
@@ -1024,10 +1022,39 @@ one two" :to-equal (nshell.presentation:input-state-buffer before))))
     (with-vi-command-state (state (input-state :buffer "ec" :cursor-pos 2))
       (expect :history-token-older :to-be (nth-value 1 (reduce-once state :char #\[)))
       (expect :history-token-newer :to-be (nth-value 1 (reduce-once state :char #\])))))
-  (it "gP-puts-before-the-cursor-and-leaves-it-after-the-text"
+  (it "gP leaves the line unchanged when fish has no binding"
     (with-vi-command-state (state (input-state :buffer "abc def" :cursor-pos 5))
       (let ((next state))
         (dolist (ch '(#\y #\w #\g #\P))
           (setf next (reduce-once-state next :char ch)))
-        (expect "abc defdef" :to-equal (nshell.presentation:input-state-buffer next))
-        (expect 7 :to-be (nshell.presentation:input-state-cursor-pos next))))))
+        (expect "abc def" :to-equal (nshell.presentation:input-state-buffer next))
+        (expect 6 :to-be (nshell.presentation:input-state-cursor-pos next)))))
+  (it "gp cycles the previously pasted text through the kill ring"
+    (let ((nshell.presentation::*vi-mode-enabled* t)
+          (state (input-state :buffer "abc def" :cursor-pos 0 :mode :vi-command)))
+      (dolist (ch '(#\y #\w #\w #\y #\w #\p #\g #\p))
+        (setf state (reduce-once-state state :char ch)))
+      (expect "abc defabc " :to-equal (nshell.presentation:input-state-buffer state))
+      (expect 10 :to-equal (nshell.presentation:input-state-cursor-pos state))))
+  (it "gp leaves the cursor after the pasted text when space remains"
+    (let ((nshell.presentation::*vi-mode-enabled* t)
+          (state (input-state :buffer "abc def" :cursor-pos 0 :mode :vi-command)))
+      (dolist (ch '(#\y #\w #\p #\g #\p))
+        (setf state (reduce-once-state state :char ch)))
+      (expect "abc abc def" :to-equal (nshell.presentation:input-state-buffer state))
+      (expect 8 :to-equal (nshell.presentation:input-state-cursor-pos state))))
+  (it "repeated gp cycles only the last pasted span in the middle of a line"
+    (let ((nshell.presentation::*vi-mode-enabled* t)
+          (state (input-state :buffer "abc def tail" :cursor-pos 0 :mode :vi-command)))
+      (dolist (ch '(#\y #\w #\w #\y #\w #\p #\g #\p #\g #\p))
+        (setf state (reduce-once-state state :char ch)))
+      (expect "abc def def tail" :to-equal (nshell.presentation:input-state-buffer state))
+      (expect 12 :to-equal (nshell.presentation:input-state-cursor-pos state))))
+  (it "redraws when visual case conversion leaves the text unchanged"
+    (let ((nshell.presentation::*vi-mode-enabled* t)
+          (state (input-state :buffer "A" :cursor-pos 0 :mode :vi-command))
+          (output nil))
+      (dolist (ch '(#\v #\g #\U))
+        (multiple-value-setq (state output) (reduce-once state :char ch)))
+      (expect :vi-command :to-be (nshell.presentation:input-state-mode state))
+      (expect :redraw :to-be output))))

@@ -269,27 +269,6 @@ follow."
                (if around
                    (values (first range) (second range))
                    (values (1+ (first range)) (1- (second range)))))))
-          ((#\( #\))
-           (let ((range (%vi-paired-object-range buffer cursor #\( #\)
-                                                 line-start line-end)))
-             (when range
-               (if around
-                   (values (first range) (second range))
-                   (values (1+ (first range)) (1- (second range)))))))
-          ((#\[ #\])
-           (let ((range (%vi-paired-object-range buffer cursor #\[ #\]
-                                                 line-start line-end)))
-             (when range
-               (if around
-                   (values (first range) (second range))
-                   (values (1+ (first range)) (1- (second range)))))))
-          ((#\{ #\})
-           (let ((range (%vi-paired-object-range buffer cursor #\{ #\}
-                                                 line-start line-end)))
-             (when range
-               (if around
-                   (values (first range) (second range))
-                   (values (1+ (first range)) (1- (second range)))))))
           (#\B
            (let ((range (%vi-paired-object-range buffer cursor #\{ #\}
                                                  line-start line-end)))

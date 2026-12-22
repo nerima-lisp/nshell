@@ -267,6 +267,8 @@
 
   ;; Retained: :completion-index 3 and :suggestion invalidated by Ctrl-T; the generator resets them.
   (it "input-state-ctrl-t-transposes-chars-around-cursor"
+  (with-fresh-input-dispatch-bindings
+    (expect :ok :to-be (nshell.presentation::input-dispatch-set-binding "ctrl-t" "transpose-chars"))
     (let ((state (completion-session-state
                   :buffer "abcd"
                   :cursor-pos 2
@@ -279,10 +281,12 @@
           (:buffer "acbd"
            :cursor-pos 3
            :completion-index -1
-           :suggestion nil))))
+           :suggestion nil)))))
 
   ;; Retained: fixes buffer "abcd" with cursor at EOL, the last-two-chars branch.
   (it "input-state-ctrl-t-at-eol-transposes-last-two-chars"
+  (with-fresh-input-dispatch-bindings
+    (expect :ok :to-be (nshell.presentation::input-dispatch-set-binding "ctrl-t" "transpose-chars"))
     (let ((state (input-state
                   :buffer "abcd"
                   :cursor-pos 4)))
@@ -290,15 +294,17 @@
           state
           (reduce-once state :ctrl-t)
           :suggest-update
-          (:buffer "abdc" :cursor-pos 4))))
+          (:buffer "abdc" :cursor-pos 4)))))
 
   ;; Retained: fixes three ctrl-t no-op cursor boundaries: empty, "a"/1, and "ab"/0.
   (it "input-state-ctrl-t-noops-without-left-char"
+  (with-fresh-input-dispatch-bindings
+    (expect :ok :to-be (nshell.presentation::input-dispatch-set-binding "ctrl-t" "transpose-chars"))
     (with-expected-noop-input-state-reductions (new-state output)
         :ctrl-t
         (list (input-state :buffer "" :cursor-pos 0)
               (input-state :buffer "a" :cursor-pos 1)
-              (input-state :buffer "ab" :cursor-pos 0))))
+              (input-state :buffer "ab" :cursor-pos 0)))))
 
   ;; Retained: asserts public char-transposition constructors absent; an API visibility contract.
   (it "input-state-char-transposition-projects-buffer-and-cursor"
@@ -468,9 +474,11 @@
             (nshell.presentation::input-dispatch-set-binding
              key-name "clear-input"))))
 (it "G01 transpose at end of line"
+  (with-fresh-input-dispatch-bindings
+    (expect :ok :to-be (nshell.presentation::input-dispatch-set-binding "ctrl-t" "transpose-chars"))
     (let ((state (input-state :buffer "echo ab" :cursor-pos 7)))
       (with-reduced-input-state (transposed) (reduce-once state :ctrl-t)
-                                (is-input-state transposed :buffer "echo ba" :cursor-pos 7))))
+                                (is-input-state transposed :buffer "echo ba" :cursor-pos 7)))))
 (it "command palette preserves input while searching and cancelling"
   (let ((state (input-state :buffer "echo keep" :cursor-pos 5)))
     (multiple-value-bind (opened output) (reduce-once state :alt-p)

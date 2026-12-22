@@ -33,9 +33,9 @@ at the recorded place, or NIL."
   "Replace the word at the cursor with the next older (DIRECTION :OLDER) or
 newer (:NEWER) word of HISTORY that contains it, as fish's Alt-Up and Alt-Down
 do. Returns the new state and :REDRAW, or STATE and :NONE when nothing changes.
-An empty buffer is left alone: moving between command blocks is U9's."
+An empty buffer is left alone unless normal-mode [ requests a history word."
   (let ((buffer (input-state-buffer state)))
-    (if (zerop (length buffer))
+    (if (and (zerop (length buffer)) (not (%vi-session-value state :token-empty-p)))
         (values state :none)
         (destructuring-bind (start end index query original-cursor)
             (or (%token-search-session state history)
@@ -49,7 +49,9 @@ An empty buffer is left alone: moving between command blocks is U9's."
                              (t (nshell.domain.history:history-token-search-at
                                  history query next)))))
             (if (null text)
-                (values state :none)
+                (if (%vi-session-value state :token-empty-p)
+                    (values (%vi-session-with state :token-empty-p nil) :redraw)
+                    (values state :none))
                 (let ((new-end (+ start (length text))))
                   (values
                    (copy-input-state-with
@@ -62,7 +64,7 @@ An empty buffer is left alone: moving between command blocks is U9's."
                                        ((= next -1) original-cursor)
                                        (t (max start (1- new-end)))))
                     :vi-session (%vi-session-plist-with
-                                 state :token-search
+                                 state :token-empty-p nil :token-search
                                  (list start new-end next query original-cursor)))
                    :redraw))))))))
 

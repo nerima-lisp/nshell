@@ -1,4 +1,4 @@
-#+TITLE: vi モード — fish_vi_key_bindings を基準に
+#+TITLE: vi モード: fish_vi_key_bindings を基準に
 vi モードは残し、fish の vi キー操作を基準にします。fish のソース (fish_vi_key_bindings.fish と共有キー定義) と nshell の実装を突き合わせ、既定キーは D18 に従います。
 
 /モード表示とカーソル形状/
@@ -6,7 +6,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 #+begin_example
 [N] ~/src/nshell  main
 ❯ (echo ,(+ 2 3))
-  di( → (echo ,())     %  → 対応する ) へ
+  dib → (echo ,())     %  → 対応する ) へ
 
 [R] ~/src/nshell  main
 ❯ git checkout main
@@ -20,32 +20,10 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 - 基準は fish 4.9.3 のタグに固定する。
 - fish の挙動を「キー列 → 入力欄とカーソルの結果」の表として書き出し、 =t/unit/data/= にデータとして置く。表のヘッダには fish のバージョンと SHA を書く。この表をそのまま reducer の単体テストにする。input-state は純粋な値なので端末なしで回る。
 - tmux で実物の fish を動かして表と照合する CI ジョブを足す。D18 で異なる既定キーは nshell の期待値を別に確かめる。
-- 表は =t/unit/data/fish-vi-table.json=、記録と照合は =scripts/fish-vi-table.sh record|check= (fish 4.9.3・tmux・jq が要る)。reducer 側の試験は =t/unit/test-vi-fish-table.lisp= で、まだ合わない行は理由つきの一覧 (=+fish-vi-pending+=) に、nshell が意図して変える行は =+fish-vi-divergent+= に載せる。一覧にある行が合うようになると試験が落ちるので、そのとき一覧から外す。
-- fish と意図して変える行は =+fish-vi-divergent+= に理由つきで載せる。理由は次のとおり。
-  - =^= と =d^= は最初の非空白文字まで (vim と同じ)。fish は桁 0 へ行く。
-  - =g~g~= =gugu= =gUgU= は行全体を変える (vim と同じ)。fish の =g~g~= は何もしない。
-  - =_= と =g^= は最初の非空白文字へ行く (vim と同じ)。fish は桁 0 へ行く。
-  - =gp= =gP= は vim と同じく、ヤンクを置いてカーソルをそのテキストの後ろへ置く。fish の =gp= は yank-pop で、直前に置いていなければ何もしない。insert モードの =Alt-Y= は変えない。
-  - =d;= は直前の =f= =t= の次の一致まで消す (vim と同じ)。fish は operator 待ちのまま何も消さない。
-  - =[= =]= はカーソル位置の語で履歴を検索する (Alt-↑ Alt-↓ と同じ)。入力欄が空のとき、fish は直前のコマンドの最後の語を入れるが、nshell は U9 のブロック移動まで何もしない。
-  - =f= のあとの =;= は次の文字から探し直す (vim と同じ)。fish は一致した位置に留まる。これは fish のバグとみなす。
-  - =yy= のあとの =P= はカーソル行の上に行を置く (vim と同じ)。fish は行末の文字で終わる。これは fish のバグとみなす。
-  - =f= =r= =p= =Ctrl-A= の数の前置は vim のとおり効かせる。fish は無視する。
-  - 結合文字の上の移動と削除は grapheme 単位。fish は code point 単位。
-  - insert モードの =Ctrl-A= =Ctrl-E= =Ctrl-B= =Ctrl-T= =Ctrl-_= は割り当てない。=Ctrl-R= は手元の割当に従い履歴検索を開く。
-  - =db= =cb= はカーソル位置の文字の手前までを対象にする (vim と同じ)。fish はカーソルの文字も消す。=cw= が空白の上にあるときは、その空白だけを変える (vim と同じ)。fish は次の語まで変える。
-  - =$= と =l= は行の最後の文字で止まる (vim と同じ)。fish は改行の上まで動く。
-  - 最終行での =dj= =dk= =dd= は直前の改行ごと行を消す (vim と同じ)。fish は文字だけを消すか改行を残す。
-  - =yy= =Y= のあとの =p= はカーソル行の下に行を置く (vim と同じ)。fish は文字列を行末に足す。=yb= のあとの =P= と、レジスタが空のときの =p= も vim のとおり動く。
-  - =J= は 1 つの空白で行をつなぎ、最終行では何もしない (vim と同じ)。fish は空白なしでつなぎ、文字を 1 つ消す。
-  - =i(= と =a(= は対になった括弧の対象として扱う (vim と同じ)。fish は =(= を任意の区切り文字として扱う。=ib= =ab= =iB= =aB=、および任意の記号を使う =i= =a= は fish と同じ。
-  - replace モードの Backspace は置き換えた文字を戻し、Esc はカーソルを 1 つ左へ動かす (vim と同じ)。=r= のあとの Enter は改行を入れ、カーソルは改行の後ろに置く。
-  - =g~= =gu= =gU= と、visual の =~= =u= =U= のあとのカーソルは範囲の先頭に置く (vim と同じ)。fish は終端へ動かす。
-  - =#= は fish と同じように、コメント化して確定し、履歴に残る。もう一度押すとコメントを外し、そのときは実行しない。fish は確定後に入力欄を空にするが、nshell の reducer はコメント化した文字列を残したまま insert モードで終わる。insert モードの =Alt-#= も同じで、コメントを外したあとは insert モードのままカーソルを末尾に置く。コメント文字は bare-line が =#=、S式 (最初の非空白文字が =(=) が =;=。
-  - 「fish と違う」ときの基準は、fish 4.9.3 の実測値を正とし、vim 9.2 でも同じ操作を確かめて、vim が違うなら vim の値を divergent の行にすることである。vim に同じ操作がなければ fish に合わせる。
-  - divergent の行は nshell の期待値を持つ。実装済みの行はその値に一致し、未実装の行 (=PENDING=) は一致しない。一致するようになると試験が落ちるので、そのとき印を外す。
+- 表は =t/unit/data/fish-vi-table.json=、記録と照合は =scripts/fish-vi-table.sh record|check= (fish 4.9.3・tmux・jq が要る)。reducer 側の試験は =t/unit/test-vi-fish-table.lisp= で、意図的な例外以外は fish の値と照合する。
+- 対照表の 291 件では fish との差を 10 件に限る。redo と ins-ctrl-r は履歴検索、ins-ctrl-f は手元の Ctrl-F 割当を使う。combining-l、combining-x、wide-tilde は書記素を分断しない。hash-comment、multi-hash、v-hash、ins-alt-hash は nshell のコメント規則と確定までの reducer 契約を保つ。
 - 履歴に依存する行 (=n-j= =n-k= =n-up= =bracket-history= =n-alt-up/down= =ins-alt-up/down=) は履歴が空の状態で記録したため、「何も起きない」ことだけを確かめる。
-- fish に無い nshell 独自のキー (=.=、=_=、=g^=、=g$= など) は、この表の対象にしない。
+- fish に無い nshell 独自のキー (=.= など) は、この表の対象にしない。
 - 日本語などの全角文字・結合文字の上での移動と削除もテストに含める (既存の grapheme 処理を流用)。
 - 既存の vi テスト (約 660 行) は残し、上の表に統合する。
 
@@ -54,7 +32,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 :CUSTOM_ID: sec-2
 :END:
 | normal (default) / insert / visual | [あり] | 3 モードと d・c の operator 待ち                    |
-| replace (R)                        | [追加] | 上書き入力。Backspace で戻る。確認: 表の R-basic R-backspace R-escape R-past-end R-escape-empty |
+| replace (R)                        | [追加] | 上書き入力。Backspace は置換後の文字を残して左へ戻る。確認: 表の R-basic R-backspace R-escape R-past-end R-escape-empty |
 | replace_one (r)                    | [あり] | 1 文字置き換え                                      |
 | 初期モード                         | [追加] | fish と同じく insert で開始。確認: test-input-state-vi.lisp "a fresh REPL input state is in insert mode and types characters" |
 | Esc                                | [あり] | normal へ移り 1 文字左へ、補完メニューも閉じる      |
@@ -70,7 +48,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | 数値の前置 (3w など) | [あり] |                                                                       |
 | W B E ge gE          | [追加] | 空白区切りの bigword と、後ろ向きの語末。確認: 表の W-basic W-count B-basic B-from-mid E-basic E-second ge-basic ge-count gE-basic dge-basic dgE-basic |
 | %                    | [追加] | 対応する括弧へ。S式でいちばん使う。確認: 表の percent-paren percent-inner percent-bracket percent-none v-percent |
-| _ g^ g$              | [追加] | 行頭・行末の別名。確認: 表の underscore g-caret g-dollar (_ と g^ は divergent) |
+| _ g^ g$              | [追加] | 行頭・行末の別名。確認: 表の underscore g-caret g-dollar |
 | k / j                | [変更] | いまは単純な履歴の前後。fish と同じく入力中の文字列での前方一致検索に。確認: k と j は 1 行のとき履歴の前後 (:history-prev / :history-next) を出し、履歴はバッファの文字列を前方一致で探す。test-input-state-vi.lisp "k-on-a-single-line-walks-the-history-by-prefix-newest-first"。fish は実測で前方一致の最新の一致を 1 つ飛ばすが、nshell は飛ばさない。これは fish のバグとみなす。表の n-j n-k multi-j multi-k は履歴が空のときの動き |
 | [ / ]                | [追加] | カーソル位置のトークンで履歴を検索。確認: 表の bracket-token-search 系 (履歴つきで fish と照合) と bracket-history |
 
@@ -85,9 +63,11 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | J                                        | [追加] | 次の行と連結。確認: 表の J-basic multi-J |
 | ~ g~{動き} gu gU                         | [追加] | 大文字小文字の切り替え。確認: 表の tilde-basic tilde-end tilde-nonalpha gtilde-w gtilde-gtilde gu-w gU-w |
 | Ctrl-A / Ctrl-X                          | [追加] | カーソル下の数値を増減。確認: 表の ctrl-a ctrl-a-on-num ctrl-a-count ctrl-x ctrl-x-negative ctrl-a-none |
-| ​#                                        | [追加] | 行全体をコメント化して履歴に残す。bare-line は #、S式の行は ; を付ける。もう一度で外れる。確認: 表の hash-comment hash-uncomment multi-hash v-hash ins-alt-hash |
-| gp                                       | [追加] | ヤンクを置いてカーソルを後ろへ置く (vim の gp。fish の gp は yank-pop で、nshell では insert の Alt-Y に残る)。確認: 表の gp-after-yank (divergent) と test-input-state-vi.lisp "gP-puts-before-the-cursor-and-leaves-it-after-the-text" |
-| d; d,                                    | [追加] | 直前の f / t の範囲を削除。確認: 表の d-comma d-semicolon (どちらも divergent) |
+| ​#                                        | [追加] | 行全体をコメント化して確定し、元のコマンドは実行しない。bare-line は #、S式の行は ; を付ける。もう一度で外れる。確認: 表の hash-comment hash-uncomment multi-hash v-hash ins-alt-hash |
+| gp                                       | [追加] | fish の yank-pop。直前に貼り付けていないときは変更しない。確認: 表の gp-after-yank |
+| d; d,                                    | [追加] | fish の find 繰り返しと演算子待ちに従う。確認: 表の d-comma d-semicolon |
+
+対照表にない行途中の =gp= 繰り返しでは、直前に貼り付けた範囲だけをキルリングの次の項目で置き換える。fish 4.9.3 はこの操作で範囲外の文字も書き換える場合があるが、入力の意図しない変更を防ぐため、nshell は範囲外を保つ。
 
 ** テキストオブジェクト
 :PROPERTIES:
@@ -119,9 +99,9 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | Alt-F Alt-B Alt-← Alt-→ / Ctrl-← Ctrl-→          | [変更] | vi モードでは fish と同じ区切りで動く。Alt 系は英数字の連続・記号の連続・空白で区切った語の末尾 (Alt-B は先頭) へ、Ctrl 系は空白で区切った bigword の末尾 (Ctrl-← は先頭) へ。vi を使わないときは従来どおりシェルのトークン単位で、引用符やエスケープの中の空白は語に含める |
 | Space ; \vert{} & > で abbr 展開                      | [あり] |                                |
 
-Alt-↑ と Alt-↓ も fish と同じにする。入力中はカーソル位置の語で履歴を検索し、入力欄が空のときだけブロック間を移動する (U9)。
-
 Alt-↑ は、カーソルにある語 (空白で区切る) を、その語を含む履歴の語に置き換え、新しい履歴の語から順に、1 つのコマンドの中では後ろの語から順に探す。Alt-↓ は 1 つ前に戻り、いちばん手前では元の語に戻る。語が同じものや重複は飛ばし、見つからなければ何もしない (fish の history-token-search と同じ。fish はシェルの構文で語を区切るが、nshell は空白で区切る)。入力欄が空のときは、U9 のブロック移動ができるまで何もしない (fish は直前のコマンドの最後の語を入れる)。
+
+normal の =[= は入力欄が空のとき、直前の履歴の最後の語を挿入する。Alt-↑ の空行操作とは区別する。
 
 ** 表示と設定
 :PROPERTIES:
@@ -133,12 +113,12 @@ Alt-↑ は、カーソルにある語 (空白で区切る) を、その語を�
 
 この待ち時間 (30ms) は =*escape-delay-ms*= で、全モード共通。fish の =fish_escape_delay_ms= と同じで、vi モードの normal からも ESC に続く文字が 30ms 以内に来れば Alt として読む。
 
-{vi-mode} は vi モードが無効なら空になり、既定のプロンプト書式には入れない。使うときは書式に ={vi-mode}= を足す。普通のモードの文字は vim と fish で同じ ([N] [I] [V] [R]) で、fish の標準プロンプトが出す [N] [I] [V] [R] と一致する。replace の下線は DECSCUSR の steady underline で出す。
+{vi-mode} は vi モードが無効なら空になる。既定のプロンプトには [N]、[I]、[V]、[R] を表示する。replace の下線は DECSCUSR の steady underline で出す。
 
 ** fish に合わせる細部
 | 単語の区切り    | [変更] | fish と同じ区切りにする。_ も区切りとして扱う (w は foo_bar の _ で止まる) |
-| cw              | [変更] | 語の上では、語だけを消して insert (fish と同じ。vim の ce と同じ。例: =foo bar baz= の位置 0 → =x bar baz=)。空白の上では、その空白だけを変える (vim と同じ) |
-| normal での行末 | [あり] | カーソルは最後の文字の上まで (inclusive)                                   |
+| cw              | [変更] | 語の上では、その語を消して insert に入る。空白の上では、次の語も変更対象にする |
+| normal での行末 | [変更] | 複数行では行末の改行にも移動できる |
 
 ** nshell 独自で残すもの
 | .          | [あり] | 直前の変更の繰り返し (fish の既定にはない)             |

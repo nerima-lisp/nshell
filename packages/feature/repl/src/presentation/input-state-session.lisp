@@ -157,9 +157,15 @@
                                                               state
                                                               key-event-type)
      :preserve-yank-session-p
-     (not (null (member key-event-type
-                        +yank-session-preserving-key-event-types+
-                        :test #'eq)))
+     (or (not (null (member key-event-type
+                               +yank-session-preserving-key-event-types+
+                               :test #'eq)))
+         (and (eq key-event-type :char)
+              (eq (input-state-mode old-state) :vi-command)
+              (let ((character (nshell.domain.input:key-event-char key-event))
+                    (pending (%vi-pending-kind old-state)))
+                (or (and (null pending) (not (null (member character '(#\p #\P #\g)))))
+                    (and (eq pending :g) (eql character #\p))))))
      :preserve-argument-session-p
      (not (null (member key-event-type
                         +argument-session-preserving-key-event-types+

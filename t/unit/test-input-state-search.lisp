@@ -1,7 +1,7 @@
 (in-package #:nshell/test)
 
 (describe "input-state-tests"
-  ;; Property: Either search key saves the input and begins with an empty query.
+  ;; Property: Either search key saves the input and begins with it as the query.
   (it "pbt-search-start-preserves-input"
     (flet ((check-input (left right)
              (let* ((buffer (concatenate (quote string) left right))
@@ -11,7 +11,7 @@
                         (multiple-value-bind (next output) (reduce-once state key)
                           (and (eq :search-start output)
                                (eq :search (nshell.presentation:input-state-mode next))
-                               (string= "" (nshell.presentation:input-state-search-query next))
+                               (string= buffer (nshell.presentation:input-state-search-query next))
                                (string= buffer
                                         (nshell.presentation:input-state-search-original-buffer next))
                                (= cursor
@@ -19,6 +19,7 @@
                                (= 0 (nshell.presentation:input-state-search-index next)))))
                       (quote (:ctrl-r :ctrl-s))))))
       (expect t :to-be (check-input "abc" ""))
+      (expect t :to-be (check-input "" ""))
       (check-property (:trials 50)
           ((left (gen-prompt-text :max-length 12))
            (right (gen-prompt-text :max-length 12)))

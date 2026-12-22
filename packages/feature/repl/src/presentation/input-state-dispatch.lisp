@@ -23,7 +23,7 @@
     (values (copy-input-state-clearing-completion
              state
              :mode :search
-             :search-query ""
+             :search-query (input-state-buffer state)
              :search-original-buffer (input-state-buffer state)
              :search-original-cursor (input-state-cursor-pos state)
              :search-original-mode (if (eq (input-state-mode state) :vi-command) :vi-command :insert)

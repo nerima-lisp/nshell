@@ -484,6 +484,34 @@
     (nshell.infrastructure.acl:clear-git-status-cache))
   (%reset-rendered-prompt-geometry))
 
+(defun %commit-rendered-input ()
+  "Start a new row below the whole drawn input, wherever the cursor is in it, so
+that what follows does not overwrite the input's later rows."
+  (%clear-repl-status-line)
+  (let ((rows-below (max 0 (- (1- *prompt-rendered-lines*)
+                              *prompt-rendered-cursor-row*))))
+    (when (plusp rows-below)
+      (nshell.infrastructure.terminal:ansi-cursor-down rows-below)))
+  (format t "~%"))
+
+(defun %fresh-line-supported-p ()
+  (and *interactive-terminal-installed-p*
+       (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)))
+
+(defun %ensure-fresh-line ()
+  "Move to an empty row unless the cursor already is at the start of one, keeping
+output that did not end with a newline and marking it with a return symbol.
+The cursor column is not queried: the marker and its padding fill exactly one
+row, so they wrap only when the row was occupied, and at column zero the marker
+is erased again."
+  (when (%fresh-line-supported-p)
+    (%write-styled "⏎" :comment
+                   (nshell.domain.configuration:config-theme *config*))
+    (write-string (make-string (max 0 (1- (terminal-width)))
+                               :initial-element #\Space))
+    (write-char #\Return)
+    (nshell.infrastructure.terminal:ansi-clear-line)))
+
 (defun clear-rendered-prompt ()
   (%clear-repl-status-line)
   (if (> *prompt-rendered-lines* 0)
@@ -536,13 +564,16 @@
         (clear-rendered-completions)
         (clear-rendered-transient-panel)
         (clear-rendered-search-results)
-        (clear-rendered-prompt))
+        (if (%fresh-line-supported-p)
+            (%ensure-fresh-line)
+            (clear-rendered-prompt)))
     (when *prompt-hook-pending-p*
       (setf *prompt-hook-pending-p* nil)
       (refresh-repl-command-path-stamps)
       (%refresh-history-from-file)
       (nshell.application:run-shell-hooks
-       :prompt (boundary-current-directory) *last-exit-code*))
+       :prompt (boundary-current-directory) *last-exit-code*)
+      (%ensure-fresh-line))
     (%call-with-synchronized-redraw
      *standard-output* (%synchronized-redraw-p)
      (lambda ()

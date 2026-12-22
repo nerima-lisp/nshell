@@ -2,18 +2,48 @@
 
 (defun %strip-sgr-sequences (text)
   (with-output-to-string (output)
-    (loop with in-control-sequence-p = nil
-          for char across text
-          do (cond
-               (in-control-sequence-p
-                (when (char= char #\m)
-                  (setf in-control-sequence-p nil)))
-               ((char= char #\Esc)
-                (setf in-control-sequence-p t))
-               (t
-                (write-char char output))))))
+    (loop for index from 0 below (length text)
+          for character = (char text index)
+          do (if (and (char= character #\Esc)
+                      (< (1+ index) (length text))
+                      (char= (char text (1+ index)) #\[))
+                 (let ((end (position-if (lambda (c) (<= #x40 (char-code c) #x7e))
+                                         text :start (+ index 2))))
+                   (if (and end (char= (char text end) #\m))
+                       (setf index end)
+                       (write-char character output)))
+                 (write-char character output)))))
 
 (describe "repl-search-ui-tests"
+  (it "keeps the originating vi indicator during search and ask"
+    (:tags '(:fish-ab-vi))
+    (let ((nshell.presentation::*vi-mode-enabled* t))
+      (dolist (case '((:insert "[I]") (:vi-command "[N]")
+                      (:vi-visual "[V]") (:vi-replace "[R]")))
+        (let ((nshell.presentation::*input-state*
+                (nshell.presentation:make-input-state :mode (first case))))
+          (expect (second case) :to-equal (nshell.presentation::%vi-mode-prompt-text))))
+      (dolist (case '((:insert "[I]") (:vi-command "[N]")))
+        (let ((nshell.presentation::*input-state*
+                (nshell.presentation:make-input-state
+                 :mode :search :search-original-mode (first case))))
+          (expect (second case) :to-equal (nshell.presentation::%vi-mode-prompt-text))))
+      (dolist (case '((:insert "[I]") (:vi-command "[N]")
+                      (:vi-visual "[V]") (:vi-replace "[R]")))
+        (let ((nshell.presentation::*input-state*
+                (nth-value 0 (nshell.presentation::%start-ask-input-state
+                              (nshell.presentation:make-input-state :mode (first case))))))
+          (expect (second case) :to-equal (nshell.presentation::%vi-mode-prompt-text))))))
+  (it "strips SGR colors without consuming cursor controls or text"
+    (let ((text (format nil "a~c[31mred~c[0m~c[2Ktail" #\Esc #\Esc #\Esc)))
+      (expect (format nil "ared~c[2Ktail" #\Esc) :to-equal
+              (%strip-sgr-sequences text))))
+  (it "clears the saved ask mode on cancellation"
+    (let* ((started (nth-value 0 (nshell.presentation::%start-ask-input-state
+                                  (nshell.presentation:make-input-state :mode :vi-command))))
+           (cancelled (nth-value 0 (reduce-once started :ctrl-c))))
+      (expect :insert :to-be (nshell.presentation:input-state-mode cancelled))
+      (expect :insert :to-be (nshell.presentation::input-state-ask-original-mode cancelled))))
   ;; Retained: the exact displayed text or theme role is the contract.
   (it "render-search-results-prints-header-with-match-count"
     (let* ((theme (nshell.domain.configuration:default-theme))

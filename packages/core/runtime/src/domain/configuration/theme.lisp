@@ -199,14 +199,12 @@ when VALUE does not parse."
   "Return THEME under a new NAME."
   (make-theme-from-entries name (theme-entries theme)))
 
-(defun %palette-role-entries (palette)
+(defun %palette-role-entries (palette &optional overrides)
   (mapcar (lambda (entry)
-            (destructuring-bind (role slot &optional flags) entry
+            (destructuring-bind (role slot &optional flags)
+                (or (assoc (first entry) overrides) entry)
               (let ((color (if slot (getf palette slot) "normal")))
-                (cons role
-                      (if flags
-                          (format nil "~a ~a" color flags)
-                          color)))))
+                (cons role (if flags (format nil "~a ~a" color flags) color)))))
           +theme-role-palette-slots+))
 
 (defun theme-preset-names ()
@@ -217,8 +215,11 @@ when VALUE does not parse."
   "Return the preset theme called NAME (case-insensitively), or NIL."
   (let ((preset (assoc name +theme-presets+ :test #'string-equal)))
     (when preset
-      (make-theme-from-entries (first preset)
-                               (%palette-role-entries (rest preset))))))
+      (make-theme-from-entries
+       (first preset)
+       (%palette-role-entries (rest preset)
+                              (when (string-equal (first preset) "dracula")
+                                +dracula-theme-role-overrides+))))))
 
 (defun default-theme ()
   (find-theme-preset +default-theme-name+))

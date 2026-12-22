@@ -8,7 +8,8 @@
                                    :mode :ask
                                    :suggestion nil
                                    :ask-original-buffer (input-state-buffer state)
-                                   :ask-original-cursor (input-state-cursor-pos state))
+                                   :ask-original-cursor (input-state-cursor-pos state)
+                                   :ask-original-mode (input-state-mode state))
             :ask-start)))
 
 (defun %ask-edit-reduction (reduction)
@@ -36,7 +37,8 @@
            :mode :insert
            :suggestion nil
            :ask-original-buffer :clear
-           :ask-original-cursor :clear)
+           :ask-original-cursor :clear
+           :ask-original-mode :clear)
           output))
 
 (defun reduce-ask-input-state (state key-event)

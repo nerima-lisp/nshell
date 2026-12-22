@@ -80,6 +80,6 @@
         (expect "8be9fd --bold" :to-equal (spec :command))
         (expect "bd93f9 --underline" :to-equal (spec :path))
         (expect "ff79c6" :to-equal (spec :prompt-git))
-        (expect "50fa7b --bold" :to-equal (spec :prompt-ok))
-        (expect "ff5555 --bold" :to-equal (spec :prompt-error))
+        (expect "50fa7b" :to-equal (spec :prompt-ok))
+        (expect "ff5555" :to-equal (spec :prompt-error))
         (expect "f1fa8c" :to-equal (spec :quote))))))

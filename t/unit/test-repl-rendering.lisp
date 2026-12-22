@@ -208,7 +208,7 @@
         (let ((output (capture-process-output-event :complete)))
           (expect (search (esc-sequence "7") output) :to-be-truthy)
           (expect (search (format nil "~a" (esc-sequence "[2B")) output) :to-be-truthy)
-          (expect (search "git" output) :to-be-truthy)
+          (expect (search "git" (%strip-sgr-sequences output)) :to-be-truthy)
           (expect (search (esc-sequence "8") output) :to-be-truthy)))))
 
   (it "repl-completion-tab-extends-unambiguous-common-prefix"
@@ -230,8 +230,8 @@
           (expect 2 :to-equal (length (nshell.presentation:input-state-last-candidates
                           nshell.presentation::*input-state*)))
           (expect nshell.presentation::*completion-rendered-lines* :to-be-greater-than 0)
-          (expect (search "checkout" output) :to-be-truthy)
-          (expect (search "check-ignore" output) :to-be-truthy)))))
+          (expect (search "checkout" (%strip-sgr-sequences output)) :to-be-truthy)
+          (expect (search "check-ignore" (%strip-sgr-sequences output)) :to-be-truthy)))))
 
   (it "repl-completion-clear-restores-cursor-after-erasing-below-prompt"
     (:tags '(:ui2-clear))
@@ -277,7 +277,7 @@
           (progn
             (expect 3 :to-equal nshell.presentation::*completion-rendered-lines*)
             (expect (search "●" output) :to-be-truthy)
-            (expect (search "grep" output) :to-be-truthy))
+            (expect (search "grep" (%strip-sgr-sequences output)) :to-be-truthy))
           (is-input-state nshell.presentation::*input-state*
                           :buffer "git"
                           :cursor-pos 3

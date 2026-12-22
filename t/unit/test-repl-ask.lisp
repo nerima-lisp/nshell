@@ -652,6 +652,15 @@
                    nshell.presentation::*input-state*)))))))
 
 (describe "command-not-found-fallback-tests"
+  (it "clears the saved ask mode when installing a proposal"
+    (with-repl-test-state
+      (setf nshell.presentation::*input-state*
+            (nshell.presentation:make-input-state :mode :ask-waiting
+                                                   :ask-original-mode :vi-command))
+      (nshell.presentation::%install-assistant-proposal "echo hello")
+      (expect :insert :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+      (expect :insert :to-be
+              (nshell.presentation::input-state-ask-original-mode nshell.presentation::*input-state*))))
   (it "sends-the-missing-command-line-to-ask-with-one-key"
     (with-repl-test-state
       (with-temporary-output-file (audit-path)

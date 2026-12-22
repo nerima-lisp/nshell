@@ -4,7 +4,10 @@
 
 (defun %nix-proposal-postexec-hook (text status duration)
   (declare (ignore text status duration))
-  (when (or *agent-session* (not *interactive-terminal-installed-p*))
+  (when (or *agent-session* (not *interactive-terminal-installed-p*)
+            nshell.application:*safe-mode-p*
+            (not (equal (funcall *prompt-format-environment-reader* "NSHELL_NIX_SUGGESTIONS")
+                        "on")))
     (return-from %nix-proposal-postexec-hook nil))
   (let ((directory (boundary-current-directory)))
     (unless (equal directory *nix-proposal-directory*)

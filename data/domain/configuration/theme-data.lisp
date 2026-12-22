@@ -25,7 +25,7 @@
     (:function :cyan "--bold")
     (:keyword :magenta "--bold")
     (:option :orange)
-    (:argument :blue)
+    (:argument nil)
     (:param nil)
     (:quote :yellow)
     (:variable :green)
@@ -34,14 +34,14 @@
     (:redirection :orange)
     (:comment :gray "--italics")
     (:error :red "--bold")
-    (:autosuggestion :gray)
+    (:autosuggestion :dim)
     (:search-match :yellow "--bold")
     (:bracket-1 :yellow)
     (:bracket-2 :magenta)
     (:bracket-3 :cyan)
     (:selection nil "--reverse")
     (:prompt-host :green)
-    (:prompt-path :yellow "--bold")
+    (:prompt-path :blue "--bold")
     (:prompt-git :magenta)
     (:prompt-git-dirty :yellow)
     (:prompt-ok :green "--bold")
@@ -56,10 +56,18 @@
     (:completion-option :orange)
     (:completion-variable :green)
     (:completion-description :gray)
-    (:completion-selected nil "--background=44475a")
+    (:completion-selected nil "--reverse")
     (:completion-more :gray))
   "Each entry is (ROLE PALETTE-SLOT [FLAGS]); a NIL slot renders in the
 terminal's default foreground so the flags alone carry the emphasis.")
+
+(defparameter +dracula-theme-role-overrides+
+  '((:argument :blue)
+    (:autosuggestion :gray)
+    (:prompt-path :yellow)
+    (:prompt-ok :green)
+    (:prompt-error :red)
+    (:completion-selected nil "--background=44475a")))
 
 (defparameter +theme-presets+
   '(("nshell"

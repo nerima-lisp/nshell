@@ -41,7 +41,7 @@
                                       search-query search-original-buffer
                                       search-original-cursor search-original-mode
                                       (search-index nil search-index-supplied-p)
-                                      ask-original-buffer ask-original-cursor
+                                      ask-original-buffer ask-original-cursor ask-original-mode
                                       (undo-stack nil undo-stack-supplied-p)
                                       (redo-stack nil redo-stack-supplied-p)
                                       (proposal-origin nil
@@ -88,7 +88,7 @@
              state
              search-query search-original-buffer search-original-cursor search-original-mode
              search-index-supplied-p search-index
-             ask-original-buffer ask-original-cursor
+             ask-original-buffer ask-original-cursor ask-original-mode
              undo-stack-supplied-p undo-stack
              redo-stack-supplied-p redo-stack)))))
 

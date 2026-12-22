@@ -102,6 +102,7 @@
       (and *interactive-terminal-installed-p*
            (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
            setting
+           (plusp (length setting))
            (not (member setting '("off" "0" "false") :test #'string-equal)))))
   (defun %status-line-available-p (prompt-lines &optional columns)
     (and (%status-line-enabled-p)
@@ -564,21 +565,12 @@
                  (%emit-terminal-integration-sequence :osc133 "A")
                  (setf *osc133-state* :prompt))
                (multiple-value-bind (width header)
-                   (render-prompt *config* *last-exit-code* :last-command-duration-ms *last-command-duration-ms*
-                              :failure-explain-p *failure-explain-available-p*
-                              :terminal-width terminal-width :window-title-p (and *interactive-terminal-installed-p*
-                                   (eq *osc133-state* :prompt))
-                              :right-prompt-p
-                              (lambda (left-width)
-                                (or (not (%status-line-enabled-p))
-                                    (not (%status-line-available-p (%rendered-buffer-line-count
-                                       (input-state-buffer *input-state*)
-                                       :prompt-width (+ left-width
-                                                        (if (member (input-state-mode *input-state*)
-                                                                    (quote (:ask :ask-waiting)))
-                                                            5 0))
-                                       :suggestion (input-state-suggestion *input-state*)
-                                       :terminal-width terminal-width) terminal-width)))))
+                   (render-prompt *config* *last-exit-code*
+                                  :last-command-duration-ms *last-command-duration-ms*
+                                  :failure-explain-p *failure-explain-available-p*
+                                  :terminal-width terminal-width
+                                  :window-title-p (and *interactive-terminal-installed-p*
+                                                       (eq *osc133-state* :prompt)))
                  (setf header-rows (if header (%rendered-buffer-line-count header :terminal-width terminal-width) 0))
                  width)))
            (text (input-state-buffer *input-state*))

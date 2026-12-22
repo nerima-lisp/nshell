@@ -1,6 +1,21 @@
 ;;; Tests for --safe / NSHELL_SAFE (task P0-5, design decision D-52).
 (in-package #:nshell/test)
 
+(describe "safe prompt environment"
+  (it "does not consult the path style environment variable in safe mode"
+    (:tags '(:fish-ab-safe-path))
+    (let ((seen nil))
+      (let ((nshell.application:*safe-mode-p* t)
+            (nshell.presentation::*prompt-format-environment-reader*
+              (lambda (name) (push name seen) "legacy")))
+        (nshell.presentation::%display-cwd "/alpha/bravo/charlie" 80)
+        (expect (member "NSHELL_PATH_STYLE" seen :test #'string=) :to-be-falsy))
+      (let ((nshell.application:*safe-mode-p* nil)
+            (nshell.presentation::*prompt-format-environment-reader*
+              (lambda (name) (push name seen) "legacy")))
+        (nshell.presentation::%display-cwd "/alpha/bravo/charlie" 80)
+        (expect (member "NSHELL_PATH_STYLE" seen :test #'string=) :to-be-truthy)))))
+
 (defun %safe-test-write-file (path &rest lines)
   (ensure-directories-exist path)
   (with-open-file (stream path :direction :output
@@ -381,7 +396,7 @@ afterwards removes every NSHELL.USER symbol whose name starts with NAME."
                  (values output (first results))))))
       ;; A format installed by the prompt builtin cannot remove the marker.
       (multiple-value-bind (output width) (render t :left-format "custom> ")
-        (expect 0 :to-equal (search "[safe] " output))
+        (expect 0 :to-equal (search "[safe] " (%strip-sgr-sequences output)))
         (expect (search "custom> " output) :to-be-truthy)
         (expect (length "[safe] custom> ") :to-equal width))
       (multiple-value-bind (output width) (render nil :left-format "custom> ")
@@ -391,11 +406,11 @@ afterwards removes every NSHELL.USER symbol whose name starts with NAME."
       ;; shrinks by the marker width, so check the left side and its width.
       (multiple-value-bind (plain plain-width) (render nil)
         (multiple-value-bind (safe safe-width) (render t)
-          (expect 0 :to-equal (search "[safe] " safe))
+          (expect 0 :to-equal (search "[safe] " (%strip-sgr-sequences safe)))
           (expect (+ plain-width (length "[safe] ")) :to-equal safe-width)
           (expect (search "[safe] " plain) :to-be-falsy)
           (expect (search "/project" plain) :to-be-truthy)
-          (expect (< (length "[safe] ") (search "/project" safe))
+          (expect (<= (length "[safe] ") (search "/project" (%strip-sgr-sequences safe)))
                   :to-be-truthy))))))
 
 (describe "safe-mode-entry-points"

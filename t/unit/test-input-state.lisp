@@ -42,7 +42,7 @@
               '(nshell.presentation::%make-input-state
                 :alpha alpha :beta beta))))
 
-  ;; Retained: pins 24 make-input-state fields and their accessors; gen-input-state sets four.
+  ;; Retained: pins 25 make-input-state fields and their accessors; gen-input-state sets four.
   (it "input-state-constructor-preserves-the-complete-data-record"
     (let ((expander (lambda (text) (concatenate 'string text "!")))
           (values '((:buffer . "line")
@@ -66,6 +66,7 @@
                     (:search-query . "query")
                     (:search-original-buffer . "origin")
                     (:search-original-cursor . 5)
+                    (:ask-original-mode . :vi-visual)
                     (:search-index . 6)
                     (:undo-stack . (:undo))
                     (:redo-stack . (:redo)))))
@@ -283,7 +284,7 @@ rebuilt state, so the completion, transient, and session groups each assemble.
              (null (nshell.presentation:input-state-suggestion copy))
              (string= suggestion (nshell.presentation:input-state-suggestion state))))))
 
-  ;; Retained: pins nine :clear overrides and preserved values together; gen never sends :clear.
+  ;; Retained: pins ten :clear overrides and preserved values together; gen never sends :clear.
   (it "input-state-copy-with-preserves-and-clears-optional-fields"
     (let ((state (input-state
                   :buffer "abc"
@@ -299,6 +300,7 @@ rebuilt state, so the completion, transient, and session groups each assemble.
                   :search-query "query"
                   :search-original-buffer "origin"
                   :search-original-cursor 4
+                  :ask-original-mode :vi-command
                   :search-index 9)))
       (let ((preserved (nshell.presentation::copy-input-state-with
                         state
@@ -313,7 +315,10 @@ rebuilt state, so the completion, transient, and session groups each assemble.
                       :kill-ring :clear
                       :search-query :clear
                       :search-original-buffer :clear
-                      :search-original-cursor :clear)))
+                      :search-original-cursor :clear
+                      :ask-original-mode :clear)))
+        (expect :vi-command :to-be (nshell.presentation::input-state-ask-original-mode preserved))
+        (expect :insert :to-be (nshell.presentation::input-state-ask-original-mode cleared))
         (is-input-state preserved
                         :buffer "abc"
                         :cursor-pos 1

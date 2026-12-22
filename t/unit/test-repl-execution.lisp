@@ -834,6 +834,31 @@ path must be converted from a pathname before being appended."
                          record))))))))))
 
 (describe "command-resolution-fallback-tests"
+  (it "offers the command-not-found AI guide only when failure detail is enabled"
+    (:tags '(:fish-ab-missing-guide))
+    (dolist (enabled '(nil t))
+      (with-repl-test-state
+        (repl-test-set-env "PATH" "/__nshell_empty_path__")
+        (let ((nshell.presentation::*interactive-terminal-installed-p* t)
+              (nshell.presentation::*history-persistence-enabled-p* nil)
+              (error-stream (make-string-output-stream)))
+          (with-temporary-function
+              ('nshell.infrastructure.terminal:terminal-control-sequences-supported-p
+               (lambda () t))
+            (with-prompt-format-environment
+                (when enabled '(("NSHELL_FAILURE_DETAIL" . "on")))
+              (with-repl-input-state (:buffer "nshell_missing_guide" :cursor-pos 20)
+                (let* ((*error-output* error-stream)
+                       (output (capture-process-output-event :execute))
+                       (panel (format nil "~{~a~}" nshell.presentation::*transient-panel-content*)))
+                  (expect 127 :to-equal nshell.presentation::*last-exit-code*)
+                  (expect (search "command not found" (get-output-stream-string error-stream))
+                          :to-be-truthy)
+                  (if enabled
+                      (expect (search "AI" panel) :to-be-truthy)
+                      (progn
+                        (expect (search "AI" panel) :to-be-falsy)
+                        (expect (search "ai why" output) :to-be-falsy)))))))))))
   (it "notifies-the-command-not-found-hook-at-the-resolution-message"
     (let ((command-seen nil))
       (let ((nshell.infrastructure.acl:*command-not-found-hook*

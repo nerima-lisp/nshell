@@ -1,5 +1,47 @@
 (in-package #:nshell/test)
 
+(describe "fish acceptance regressions"
+  (it "preserves explicit theme colors independently of Dracula"
+    (:tags '(:fish-ab-review))
+    (let ((nord (nshell.domain.configuration:find-theme-preset "nord"))
+          (dracula (nshell.domain.configuration:default-theme)))
+      (expect "81a1c1 --bold" :to-equal (nshell.domain.configuration:theme-color nord :prompt-path))
+      (expect "normal" :to-equal (nshell.domain.configuration:theme-color nord :argument))
+      (expect "normal --reverse" :to-equal (nshell.domain.configuration:theme-color nord :completion-selected))
+      (dolist (case '(("ansi" "blue --bold" "brblack")
+                      ("solarized-light" "268bd2 --bold" "93a1a1")
+                      ("mono" "normal --bold" "normal --dim")))
+        (let ((theme (nshell.domain.configuration:find-theme-preset (first case))))
+          (expect (second case) :to-equal (nshell.domain.configuration:theme-color theme :prompt-path))
+          (expect (third case) :to-equal (nshell.domain.configuration:theme-color theme :autosuggestion))
+          (expect "normal" :to-equal (nshell.domain.configuration:theme-color theme :argument))
+          (expect "normal --reverse" :to-equal
+                  (nshell.domain.configuration:theme-color theme :completion-selected))))
+      (expect "f1fa8c" :to-equal (nshell.domain.configuration:theme-color dracula :prompt-path))
+      (expect "50fa7b" :to-equal (nshell.domain.configuration:theme-color dracula :prompt-ok))
+      (expect "ff5555" :to-equal (nshell.domain.configuration:theme-color dracula :prompt-error))))
+  (it "omits path and mode before using a narrow status"
+    (:tags '(:fish-ab-review))
+    (with-prompt-format-environment nil
+      (let ((nshell.application:*safe-mode-p* nil))
+        (loop for width from 8 to 11 do
+          (let ((pm (nshell.domain.prompting:make-prompt-model
+                     :cwd "/alpha/beta" :vi-mode "[I]" :exit-code 0)))
+            (multiple-value-bind (segments header)
+                (nshell.presentation::%default-prompt-segments pm width nil)
+              (declare (ignore header))
+              (expect "> " :to-equal
+                      (format nil "~{~a~}" (mapcar #'nshell.domain.prompting:prompt-segment-text segments)))))))))
+  (it "treats an empty status-line setting as disabled"
+    (:tags '(:fish-ab-review))
+    (with-repl-test-state
+      (let ((nshell.presentation::*interactive-terminal-installed-p* t)
+            (nshell.application:*safe-mode-p* nil))
+        (with-temporary-function
+            ('nshell.infrastructure.terminal:terminal-control-sequences-supported-p (lambda () t))
+          (with-prompt-format-environment '(("NSHELL_STATUS_LINE" . ""))
+            (expect (nshell.presentation::%status-line-enabled-p) :to-be-falsy)))))))
+
 (describe "fish prompt opt-in"
   (it "reads settings exported by the running shell"
     (:tags '(:ui2-fish))

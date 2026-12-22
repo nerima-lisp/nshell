@@ -14,6 +14,33 @@
             (nshell.domain.prompting:nix-environment-proposals t t nil nil nil nil))))
 
 (describe "nix proposal output"
+  (it "suppresses proposals by default and permits an explicit opt-in"
+    (host-kit:with-temporary-directory (directory)
+      (with-open-file (stream (merge-pathnames "flake.nix" directory)
+                              :direction :output :if-exists :error)
+        (write-string "{}" stream))
+      (with-repl-test-state
+        (let ((nshell.presentation::*interactive-terminal-installed-p* t)
+              (nshell.presentation::*agent-session* nil)
+              (nshell.presentation::*nix-proposal-directory* nil))
+          (with-temporary-functions
+              (('nshell.presentation::boundary-current-directory
+                (lambda () (namestring directory)))
+               ('nshell.presentation::%repl-external-command-available-p
+                (lambda (name) (and (string= name "nix") name))))
+            (expect "" :to-equal
+                    (capture-standard-output
+                      (nshell.presentation::%nix-proposal-postexec-hook "true" 0 0)))
+            (repl-test-set-env "NSHELL_NIX_SUGGESTIONS" "on" t)
+            (expect (search "nix develop"
+                            (capture-standard-output
+                              (nshell.presentation::%nix-proposal-postexec-hook "true" 0 0)))
+                    :to-be-truthy)
+            (let ((nshell.application:*safe-mode-p* t)
+                  (nshell.presentation::*nix-proposal-directory* nil))
+              (expect "" :to-equal
+                      (capture-standard-output
+                        (nshell.presentation::%nix-proposal-postexec-hook "true" 0 0)))))))))
   (it "s5 review proposes a flake created after an empty probe"
     (host-kit:with-temporary-directory (directory)
       (let ((old-directory (uiop:getcwd)))
@@ -22,6 +49,7 @@
                (uiop:chdir directory)
                (let ((nshell.presentation::*interactive-terminal-installed-p* t)
                      (nshell.presentation::*nix-proposal-directory* nil))
+                 (repl-test-set-env "NSHELL_NIX_SUGGESTIONS" "on" t)
                  (repl-test-set-env "PATH" (namestring directory) t)
                  (let ((nix (merge-pathnames "nix" directory)))
                    (with-open-file (stream nix :direction :output :if-exists :error)

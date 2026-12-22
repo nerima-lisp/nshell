@@ -43,6 +43,7 @@
    (search-index 0)
    (ask-original-buffer "")
    (ask-original-cursor nil)
+   (ask-original-mode :insert)
    (undo-stack nil)
    (redo-stack nil)
    (vi-session nil)

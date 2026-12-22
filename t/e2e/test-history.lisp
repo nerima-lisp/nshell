@@ -73,7 +73,7 @@
                    (pid (nshell.infrastructure.acl:pty-process-pid pty)))
                (%e2e-pty-await-startup fd pid)
                (nshell.infrastructure.acl:pty-write fd (format nil "echo ~A_HISTORY" tag))
-               (let ((screen-marker (format nil "~A_HISTORY~c[38;5;61m_SUGGESTION" tag #\Escape)))
+               (let ((screen-marker (format nil "~A_HISTORY~c[0m~c[38;5;61m_SUGGESTION" tag #\Escape #\Escape)))
                  (expect (search screen-marker (%e2e-pty-read-until fd screen-marker :process-id pid))
                          :to-be-truthy))
                (nshell.infrastructure.acl:pty-write fd (map 'string #'code-char controls))
@@ -440,9 +440,10 @@
                      (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
                      (nshell.infrastructure.acl:pty-write fd query)
                      (let* ((header (map 'string #'code-char
-                                         (sb-ext:string-to-octets (format nil "~A  (1 件)" query)
+                                         (sb-ext:string-to-octets (format nil "search: ~A" query)
                                                                   :external-format :utf-8)))
-                            (screen (%e2e-pty-read-until fd header :process-id pid)))
+                            (screen (%e2e-pty-read-search-result
+                                     fd query (format nil "H07_TOKEN_~A_MATCH" name) pid)))
                        (expect (search header screen) :to-be-truthy)
                        (expect (search (format nil "H07_TOKEN_~A_MATCH" name) screen) :to-be-truthy))
                      (nshell.infrastructure.acl:pty-write fd (format nil "~c~c~c" #\Escape (code-char 1) (code-char 11)))
@@ -791,7 +792,10 @@
                    (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
                    (nshell.infrastructure.acl:pty-write fd "H06_NEEDLE")
-                   (let ((output (%e2e-pty-read-until fd "H06_NEEDLE  (" :process-id (nshell.infrastructure.acl:pty-process-pid pty))))
+                   (let ((output (%e2e-pty-read-search-result
+                                  fd "H06_NEEDLE" "OLD_CONTINUATION"
+                                  (nshell.infrastructure.acl:pty-process-pid pty))))
+                     (expect (search "search: H06_NEEDLE" output) :to-be-truthy)
                      (expect (search "echo H06_NEW_START" output) :to-be-truthy)
                      (expect (search "NEW_CONTINUATION" output) :to-be-truthy)
                      (expect (search "OLD_CONTINUATION" output) :to-be-truthy))

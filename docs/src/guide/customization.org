@@ -37,9 +37,11 @@ Set the left and right prompt formats independently with =prompt left FORMAT= an
 
 =prompt show= prints both active formats, and =prompt preview FORMAT= renders a format without installing it. =prompt reset= restores the environment formats or the built-in defaults. Set =NSHELL_PROMPT= and =NSHELL_RIGHT_PROMPT= in the environment or export them from =init.lisp= or =conf.d/*.lisp=.
 
-Set =NSHELL_PROMPT_OK= and =NSHELL_PROMPT_ERROR= to the status text for a successful or failed command. Both default to =❯=. Control characters are removed. Set ~NSHELL_PATH_STYLE=fish~ to shorten all but the last two path components; by default, nshell shortens paths only when they are long or the terminal is narrow. Set =NSHELL_RIGHT_PROMPT= to an empty string to hide the right prompt.
+Set =NSHELL_PROMPT_OK= and =NSHELL_PROMPT_ERROR= to the status text for a successful or failed command. The defaults are =(*´ω｀*) <= and =ಥ﹏ಥ <=, followed by a space. Control characters are removed. By default, nshell shortens all but the last two path components; set ~NSHELL_PATH_STYLE=legacy~ to shorten paths only when they are long or the terminal is narrow. Set =NSHELL_RIGHT_PROMPT= to an empty string to hide the right prompt.
 
-Set ~NSHELL_FAILURE_DETAIL=off~ to hide the status line and AI panel appended after a failed command. Set ~NSHELL_DIAGNOSTIC=short~ to display missing commands in an interactive session as =nshell: Unknown command: NAME=, including commands in pipelines. Both settings are unset by default. They do not disable AI commands or change batch and JSON diagnostics.
+Set ~NSHELL_STATUS_LINE=on~ to show the status line in a supported interactive terminal with enough room. Set ~NSHELL_FAILURE_DETAIL=on~ to show failure details and AI guidance after a failed command. Both are hidden by default, and AI commands remain available. Set ~NSHELL_DIAGNOSTIC=short~ to display missing commands in an interactive session as =nshell: Unknown command: NAME=, including commands in pipelines. This setting does not change batch or JSON diagnostics.
+
+Directory changes do not display Nix or direnv suggestions by default. Set ~NSHELL_NIX_SUGGESTIONS=on~ to show suggestions when a project contains a supported environment file. Safe mode does not show these suggestions.
 
 #+begin_src text
 prompt left '{user}@{host} {path}{git} $ '

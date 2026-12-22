@@ -33,16 +33,16 @@
     (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :none)
            (candidates (list (nshell.domain.completion:make-candidate "alpha" :kind :file)
                              (nshell.domain.completion:make-candidate "alpine" :kind :file)))
-           (output (capture-standard-output (nshell.presentation:render-completions candidates :selected-index 0 :terminal-width 80))))
+           (output (capture-standard-output (nshell.presentation:render-completions candidates :selected-index 0 :selection-marker-p t :terminal-width 80))))
       (expect (find #\Esc output) :to-be-null)
-      (expect (search "alpha" output) :to-be-truthy)
+      (expect (search "► alpha" output) :to-be-truthy)
       (expect (search "alpine" output) :to-be-truthy)))
   (it "fish-pager-colors"
     (:tags (quote (:fish-pager)))
     (let* ((theme (nshell.domain.configuration:default-theme))
            (candidate (nshell.domain.completion:make-candidate "alpha" :kind :file :description "first"))
            (nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
-      (expect "f1fa8c --bold" :to-equal (nshell.domain.configuration:theme-color theme :prompt-path))
+      (expect "f1fa8c" :to-equal (nshell.domain.configuration:theme-color theme :prompt-path))
       (expect (search (esc-sequence "[48;2;68;71;90m")
                       (nshell.presentation::theme-color->ansi theme :completion-selected)) :to-be-truthy)
       (expect "alpha (first)" :to-equal (nshell.presentation::%format-candidate candidate))
@@ -171,7 +171,7 @@
              (nshell.presentation::completion-render-line-count
               candidates
               :terminal-width 80)))
-      (expect (search "candidate-100" output) :to-be-truthy)
+      (expect (search "candidate-100" (%strip-sgr-sequences output)) :to-be-truthy)
       (expect (search "… and " output) :to-be-falsy)
       (expect expected-lines :to-equal
               (let ((*standard-output* (make-string-output-stream)))
@@ -200,9 +200,9 @@
                :footer-p t))
       (expect 6 :to-equal
               (count #\Newline output))
-      (expect (search "candidate-085" output) :to-be-truthy)
-      (expect (search "candidate-100" output) :to-be-truthy)
-      (expect (search "candidate-001" output) :to-be-falsy)
+      (expect (search "candidate-085" (%strip-sgr-sequences output)) :to-be-truthy)
+      (expect (search "candidate-100" (%strip-sgr-sequences output)) :to-be-truthy)
+      (expect (search "candidate-001" (%strip-sgr-sequences output)) :to-be-falsy)
       (expect (search "100/100" output) :to-be-truthy)))
   ;; Retained: max-rows 1 emits the selected row and drops the 1/1 footer; a row-budget contract.
   (it "completion-rendering-keeps-candidate-row-when-max-rows-is-one"
@@ -248,7 +248,7 @@
         (expect nil :to-equal
                 (nshell.presentation::input-state-completion-pager
                  nshell.presentation::*input-state*))
-        (expect (search "candidate-030" output) :to-be-truthy)
+        (expect (search "candidate-030" (%strip-sgr-sequences output)) :to-be-truthy)
         (expect (search "arrows move" output) :to-be-falsy)
         (expect (<= nshell.presentation::*completion-rendered-lines* 23)
                 :to-be-truthy))))
@@ -478,7 +478,7 @@
       (expect (concatenate 'string
                                 (string #\Newline)
                                 "λ あ  "
-                                (string #\Newline)) :to-equal output)))
+                                (string #\Newline)) :to-equal (%strip-sgr-sequences output))))
   ;; Retained: pins 12-column truncation to five 界; display width, not length, is the contract.
   (it "completion-rendering-truncates-wide-candidates-by-display-width"
     (let* ((wide-text (make-string 20 :initial-element #\界))
@@ -492,7 +492,7 @@
                       :max-rows 2
                       :footer "status")))
            (line-end (position #\Newline output :start 1))
-           (candidate-line (subseq output 1 line-end)))
+           (candidate-line (%strip-sgr-sequences (subseq output 1 line-end))))
       (expect 2 :to-equal
               (let ((*standard-output* (make-string-output-stream)))
                 (nshell.presentation:render-completions
@@ -930,7 +930,7 @@
                             (list (nshell.domain.completion:make-candidate "日本語日本語日本語" :kind :file))
                             :terminal-width width :selected-index 0
                             :preview-lines (list "日本語日本語日本語日本語")))
-            do (with-input-from-string (stream output)
+            do (with-input-from-string (stream (%strip-sgr-sequences output))
                  (loop for line = (read-line stream nil)
                        while line
                        do (expect (< (nshell.infrastructure.terminal:string-display-width line) width)
@@ -957,6 +957,19 @@
         (expect (some (lambda (line) (search "-E" line)) lines) :to-be-truthy)))))
 
 (describe "fish-completion-search rendering"
+  (it "shows the selected candidate in the actual pager without color"
+    (with-repl-test-state
+      (let ((nshell.infrastructure.terminal:*terminal-color-depth* :none)
+            (nshell.presentation::*input-state*
+              (input-state :buffer "echo " :cursor-pos 5
+                           :completion-base-buffer "echo " :completion-base-cursor 5
+                           :last-candidates (list "alpha" "beta")
+                           :completion-pager (list :fish t :phase :list :query "" :index 1))))
+        (with-fixed-terminal-size (24 80)
+          (let ((output (capture-standard-output
+                          (nshell.presentation::%render-current-completion-results))))
+            (expect (search "► beta" output) :to-be-truthy)
+            (expect (search "► alpha" output) :to-be-falsy))))))
   (it "marks only the selected completion without color"
     (:tags (quote (:fish-completion-search)))
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :none)

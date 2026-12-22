@@ -145,7 +145,7 @@
             (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos nshell.presentation::*input-state*))))))))
 (describe "status line environment"
   (it "respects the status line setting during interactive redraw"
-    (dolist (case (quote ((nil nil) ("on" t) ("" t) ("other" t)
+    (dolist (case (quote ((nil nil) ("on" t) ("" nil) ("other" t)
                           ("off" nil) ("OFF" nil) ("0" nil) ("FaLsE" nil))))
       (with-repl-test-state
         (with-stable-repl-prompt ()

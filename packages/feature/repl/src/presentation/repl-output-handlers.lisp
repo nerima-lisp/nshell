@@ -445,6 +445,7 @@ wrapped line's other rows on screen as stale duplicates."
            :mode :insert
            :ask-original-buffer :clear
            :ask-original-cursor :clear
+           :ask-original-mode :clear
            :undo-stack (cons (input-edit-snapshot state)
                              (input-state-undo-stack state))
            :redo-stack nil
@@ -499,7 +500,8 @@ wrapped line's other rows on screen as stale duplicates."
                                    :buffer (input-state-ask-original-buffer *input-state*)
                                    :cursor-pos original-cursor
                                    :ask-original-buffer :clear
-                                   :ask-original-cursor :clear))))
+                                   :ask-original-cursor :clear
+                                   :ask-original-mode :clear))))
   (setf *ai-panel-context* context
         *input-state* (copy-input-state-with *input-state* :mode :ai-panel :panel-proposal text))
   (%render-ai-panel))

@@ -352,4 +352,4 @@
                     (capture-standard-output
                       (nshell.presentation::render-prompt-cont))))
               (expect (search "● safe" output) :to-be-truthy)
-              (expect (search "panel-two" output) :to-be-truthy))))))))
+              (expect (search "panel-two" (%strip-sgr-sequences output)) :to-be-truthy))))))))

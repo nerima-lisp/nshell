@@ -153,8 +153,9 @@ terminal without waiting out the real (30s) default."
              (error (condition)
                (values nil :read-error condition)))))))))
 
-(defun %e2e-pty-read-until (fd needle &key (timeout 15.0) attempts (delay 0.05) process-id)
-  (let ((output "")
+(defun %e2e-pty-read-until (fd needle &key (timeout 15.0) attempts (delay 0.05) process-id strip-sgr
+                                        (initial-output ""))
+  (let ((output initial-output)
         (deadline (+ (get-internal-real-time)
                      (round (* timeout internal-time-units-per-second)))))
     (labels ((visible-controls (string)
@@ -172,8 +173,9 @@ terminal without waiting out the real (30s) default."
                             (t
                              (write-char character stream))))))
              (check-output ()
-               (when (search needle output :test #'char-equal)
-                 (return-from %e2e-pty-read-until output)))
+               (let ((visible (if strip-sgr (%strip-sgr-sequences output) output)))
+                 (when (search needle visible :test #'char-equal)
+                   (return-from %e2e-pty-read-until visible))))
              (child-status ()
                (if process-id
                    (multiple-value-bind (pid status detail)
@@ -233,6 +235,37 @@ terminal without waiting out the real (30s) default."
             (when process-id
               (fail "timed out" nil))))
       output)))
+
+(defun %e2e-pty-read-search-result (fd query candidate process-id)
+  (let* ((header (format nil "search: ~A" query))
+         (first (%e2e-pty-read-until fd header :process-id process-id :strip-sgr t))
+         (current (subseq first (search header first :from-end t))))
+    (if (search candidate current)
+        current
+        (%e2e-pty-read-until fd candidate :process-id process-id :strip-sgr t
+                             :initial-output current))))
+
+(describe "PTY search synchronization"
+  (it "matches a candidate split at the read boundary"
+    (with-temporary-function
+        ('%e2e-pty-read-available
+         (lambda (fd) (declare (ignore fd)) (values "didate" :data)))
+      (expect "search: complete candidate" :to-equal
+              (funcall (symbol-function '%e2e-pty-read-until)
+                       0 "candidate" :strip-sgr t
+                       :initial-output "search: complete can"))))
+  (it "ignores candidates displayed before the complete search query"
+    (let ((calls 0))
+      (with-temporary-function
+          ('%e2e-pty-read-until
+           (lambda (fd needle &key process-id strip-sgr initial-output)
+             (declare (ignore fd needle process-id strip-sgr))
+             (incf calls)
+             (if (= calls 1) "old candidate search: complete"
+                 (concatenate 'string initial-output " new candidate"))))
+        (expect "search: complete new candidate" :to-equal
+                (%e2e-pty-read-search-result 0 "complete" "candidate" 1))
+        (expect 2 :to-equal calls)))))
 
 (defun %e2e-pty-write-line (fd line)
   (nshell.infrastructure.acl:pty-write fd (format nil "~A~%" line)))
@@ -647,7 +680,7 @@ child as running, so those reads must pause instead of counting as progress."
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 29)))
                    (%e2e-pty-read-until fd "ask>" :process-id pid)
                    (nshell.infrastructure.acl:pty-write fd "summarize the previous command")
-                   (%e2e-pty-read-until fd "previous command" :process-id pid)
+                   (%e2e-pty-read-until fd "previous command" :process-id pid :strip-sgr t)
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
                    (%e2e-pty-write-line fd "printf 'S01_AFTER_%s\\n' $((1+1))")
                    (%e2e-pty-read-until fd "S01_AFTER_2" :process-id pid)
@@ -1982,7 +2015,7 @@ child as running, so those reads must pause instead of counting as progress."
                      (%e2e-pty-await-ready fd pid)
                      (%e2e-pty-write-line fd (format nil "cd ~A" directory))
                      (%e2e-pty-write-line fd "false")
-                     (let ((status-octets (string->octets "✗ 1 · ai why (Alt-W)")))
+                     (let ((status-octets (string->octets "✗ 1")))
                        (%e2e-pty-read-until fd (octets->string status-octets (length status-octets))
                                             :process-id pid))
                      (nshell.infrastructure.acl:pty-write fd (string (code-char 29)))
@@ -3094,7 +3127,7 @@ child as running, so those reads must pause instead of counting as progress."
                (legacy (merge-pathnames ".nshell_history" home))
                (destination (merge-pathnames ".local/share/nshell/history" home))
                (legacy-text (format nil "# nshell-history-v2 28~%echo T05_HISTORY_IMPORTED_OK~%"))
-               (search-label-octets (string->octets "絞り込み:"))
+               (search-label-octets (string->octets "search:"))
                (search-label (octets->string search-label-octets (length search-label-octets)))
                (first-history nil)
                (pty nil))
@@ -3126,9 +3159,9 @@ child as running, so those reads must pause instead of counting as progress."
                               (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
                               (%e2e-pty-read-until fd search-label :process-id pid)
                               (nshell.infrastructure.acl:pty-write fd "T05_")
-                              (%e2e-pty-read-until fd "echo T05_HISTORY_IMPORTED_OK" :process-id pid)
+                              (%e2e-pty-read-search-result fd "T05_" "echo T05_HISTORY_IMPORTED_OK" pid)
                               (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
-                              (nshell.infrastructure.acl:pty-write fd (string (code-char 1)))
+                              (nshell.infrastructure.acl:pty-write fd (string (code-char 21)))
                               (nshell.infrastructure.acl:pty-write fd (string (code-char 11)))
                               (%e2e-pty-write-line fd "sh -c 'needle=\"echo T05_\"; needle=\"${needle}HISTORY_IMPORTED_OK\"; grep -F -c \"$needle\" \"$HOME/.local/share/nshell/history\" | grep -Fx 1 && printf \"%s%s\" T05_IMPORT_ APPEARS_ONCE'")
                               (%e2e-pty-read-until fd "T05_IMPORT_APPEARS_ONCE" :process-id pid))

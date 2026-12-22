@@ -35,6 +35,18 @@
                (with-repl-input-state (:buffer input :cursor-pos (length input))
                  (expect (search "F11_COMMAND_OK" (capture-process-output-event :execute)) :to-be-truthy))))))))))
 (describe "scenario-color-render-tests"
+  (it "renders a command option in Dracula orange"
+    (:tags '(:fish-ab-option))
+    (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+           (nshell.presentation::*highlight-command-resolver* nil)
+           (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil))
+           (input "echo --option")
+           (rendered (nshell.presentation:highlight->ansi
+                      (nshell.presentation:highlight-line input) input
+                      (nshell.domain.configuration:default-theme))))
+      (expect (search (concatenate 'string (esc-sequence "[38;2;255;184;108m") "--option")
+                      rendered)
+              :to-be-truthy)))
   (it "F11 detects and renders 16 color"
     (assert-f11-color-and-execution "xterm" "" nil :16 "[1;96m"))
   (it "F11 detects and renders 256 color"

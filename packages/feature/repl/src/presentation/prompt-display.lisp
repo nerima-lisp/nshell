@@ -206,7 +206,10 @@ host segment, or NIL to omit the `user@' prefix. A hook, like
   "The {vi-mode} segment text for the current editing mode, or NIL when vi
 mode is off: [N] normal, [I] insert, [V] visual, [R] replace."
   (when *vi-mode-enabled*
-    (case (input-state-mode *input-state*)
+    (case (case (input-state-mode *input-state*)
+            (:search (input-state-search-original-mode *input-state*))
+            ((:ask :ask-waiting) (input-state-ask-original-mode *input-state*))
+            (otherwise (input-state-mode *input-state*)))
       ((:vi-command :vi-d :vi-c) "[N]")
       (:vi-visual "[V]")
       (:vi-replace "[R]")
@@ -304,19 +307,6 @@ terminal-effect half of the right prompt; the layout math lives in the caller."
   "The {jobs} format-segment count: the shell's currently tracked jobs."
   (length (nshell.application:jobs)))
 
-(defun %right-prompt-segments (pm failure-explain-p)
-  (let* ((base (nshell.domain.prompting:render-right-prompt-model
-                pm :failure-explain-p failure-explain-p))
-         (status (%assistant-status-segment))
-         (assistant (%assistant-usage-segment)))
-    (append base
-            (when (or status assistant)
-              (list (nshell.domain.prompting:make-prompt-segment " " :literal)))
-            (when status (list status))
-            (when (and status assistant)
-              (list (nshell.domain.prompting:make-prompt-segment " " :literal)))
-            (when assistant (list assistant)))))
-
 (defparameter +safe-mode-prompt-marker+ "[safe] "
   "Fixed text written before the left prompt in safe mode. It is not part of
 any prompt format, so a custom format cannot remove it.")
@@ -402,7 +392,8 @@ mid-session. NIL from both means \"use the built-in layout\"."
          (header nil))
     (flet ((size (text) (nshell.infrastructure.terminal:string-display-width text)))
       (when (> (size status-text) budget)
-        (setf status-text (cond ((>= budget 2) (if (eq kind :exit-error) "! " "> "))
+        (setf path "" mode ""
+              status-text (cond ((>= budget 2) (if (eq kind :exit-error) "! " "> "))
                                 ((= budget 1) (if (eq kind :exit-error) "!" ">"))
                                 (t ""))))
       (when (> (+ (size prefix) (size status-text)) budget)
@@ -456,9 +447,7 @@ return the resulting text, without installing it as the active format."
 (defun render-prompt (config last-exit &key (last-command-duration-ms nil)
                                       (failure-explain-p nil)
                                       (terminal-width (terminal-width))
-                                      (window-title-p nil)
-                                      (right-prompt-p t))
-  (declare (ignore right-prompt-p))
+                                      (window-title-p nil))
   (let* ((theme (nshell.domain.configuration:config-theme config))
          (pm (%current-prompt-model last-exit last-command-duration-ms terminal-width))
          (left-format (%effective-prompt-format *prompt-left-format* "NSHELL_PROMPT"))

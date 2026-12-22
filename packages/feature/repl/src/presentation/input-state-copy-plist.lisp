@@ -162,6 +162,7 @@ current value). Same NAME/STATE contract as %INPUT-STATE-COPY-ARGS."
                                            search-index
                                            ask-original-buffer
                                            ask-original-cursor
+                                           ask-original-mode
                                            undo-stack-supplied-p
                                            undo-stack
                                            redo-stack-supplied-p
@@ -193,7 +194,11 @@ current value). Same NAME/STATE contract as %INPUT-STATE-COPY-ARGS."
     :ask-original-cursor (input-state-copy-override-resolve
                           (input-state-copy-optional-value-override
                            ask-original-cursor)
-                          (input-state-ask-original-cursor state)))
+                          (input-state-ask-original-cursor state))
+    :ask-original-mode (input-state-copy-override-resolve
+                        (input-state-copy-optional-value-override ask-original-mode)
+                        (input-state-ask-original-mode state)
+                        :clear-value :insert))
    (%input-state-copy-supplied-args state search-index undo-stack redo-stack)))
 
 (defun %copy-input-state-origin-initargs (state

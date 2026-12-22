@@ -637,7 +637,7 @@
         (expect stderr :to-equal "")
         (expect (first lines) :to-equal "dracula")
         (expect path-line :to-be-truthy)
-        (expect (and path-line (search "bd93f9" path-line)) :to-be-truthy)))))
+        (expect (and path-line (search "f1fa8c" path-line)) :to-be-truthy)))))
 (describe "script source and autoload replacements"
   (it "sources a relative child after the O13 shebang"
     (host-kit:with-temporary-directory (directory)

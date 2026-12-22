@@ -713,11 +713,12 @@
     (%apply-completion-help-results)
     (let* ((text (input-state-buffer state))
            (cursor (input-state-cursor-pos state))
+           (query-cursor (%completion-query-cursor text cursor))
            (shell-context (%make-repl-shell-context))
            (scan-result
              (nshell.domain.parsing:scan-input
               text
-              :cursor cursor
+              :cursor query-cursor
               :reader-context :auto
               :head-classifier
               (%repl-completion-head-classifier shell-context)))
@@ -725,7 +726,7 @@
              (nshell.domain.parsing:scan-result-cursor-role scan-result))
            (context
              (nshell.domain.completion:completion-context-for-scan
-              scan-result cursor))
+              scan-result query-cursor))
            (command
              (nshell.domain.completion:completion-context-command context))
            (command-position-p

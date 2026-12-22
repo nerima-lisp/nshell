@@ -1040,7 +1040,7 @@
     (dolist (row (quote (("cat  ../victim" 4 "cat rm ../victim")
                          ("printf  keepme" 7 "printf rm keepme")
                          ("printf '[%s]'  one two" 14 "printf '[%s]' rm one two")
-                         ("printf keepme" 7 "printf rm keepme"))))
+                         ("printf keepme" 7 "printf keepme"))))
       (destructuring-bind (input cursor expected) row
         (expect (list input (nth-value 0 (nshell.presentation:apply-completion
                                           input
@@ -1111,3 +1111,45 @@
                                             :cursor cursor)))
                   :to-equal (list input (decode expected))))))))
 
+(describe "completion-at-the-start-of-a-word"
+  (it "never writes a candidate in front of the word that follows the cursor"
+    (dolist (row (quote (("cd sub" 3 "src/" :directory)
+                         ("git status" 4 "--bare" :option))))
+      (destructuring-bind (input cursor text kind) row
+        (expect (list input (nth-value 0 (nshell.presentation:apply-completion
+                                          input
+                                          (nshell.domain.completion:make-candidate text :kind kind)
+                                          :cursor cursor)))
+                :to-equal (list input input)))))
+  (it "completes the whole word the cursor starts"
+    (with-test-file-filesystem
+        ((lambda (directory)
+           (if (search "src" (princ-to-string directory))
+               (list "a.txt" "b.txt")
+               (list "alpha.txt" "out.log")))
+         (lambda (directory)
+           (if (search "src" (princ-to-string directory))
+               nil
+               (list "src/" "sub/"))))
+      (with-repl-test-state
+        (nshell.presentation::seed-repl-completion-knowledge-base nshell.presentation::*kb*)
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (dolist (row (quote (("cd sub" 3 "cd sub/" 7)
+                             ("cd su" 3 "cd sub/" 7)
+                             ("cd xyz" 3 "cd xyz" 3)
+                             ("git status" 4 "git status" 10)
+                             ("ls src/" 3 "ls src/" 3)
+                             ("cat alp" 4 "cat alpha.txt " 14)
+                             ("cat src/a" 4 "cat src/a.txt " 14)
+                             ("cat \"alp\"" 4 "cat \"alpha.txt\" " 16)
+                             ("echo hi > out" 10 "echo hi > out.log " 18)
+                             ("(ech)" 1 "(echo)" 5)
+                             ("cat  alpha.txt" 4 "cat  alpha.txt" 4))))
+          (destructuring-bind (input cursor expected expected-cursor) row
+            (with-repl-input-state (:buffer input :cursor-pos cursor)
+              (let ((state (nshell.presentation::%refresh-completion-session-state
+                            nshell.presentation::*input-state*)))
+                (expect (list input
+                              (nshell.presentation::input-state-buffer state)
+                              (nshell.presentation::input-state-cursor-pos state))
+                        :to-equal (list input expected expected-cursor))))))))))

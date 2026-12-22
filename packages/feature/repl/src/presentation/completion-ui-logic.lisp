@@ -71,10 +71,11 @@ the terminal can display. The interactive UI receives candidates only from here.
     (nreverse positions)))
 
 (defun %completion-token-bounds (input cursor)
-  "The word the cursor is inside or ends, else the empty word at the cursor."
+  "The word the cursor is inside, starts or ends, else the empty word at the cursor."
   (let* ((cursor (max 0 (min cursor (length input))))
-         (range (and (plusp cursor)
-                     (shell-token-range-at-position input (1- cursor)))))
+         (range (or (and (plusp cursor)
+                         (shell-token-range-at-position input (1- cursor)))
+                    (shell-token-range-at-position input cursor))))
     (if range
         (let* ((start (shell-token-range-start range))
                (end (shell-token-range-end range))
@@ -129,9 +130,18 @@ the terminal can display. The interactive UI receives candidates only from here.
 
 (defun %completion-cursor-inside-word-p (context cursor)
   "True when the word being completed continues past the cursor."
-  (let ((body (completion-token-context-body-bounds context)))
-    (and (<= (completion-token-slice-start body) cursor)
-         (< cursor (completion-token-slice-end body)))))
+  (and (<= (completion-token-slice-start (completion-token-context-bounds context))
+           cursor)
+       (< cursor (completion-token-slice-end
+                  (completion-token-context-body-bounds context)))))
+
+(defun %completion-query-cursor (input cursor)
+  "The offset whose preceding text selects candidates: as in fish, the end of the
+word the cursor is in."
+  (let ((context (%completion-token-context input cursor)))
+    (if (%completion-cursor-inside-word-p context cursor)
+        (completion-token-slice-end (completion-token-context-body-bounds context))
+        cursor)))
 
 (defun %completion-subsequence-p (word text)
   (let ((index 0))

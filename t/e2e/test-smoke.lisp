@@ -225,6 +225,8 @@ terminal without waiting out the real (30s) default."
                  (unless (member state '(:data :timeout))
                    (fail (string-downcase (symbol-name state)) detail
                          :settle-child-p (member state '(:eof :read-error)))))))
+      ;; A previous read may already hold the needle, with nothing more to come.
+      (check-output)
       (if attempts
           (loop repeat attempts
                 do (read-once)

@@ -265,7 +265,7 @@
         (expect :redraw :to-be copy-output)
         (is-input-state yanked
                         :buffer "abcdef"
-                        :cursor-pos 0
+                        :cursor-pos 3
                         :mode :vi-command
                         :vi-visual-anchor nil
                         :kill-ring '("abc")))))

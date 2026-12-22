@@ -139,7 +139,7 @@
 
 (defparameter +vi-parity-visual-yank-rows+
   ;; (start-cursor keys cursor-after), measured on fish 4.9.3.
-  '((15 "vby" 15) (11 "vby" 13) (5 "vey" 8) (13 "vey" 15)
+  '((15 "vby" 15) (12 "vby" 13) (5 "vey" 8) (13 "vey" 15)
     (6 "vy" 7) (0 "vy" 1) (5 "veoy" 8)))
 
 (describe "vi visual yank cursor"

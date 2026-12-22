@@ -865,7 +865,7 @@ wrapped line's other rows on screen as stale duplicates."
   (defun %human-danger-assessment (text)
     (if (and *human-danger-cache*
              (equal (list 0 (length text) text) (first *human-danger-cache*)))
-        (values (second *human-danger-cache*) (third *human-danger-cache*))
+        (values-list (rest *human-danger-cache*))
         (multiple-value-bind (status classification reason)
             (if *human-danger-final-p*
                 (%assistant-proposal-assessment text)
@@ -876,10 +876,13 @@ wrapped line's other rows on screen as stale duplicates."
                 (explanation (if (eq status :classified)
                                  (nshell.feature.assistant:assistant-safety-result-reason
                                   classification)
-                                 reason)))
+                                 reason))
+                (reasons (when (eq status :classified)
+                           (nshell.feature.assistant:assistant-safety-result-reasons
+                            classification))))
             (setf *human-danger-cache* (list (list 0 (length text) text)
-                                            level explanation))
-            (values level explanation)))))
+                                             level explanation reasons))
+            (values level explanation reasons)))))
 
   (defvar *human-block-confirmation-source* nil)
 
@@ -901,11 +904,21 @@ wrapped line's other rows on screen as stale duplicates."
          (values t reason)))))
 
   (defun %human-danger-lines (text width)
-    (multiple-value-bind (level reason) (%human-danger-assessment text)
+    "The indicator rows for TEXT and its level. A typed line whose only reason to
+be confirmed is that its commands are unknown gets no row."
+    (multiple-value-bind (level reason reasons) (%human-danger-assessment text)
       (when (and *human-block-confirmation*
                  (equal text *human-block-confirmation-source*))
         (setf level :block
               reason (cdr *human-block-confirmation*)))
+      (when (and (eq level :confirm) reasons)
+        (let ((notable (find "classify/unknown-command" reasons
+                             :key #'car :test-not #'equal)))
+          (cond
+            (notable (setf reason (cdr notable)))
+            ((not (and *input-state*
+                       (input-state-proposal-origin *input-state*)))
+             (setf level nil)))))
       (when (member level '(:confirm :block))
         (let* ((description
                  (format nil "● ~(~a~)~@[  ~a~]~a"

@@ -42,8 +42,10 @@
                             (%e2e-pty-write-line fd line)
                             (setf output (%e2e-pty-read-until fd sentinel
                                                               :initial-output output))))
-                     (run "echo -n abc" "abc")
-                     (run "/bin/sh -c 'printf xyz'" "xyz")
+                     ;; The empty quotes keep each sentinel out of the typed echo,
+                     ;; so a match means the command has run.
+                     (run "echo -n a\"\"bc" "abc")
+                     (run "/bin/sh -c 'printf x\"\"yz'" "xyz")
                      (run "echo FIR\"\"ST" "FIRST")
                      ;; Paste three lines, move to the first one and submit there.
                      (nshell.infrastructure.acl:pty-write
@@ -55,6 +57,10 @@
                      (run "echo LA\"\"ST" "LAST"))
                    (let* ((rows (%screen-e2e-rows output 100))
                           (first-result (position "one" rows :test #'string=)))
+                     (unless (and (find "abc⏎" rows :test #'string=)
+                                  (find "xyz⏎" rows :test #'string=)
+                                  first-result)
+                       (format *error-output* "~&screen rows:~{~%  ~s~}~%" rows))
                      (expect (find "abc⏎" rows :test #'string=) :to-be-truthy)
                      (expect (find "xyz⏎" rows :test #'string=) :to-be-truthy)
                      (expect first-result :to-be-truthy)

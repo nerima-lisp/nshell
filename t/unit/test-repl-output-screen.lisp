@@ -39,7 +39,8 @@ prompt is drawn."
     (expect '("ns>" "l1" "l2⏎" "ns>")
             :to-equal (%screen-after-command (format nil "l1~%l2") 10)))
   (it "keeps output exactly as wide as the terminal"
-    (expect '("ns>" "0123456789" "⏎" "ns>")
+    ;; The marker wraps to the next row and the prompt replaces it, as in fish.
+    (expect '("ns>" "0123456789" "ns>")
             :to-equal (%screen-after-command "0123456789" 10)))
   (it "draws no marker after terminated or empty output"
     (expect '("ns>" "abc" "ns>")

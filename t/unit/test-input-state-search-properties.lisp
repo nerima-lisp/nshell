@@ -124,7 +124,7 @@
                          applied))
                (= saved-cursor
                   (nshell.presentation:input-state-search-original-cursor applied))
-               (= index (nshell.presentation:input-state-search-index applied))
+               (= -1 (nshell.presentation:input-state-search-index applied))
                (string= original (nshell.presentation:input-state-buffer applied))
                (= saved-cursor
                   (nshell.presentation:input-state-cursor-pos applied)))))))

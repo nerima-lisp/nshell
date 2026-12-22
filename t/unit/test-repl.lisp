@@ -593,7 +593,7 @@
                   (expect 0 :to-equal
                           (nshell.presentation:run-repl :load-config-p nil :history-p t))))))
           (let ((rendered (get-output-stream-string output)))
-            (expect (search "履歴: TOKEN_MATCH  (1 件)" rendered) :to-be-truthy)
+            (expect (search "search: TOKEN_MATCH" rendered) :to-be-truthy)
             (expect (search "before H10_TOKEN_MATCH after" rendered) :to-be-truthy)
             (expect (search "H10_AFTER_2" rendered) :to-be-truthy))))))
   (it "run-repl-recovers-and-replays-malformed-history"

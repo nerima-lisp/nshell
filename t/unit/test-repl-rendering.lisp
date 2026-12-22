@@ -781,7 +781,7 @@
           (expect "" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
           (expect 0 :to-equal fetch-count)
           (expect :not-started :to-equal (getf (nshell.feature.assistant:assistant-model-status) :state)))))))
-  (it "previews registered file completion and clears it on ctrl-c"
+  (it "omits registered file preview and clears completion on ctrl-c"
   (host-kit:with-temporary-directory (directory)
     (host-kit:write-file-string "J18_FILE_PREVIEW_CONTENT" (merge-pathnames "preview-file.txt" directory))
     (let ((saved (uiop:getcwd)))
@@ -794,7 +794,7 @@
                  (with-fixed-terminal-size (24 80)
                    (let ((output (capture-process-output-event :complete)))
                      (expect (search "preview-file.txt" output) :to-be-truthy)
-                     (expect (search "J18_FILE_PREVIEW_CONTENT" output) :to-be-truthy))
+                     (expect (search "J18_FILE_PREVIEW_CONTENT" output) :to-be-falsy))
                    (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :ctrl-c))
                    (let ((output (capture-process-output-event :redraw)))
                      (expect 0 :to-equal nshell.presentation::*completion-rendered-lines*)

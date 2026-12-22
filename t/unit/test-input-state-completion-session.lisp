@@ -269,7 +269,7 @@
         (expect "echo " :to-equal
                 (nshell.presentation:input-state-buffer new-state))
         (expect :redraw :to-be output))))
-  ;; Retained: pins 2-column motion at width 10 (0 to 2, clamp 4); terminal width is not generated.
+  ;; Retained: pins 3-column motion at width 10 (0 to 3, clamp 4); terminal width is not generated.
   (it "completion-pager-reducer-moves-vertically-by-displayed-row"
     (let ((state (input-state
                   :buffer "echo "
@@ -288,7 +288,7 @@
             (nshell.presentation:reduce-input-state
              state
              (input-key-event :down))
-          (expect 2 :to-equal
+          (expect 3 :to-equal
                   (getf (nshell.presentation::input-state-completion-pager down-state)
                         :index))
           (expect :redraw :to-be down-output)

@@ -300,7 +300,7 @@
 
 (describe "highlight-ansi-render-tests"
   (it "highlight-ansi-emits-one-reset-per-colored-span-and-none-for-empty"
-    "highlight->ansi colors the command word once and leaves a plain word bare."
+    "Command and argument spans use their configured colors and reset independently."
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
           (nshell.presentation::*highlight-command-resolver* nil)
           (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil)))
@@ -308,8 +308,8 @@
              (theme (nshell.domain.configuration:default-theme))
              (rendered (nshell.presentation:highlight->ansi
                         (nshell.presentation:highlight-line input) input theme)))
-        (expect (concatenate 'string (esc-sequence "[1;38;2;139;233;253m") "echo"
-                              (esc-sequence "[0m") " hi")
+        (expect (concatenate (quote string) (esc-sequence "[1;38;2;139;233;253m") "echo"
+                             (esc-sequence "[0m") " " (esc-sequence "[38;2;189;147;249m") "hi" (esc-sequence "[0m"))
                 :to-equal rendered)))))
 
 (describe "repl-command-kind-tests"

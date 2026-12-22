@@ -37,6 +37,7 @@
    (last-argument-end nil)
    (last-argument-index nil)
    (search-query "")
+   (search-literal-length 0)
    (search-original-buffer "")
    (search-original-cursor nil)
    (search-original-mode :insert)

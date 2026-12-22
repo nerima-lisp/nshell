@@ -25,9 +25,25 @@
     ((string= part ":ai") '(:origin (:ai :proposal :agent)))
     ((and (string= part ":here") (stringp cwd)) (list :cwd cwd))))
 
-(defun %interactive-history-fuzzy-match-p (text query case-sensitive)
-  "True when the non-blank characters of QUERY occur in order in TEXT."
-  (let ((position 0))
+(defun interactive-history-query-head-length (query literal-length)
+  "Length of the start of QUERY that is searched verbatim: its first
+LITERAL-LENGTH characters and any non-blank characters glued to them."
+  (flet ((blank-p (character)
+           (member character '(#\Space #\Tab #\Newline))))
+    (let ((literal (min literal-length (length query))))
+      (if (or (zerop literal) (blank-p (char query (1- literal))))
+          literal
+          (or (position-if #'blank-p query :start literal)
+              (length query))))))
+
+(defun %interactive-history-fuzzy-match-p (text head query case-sensitive)
+  "True when TEXT contains HEAD and, after it, the non-blank characters of
+QUERY in order."
+  (let* ((found-head (search head text :test (if case-sensitive
+                                                  #'char=
+                                                  #'char-equal)))
+         (position (and found-head (+ found-head (length head)))))
+    (unless position (return-from %interactive-history-fuzzy-match-p nil))
     (loop for character across query
           unless (member character '(#\Space #\Tab #\Newline))
             do (let ((found (position character text :start position
@@ -37,6 +53,14 @@
                  (unless found (return-from %interactive-history-fuzzy-match-p nil))
                  (setf position (1+ found))))
     t))
+
+(defun %interactive-history-join (head terms)
+  (cond
+    ((zerop (length head)) terms)
+    ((zerop (length terms)) head)
+    ((member (char head (1- (length head))) '(#\Space #\Tab #\Newline))
+     (concatenate 'string head terms))
+    (t (concatenate 'string head " " terms))))
 
 (defun %interactive-history-filter-query (query &optional cwd)
   (let ((filter nil)
@@ -75,52 +99,58 @@
               history entry)
              filter)))
 
-(defun %interactive-history-search-matches (history query &optional cwd)
-  (multiple-value-bind (filter search-query)
-      (%interactive-history-filter-query query cwd)
-    (when (or (%interactive-history-query-valid-p search-query) filter)
-      (let ((prefix-matches
-              (if (%interactive-history-query-valid-p search-query)
-                  (history-kit:history-search history search-query
-                                              :mode :line-prefix)
-                  nil))
-            (contains-matches
-              (if (%interactive-history-query-valid-p search-query)
-                  (history-kit:history-search history search-query
-                                              :mode :contains)
-                  (history-kit:history-entries history)))
-            (seen (make-hash-table :test #'equal))
-            (unique-contains nil))
-        (setf prefix-matches
-              (remove-if-not (lambda (entry)
-                              (%interactive-history-entry-filter-p
-                               history entry filter))
-                            prefix-matches)
-              contains-matches
-              (remove-if-not (lambda (entry)
-                              (%interactive-history-entry-filter-p
-                               history entry filter))
-                            contains-matches))
-        (dolist (entry prefix-matches)
-          (setf (gethash (history-kit:history-entry-text entry) seen) t))
-        (dolist (entry contains-matches)
-          (let ((text (history-kit:history-entry-text entry)))
-            (unless (gethash text seen)
-              (setf (gethash text seen) t)
-              (push entry unique-contains))))
-        (let ((fuzzy-matches
-                (when (%interactive-history-query-valid-p search-query)
-                  (let ((case-sensitive (some #'upper-case-p search-query)))
-                    (loop for entry in (history-kit:history-entries history)
-                          for text = (history-kit:history-entry-text entry)
-                          when (and (not (gethash text seen))
-                                    (%interactive-history-entry-filter-p
-                                     history entry filter)
-                                    (%interactive-history-fuzzy-match-p
-                                     text search-query case-sensitive))
-                            do (setf (gethash text seen) t)
-                            and collect entry)))))
-          (append prefix-matches (nreverse unique-contains) fuzzy-matches))))))
+(defun %interactive-history-search-matches (history query literal-length
+                                            &optional cwd)
+  (let* ((head-length (interactive-history-query-head-length query literal-length))
+         (head (subseq query 0 head-length)))
+    (multiple-value-bind (filter terms)
+        (%interactive-history-filter-query (subseq query head-length) cwd)
+      (let* ((search-query (%interactive-history-join head terms))
+             (text-p (or (plusp head-length)
+                         (%interactive-history-query-valid-p search-query))))
+        (when (or text-p filter)
+          (let ((prefix-matches
+                  (if text-p
+                      (history-kit:history-search history search-query
+                                                  :mode :line-prefix)
+                      nil))
+                (contains-matches
+                  (if text-p
+                      (history-kit:history-search history search-query
+                                                  :mode :contains)
+                      (history-kit:history-entries history)))
+                (seen (make-hash-table :test #'equal))
+                (unique-contains nil))
+            (setf prefix-matches
+                  (remove-if-not (lambda (entry)
+                                  (%interactive-history-entry-filter-p
+                                   history entry filter))
+                                prefix-matches)
+                  contains-matches
+                  (remove-if-not (lambda (entry)
+                                  (%interactive-history-entry-filter-p
+                                   history entry filter))
+                                contains-matches))
+            (dolist (entry prefix-matches)
+              (setf (gethash (history-kit:history-entry-text entry) seen) t))
+            (dolist (entry contains-matches)
+              (let ((text (history-kit:history-entry-text entry)))
+                (unless (gethash text seen)
+                  (setf (gethash text seen) t)
+                  (push entry unique-contains))))
+            (let ((fuzzy-matches
+                    (when text-p
+                      (let ((case-sensitive (some #'upper-case-p search-query)))
+                        (loop for entry in (history-kit:history-entries history)
+                              for text = (history-kit:history-entry-text entry)
+                              when (and (not (gethash text seen))
+                                        (%interactive-history-entry-filter-p
+                                         history entry filter)
+                                        (%interactive-history-fuzzy-match-p
+                                         text head terms case-sensitive))
+                                do (setf (gethash text seen) t)
+                                and collect entry)))))
+              (append prefix-matches (nreverse unique-contains) fuzzy-matches))))))))
 
 (defun %interactive-history-best-entry (matches)
   (or (find-if (lambda (entry)
@@ -177,8 +207,14 @@
       :origin origin))
    (history-kit:history-search history query :mode mode)))
 
-(defun interactive-history-search-use-case (history query &key cwd)
-  "After recognized metadata tokens are removed, entries with any line starting
+(defun interactive-history-search-use-case (history query
+                                            &key cwd (literal-length 0))
+  "The first LITERAL-LENGTH characters of QUERY, and any non-blank characters
+  glued to them, are searched verbatim: quotes, runs of blanks and words that
+  name a filter stay text, and fuzzy matching applies only to what follows.
+  The rest of QUERY is read as follows.
+
+  After recognized metadata tokens are removed, entries with any line starting
   with the remaining free-text query are placed in the prefix group only; a
   substring match does not duplicate them. Entries without a line-prefix match
   but with a substring match follow, then entries whose characters match the
@@ -212,7 +248,7 @@
   status or exit filters. cwd and host values must match exactly, including
   case. Duration limits use milliseconds and include the boundary. Entries
   without recorded durations match neither limit."
-  (if (and (stringp query) (zerop (length query))) (history-kit:history-entries history) (%interactive-history-search-matches history query cwd)))
+  (if (and (stringp query) (zerop (length query))) (history-kit:history-entries history) (%interactive-history-search-matches history query literal-length cwd)))
 
 (defun %directory-visit-weight (age)
   (cond ((< age 3600) 8)

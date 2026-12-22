@@ -48,6 +48,7 @@
 
 (defun %history-search-session-clear-overrides ()
   (list :search-query :clear
+        :search-literal-length 0
         :search-original-buffer :clear
         :search-original-cursor :clear
         :search-original-mode :clear

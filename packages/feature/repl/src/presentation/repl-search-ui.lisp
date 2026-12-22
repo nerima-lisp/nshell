@@ -158,7 +158,9 @@ lines written, for the caller to clear on the next redraw."
 below the prompt using the input state's already-clamped selection index."
   (let* ((query (input-state-search-query *input-state*))
          (entries (nshell.application:interactive-history-search-use-case
-                   *history* query :cwd (boundary-current-directory)))
+                   *history* query :cwd (boundary-current-directory)
+                   :literal-length (input-state-search-literal-length
+                                    *input-state*)))
          (matches (mapcar (lambda (entry)
                             (list :text (history-kit:history-entry-text entry)
                                   :exit-code (history-kit:history-entry-exit-code entry)

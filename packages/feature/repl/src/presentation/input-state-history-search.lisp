@@ -92,16 +92,21 @@
 (defparameter +history-search-filter-cycle+ '(nil ":here" ":fail" ":ai")
   "The shorthand filters Tab steps through in Ctrl-R, in order.")
 
-(defun history-search-query-with-next-filter (query)
+(defun history-search-query-with-next-filter (query &optional (literal-length 0))
   "QUERY with its shorthand filter (:here, :fail or :ai) replaced by the next
-one in the cycle; the last step removes the filter."
-  (let* ((parts (let ((words nil) (start nil))
-                  (dotimes (index (1+ (length query)))
-                    (let ((blank-p (or (= index (length query))
-                                       (member (char query index)
+one in the cycle; the last step removes the filter. The verbatim start of
+QUERY, given by LITERAL-LENGTH, is kept as it is."
+  (let* ((head-length (nshell.application:interactive-history-query-head-length
+                       query literal-length))
+         (head (subseq query 0 head-length))
+         (suffix (subseq query head-length))
+         (parts (let ((words nil) (start nil))
+                  (dotimes (index (1+ (length suffix)))
+                    (let ((blank-p (or (= index (length suffix))
+                                       (member (char suffix index)
                                                '(#\Space #\Tab #\Newline)))))
                       (cond ((and blank-p start)
-                             (push (subseq query start index) words)
+                             (push (subseq suffix start index) words)
                              (setf start nil))
                             ((and (not blank-p) (null start))
                              (setf start index)))))
@@ -119,7 +124,13 @@ one in the cycle; the last step removes the filter."
                                  0))
                          (length +history-search-filter-cycle+))
                     +history-search-filter-cycle+)))
-    (format nil "~{~a~^ ~}" (if next (cons next rest-parts) rest-parts))))
+    (let ((tail (format nil "~{~a~^ ~}"
+                        (if next (cons next rest-parts) rest-parts))))
+      (if (or (zerop head-length)
+              (zerop (length tail))
+              (member (char head (1- head-length)) '(#\Space #\Tab #\Newline)))
+          (concatenate 'string head tail)
+          (concatenate 'string head " " tail)))))
 
 (defun %commit-history-search-selection-edit (state plan)
   (%history-search-update
@@ -134,6 +145,8 @@ one in the cycle; the last step removes the filter."
         (%history-search-update
          state
          :search-query (subseq query 0 (1- (length query)))
+         :search-literal-length (min (input-state-search-literal-length state)
+                                     (1- (length query)))
          :search-index 0))))
 
 (defun commit-history-search-edit (state edit)
@@ -237,7 +250,8 @@ one in the cycle; the last step removes the filter."
      (%history-search-update
       state
       :search-query (history-search-query-with-next-filter
-                     (input-state-search-query state))
+                     (input-state-search-query state)
+                     (input-state-search-literal-length state))
       :search-index 0))
     (:finish
      (%history-search-finish state

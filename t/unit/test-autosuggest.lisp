@@ -283,3 +283,16 @@ git status --short")
              (nshell.domain.completion:make-empty-knowledge-base)
              :process-ids '("31415")))))
 
+(describe "autosuggest-empty-word"
+  (it "does not suggest a file name before the word has any character"
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "victim"))
+         (lambda (directory) (declare (ignore directory)) nil))
+      (with-seeded-completion-knowledge-base (kb)
+        (flet ((suggest (line)
+                 (nshell.presentation::completion-suggestion
+                  kb line (nshell.domain.parsing:scan-input line)
+                  :filesystem *completion-test-filesystem* :path "")))
+          (expect (suggest "rm ") :to-be-null)
+          (expect (suggest "rm vic") :to-equal "tim"))))))
+

@@ -196,11 +196,7 @@
                    kb
                    (format nil "~a > ~a" command stem)
                    :filesystem *completion-test-filesystem*)))
-            (and (= 1 (length candidates))
-                 (string= stem
-                          (nshell.domain.completion:candidate-text (first candidates)))
-                 (eq :file
-                     (nshell.domain.completion:candidate-kind (first candidates)))))))))
+            (null candidates))))))
 
   ;; Retained: the empty input boundary is outside the generated command domain; the generated position property draws command and argument with :min-length 1, so none of its inputs is empty.
   (it "completion-command-position-p-classifies-word-state"

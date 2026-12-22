@@ -235,6 +235,15 @@ carrying its own trailing slash (%ENSURE-DIRECTORY-CANDIDATE-SUFFIX)."
 (defparameter +directory-only-completion-commands+ '("cd" "pushd" "popd" "rmdir")
   "Commands whose path argument may only name a directory.")
 
+(defun completion-empty-word-suggests-path-p (partial-input)
+  "True where a path is what an empty word names, so a ghost suggestion may offer one."
+  (let ((context (%unwrap-completion-context (completion-context-for partial-input))))
+    (not (null
+          (or (completion-context-redirection-target-p context)
+              (member (completion-context-command context)
+                      (append +directory-only-completion-commands+ '("source" "."))
+                      :test #'string=))))))
+
 (defun completion-filesystem-mode (context)
   "Return the filesystem completion mode implied by CONTEXT."
   (cond

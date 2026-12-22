@@ -98,9 +98,10 @@ Synchronized because Tab completion and the autosuggestion worker share it.")
 
 (defun %git-branch-argument-position-p (argument-words)
   (let ((subcommand (first argument-words)))
-    (or (member subcommand +git-branch-argument-subcommands+ :test #'string=)
-        (and (equal subcommand "branch")
-             (member "-d" argument-words :test #'string=)))))
+    (and (not (member "--" argument-words :test #'string=))
+         (or (member subcommand +git-branch-argument-subcommands+ :test #'string=)
+             (and (equal subcommand "branch")
+                  (member "-d" argument-words :test #'string=))))))
 
 (defun %git-path-argument-position-p (argument-words)
   (member (first argument-words) +git-path-argument-subcommands+ :test #'string=))

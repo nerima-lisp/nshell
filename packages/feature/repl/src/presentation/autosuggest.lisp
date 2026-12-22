@@ -68,11 +68,18 @@
                             unsupported-string-fragment-p)
           (autosuggest-token-prefix input scan-result)
         (unless (or closed-quoted-p unsupported-string-fragment-p)
-          (let* ((candidates
+          (let* ((paths-allowed-p
+                   (or (string/= prefix "")
+                       (nshell.domain.completion:completion-empty-word-suggests-path-p input)))
+                 (candidates
                    (remove-if-not
                     (lambda (candidate)
-                      (nshell.domain.completion:candidate-prefix-match-p
-                       prefix candidate))
+                      (and (nshell.domain.completion:candidate-prefix-match-p
+                            prefix candidate)
+                           (or paths-allowed-p
+                               (not (member
+                                     (nshell.domain.completion:candidate-kind candidate)
+                                     '(:file :directory))))))
                     (%ui-completion-candidates
                      #'nshell.domain.completion:complete
                      knowledge-base

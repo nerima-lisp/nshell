@@ -1457,3 +1457,68 @@
                                               :args (list "tool sub" "--format" "json")))
       (let ((texts (completion-texts (nshell.domain.completion:complete kb "tool sub --format j"))))
         (expect (member "json" texts :test (function string=)) :to-be-truthy)))))
+
+(describe "fish-parity-dedicated-argument-positions"
+  (it "mixes filesystem candidates only into positions that take files"
+    (:tags (quote (:fish-cwd-completion)))
+    (host-kit:with-temporary-directory (root)
+      (let ((before (host-kit:getcwd))
+            (filesystem (nshell.infrastructure.acl:make-host-filesystem))
+            (nshell.domain.completion:*git-branch-lister* nil)
+            (nshell.domain.completion:*git-modified-path-lister* nil)
+            (nshell.domain.completion::*make-target-lister* nil)
+            (nshell.domain.completion::*ssh-host-lister* nil)
+            (nshell.domain.completion::*username-lister* nil))
+        (host-kit:write-file-string "file" (merge-pathnames "alpha.txt" root))
+        (ensure-directories-exist (merge-pathnames "folder/placeholder" root))
+        (unwind-protect
+             (with-seeded-completion-knowledge-base (kb)
+               (setf nshell.domain.completion:*git-branch-lister* (constantly (list "main"))
+                     nshell.domain.completion:*git-modified-path-lister* nil
+                     nshell.domain.completion::*make-target-lister* (constantly (list "all"))
+                     nshell.domain.completion::*ssh-host-lister* (constantly (list "build-host")))
+               (nshell.domain.completion::%invalidate-git-dynamic-cache)
+               (host-kit:chdir root)
+               (flet ((texts (line &optional (process-ids (list "4242")))
+                        (completion-texts
+                         (nshell.domain.completion:complete
+                          kb line :filesystem filesystem :path "" :directory root
+                                  :home-directory (namestring root)
+                                  :process-ids process-ids)))
+                      (has (name texts)
+                        (and (member name texts :test (function string=)) t)))
+                 (dolist (row (quote (("git " "checkout") ("git ch" "checkout")
+                                      ("sudo git " "checkout") ("git -C folder " "checkout")
+                                      ("git checkout " "main") ("git switch " "main")
+                                      ("git merge main " "main") ("git branch -d " "main")
+                                      ("git checkout -b topic " "main")
+                                      ("nix " "build") ("nix flake " "check")
+                                      ("make " "all") ("make -j4 al" "all")
+                                      ("cargo " "build") ("jj git " "push")
+                                      ("npm " "install") ("pip " "install")
+                                      ("kill " "4242") ("kill -9 " "4242") ("ssh " "build-host"))))
+                   (destructuring-bind (line expected) row
+                     (let ((texts (texts line)))
+                       (expect (list line (has expected texts) (has "alpha.txt" texts) (has "folder/" texts))
+                               :to-equal (list line t nil nil)))))
+                 (dolist (line (quote ("git add " "git restore " "git diff " "git checkout -- "
+                                       "git checkout main " "git log " "git --no-pager log "
+                                       "nix build " "cat " "ssh build-host "
+                                       "make -f " "ssh -i " "git -C ")))
+                   (let ((texts (texts line)))
+                     (expect (list line (or (has "alpha.txt" texts) (has "folder/" texts)))
+                             :to-equal (list line t))))
+                 (dolist (line (quote ("export " "unalias " "unset " "set -o " "theme "
+                                       "prompt " "fg " "echo hi > zz")))
+                   (let ((texts (texts line)))
+                     (expect (list line (has "alpha.txt" texts) (has "folder/" texts))
+                             :to-equal (list line nil nil))))
+                 (expect (texts "echo hi > zz") :to-be-null)
+                 (expect (has "main" (texts "git checkout -- ")) :to-be-falsy)
+                 (expect (has "alpha.txt" (texts "git checkout alp")) :to-be-truthy)
+                 (expect (has "./alpha.txt" (texts "git ./al")) :to-be-truthy)
+                 (expect (texts "kill " nil) :to-be-null)
+                 (setf nshell.domain.completion::*make-target-lister* nil)
+                 (expect (texts "make ") :to-be-null)))
+          (host-kit:chdir before)
+          (nshell.domain.completion::%invalidate-git-dynamic-cache))))))

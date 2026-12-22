@@ -716,16 +716,6 @@
       ;; single-quoted: backslash is never consumed
       (expect "foo\\bar" :to-equal (un "foo\\bar"  :ctx :single))))
 
-  ;; Retained: pins odd/even backslash parity at positions 2 and 3; the indices are the contract.
-  (it "completion-escaped-position-p-counts-preceding-backslashes"
-    "escaped-position-p detects an odd number of immediately preceding backslashes."
-    (flet ((esc (input pos)
-             (nshell.presentation::%completion-escaped-position-p input pos)))
-      (expect (esc "abc" 2) :to-be-falsy)
-      ;; "a\ " has chars a(0) \(1) space(2); position=2 looks back at index 1 (\) → escaped
-      (expect (esc "a\\ " 2) :to-be-truthy)
-      ;; "a\\ " has chars a(0) \(1) \(2) space(3); position=3 looks back at 2 backslashes → even → not escaped
-      (expect (esc "a\\\\ " 3) :to-be-falsy)))
 
   ;; Retained: pins :single, :double and nil token starts; gen-prompt-text has no quote characters.
   (it "completion-quote-context-returns-quote-style-from-token-start"
@@ -1044,3 +1034,29 @@
           (nshell.presentation::%restore-fish-completion-focus)
           (expect (member (list :up 1) moves :test (function equal)) :to-be-truthy)
           (expect nil :to-be nshell.presentation::*completion-search-focus-restore*))))))
+
+(describe "completion-insertion-on-separators-and-tilde"
+  (it "keeps the neighbouring words when completing an empty word"
+    (dolist (row (quote (("cat  ../victim" 4 "cat rm ../victim")
+                         ("printf  keepme" 7 "printf rm keepme")
+                         ("printf '[%s]'  one two" 14 "printf '[%s]' rm one two")
+                         ("printf keepme" 7 "printf rm keepme"))))
+      (destructuring-bind (input cursor expected) row
+        (expect (list input (nth-value 0 (nshell.presentation:apply-completion
+                                          input
+                                          (nshell.domain.completion:make-candidate "rm" :kind :file)
+                                          :cursor cursor)))
+                :to-equal (list input expected)))))
+  (it "quotes a leading tilde that the user did not type"
+    (dolist (row (quote (("cat " "~" :file "cat \\~ ")
+                         ("cd " "~/" :directory "cd \\~/")
+                         ("cat \"" "~" :file "cat \"./~\" ")
+                         ("cat '" "~" :file "cat '~' ")
+                         ("cat \\~" "~x" :file "cat \\~x ")
+                         ("cd ~/Do" "~/Documents/" :directory "cd ~/Documents/")
+                         ("cd ~us" "~user/" :directory "cd ~user/"))))
+      (destructuring-bind (input text kind expected) row
+        (expect (list input text (nth-value 0 (nshell.presentation:apply-completion
+                                               input
+                                               (nshell.domain.completion:make-candidate text :kind kind))))
+                :to-equal (list input text expected))))))

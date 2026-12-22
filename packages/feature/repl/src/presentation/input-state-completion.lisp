@@ -133,7 +133,7 @@
           (multiple-value-bind (completed end) (apply-completion buffer candidate :cursor cursor)
             (if (and (eq (input-state-mode state) :vi-visual) anchor)
                 (let* ((token-end (completion-token-slice-end
-                                   (%completion-token-bounds completed (max start (1- end)))))
+                                   (%completion-token-bounds completed (1+ start))))
                        (last (max start (1- (min end token-end))))
                        (forward (<= anchor cursor)))
                   (copy-input-state-with with-pager :buffer completed

@@ -45,6 +45,7 @@ exported predicates below are goals callers may query directly.")
              #:completion-context-value-pipeline-text
              #:candidate-prefix-match-p
              #:completion-context-redirection-target-p
+             #:completion-empty-word-suggests-path-p
              #:filesystem-candidates-for-value-kind
              #:command-path-candidates
              ;; Cross-layer completion sources used by application/presentation.

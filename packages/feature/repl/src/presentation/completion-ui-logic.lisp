@@ -44,19 +44,6 @@ the terminal can display. The interactive UI receives candidates only from here.
     (reduce #'%common-prefix-two
             (mapcar #'%candidate-text candidates))))
 
-(defun %completion-escaped-position-p (input position)
-  (let ((count 0)
-        (index (1- position)))
-    (loop while (and (>= index 0)
-                     (char= (char input index) #\\))
-          do (incf count)
-             (decf index))
-    (oddp count)))
-
-(defun %completion-token-separator-at-p (input position)
-  (and (nshell.domain.parsing:shell-token-separator-p (char input position))
-       (not (%completion-escaped-position-p input position))))
-
 (define-value-struct %completion-token-slice
     ((start 0 :type fixnum)
      (end 0 :type fixnum)))
@@ -68,26 +55,14 @@ the terminal can display. The interactive UI receives candidates only from here.
      (raw-token "" :type string)))
 
 (defun %completion-token-bounds (input cursor)
-  (let* ((limit (length input))
-         (cursor (max 0 (min cursor limit))))
-    (cond
-      ((and (< cursor limit)
-            (%completion-token-separator-at-p input cursor))
-       (let ((range (shell-token-range-before-position input cursor)))
-         (if range
-             (%make-completion-token-slice (shell-token-range-start range)
-                                           (shell-token-range-end range))
-             (%make-completion-token-slice cursor cursor))))
-      ((and (= cursor limit)
-            (plusp limit)
-            (%completion-token-separator-at-p input (1- limit)))
-       (%make-completion-token-slice cursor cursor))
-      (t
-       (let ((range (shell-token-range-at-or-after-cursor input cursor)))
-         (if (null range)
-             (%make-completion-token-slice cursor cursor)
-             (%make-completion-token-slice (shell-token-range-start range)
-                                           (shell-token-range-end range))))))))
+  "The word the cursor is inside or ends, else the empty word at the cursor."
+  (let* ((cursor (max 0 (min cursor (length input))))
+         (range (and (plusp cursor)
+                     (shell-token-range-at-position input (1- cursor)))))
+    (if range
+        (%make-completion-token-slice (shell-token-range-start range)
+                                      (shell-token-range-end range))
+        (%make-completion-token-slice cursor cursor))))
 
 (defun %completion-token-body-bounds (input bounds)
   (let* ((start (completion-token-slice-start bounds))
@@ -117,6 +92,11 @@ the terminal can display. The interactive UI receives candidates only from here.
                      (subseq input body-start body-end)
                      :quote-context quote-context)))
     (%make-completion-token-context bounds body-bounds quote-context raw-token)))
+
+(defun %completion-typed-tilde-p (input context)
+  (let ((body (completion-token-context-body-bounds context)))
+    (and (< (completion-token-slice-start body) (completion-token-slice-end body))
+         (char= (char input (completion-token-slice-start body)) #\~))))
 
 (defun %completion-replace-token (input context replacement)
   (let* ((token-bounds (completion-token-context-bounds context))
@@ -165,7 +145,8 @@ the terminal can display. The interactive UI receives candidates only from here.
                           (if variable-p :variable :command)
                           (completion-token-context-raw-token context)
                           :quote-context
-                          (completion-token-context-quote-context context))))
+                          (completion-token-context-quote-context context)
+                          :typed-tilde-p (%completion-typed-tilde-p buffer context))))
                   (values (copy-input-state-clearing-completion
                            state
                            :buffer new-buffer
@@ -182,7 +163,8 @@ the terminal can display. The interactive UI receives candidates only from here.
             (%candidate-kind candidate)
             (completion-token-context-raw-token context)
             :quote-context
-            (completion-token-context-quote-context context))))
+            (completion-token-context-quote-context context)
+            :typed-tilde-p (%completion-typed-tilde-p input context))))
     (multiple-value-bind (completed position) (%completion-replace-token input context text)
       (let* ((bounds (completion-token-context-bounds context))
              (start (completion-token-slice-start bounds))

@@ -5,6 +5,7 @@
 ;;; pattern SEARCH-HISTORY.LISP uses for a later-loaded file's functions.
 (declaim (ftype function %variable-completion-word-prefix
                 %variable-completion-candidates
+                %git-branch-argument-position-p
                 %git-dynamic-candidates
                 %ssh-host-candidates
                 %make-target-candidates
@@ -72,15 +73,85 @@
   (if (%completion-query-command-position-p query)
       (%merge-candidates (funcall command-candidates-fn)
                          (completion-query-filesystem-candidates query))
-      (let ((filesystem-candidates
-              (completion-query-filesystem-candidates query)))
-        (if filesystem-candidates
-            (%merge-candidates
-             filesystem-candidates
-             (remove "" (funcall argument-candidates-fn)
-                     :key (function candidate-text)
-                     :test (function string=)))
-            (funcall argument-candidates-fn)))))
+      (funcall argument-candidates-fn)))
+
+(defparameter +value-taking-options+
+  '((("git") "-C" "-c" "-b" "-B" "--git-dir" "--work-tree" "--namespace")
+    (("make" "gmake") "-f" "--file" "--makefile" "-C" "--directory" "-I" "--include-dir"
+     "-o" "--old-file" "-W" "--what-if")
+    (("ssh") "-b" "-c" "-D" "-E" "-e" "-F" "-I" "-i" "-J" "-L" "-l" "-m" "-O" "-o" "-p"
+     "-Q" "-R" "-S" "-W" "-w"))
+  "Per command, the options whose value is the following word.")
+
+(defparameter +name-argument-commands+
+  '("kill" "export" "unset" "unalias" "fg" "bg" "disown" "theme" "prompt")
+  "Commands none of whose arguments is a path.")
+
+(defparameter +name-first-argument-commands+ '("ssh" "history" "string")
+  "Commands whose first positional argument is not a path.")
+
+(defparameter +subcommand-only-commands+
+  '("git" "jj" "jj bookmark" "jj git" "nix" "nix flake" "docker" "kubectl" "cargo" "gh" "go"
+    "npm" "pip" "ai")
+  "Commands whose subcommand slot takes no path, as fish declares for them. Any other
+command with subcommands offers files beside them.")
+
+(defun %scan-argument-words (command words)
+  "Return the positional words of WORDS and whether an option still awaits its value."
+  (let ((value-options (rest (assoc command +value-taking-options+
+                                    :test (lambda (name names)
+                                            (member name names :test #'string=)))))
+        (positionals nil)
+        (value-expected-p nil))
+    (dolist (word words (values (nreverse positionals) value-expected-p))
+      (cond
+        (value-expected-p (setf value-expected-p nil))
+        ((member word value-options :test #'string=) (setf value-expected-p t))
+        ((not (%starts-with-p "-" word)) (push word positionals))))))
+
+(defun %subcommand-position-p (kb command words prefix positionals)
+  (and (typep kb 'rule-knowledge-base)
+       (let ((resolved (%resolved-kb-command kb command words prefix)))
+         (and (member resolved +subcommand-only-commands+ :test #'string=)
+              (kb-command-subcommands kb resolved)
+              (null (nthcdr (count #\Space resolved) positionals))))))
+
+(defun %name-argument-position-p (kb query)
+  "True when the word being completed names something only a command-specific source knows."
+  (let* ((command (completion-query-command query))
+         (prefix (completion-query-arg-prefix query))
+         (all-words (completion-query-argument-words query))
+         (words (%argument-words-without-value-prefix all-words prefix)))
+    (multiple-value-bind (positionals value-expected-p)
+        (%scan-argument-words command words)
+      (cond
+        (value-expected-p nil)
+        ((member command +name-argument-commands+ :test #'string=) t)
+        ((member command +name-first-argument-commands+ :test #'string=)
+         (null positionals))
+        ((string= command "set")
+         (or (null positionals)
+             (member (first (last words)) '("-o" "+o") :test #'equal)))
+        ((member command '("make" "gmake") :test #'string=)
+         (not (position #\= prefix)))
+        ((and (string= command "git")
+              (%git-branch-argument-position-p words)
+              (not (and (equal (first words) "checkout") (rest positionals))))
+         t)
+        (t (%subcommand-position-p kb command all-words prefix positionals))))))
+
+(defun %merge-filesystem-argument-candidates (kb query filesystem-candidates candidates)
+  "A name position takes files only for an explicit path, or for a typed word no name matches."
+  (let ((prefix (completion-query-arg-prefix query)))
+    (cond
+      ((and (%name-argument-position-p kb query)
+            (or (string= prefix "")
+                (and candidates (not (find-if #'%path-separator-p prefix)))))
+       candidates)
+      (filesystem-candidates
+       (%merge-candidates filesystem-candidates
+                          (remove "" candidates :key #'candidate-text :test #'string=)))
+      (t candidates))))
 
 (defun %specific-kb-option-value-p (kb command words prefix)
   (let* ((resolved (%resolved-kb-command kb command words prefix))
@@ -132,8 +203,7 @@
     (lambda () nil)))
 
 (defun %redirection-target-candidates (query)
-  (or (completion-query-filesystem-candidates query)
-      (list (make-candidate (completion-query-arg-prefix query) :kind :file))))
+  (completion-query-filesystem-candidates query))
 
 (defun %completion-ranking-prefix (query)
   (if (%completion-query-command-position-p query) (completion-query-command query)
@@ -156,19 +226,21 @@
                                   (rule-knowledge-base (%rule-knowledge-base-candidates kb query :home-directory home-directory))
                                   (t (%fallback-candidates query path)))))))
           (cond
-            ((and command-position-p (not redirection-p))
+            (redirection-p candidates)
+            (command-position-p
              (%merge-candidates candidates
                                 (%runtime-command-candidates alias-table function-table command)))
-            ((and (not command-position-p) (not redirection-p)
-                  (not (and (typep kb 'rule-knowledge-base)
-                            (%specific-kb-option-value-p kb command (completion-query-argument-words query) arg-prefix))))
-             (%merge-candidates candidates
-                                (%git-dynamic-candidates command
+            ((and (typep kb 'rule-knowledge-base)
+                  (%specific-kb-option-value-p kb command (completion-query-argument-words query) arg-prefix))
+             candidates)
+            (t
+             (%merge-filesystem-argument-candidates
+              kb query (completion-query-filesystem-candidates query)
+              (%merge-candidates candidates
+                                 (%git-dynamic-candidates command
                                                           (completion-query-argument-words query)
                                                           arg-prefix directory)
-                                (%ssh-host-candidates command arg-prefix home-directory)
-                                (%make-target-candidates command arg-prefix directory)
-                                (%kill-dynamic-candidates command arg-prefix process-ids)
-                                (%username-completion-candidates active-word variable-names)))
-            (t candidates))))))
-
+                                 (%ssh-host-candidates command arg-prefix home-directory)
+                                 (%make-target-candidates command arg-prefix directory)
+                                 (%kill-dynamic-candidates command arg-prefix process-ids)
+                                 (%username-completion-candidates active-word variable-names)))))))))

@@ -80,8 +80,18 @@
     ((nil) (%completion-unquoted-insertion-text text))
     (:single (%completion-single-quoted-insertion-text text))
     (:double (%completion-double-quoted-insertion-text text))))
+
+(defun %completion-literal-tilde-text (inserted quote-context)
+  "Keep a leading ~ that came from a name, not from the user, from naming HOME."
+  (if (and (plusp (length inserted)) (char= (char inserted 0) #\~))
+      (ecase quote-context
+        ((nil) (concatenate 'string "\\" inserted))
+        (:double (concatenate 'string "./" inserted))
+        (:single inserted))
+      inserted))
+
 (defun %completion-candidate-insertion-text
-    (text kind raw-token &key quote-context)
+    (text kind raw-token &key quote-context typed-tilde-p)
   (if (eq kind :variable)
       text
       (let ((prefix-end
@@ -119,7 +129,10 @@
                          (%completion-insertion-text
                           (subseq text prefix-end)
                           :quote-context quote-context))
-            (%completion-insertion-text text :quote-context quote-context)))))
+            (let ((inserted (%completion-insertion-text text :quote-context quote-context)))
+              (if typed-tilde-p
+                  inserted
+                  (%completion-literal-tilde-text inserted quote-context)))))))
 
 (defun %completion-unescape-token (text &key quote-context)
   (with-output-to-string (out)

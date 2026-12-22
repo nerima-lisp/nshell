@@ -851,7 +851,7 @@
   (it "non-variable-candidates-keep-shell-escaping"
     (let ((candidate (nshell.domain.completion:make-candidate
                       "my file.txt" :kind :file)))
-      (expect "cat my\\ file.txt"
+      (expect "cat my\\ file.txt "
               :to-equal
               (nshell.presentation:apply-completion "cat my" candidate))))
 
@@ -869,9 +869,9 @@
   ;; Retained: pins 'cat $TARGET/file\ name.txt' and ${TARGET}; prefix kept, suffix escaped.
   (it "file-candidates-preserve-variable-directory-prefix-and-escape-suffix"
     (dolist (case '(("cat $TARGET/fi" "$TARGET/file name.txt"
-                    "cat $TARGET/file\\ name.txt")
+                    "cat $TARGET/file\\ name.txt ")
                    ("cat \${TARGET}/fi" "\${TARGET}/file name.txt"
-                    "cat \${TARGET}/file\\ name.txt")))
+                    "cat \${TARGET}/file\\ name.txt ")))
       (destructuring-bind (input candidate-text expected) case
         (let ((candidate
                 (nshell.domain.completion:make-candidate

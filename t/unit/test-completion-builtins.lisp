@@ -1224,3 +1224,186 @@
             (nshell.presentation::%completion-help-drain-results)))))))
 )
 
+
+(describe "fish-cwd-completion"
+  (it "offers visible cwd entries for empty arguments and directories for cd"
+    (:tags (quote (:fish-cwd-completion)))
+    (host-kit:with-temporary-directory (root)
+      (let ((before (host-kit:getcwd))
+            (filesystem (nshell.infrastructure.acl:make-host-filesystem)))
+        (host-kit:write-file-string "file" (merge-pathnames "one file" root))
+        (host-kit:write-file-string "hidden" (merge-pathnames ".secret" root))
+        (ensure-directories-exist (merge-pathnames "folder/placeholder" root))
+        (unwind-protect
+             (progn
+               (host-kit:chdir root)
+               (dolist (line (quote ("cat " "echo ")))
+                 (let ((texts (completion-texts
+                               (nshell.domain.completion:complete
+                                nshell.domain.completion::*built-in-rule-knowledge-base*
+                                line :filesystem filesystem :path ""))))
+                   (expect (member "one file" texts :test (function string=)) :to-be-truthy)
+                   (expect (member "folder/" texts :test (function string=)) :to-be-truthy)
+                   (expect (member ".secret" texts :test (function string=)) :to-be-falsy)))
+               (let* ((candidates (nshell.domain.completion:complete
+                                   nshell.domain.completion::*built-in-rule-knowledge-base*
+                                   "cd " :filesystem filesystem :path ""))
+                      (texts (completion-texts candidates)))
+                 (expect (member "folder/" texts :test (function string=)) :to-be-truthy)
+                 (expect (member "one file" texts :test (function string=)) :to-be-falsy)))
+          (host-kit:chdir before))))))
+
+(describe "fish-cwd-completion positions"
+  (it "filters names and does not offer cwd executables as commands"
+    (:tags (quote (:fish-cwd-completion)))
+    (host-kit:with-temporary-directory (root)
+      (let ((before (host-kit:getcwd))
+            (filesystem (nshell.infrastructure.acl:make-host-filesystem)))
+        (host-kit:write-file-string "file" (merge-pathnames "one file" root))
+        (host-kit:write-file-string "hidden" (merge-pathnames ".secret" root))
+        (host-kit:write-file-string "executable" (merge-pathnames "localexe" root))
+        (sb-posix:chmod (namestring (merge-pathnames "localexe" root)) #o700)
+        (ensure-directories-exist (merge-pathnames "folder/placeholder" root))
+        (unwind-protect
+             (progn
+               (host-kit:chdir root)
+               (flet ((texts (line)
+                        (completion-texts
+                         (nshell.domain.completion:complete
+                          nshell.domain.completion::*built-in-rule-knowledge-base*
+                          line :filesystem filesystem :path ""))))
+                 (expect (member "one file" (texts "cat o") :test (function string=)) :to-be-truthy)
+                 (expect (member ".secret" (texts "cat .s") :test (function string=)) :to-be-truthy)
+                 (expect (member "folder/" (texts "fol") :test (function string=)) :to-be-truthy)
+                 (expect (member "localexe" (texts "local") :test (function string=)) :to-be-falsy)))
+          (host-kit:chdir before))))))
+
+(describe "fish-cwd-completion insertion"
+  (it "quotes a filename as one argument and appends only one separator"
+    (:tags (quote (:fish-cwd-completion)))
+    (let ((file (nshell.domain.completion:make-candidate "one file" :kind :file)))
+      (expect "cat one\\ file " :to-equal (nshell.presentation:apply-completion "cat " file))
+      (expect "cat one\\ file next" :to-equal (nshell.presentation:apply-completion "cat o next" file :cursor 5)))))
+
+(describe "fish-cwd-completion safety"
+  (it "does not offer filesystem names containing terminal control characters"
+    (:tags (quote (:fish-cwd-completion)))
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory))
+           (list (format nil "bad~cname" (code-char 27)) "bad-good"))
+         (lambda (directory) (declare (ignore directory)) nil))
+      (let ((texts (completion-texts
+                    (nshell.domain.completion:complete
+                     nshell.domain.completion::*built-in-rule-knowledge-base*
+                     "cat bad" :filesystem *completion-test-filesystem*))))
+        (expect (member "bad-good" texts :test (function string=)) :to-be-truthy)
+        (expect (some (lambda (text) (find (code-char 27) text)) texts) :to-be-falsy)))))
+
+(describe "fish-cwd-completion option value types"
+  (it "honors directory, file and enumerated option values"
+    (:tags (quote (:fish-cwd-completion)))
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "shared-file" "json-local"))
+         (lambda (directory) (declare (ignore directory)) (list "shared-dir/" "json-dir/")))
+      (with-empty-completion-knowledge-base (kb)
+        (nshell.domain.completion:kb-add-command-from-help
+         kb "tool" (format nil "  --input <file>~%  --output <directory>~%  --format=(json|yaml)~%"))
+        (flet ((texts (line)
+                 (completion-texts (nshell.domain.completion:complete
+                                    kb line :filesystem *completion-test-filesystem* :path ""))))
+          (let ((directories (texts "tool --output s"))
+                (files (texts "tool --input s"))
+                (formats (texts "tool --format j")))
+            (expect (member "shared-dir/" directories :test (function string=)) :to-be-truthy)
+            (expect (member "shared-file" directories :test (function string=)) :to-be-falsy)
+            (expect (member "shared-file" files :test (function string=)) :to-be-truthy)
+            (expect (member "shared-dir/" files :test (function string=)) :to-be-falsy)
+            (expect (member "json" formats :test (function string=)) :to-be-truthy)
+            (expect (member "json-local" formats :test (function string=)) :to-be-falsy)
+            (expect (member "json-dir/" formats :test (function string=)) :to-be-falsy)))))))
+
+(describe "fish-cwd-completion quoted insertion"
+  (it "closes existing quotes before the separator and keeps later words"
+    (:tags (quote (:fish-cwd-completion)))
+    (let ((file (nshell.domain.completion:make-candidate "one file" :kind :file))
+          (directory (nshell.domain.completion:make-candidate "one dir/" :kind :directory)))
+      (expect "cat \"one file\" " :to-equal (nshell.presentation:apply-completion "cat \"one" file))
+      (expect "cat \"one file\" next" :to-equal (nshell.presentation:apply-completion "cat \"one\" next" file :cursor 8))
+      (expect "cd one\\ dir/" :to-equal (nshell.presentation:apply-completion "cd one" directory)))))
+
+(describe "fish-cwd-completion single candidate"
+  (it "adds a separator when the normal completion path selects one file"
+    (:tags (quote (:fish-cwd-completion)))
+    (let ((state (input-state :buffer "cat \"on" :cursor-pos 7))
+          (file (nshell.domain.completion:make-candidate "one file" :kind :file)))
+      (multiple-value-bind (completed changed)
+          (nshell.presentation::maybe-extend-completion-common-prefix state (list file))
+        (expect changed :to-be-truthy)
+        (expect "cat \"one file\" " :to-equal (nshell.presentation:input-state-buffer completed))
+        (expect 15 :to-equal (nshell.presentation:input-state-cursor-pos completed))))))
+
+(describe "fish-cwd-completion explicit command paths"
+  (it "offers an executable under an explicit path but not as a bare command"
+    (:tags (quote (:fish-cwd-completion)))
+    (host-kit:with-temporary-directory (root)
+      (let ((before (host-kit:getcwd))
+            (filesystem (nshell.infrastructure.acl:make-host-filesystem)))
+        (host-kit:write-file-string "program" (merge-pathnames "localexe" root))
+        (sb-posix:chmod (namestring (merge-pathnames "localexe" root)) #o700)
+        (unwind-protect
+             (progn
+               (host-kit:chdir root)
+               (flet ((texts (line)
+                        (completion-texts
+                         (nshell.domain.completion:complete
+                          nshell.domain.completion::*built-in-rule-knowledge-base*
+                          line :filesystem filesystem :path ""))))
+                 (expect (member "./localexe" (texts "./loc") :test (function string=)) :to-be-truthy)
+                 (expect (member "localexe" (texts "loc") :test (function string=)) :to-be-falsy)))
+          (host-kit:chdir before))))))
+
+(describe "fish-cwd-completion rule option values"
+  (it "keeps filesystem names out of a catalog option with enumerated values"
+    (:tags (quote (:fish-cwd-completion)))
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "always-local"))
+         (lambda (directory) (declare (ignore directory)) (list "auto-dir/")))
+      (let ((texts (completion-texts
+                    (nshell.domain.completion:complete
+                     nshell.domain.completion::*built-in-rule-knowledge-base*
+                     "grep --color a" :filesystem *completion-test-filesystem* :path ""))))
+        (expect (member "auto" texts :test (function string=)) :to-be-truthy)
+        (expect (member "always-local" texts :test (function string=)) :to-be-falsy)
+        (expect (member "auto-dir/" texts :test (function string=)) :to-be-falsy)))))
+
+(describe "fish-cwd-completion attached option values"
+  (it "preserves the option and restricts attached directory and file values"
+    (:tags (quote (:fish-cwd-completion)))
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "shared-file"))
+         (lambda (directory) (declare (ignore directory)) (list "shared-dir/")))
+      (with-empty-completion-knowledge-base (kb)
+        (nshell.domain.completion:kb-add-command-from-help
+         kb "tool" (format nil "  --input <file>~%  --output <directory>~%"))
+        (flet ((texts (line)
+                 (completion-texts (nshell.domain.completion:complete
+                                    kb line :filesystem *completion-test-filesystem* :path ""))))
+          (let ((directories (texts "tool --output=sh"))
+                (files (texts "tool --input=sh")))
+            (expect (member "--output=shared-dir/" directories :test (function string=)) :to-be-truthy)
+            (expect (member "--output=shared-file" directories :test (function string=)) :to-be-falsy)
+            (expect (member "--input=shared-file" files :test (function string=)) :to-be-truthy)
+            (expect (member "--input=shared-dir/" files :test (function string=)) :to-be-falsy)))))))
+
+(describe "fish-cwd-completion nested rule options"
+  (it "uses the resolved subcommand when completing enumerated values"
+    (:tags (quote (:fish-cwd-completion)))
+    (let ((kb (nshell.domain.completion::make-empty-rule-knowledge-base)))
+      (nshell.domain.completion:assert-fact!
+       kb (nshell.domain.completion:make-fact :predicate (quote nshell.domain.completion::subcommand-of)
+                                              :args (list "tool" "sub")))
+      (nshell.domain.completion:assert-fact!
+       kb (nshell.domain.completion:make-fact :predicate (quote nshell.domain.completion::option-value)
+                                              :args (list "tool sub" "--format" "json")))
+      (let ((texts (completion-texts (nshell.domain.completion:complete kb "tool sub --format j"))))
+        (expect (member "json" texts :test (function string=)) :to-be-truthy)))))

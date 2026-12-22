@@ -756,12 +756,12 @@
         (let ((nshell.presentation::*repl-filesystem* *completion-test-filesystem*))
           (with-repl-input-state (:buffer "cat space" :cursor-pos 9)
             (capture-process-output-event :complete)
-            (expect "cat space\\ name.txt" :to-equal
+            (expect "cat space\\ name.txt " :to-equal
                     (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))
           (let ((input "cat space\\ name.txt; cat café"))
             (with-repl-input-state (:buffer input :cursor-pos (length input))
               (capture-process-output-event :complete)
-              (expect "cat space\\ name.txt; cat café.txt" :to-equal
+              (expect "cat space\\ name.txt; cat café.txt " :to-equal
                       (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))))))))
   (it "clears unknown command completion without starting the assistant"
   (with-repl-completion-help-fetcher

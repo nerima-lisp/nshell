@@ -4,6 +4,8 @@
   (let* ((context (%unwrap-completion-context
                    (completion-context-for partial-input)))
          (arg-prefix (completion-context-argument-prefix context))
+         (filesystem-prefix (if (completion-context-command-position-p context)
+                                (completion-context-command context) arg-prefix))
          (filesystem-mode (completion-filesystem-mode context)))
     (%make-completion-query partial-input context
                             (completion-context-command context)
@@ -11,7 +13,7 @@
                             (completion-context-argument-words context)
                             filesystem
                             (when filesystem-mode
-                              (filesystem-candidates-for-mode filesystem-mode arg-prefix filesystem
+                              (filesystem-candidates-for-mode filesystem-mode filesystem-prefix filesystem
                                                               :home-directory home-directory)))))
 
 
@@ -35,7 +37,9 @@
 (defun %completion-context-filesystem-candidates
     (context filesystem variable-names home-directory)
   (let ((mode (completion-filesystem-mode context))
-        (prefix (completion-context-argument-prefix context)))
+        (prefix (if (completion-context-command-position-p context)
+                    (completion-context-command context)
+                    (completion-context-argument-prefix context))))
     (when mode
       (labels ((variable-expansion ()
                  (when (and (> (length prefix) 1)

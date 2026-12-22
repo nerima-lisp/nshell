@@ -132,6 +132,13 @@ carrying its own trailing slash (%ENSURE-DIRECTORY-CANDIDATE-SUFFIX)."
     (let ((name-prefix (%file-completion-query-name-prefix query)))
       (when (and name
                  (not (string= name ""))
+                 (every (lambda (char)
+                          (let ((code (char-code char)))
+                            (and (>= code 32) (not (<= 127 code 159))
+                                 (not (member code '(#x061c #x200e #x200f #x2028 #x2029)))
+                                 (not (<= #x202a code #x202e))
+                                 (not (<= #x2066 code #x2069)))))
+                        name)
                  (or (and (plusp (length name-prefix))
                           (char= (char name-prefix 0) #\.))
                      (char/= (char name 0) #\.))
@@ -237,10 +244,6 @@ carrying its own trailing slash (%ENSURE-DIRECTORY-CANDIDATE-SUFFIX)."
                    :file query candidates)))))
       (%filesystem-candidate-set-candidates candidates))))
 
-(defun %path-like-completion-prefix-p (prefix)
-  "Return true when PREFIX syntactically denotes a filesystem path."
-  (plusp (length prefix)))
-
 (defparameter +directory-only-completion-commands+ '("cd" "pushd" "popd" "rmdir")
   "Commands whose path argument may only name a directory.")
 
@@ -248,21 +251,31 @@ carrying its own trailing slash (%ENSURE-DIRECTORY-CANDIDATE-SUFFIX)."
   "Return the filesystem completion mode implied by CONTEXT."
   (cond
     ((completion-context-redirection-target-p context) :files-and-directories)
-    ((completion-context-command-position-p context) nil)
+    ((completion-context-command-position-p context)
+     (if (%command-prefix-has-directory-p (completion-context-command context))
+         :command-path :directories))
     ((member (completion-context-command context) +directory-only-completion-commands+
              :test #'string=)
      :directories)
     ((member (completion-context-command context) '("source" ".") :test #'string=)
      :files-and-directories)
-    ((%path-like-completion-prefix-p
-      (completion-context-argument-prefix context))
-     :files-and-directories)
-    (t nil)))
+    (t :files-and-directories)))
 
 (progn
   (defun filesystem-candidates-for-mode (mode prefix filesystem &key home-directory)
     "Return filesystem candidates for MODE and PREFIX."
     (ecase mode
+      (:command-path
+       (remove-if-not
+        (lambda (candidate)
+          (or (eq (candidate-kind candidate) :directory)
+              (and (eq (candidate-kind candidate) :file)
+                   (%executable-candidate-p
+                    (%expand-tilde-directory-prefix (candidate-text candidate) home-directory)
+                    filesystem))))
+        (%file-candidates-from-directory filesystem prefix
+                                         :include-files t :include-directories t
+                                         :home-directory home-directory)))
       (:directories
        (%file-candidates-from-directory filesystem prefix
                                         :include-files nil

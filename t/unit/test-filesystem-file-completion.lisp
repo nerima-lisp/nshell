@@ -89,11 +89,11 @@
                                                "cat 日"
                                                :filesystem
                                                *completion-test-filesystem*))))
-          (expect "cat space\\ name.txt"
+          (expect "cat space\\ name.txt "
                   :to-equal
                   (nshell.presentation:apply-completion "cat spa"
                                                         space-candidate))
-          (expect "cat 日本語.txt"
+          (expect "cat 日本語.txt "
                   :to-equal
                   (nshell.presentation:apply-completion "cat 日"
                                                         unicode-candidate))))))
@@ -171,7 +171,7 @@
              (expect backslash-candidate :to-be-truthy)
              (expect (concatenate 'string "cat " backslash-prefix
                                   (make-string 2 :initial-element (code-char 92))
-                                  "slash.txt")
+                                  "slash.txt ")
                      :to-equal
                      (nshell.presentation:apply-completion
                       (concatenate 'string "cat " backslash-prefix)

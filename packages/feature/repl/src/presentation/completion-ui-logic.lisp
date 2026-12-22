@@ -139,15 +139,17 @@
                      prefix context buffer cursor)
                     (= (length candidates) 1))
                 (multiple-value-bind (new-buffer new-cursor)
-                    (%completion-replace-token
-                     buffer
-                     context
-                     (%completion-candidate-insertion-text
-                      prefix
-                      (if variable-p :variable :command)
-                      (completion-token-context-raw-token context)
-                      :quote-context
-                      (completion-token-context-quote-context context)))
+                    (if (= (length candidates) 1)
+                        (apply-completion buffer (first candidates) :cursor cursor)
+                        (%completion-replace-token
+                         buffer
+                         context
+                         (%completion-candidate-insertion-text
+                          prefix
+                          (if variable-p :variable :command)
+                          (completion-token-context-raw-token context)
+                          :quote-context
+                          (completion-token-context-quote-context context))))
                   (values (copy-input-state-clearing-completion
                            state
                            :buffer new-buffer
@@ -165,7 +167,28 @@
             (completion-token-context-raw-token context)
             :quote-context
             (completion-token-context-quote-context context))))
-    (%completion-replace-token input context text)))
+    (multiple-value-bind (completed position) (%completion-replace-token input context text)
+      (let* ((bounds (completion-token-context-bounds context))
+             (start (completion-token-slice-start bounds))
+             (end (completion-token-slice-end bounds))
+             (quote-context (completion-token-context-quote-context context))
+             (quote-char (and quote-context (char input start)))
+             (closed-p (and quote-char (> end (1+ start))
+                            (char= (char input (1- end)) quote-char))))
+        (if (and (eq (%candidate-kind candidate) :file)
+                 (or (= cursor end) (and closed-p (= cursor (1- end)))))
+            (let* ((with-quote (if (and quote-char (not closed-p))
+                                   (concatenate 'string (subseq completed 0 position)
+                                                (string quote-char) (subseq completed position))
+                                   completed))
+                   (word-end (+ position (if quote-char 1 0))))
+              (if (and (< word-end (length with-quote))
+                       (find (char with-quote word-end) '(#\Space #\Tab #\Newline)))
+                  (values with-quote word-end)
+                  (values (concatenate 'string (subseq with-quote 0 word-end) " "
+                                       (subseq with-quote word-end))
+                          (1+ word-end))))
+            (values completed position))))))
 (defun format-file-preview-lines (octets &key max-lines max-width)
   (when (and (typep octets (quote (vector (unsigned-byte 8))))
              (integerp max-lines)

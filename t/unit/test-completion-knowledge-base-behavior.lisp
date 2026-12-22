@@ -1041,16 +1041,19 @@ rescanned once a stamp appears."
 
   ;; Retained: a filesystem fixture checks the explicit directory-prefix boundary.
   (it "path-command-completion-skips-directory-prefixed-commands"
-    (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
+    (let ((kb (nshell.domain.completion:make-empty-knowledge-base))
+          (directories nil))
       (with-test-path-filesystem
           ((lambda (directory)
-             (declare (ignore directory))
+             (push (namestring (pathname directory)) directories)
              (list #p"/mock/git"))
            (constantly t))
-        (expect (nshell.domain.completion:complete
-                 kb "./g" :path "/mock"
-                 :filesystem *completion-test-filesystem*)
-                :to-be-null))))
+        (expect '("./git") :to-equal
+                (completion-texts (nshell.domain.completion:complete
+                                   kb "./g" :path "/mock"
+                                   :filesystem *completion-test-filesystem*)))
+        (expect (some (lambda (directory) (search "/mock" directory)) directories)
+                :to-be-falsy))))
 
   ;; Retained: no generated property calls %unique-string-values directly; the generated dedup cases observe it only through accessors that also sort or merge, so this input pins the empty, all-duplicates, and non-adjacent duplicate results at the helper boundary.
   (it "unique-string-values-deduplicates-preserving-first-occurrence"

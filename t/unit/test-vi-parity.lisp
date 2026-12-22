@@ -250,3 +250,70 @@
               (lambda (&optional text) (declare (ignore text)) (incf requests))))
           (nshell.presentation::vi-put-from-clipboard t))
         (expect 1 :to-equal requests)))))
+
+(defun %vi-parity-keys (buffer cursor keys)
+  "Press KEYS in normal mode; return the state and the outputs they produced.
+A string is typed as characters, a keyword is a named key."
+  (let ((nshell.presentation::*vi-mode-enabled* t)
+        (state (input-state :buffer buffer :cursor-pos cursor :mode :vi-command))
+        (outputs '()))
+    (flet ((press (type &optional char)
+             (multiple-value-bind (next output) (reduce-once state type char)
+               (setf state next)
+               (push output outputs))))
+      (dolist (key keys)
+        (if (stringp key)
+            (loop for char across key do (press :char char))
+            (press key))))
+    (values state (nreverse outputs))))
+
+(defun %vi-parity-line (state)
+  (list (nshell.presentation:input-state-buffer state)
+        (nshell.presentation:input-state-cursor-pos state)
+        (nshell.presentation:input-state-mode state)))
+
+(describe "vi unfinished commands keep the line"
+  (it "does not run it on Enter"
+    (dolist (keys '(("d") ("c") ("y") ("f") ("di") ("v") ("vl")))
+      (multiple-value-bind (state outputs)
+          (%vi-parity-keys "rm -i old.log" 0 (append keys '(:enter)))
+        (expect (list keys (member :execute outputs)) :to-equal (list keys nil))
+        (expect "rm -i old.log"
+                :to-equal (nshell.presentation:input-state-buffer state)))))
+  (it "does not clear it on Ctrl-C"
+    (dolist (keys '(("d") ("c") ("y") ("f") ("di") ("v")))
+      (expect "rm -i old.log"
+              :to-equal (nshell.presentation:input-state-buffer
+                         (%vi-parity-keys "rm -i old.log" 0
+                                          (append keys '(:ctrl-c)))))))
+  (it "deletes only the character under the cursor on Ctrl-C while replacing"
+    (expect '("cho old.log" 0 :vi-command)
+            :to-equal (%vi-parity-line
+                       (%vi-parity-keys "echo old.log" 0 '("r" :ctrl-c))))
+    (expect '("Zho old.log" 1 :vi-replace)
+            :to-equal (%vi-parity-line
+                       (%vi-parity-keys "echo old.log" 0 '("RZ" :ctrl-c))))))
+
+(describe "vi undo"
+  (it "restores the line after every kind of change"
+    (dolist (keys '(("vld") ("vlx") ("~") ("Sabc" :escape) ("oz" :escape)
+                    ("Oz" :escape) ("gUw") ("Rxy" :escape) ("J") ("vl~")
+                    ("vlcZ" :escape) ("iabc" :escape) ("dw") ("x")))
+      (let ((state (%vi-parity-keys (format nil "make all~%make test") 12
+                                    (append keys '("u")))))
+        (expect (list keys (nshell.presentation:input-state-buffer state))
+                :to-equal (list keys (format nil "make all~%make test")))))))
+
+(describe "vi history recall in normal mode"
+  (it "keeps the kill ring and lets u restore the draft"
+    (let* ((previous (%vi-parity-keys "echo" 0 '("yw")))
+           (recalled (nshell.presentation::make-replacement-input-state
+                      previous "echo bbb")))
+      (expect '("echo bbb" 7 :vi-command)
+              :to-equal (%vi-parity-line recalled))
+      (expect '("echo")
+              :to-equal (nshell.presentation::input-state-kill-ring recalled))
+      (let ((nshell.presentation::*vi-mode-enabled* t))
+        (expect "echo"
+                :to-equal (nshell.presentation:input-state-buffer
+                           (reduce-once-state recalled :char #\u)))))))

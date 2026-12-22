@@ -256,7 +256,11 @@ no I/O and mutates neither STATE nor KEY-EVENT."
                          :test (function eq))
                  (%vi-session-value state :recording-change)
                  (%vi-session-value state :count-events))))
-      (values (if vi-tracking-p
-                  (record-vi-input-transition state undo-state key-event output)
-                  undo-state)
+      (values (let ((recorded (if vi-tracking-p
+                                  (record-vi-input-transition
+                                   state undo-state key-event output)
+                                  undo-state)))
+                (if (and *vi-mode-enabled* (not (eq output :execute)))
+                    (record-vi-undo-step state recorded)
+                    recorded))
               output))))

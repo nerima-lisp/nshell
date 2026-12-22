@@ -205,26 +205,7 @@ the column, or NIL when no line lies that way."
       (let ((next (%vi-vertical-position buffer (or current position) delta)))
         (if next (setf current next) (return current))))))
 
-(defun %vi-join-line-position (buffer position)
-  "Join the line at POSITION with the next one as J does. Returns the new
-buffer and the cursor index, or NIL on the last line."
-  (let ((line-end (%vi-line-end buffer position)))
-    (when (< line-end (length buffer))
-      (let* ((next-start (1+ line-end))
-             (next-end (%vi-line-end buffer next-start))
-             (content (or (position-if-not
-                           (lambda (character) (member character '(#\Space #\Tab)))
-                           buffer :start next-start :end next-end)
-                          next-end))
-             (blank-end-p (or (= line-end (%vi-line-start buffer position))
-                              (member (char buffer (1- line-end)) '(#\Space #\Tab))))
-             (separator (if (or blank-end-p (= content next-end)
-                                (char= (char buffer content) #\)))
-                            ""
-                            " ")))
-        (values (concatenate 'string (subseq buffer 0 line-end) separator
-                             (subseq buffer content))
-                line-end)))))
+(defun %vi-join-line-position (buffer position) "Join at the next newline, or remove the last character on the last line." (let* ((line-end (%vi-line-end buffer position)) (end (if (< line-end (length buffer)) (1+ line-end) line-end)) (start (if (< line-end (length buffer)) line-end (%vi-previous-position buffer line-end)))) (when (< start end) (let ((joined (concatenate (quote string) (subseq buffer 0 start) (subseq buffer end)))) (values joined (if (< line-end (length buffer)) start (min position (max 0 (1- (length joined))))))))))
 
 (defun %vi-transform-case (text kind)
   "TEXT with each character toggled (:case-toggle), lowered (:case-down) or

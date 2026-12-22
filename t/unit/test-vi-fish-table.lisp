@@ -94,11 +94,6 @@ a row nshell does not reach yet."
 (defparameter +fish-vi-divergent+
   (flet ((row (&rest arguments) (apply #'fish-vi-nshell-row arguments)))
     (list
-     (list "fish ignores the count here; nshell keeps the vim count"
-           (row "f-count" "abcabc" 5 "default")
-           (row "r-count" "xxxd" 2 "default")
-           (row "p-count" "baaa" 3 "default")
-           (row "ctrl-a-count" "a 17 b" 3 "default"))
      (list "User history and forward bindings override fish vi keys"
            (row "redo" "abc" 0 "search")
            (row "ins-ctrl-r" "abcdef" 3 "search")
@@ -107,68 +102,12 @@ a row nshell does not reach yet."
            (row "combining-l" (format nil "e~Ca" (code-char #x301)) 2 "default")
            (row "combining-x" "a" 0 "default")
            (row "wide-tilde" (format nil "E~CA" (code-char #x301)) 2 "default"))
-     (list "^ and d^ go to the first non-blank character, as in vim; fish goes to column 0"
-           (row "caret-motion" "  abc def" 2 "default")
-           (row "dcaret" "  cdef" 2 "default"))
-     (list "_ and g^ go to the first non-blank character, as in vim; fish goes to column 0"
-           (row "underscore" "  abc def" 2 "default")
-           (row "g-caret" "  abc def" 2 "default"))
-     (list "g~g~ toggles the case of the whole line, as in vim; fish does nothing"
-           (row "gtilde-gtilde" "FOO BAR" 0 "default"))
-     (list "gp puts after the cursor and leaves the cursor after the text, as in vim; fish's gp is yank-pop and does nothing here"
-           (row "gp-after-yank" "aabc bc def" 5 "default"))
-     (list "d; deletes through the next match of the last f or t, as in vim; fish stays in operator mode and deletes nothing"
-           (row "d-semicolon" "ac.d" 1 "default"))
-     (list "[ and ] search the history for the word at the cursor; nshell leaves an empty line to block navigation (U9), fish inserts the last word of the previous command"
-           (row "bracket-token-search-empty" "" 0 "default"))
-     (list "; after f searches from the next character, as in vim; fish stays on the match"
-           (row "semicolon-repeat" "a.b.c.d" 3 "default")
-           (row "d-comma" "a.c.d" 1 "default"))
-     (list "db and cb stop before the cursor character, as in vim; fish also removes it"
-           (row "db-basic" "foo baz" 4 "default")
-           (row "cb-basic" "foo xbaz" 5 "insert"))
-     (list "cw on a blank changes only that blank, as in vim; fish also changes the next word"
-           (row "cw-on-space" "fooxbar baz" 4 "insert"))
-     (list "$ and l stop on the last character of a line, as in vim; fish moves onto the newline"
-           (row "dollar-multiline" (format nil "abc~%def") 2 "default")
-           (row "multi-l-eol" (format nil "abc~%def") 2 "default"))
-     (list "dj, dk and dd on the last line delete whole lines, as in vim; fish deletes characters or leaves the newline"
-           (row "multi-dj" "" 0 "default")
-           (row "multi-dk" "" 0 "default")
-           (row "multi-dd" "abc" 0 "default"))
-     (list "yy and Y then p put the line below the cursor line, as in vim; fish appends the text"
-           (row "Y-then-p" (format nil "abc~%abc") 4 "default")
-           (row "yy-p" (format nil "abc~%abc") 4 "default")
-           (row "multi-yyp" (format nil "abc~%abc~%def") 4 "default"))
-     (list "p after yb and with an empty register acts as in vim; fish moves the cursor one further"
-           (row "yb-P" "foo barfoo " 10 "default")
-           (row "p-empty-register" "abc" 1 "default"))
-     (list "J joins with one space and does nothing on the last line, as in vim; fish joins without a space and deletes a character"
-           (row "J-basic" "abc" 1 "default")
-           (row "multi-J" "abc def" 3 "default"))
-     (list "i( and a( are paired objects, as in vim; fish treats ( as an arbitrary delimiter character"
-           (row "di-paren-char" "a () d" 3 "default"))
-     (list "Backspace in replace mode restores the replaced character, and Escape moves the cursor left, as in vim; r then Enter leaves the cursor after the break"
-           (row "R-backspace" "xbcdef" 1 "replace")
-           (row "R-escape" "xycdef" 1 "default")
-           (row "r-enter" (format nil "a~%c") 2 "default"))
-     (list "g~, gu and gU leave the cursor at the start of the range, and ~ in visual mode too, as in vim; fish moves it to the end"
-           (row "gtilde-w" "FOO bar" 0 "default")
-           (row "gu-w" "foo BAR" 0 "default")
-           (row "gU-w" "FOO bar" 0 "default")
-           (row "v-tilde" "ABcdef" 0 "default")
-           (row "v-gu" "abCDEF" 0 "default")
-           (row "v-gU" "ABcdef" 0 "default"))
-     (list "# comments the lines and executes them, so the reducer ends in insert mode with the commented text; fish clears the buffer after executing"
+     (list "nshell preserves its language comment rules"
            (row "hash-comment" "#echo hi" 8 "insert")
            (row "multi-hash" (format nil "#abc~%#def") 9 "insert")
            (row "v-hash" "#echo hi" 8 "insert")
-           (row "ins-alt-hash" "#echo hi" 8 "insert"))
-     (list "P after yy puts the line above the cursor line, as in vim; fish ends on the last character"
-           (row "yy-P" (format nil "abc~%abc") 0 "default")
-           (row "multi-yyP" (format nil "abc~%def~%def") 4 "default"))))
-  "Rows where nshell deliberately differs from fish, grouped as (REASON ROW...),
-each ROW being (ID (BUFFER CURSOR MODE) PENDING).")
+           (row "ins-alt-hash" "#echo hi" 8 "insert"))))
+  "Rows where nshell deliberately differs from fish, grouped as (REASON ROW...).")
 
 (defun fish-vi-divergent-rows ()
   (loop for group in +fish-vi-divergent+ append (rest group)))
@@ -220,3 +159,11 @@ each ROW being (ID (BUFFER CURSOR MODE) PENDING).")
             (pending
              (expect (equal actual (fish-vi-row-expected row)) :to-be nil))
             (t (expect actual :to-equal (fish-vi-row-expected row)))))))))
+
+(describe "fish-vi-mode-parity exceptions"
+  (it "keeps exactly the ten contract exceptions"
+    (:tags (quote (:fish-vi-mode-parity)))
+    (expect (sort (list "redo" "ins-ctrl-r" "ins-ctrl-f" "combining-l" "combining-x" "wide-tilde"
+                        "hash-comment" "multi-hash" "v-hash" "ins-alt-hash") (function string<))
+            :to-equal
+            (sort (mapcar (function first) (fish-vi-divergent-rows)) (function string<)))))

@@ -1,24 +1,6 @@
 (in-package #:nshell.presentation)
 
 
-(defun %kind-icon (kind)
-  (case kind
-    (:command "λ")
-    (:file "∙")
-    (:directory "/")
-    (:option "-")
-    (:variable "$ ")
-    (otherwise "·")))
-
-(defun %completion-kind-role (kind)
-  (case kind
-    (:command :completion-command)
-    (:directory :completion-directory)
-    (:file :completion-file)
-    (:option :completion-option)
-    (:variable :completion-variable)
-    (otherwise :normal)))
-
 (defun %candidate-display-text (candidate)
   "Return the text CANDIDATE renders with, appending a trailing slash to a
 directory candidate that does not already end in one."
@@ -42,26 +24,37 @@ Writes only TEXT when the role has no styling for THEME."
           (nshell.infrastructure.terminal:ansi-reset-style stream)))))
 
 (defun %format-candidate (candidate)
-  (let* ((text (%candidate-display-text candidate))
-         (kind (%candidate-kind candidate))
-         (description (%candidate-description candidate)))
-    (if (and description (> (length description) 0))
-        (format nil "~a ~a  ~a" (%kind-icon kind) text description)
-        (format nil "~a ~a" (%kind-icon kind) text))))
+  (let ((text (%candidate-display-text candidate))
+        (description (%candidate-description candidate)))
+    (if (and description (plusp (length description)))
+        (format nil "~a (~a)" text description)
+        text)))
 
-(defun %format-candidate-styled (candidate theme)
-  "Return CANDIDATE's cell with its text and description styled by kind,
-matching the plain layout %FORMAT-CANDIDATE produces for width purposes."
+(defun %format-candidate-styled (candidate theme &optional (common-prefix "") (background "") max-width)
   (let* ((text (%candidate-display-text candidate))
-         (kind (%candidate-kind candidate))
-         (description (%candidate-description candidate)))
+         (full-text (%format-candidate candidate))
+         (visible-text (if max-width (%truncate-string-to-width full-text max-width) full-text))
+         (visible-name (if max-width (%truncate-string-to-width text max-width) text))
+         (visible-description (subseq visible-text (length visible-name)))
+         (prefix-limit (if (and (plusp (length common-prefix))
+                                (<= (length common-prefix) (length text))
+                                (string= common-prefix text :end2 (length common-prefix)))
+                           (min (length common-prefix) (length visible-name)) 0))
+         (prefix-length (loop with length = 0
+                              for grapheme in (cl-tty-kit:string-graphemes visible-name)
+                              for next = (+ length (length grapheme))
+                              while (<= next prefix-limit)
+                              do (setf length next)
+                              finally (return length))))
     (with-output-to-string (out)
-      (write-string (%kind-icon kind) out)
-      (write-char #\Space out)
-      (%write-styled text (%completion-kind-role kind) theme out)
-      (when (and description (> (length description) 0))
-        (write-string "  " out)
-        (%write-styled description :completion-description theme out)))))
+      (write-string background out)
+      (when (plusp prefix-length)
+        (%write-styled (subseq visible-name 0 prefix-length) :completion-command theme out)
+        (write-string background out))
+      (write-string (subseq visible-name prefix-length) out)
+      (when (plusp (length visible-description))
+        (%write-styled visible-description :completion-description theme out)
+        (write-string background out)))))
 
 (defun %pad-to-visible-width (text width)
   "Right-pad TEXT with spaces to occupy WIDTH terminal columns, leaving it
@@ -77,37 +70,30 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
   (let ((visible (nshell.infrastructure.terminal:string-display-width plain-text)))
     (if (>= visible width)
         styled-text
-        (concatenate 'string styled-text
+        (concatenate (quote string) styled-text
                      (make-string (- width visible) :initial-element #\Space)))))
 
+(defun %write-selected-candidate (candidate visible-text width theme common-prefix)
+  (let* ((background (theme-color->ansi theme :completion-selected))
+         (styled (%format-candidate-styled
+                  candidate theme common-prefix background
+                  (nshell.infrastructure.terminal:string-display-width visible-text))))
+    (write-string (%pad-styled-cell styled visible-text width))
+    (unless (string= background "")
+      (nshell.infrastructure.terminal:ansi-reset-style))))
+
 (defun %compute-columns (candidates &key (terminal-width (terminal-width)) (padding 2))
-  (labels ((candidate-visible-width (candidate)
-             (let* ((kind (%candidate-kind candidate))
-                    (text (%candidate-display-text candidate))
-                    (description (%candidate-description candidate)))
-               (+ (loop for char across (%kind-icon kind)
-                        sum (nshell.infrastructure.terminal:char-display-width char))
-                  1
-                  (nshell.infrastructure.terminal:string-display-width text)
-                  (if (and description (plusp (length description)))
-                      (+ 2 (nshell.infrastructure.terminal:string-display-width description))
-                      0)))))
-    (let* ((padding (min padding (max 0 (1- terminal-width))))
-           (max-cell-width (max 1 (- terminal-width padding)))
-           (max-width
-             (if candidates
-                 (min max-cell-width
-                      (loop with max-width = 1
-                            for candidate in candidates
-                            for width = (candidate-visible-width candidate)
-                            do (setf max-width (max max-width width))
-                               (when (>= max-width max-cell-width)
-                                 (return max-cell-width))
-                            finally (return max-width)))
-                 1))
-           (column-width (+ max-width padding))
-           (columns (max 1 (floor terminal-width column-width))))
-      (values columns column-width))))
+  (let* ((padding (min padding (max 0 (1- terminal-width))))
+         (max-cell-width (max 1 (- terminal-width padding)))
+         (max-width (if candidates
+                        (min max-cell-width
+                             (loop for candidate in candidates
+                                   maximize (nshell.infrastructure.terminal:string-display-width
+                                             (%format-candidate candidate))))
+                        1))
+         (column-width (+ max-width padding))
+         (columns (max 1 (floor terminal-width column-width))))
+    (values columns column-width)))
 
 (defun %completion-footer-visible-p (candidate-count footer-p max-rows)
   (and footer-p
@@ -169,6 +155,7 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
       (+ body (if footer-p 1 0))))
   (defun %render-completion-side-preview (candidates selected-index terminal-width theme max-rows footer preview-lines)
     (let* ((count (length candidates))
+           (common-prefix (or (completion-common-prefix candidates) ""))
            (footer-p (%completion-footer-visible-p count footer max-rows))
            (line-count (%completion-side-preview-count candidates preview-lines max-rows footer))
            (body-rows (- line-count (if footer-p 1 0)))
@@ -190,10 +177,12 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
                         (text (%pad-to-visible-width (%truncate-string-to-width item left-width) left-width)))
                    (cond
                      ((and candidate (= index selected))
-                      (%write-styled text :completion-selected theme))
-                     ((and candidate (string= item (%truncate-string-to-width item left-width)))
-                      (write-string (%pad-styled-cell (%format-candidate-styled candidate theme)
-                                                      item left-width)))
+                      (%write-selected-candidate candidate (%truncate-string-to-width item left-width) left-width theme common-prefix))
+                     (candidate
+                      (let ((visible (%truncate-string-to-width item left-width)))
+                        (write-string (%pad-styled-cell
+                                       (%format-candidate-styled candidate theme common-prefix "" left-width)
+                                       visible left-width))))
                      (t (write-string text)))
                    (format t " │ ~a~%" (%truncate-string-to-width (or preview "") right-width))))
         (when footer-p
@@ -233,6 +222,7 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
   (multiple-value-bind (columns column-width)
       (%compute-columns candidates :terminal-width terminal-width)
     (let* ((candidate-count (length candidates))
+           (common-prefix (or (completion-common-prefix candidates) ""))
            (visible-preview-lines
              (%completion-preview-visible-lines
               preview-lines candidate-count footer max-rows))
@@ -285,19 +275,11 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
                            for visible-item = (%truncate-string-to-width
                                                item content-width)
                            do (if (eql index selected-index)
-                                  (%write-styled
-                                   (%pad-to-visible-width visible-item column-width)
-                                   :completion-selected
-                                   theme)
-                                  (if (string= visible-item item)
-                                      (format t "~a"
-                                              (%pad-styled-cell
-                                               (%format-candidate-styled candidate theme)
-                                               item
-                                               column-width))
-                                      (format t "~a"
-                                              (%pad-to-visible-width
-                                               visible-item column-width)))))
+                                  (%write-selected-candidate candidate visible-item column-width theme common-prefix)
+                                  (write-string
+                                   (%pad-styled-cell
+                                    (%format-candidate-styled candidate theme common-prefix "" content-width)
+                                    visible-item column-width))))
                      (format t "~%"))))
         (when empty-row-p
           (format t "~a~%"

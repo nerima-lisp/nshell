@@ -89,7 +89,7 @@ git
 ​#F1FA8C
 
 - テーマを Dracula (既存のプリセット) にし、上の色になるようにロールを付け替える。16 / 256 色へは自動で落とす。
-- 実装したロールの割り当て: command・builtin・function は cyan (太字)、path は purple (下線)、option と completion-option は orange、completion-command は cyan、prompt-git は magenta、quote は yellow、prompt-ok は green、prompt-error は red。この割り当ては全プリセットで共通で、プリセットは色だけを変える。既定のプリセットは =dracula= 。
+- command・builtin・function は cyan、argument は purple、path は purple の下線、option は orange、quote と prompt-path は yellow、prompt-ok は green、prompt-error は red。提案と補完の説明は comment 色にする。補完の共通接頭辞は cyan、選択背景は #44475a とする。既定のプリセットは =dracula= 。
 - 記号は標準 Unicode だけ (❯ › ▸ ● ✓ ✗ ↑ ↓ と罫線 ╭)。Nerd Font は任意で、なくても崩れない。
 - 確定した行に装飾枠を追加しない。
 - 右プロンプトは既定では出さない。利用者が明示した右書式は表示する。

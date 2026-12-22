@@ -200,9 +200,9 @@
                           (<= 0 preview-index)
                           (< preview-index (length preview-candidates))
                           (nth preview-index preview-candidates))))
-               (when candidate
+               (when (and candidate (getf pager :file-picker))
                  (%candidate-preview-lines
-                  (if (and (getf pager :file-picker) (stringp candidate))
+                  (if (stringp candidate)
                       (nshell.domain.completion:make-candidate candidate :kind :file)
                       candidate)
                   (or (input-state-completion-base-buffer state) (input-state-buffer state))

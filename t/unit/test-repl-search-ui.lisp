@@ -21,7 +21,7 @@
                      (nshell.presentation::render-search-results
                       "git" '("git status" "git log") 0
                       :terminal-width 80 :theme theme))))
-      (expect (search "履歴: git  (2 件)" output) :to-be-truthy)))
+      (expect (search "search: git" output) :to-be-truthy)))
 
   ;; Retained: the exact displayed text or theme role is the contract.
   (it "render-search-results-prints-header-for-no-matches"
@@ -30,7 +30,7 @@
                      (nshell.presentation::render-search-results
                       "zzz" nil 0
                       :terminal-width 80 :theme theme))))
-      (expect (search "履歴: zzz  (該当なし)" output) :to-be-truthy)))
+      (expect (search "search: zzz (no matches)" output) :to-be-truthy)))
 
   ;; Retained: the exact displayed text or theme role is the contract.
   (it "render-search-results-header-uses-comment-role"
@@ -97,7 +97,7 @@
                         :terminal-width 80 :theme theme))))
         (expect (search (concatenate 'string
                                      selected-prefix
-                                     "▸ git status"
+                                     "► git status"
                                      (esc-sequence "[0m"))
                         output)
                 :to-be-truthy))))
@@ -130,16 +130,14 @@
         (expect (search error-prefix output) :to-be-truthy))))
 
   ;; Retained: the exact displayed text or theme role is the contract.
-  (it "render-search-results-makes-history-filters-discoverable"
+  (it "render-search-results-omits-filter-instructions"
     (let ((output (capture-standard-output
                     (nshell.presentation::render-search-results
                      "" nil 0 :terminal-width 180
                      :theme (nshell.domain.configuration:default-theme)))))
-      (expect (search "status:failed" output) :to-be-truthy)
-      (expect (search "host:HOST" output) :to-be-truthy)
-      (expect (search "duration-min:MS" output) :to-be-truthy)
-      (expect (search "duration-max:MS" output) :to-be-truthy)
-      (expect (search "origin:typed|proposal|agent" output) :to-be-truthy)))
+      (expect (search "search:" output) :to-be-truthy)
+      (expect (search "status:failed" output) :to-be-falsy)
+      (expect (search "origin:typed|proposal|agent" output) :to-be-falsy)))
 
   ;; Retained: this fixed input covers a display boundary or multiline layout.
   (it "render-search-results-truncates-rows-to-terminal-width"
@@ -169,15 +167,14 @@
 
   ;; Retained: this fixed input covers a display boundary or multiline layout.
   (it "render-search-results-truncates-the-header-at-width-40-and-80"
-    (dolist (case (quote ((40 "履歴: git  (1 件) | 絞り込み: status:fai")
-                           (80 "履歴: git  (1 件) | 絞り込み: status:failed status:success exit:N cwd:PATH host:"))))
-      (let* ((width (first case))
-             (expected (second case))
+    (dolist (width (quote (40 80)))
+      (let* ((query (make-string 100 :initial-element #\x))
              (theme (nshell.domain.configuration:default-theme))
              (output (capture-standard-output
                        (nshell.presentation::render-search-results
-                        "git" (quote ("git status")) 0
-                        :terminal-width width :theme theme))))
+                        query (quote ("git status")) 0 :terminal-width width :theme theme)))
+             (expected (nshell.presentation::%truncate-string-to-width
+                        (concatenate (quote string) "search: " query) width)))
         (expect (search expected output) :to-be-truthy)
         (expect 3 :to-equal (count #\Newline output)))))
 
@@ -240,7 +237,7 @@
                  0 :terminal-width 80
                  :theme (nshell.domain.configuration:default-theme))))))
       (expect (search (format nil
-                              "▸ echo FIRST_LINE~%↳ echo SECOND_LINE~%  echo OTHER_FIRST~%↳ echo OTHER_SECOND~%")
+                              "► echo FIRST_LINE~%↳ echo SECOND_LINE~%  echo OTHER_FIRST~%↳ echo OTHER_SECOND~%")
                       rendered)
               :to-be-truthy)))
 

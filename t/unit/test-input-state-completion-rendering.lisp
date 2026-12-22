@@ -6,6 +6,51 @@
     (with-rebound-function (nshell.infrastructure.acl:get-terminal-size
                             (lambda () (values 24 120)))
       (expect 120 :to-equal (nshell.presentation::terminal-width))))
+  (it "fish-pager-clipped-candidates-retain-colors"
+    (:tags (quote (:fish-pager)))
+    (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+           (candidates (list (nshell.domain.completion:make-candidate "alpha" :kind :file :description "first description")
+                             (nshell.domain.completion:make-candidate "alpine" :kind :file :description "second description")))
+           (output (capture-standard-output (nshell.presentation:render-completions candidates :selected-index 0 :terminal-width 12))))
+      (expect (search (concatenate (quote string) (esc-sequence "[48;2;68;71;90m") (esc-sequence "[38;2;139;233;253m") "alp") output) :to-be-truthy)
+      (expect (search (concatenate (quote string) (esc-sequence "[38;2;98;114;164m") " (fir") output) :to-be-truthy)
+      (progn
+        (expect (search (concatenate (quote string) (esc-sequence "[38;2;139;233;253m") "alp") output
+                        :start2 (1+ (position #\Newline output :start 1))) :to-be-truthy)
+        (expect (search (concatenate (quote string) (esc-sequence "[38;2;98;114;164m") " (se") output) :to-be-truthy))))
+  (it "fish-pager-preserves-graphemes-and-terminal-depth"
+    (let* ((cluster (format nil "e~c" (code-char #x301)))
+           (other (format nil "e~c" (code-char #x300)))
+           (candidates (list (nshell.domain.completion:make-candidate (concatenate (quote string) cluster "a") :kind :file)
+                             (nshell.domain.completion:make-candidate (concatenate (quote string) other "b") :kind :file))))
+      (dolist (depth (quote (:none :16 :256 :truecolor)))
+        (let* ((nshell.infrastructure.terminal:*terminal-color-depth* depth)
+               (output (capture-standard-output (nshell.presentation:render-completions candidates :selected-index 0 :terminal-width 80))))
+          (expect (search cluster output) :to-be-truthy)
+          (expect (search other output) :to-be-truthy)
+          (expect (not (null (find #\Esc output))) :to-equal (not (eq depth :none)))))))
+  (it "fish-pager-no-color-keeps-output-plain"
+    (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :none)
+           (candidates (list (nshell.domain.completion:make-candidate "alpha" :kind :file)
+                             (nshell.domain.completion:make-candidate "alpine" :kind :file)))
+           (output (capture-standard-output (nshell.presentation:render-completions candidates :selected-index 0 :terminal-width 80))))
+      (expect (find #\Esc output) :to-be-null)
+      (expect (search "alpha" output) :to-be-truthy)
+      (expect (search "alpine" output) :to-be-truthy)))
+  (it "fish-pager-colors"
+    (:tags (quote (:fish-pager)))
+    (let* ((theme (nshell.domain.configuration:default-theme))
+           (candidate (nshell.domain.completion:make-candidate "alpha" :kind :file :description "first"))
+           (nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
+      (expect "f1fa8c --bold" :to-equal (nshell.domain.configuration:theme-color theme :prompt-path))
+      (expect (search (esc-sequence "[48;2;68;71;90m")
+                      (nshell.presentation::theme-color->ansi theme :completion-selected)) :to-be-truthy)
+      (expect "alpha (first)" :to-equal (nshell.presentation::%format-candidate candidate))
+      (let ((output (capture-standard-output
+                      (nshell.presentation::render-search-results "al" (list "alpha") 0
+                                                                   :terminal-width 80 :theme theme))))
+        (expect (search "search: al" output) :to-be-truthy)
+        (expect (search "► alpha" output) :to-be-truthy))))
 
   ;; Retained: terminal size 0 yields the fallback literal 80, not an input-state relation.
   (it "terminal-width-falls-back-for-zero-terminal-columns"
@@ -13,39 +58,17 @@
                             (lambda () (values 24 0)))
       (expect 80 :to-equal (nshell.presentation::terminal-width))))
 
-  ;; Retained: pins ESC[7m and truecolor SGR literals; rendered output, not an input relation.
+  ;; Retained: pins truecolor SGR literals; rendered output, not an input relation.
   (it "completion-rendering-highlights-selected-candidate"
-    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
-      (let* ((candidates (list (nshell.domain.completion:make-candidate
-                                "status"
-                                :kind :command
-                                :description "show working tree status")
-                               (nshell.domain.completion:make-candidate
-                                "stash"
-                                :kind :command
-                                :description "store local modifications")))
-             (output (capture-standard-output
-                       (nshell.presentation:render-completions
-                        candidates
-                        :selected-index 1
-                        :theme (nshell.domain.configuration:default-theme)))))
-        (expect (search (concatenate 'string
-                                      "λ "
-                                      (esc-sequence "[38;2;139;233;253m")
-                                      "status"
-                                      (esc-sequence "[0m"))
-                        output)
-                :to-be-truthy)
-        (expect (search (concatenate 'string
-                                      (esc-sequence "[38;2;98;114;164m")
-                                      "show working tree status"
-                                      (esc-sequence "[0m"))
-                        output)
-                :to-be-truthy)
-        (expect (search (format nil "~C[7mλ stash  store local modifications" #\Esc)
-                    output) :to-be-truthy)
-        (expect (search (format nil "modifications  ~C[0m" #\Esc)
-                    output) :to-be-truthy))))
+    (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+           (candidates (list (nshell.domain.completion:make-candidate "status" :kind :command :description "show working tree status")
+                             (nshell.domain.completion:make-candidate "stash" :kind :command :description "store local modifications")))
+           (output (capture-standard-output
+                     (nshell.presentation:render-completions candidates :selected-index 1
+                       :theme (nshell.domain.configuration:default-theme)))))
+      (expect (search (concatenate (quote string) (esc-sequence "[38;2;139;233;253m") "sta" (esc-sequence "[0m")) output) :to-be-truthy)
+      (expect (search (concatenate (quote string) (esc-sequence "[38;2;98;114;164m") " (show working tree status)" (esc-sequence "[0m")) output) :to-be-truthy)
+      (expect (search (concatenate (quote string) (esc-sequence "[48;2;68;71;90m") (esc-sequence "[38;2;139;233;253m") "sta") output) :to-be-truthy)))
 
   ;; Retained: pins the truecolor SGR literal 38;2;139;233;253; theme colors are an output contract.
   (it "completion-rendering-colors-command-text-with-theme"
@@ -76,7 +99,7 @@
                         :theme (nshell.domain.configuration:default-theme)))))
         (expect (search (concatenate 'string
                                       (esc-sequence "[38;2;98;114;164m")
-                                      "list files"
+                                      " (list files)"
                                       (esc-sequence "[0m"))
                         output)
                 :to-be-truthy))))
@@ -96,20 +119,13 @@
       (expect (search "gamma//" output) :to-be-falsy)
       (expect (search "gamma/" output) :to-be-truthy)))
 
-  ;; Retained: pins 0/2/2/65 rows for ASCII, wide chars and width 1; the layout table is fixed.
+  ;; Retained: pins row counts for ASCII, wide chars and width 1; the layout table is fixed.
   (it "completion-render-line-count-uses-rendered-column-layout"
-    (expect 0 :to-equal (nshell.presentation::completion-render-line-count nil
-                                                                :terminal-width 80))
-    (expect 2 :to-equal (nshell.presentation::completion-render-line-count
-              '("a" "b" "c" "d")
-              :terminal-width 12))
-    (expect 2 :to-equal (nshell.presentation::completion-render-line-count
-              '("a" "あ")
-              :terminal-width 10))
+    (expect 0 :to-equal (nshell.presentation::completion-render-line-count nil :terminal-width 80))
+    (expect 1 :to-equal (nshell.presentation::completion-render-line-count (quote ("a" "b" "c" "d")) :terminal-width 12))
+    (expect 1 :to-equal (nshell.presentation::completion-render-line-count (quote ("a" "あ")) :terminal-width 10))
     (expect 65 :to-equal (nshell.presentation::completion-render-line-count
-               (loop for index from 1 to 65
-                     collect (format nil "cmd~d" index))
-               :terminal-width 1)))
+                          (loop for index from 1 to 65 collect (format nil "cmd~d" index)) :terminal-width 1)))
 
   ;; Retained: mocked terminal width 80 gives 1 row; the width source is the terminal, not input.
   (it "completion-default-terminal-width-uses-terminal-columns"
@@ -128,32 +144,18 @@
       (expect 1 :to-equal (nshell.presentation::completion-render-line-count
                             '("fallback")))))
 
-  ;; Retained: pins the kind icons /, -, $ and · plus the bold SGR; an output contract.
-  (it "completion-rendering-uses-all-candidate-kind-icons"
-    (let* ((candidates (list
-                        (nshell.domain.completion:make-candidate
-                         "directory" :kind :directory)
-                        (nshell.domain.completion:make-candidate
-                         "--option" :kind :option)
-                        (nshell.domain.completion:make-candidate
-                         "VARIABLE" :kind :variable)
-                        (nshell.domain.completion:make-candidate
-                         "unknown" :kind :unknown)))
-           (output (capture-standard-output
-                     (nshell.presentation:render-completions
-                      candidates
-                      :terminal-width 80
-                      :theme (nshell.domain.configuration:find-theme-preset "mono")))))
-      (expect (search (concatenate 'string
-                                    "/ "
-                                    (esc-sequence "[1m")
-                                    "directory/"
-                                    (esc-sequence "[0m"))
-                      output)
-              :to-be-truthy)
-      (expect (search "- --option" output) :to-be-truthy)
-      (expect (search "$  VARIABLE" output) :to-be-truthy)
-      (expect (search "· unknown" output) :to-be-truthy)))
+  ;; Retained: candidate names and directory slash are an output contract.
+  (it "completion-rendering-omits-candidate-kind-icons"
+    (let* ((candidates (list (nshell.domain.completion:make-candidate "directory" :kind :directory)
+                             (nshell.domain.completion:make-candidate "--option" :kind :option)
+                             (nshell.domain.completion:make-candidate "VARIABLE" :kind :variable)
+                             (nshell.domain.completion:make-candidate "unknown" :kind :unknown)))
+           (nshell.infrastructure.terminal:*terminal-color-depth* :none)
+           (output (capture-standard-output (nshell.presentation:render-completions candidates :terminal-width 80))))
+      (dolist (value (quote ("directory/" "--option" "VARIABLE" "unknown")))
+        (expect (search value output) :to-be-truthy))
+      (dolist (icon (quote ("λ " "∙ " "· ")))
+        (expect (search icon output) :to-be-falsy))))
 
   ;; Retained: candidate-100 shows and the '… and ' truncation marker is absent.
   (it "completion-rendering-renders-candidates-beyond-sixty-four"
@@ -281,8 +283,8 @@
           (expect (nshell.presentation::input-state-completion-pager
                    nshell.presentation::*input-state*)
                   :to-be-truthy)))))
-  ;; Retained: preview comes from a temp file's exact body; no generator for file contents.
-  (it "completion-rendering-previews-first-file-without-an-index"
+  ;; Retained: preview content comes from a temp file's exact body.
+  (it "completion-rendering-omits-file-preview-without-an-index"
     (host-kit:with-temporary-directory (directory)
       (let* ((path (merge-pathnames "preview.txt" directory))
              (candidates
@@ -303,12 +305,12 @@
                    (with-fixed-terminal-size (24 80)
                      (capture-standard-output
                        (nshell.presentation::%render-current-completion-results)))))
-            (expect (search "first body" output) :to-be-truthy)
-            (expect (search "second body" output) :to-be-truthy)
-            (expect (search (format nil "~C[7m∙ " #\Esc) output) :to-be-truthy)
-            (expect (>= nshell.presentation::*completion-rendered-lines* 3) :to-be-truthy))))))
+            (expect (search "first body" output) :to-be-falsy)
+            (expect (search "second body" output) :to-be-falsy)
+            (expect (search "later-command" output) :to-be-truthy)
+            (expect (plusp nshell.presentation::*completion-rendered-lines*) :to-be-truthy))))))
 
-  (it "completion-rendering-budgets-side-preview-and-pager"
+  (it "completion-rendering-budgets-pager-without-preview"
     (host-kit:with-temporary-directory (directory)
       (let ((path (merge-pathnames "preview.txt" directory))
             (long-text (make-string 72 :initial-element #\x)))
@@ -335,8 +337,8 @@
                      (expect (not (null (nshell.presentation::input-state-completion-pager
                                          nshell.presentation::*input-state*)))
                              :to-equal expect-pager)
-                     (expect (search "preview-one" output) :to-be-truthy)
-                     (expect (search "preview-two" output) :to-be-truthy)
+                     (expect (search "preview-one" output) :to-be-falsy)
+                     (expect (search "preview-two" output) :to-be-falsy)
                      (expect (not (null (search "arrows move" output))) :to-equal expect-pager)
                      (expect (<= nshell.presentation::*completion-rendered-lines* row-budget)
                              :to-be-truthy)))))))
@@ -464,7 +466,7 @@
                      (expect nil :to-equal
                              (search "preview-only-body" output))))))))
 
-  ;; Retained: exact output '∙ λ あ  ' pins display-width padding; candidates are the input.
+  ;; Retained: exact output 'λ あ  ' pins display-width padding; candidates are the input.
   (it "completion-rendering-pads-wide-candidates-to-column-width"
     (let* ((candidates (list (nshell.domain.completion:make-candidate
                               "λ あ"
@@ -475,9 +477,9 @@
                       :terminal-width 80))))
       (expect (concatenate 'string
                                 (string #\Newline)
-                                "∙ λ あ  "
+                                "λ あ  "
                                 (string #\Newline)) :to-equal output)))
-  ;; Retained: pins 12-column truncation to four 界; display width, not length, is the contract.
+  ;; Retained: pins 12-column truncation to five 界; display width, not length, is the contract.
   (it "completion-rendering-truncates-wide-candidates-by-display-width"
     (let* ((wide-text (make-string 20 :initial-element #\界))
            (candidates (list (nshell.domain.completion:make-candidate
@@ -500,13 +502,13 @@
                  :footer "status")))
       (expect 12 :to-equal
               (nshell.infrastructure.terminal:string-display-width candidate-line))
-      (expect (search "∙ 界界界界" candidate-line) :to-be-truthy)
-      (expect (search "界界界界界" candidate-line) :to-be-falsy)))
+      (expect (search "界界界界界" candidate-line) :to-be-truthy)
+      (expect (search "界界界界界界" candidate-line) :to-be-falsy)))
 
-  ;; Retained: return 2 for four names at width 12; the line-count return value is the contract.
+  ;; Retained: return one row for four names at width 12; the line-count return value is the contract.
   (it "completion-rendering-returns-rendered-line-count"
     (let ((*standard-output* (make-string-output-stream)))
-      (expect 2 :to-equal (nshell.presentation:render-completions
+      (expect 1 :to-equal (nshell.presentation:render-completions
                 '("a" "b" "c" "d")
                 :terminal-width 12))))
 
@@ -906,15 +908,15 @@
   (it "preserves candidate styling beside previews"
     (with-temporary-function
         ((quote nshell.presentation::%format-candidate-styled)
-         (lambda (candidate theme)
-           (declare (ignore theme))
+         (lambda (candidate theme &optional common-prefix background max-width)
+           (declare (ignore theme common-prefix background max-width))
            (concatenate (quote string) "STYLED:" (nshell.presentation::%format-candidate candidate))))
       (let ((output (capture-standard-output
                      (nshell.presentation::render-completions
                       (list (nshell.domain.completion:make-candidate "first" :kind :command)
                             (nshell.domain.completion:make-candidate "second" :kind :file))
                       :selected-index 0 :terminal-width 60 :preview-lines (list "preview")))))
-        (expect (search "STYLED:∙ second" output) :to-be-truthy)))))
+        (expect (search "STYLED:second" output) :to-be-truthy)))))
 (describe "completion preview width"
   (it "fits both columns in every supported terminal width"
     (with-temporary-function

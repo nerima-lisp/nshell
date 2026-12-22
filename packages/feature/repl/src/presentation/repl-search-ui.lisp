@@ -28,7 +28,7 @@ when QUERY does not occur in TEXT."
              :test (if (%history-search-smart-case-p query) #'char-equal #'char=))))
 
 (defun %search-result-marker (selected-p)
-  (if selected-p "▸ " "  "))
+  (if selected-p "► " "  "))
 
 (defun %search-result-metadata (match)
   (if (stringp match)
@@ -63,10 +63,9 @@ when QUERY does not occur in TEXT."
     (and (plusp width) (fit badges))))
 
 (defun %search-header-text (query count)
-  (format nil "~a | 絞り込み: status:failed status:success exit:N cwd:PATH host:HOST duration-min:MS duration-max:MS origin:typed|proposal|agent"
-          (if (zerop count)
-              (format nil "履歴: ~a  (該当なし)" query)
-              (format nil "履歴: ~a  (~d 件)" query count))))
+  (if (zerop count)
+      (format nil "search: ~a (no matches)" query)
+      (format nil "search: ~a" query)))
 
 (defun %search-result-row (match query selected-p width theme)
   (let* ((metadata (%search-result-metadata match))

@@ -63,7 +63,9 @@ when QUERY does not occur in TEXT."
     (and (plusp width) (fit badges))))
 
 (defun %search-header-text (query count)
-  (let ((line (substitute #\↳ #\Newline query)))
+  ;; A BASE-STRING query cannot hold the continuation mark.
+  (let ((line (substitute #\↳ #\Newline
+                          (coerce query '(simple-array character (*))))))
     (if (zerop count)
         (format nil "search: ~a (no matches)" line)
         (format nil "search: ~a" line))))

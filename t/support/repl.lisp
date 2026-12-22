@@ -131,17 +131,19 @@
         (lambda () (values ,rows ,columns)))
      ,@body))
 
-(defmacro with-displayed-safety-level ((level) &body body)
+(defmacro with-displayed-safety-level ((level &optional reason) &body body)
   `(let ((nshell.presentation::*human-danger-cache* nil)
          (nshell.presentation::*human-block-confirmation* nil)
-         (level-under-test ,level))
+         (level-under-test ,level)
+         (reason-under-test ,reason))
      (with-temporary-functions
          (((quote nshell.presentation::%human-display-assessment)
            (lambda (text)
              (declare (ignore text))
              (values :classified
                      (nshell.feature.assistant::make-assistant-safety-result
-                      :classification level-under-test)
+                      :classification level-under-test
+                      :reason reason-under-test)
                      nil))))
        ,@body)))
 

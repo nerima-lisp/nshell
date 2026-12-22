@@ -1325,9 +1325,10 @@
                nshell.presentation::*input-state*)
             (expect '("bad-good") :to-equal (completion-texts candidates))
             (expect '("bad-good") :to-equal
-                    (completion-texts (input-state-last-candidates state)))
+                    (completion-texts
+                     (nshell.presentation::input-state-last-candidates state)))
             (expect "cat bad-good" :to-equal
-                    (string-right-trim " " (input-state-buffer state))))))))
+                    (string-right-trim " " (nshell.presentation:input-state-buffer state))))))))
 
   (it "never suggests an unprintable filesystem name"
     (:tags (quote (:fish-cwd-completion)))

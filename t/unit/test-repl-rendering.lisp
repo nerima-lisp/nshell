@@ -259,7 +259,8 @@
       ;; produces a deterministic single line regardless of the ambient working
       ;; directory (the default prompt renders the cwd, which is a long path in
       ;; the build sandbox and would otherwise wrap "git status" onto a 2nd row).
-      (with-displayed-safety-level (:confirm) (with-stable-repl-prompt (:width 4 :text "ns> ")
+      (with-displayed-safety-level (:confirm (make-string 80 :initial-element #\x))
+       (with-stable-repl-prompt (:width 4 :text "ns> ")
        (with-fixed-terminal-size (24 80)
         (with-repl-input-state (:buffer "git"
                               :cursor-pos 3

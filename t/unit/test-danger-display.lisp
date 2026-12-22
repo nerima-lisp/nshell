@@ -41,6 +41,7 @@
                         (values level (format nil "reason~cremote" #\Esc)))))
                   (let ((lines
                          (nshell.presentation::%human-danger-lines "echo panel-test" 12)))
+                    (expect (null lines) :to-be (eq level :safe))
                     (expect
                      (every
                       (lambda (line)
@@ -50,9 +51,9 @@
                     (expect (search (string #\Esc) (format nil "~{~a~}" lines))
                             :to-be-null)
                     (expect
-                     (search (string-downcase (symbol-name level))
-                             (format nil "~{~a~}" lines))
-                     :to-be-truthy)))))
+                     (not (null (search (string-downcase (symbol-name level))
+                                        (format nil "~{~a~}" lines))))
+                     :to-be (not (eq level :safe)))))))
           (it "does not reuse a confirmation for different input"
               (let ((nshell.presentation::*human-block-confirmation* nil))
                 (with-temporary-functions

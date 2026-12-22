@@ -51,6 +51,7 @@ overwrites characters as they are typed (R)."
                                             (search-query "")
                                             (search-original-buffer "")
                                             (search-original-cursor nil)
+                                            (search-original-mode :insert)
                                             (search-index 0)
                                             (ask-original-buffer "")
                                             (ask-original-cursor nil)
@@ -73,9 +74,9 @@ COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
   token before cursor to its replacement string. KILL-RING stores killed text
   for later yank operations. LAST-ARGUMENT-* stores the editable span created by
   the last Alt-. history insertion so repeated Alt-. can replace it with older
-  arguments. SEARCH-QUERY, SEARCH-ORIGINAL-BUFFER, SEARCH-ORIGINAL-CURSOR, and
-  SEARCH-INDEX model an effect-free reverse history search; the outer REPL
-  supplies matching history rows. UNDO-STACK and REDO-STACK store editable line
+  arguments. SEARCH-QUERY, SEARCH-ORIGINAL-BUFFER, SEARCH-ORIGINAL-CURSOR,
+  SEARCH-ORIGINAL-MODE and SEARCH-INDEX model an effect-free history search;
+  the outer REPL supplies matching rows and index -1 means no match. UNDO-STACK and REDO-STACK store
   snapshots for fish/readline-style local editing undo. PROPOSAL-ORIGIN is true
   while the buffer holds text that came from an AI proposal; PROPOSAL-KILLS
   lists the KILL-RING strings (compared with EQ) killed from such a buffer."
@@ -102,6 +103,7 @@ COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
   (search-query "" :type string)
   (search-original-buffer "" :type string)
   (search-original-cursor nil :type (or null integer))
+  (search-original-mode :insert :type (member :insert :vi-command))
   (search-index 0 :type integer)
   (ask-original-buffer "" :type string)
   (ask-original-cursor nil :type (or null integer))

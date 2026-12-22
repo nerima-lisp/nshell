@@ -153,10 +153,10 @@ one in the cycle; the last step removes the filter."
    :mode :insert))
 
 (defun %history-search-cancelled-state (state)
-  (copy-input-state-with
-   (clear-history-search-session-state
-    (%history-search-original-state state))
-   :mode :insert))
+  (let ((mode (input-state-search-original-mode state)))
+    (copy-input-state-with
+     (clear-history-search-session-state (%history-search-original-state state))
+     :mode mode)))
 
 (defun history-search-finished-transition (state output)
   (history-search-transition (%history-search-finished-state state) output))
@@ -166,8 +166,10 @@ one in the cycle; the last step removes the filter."
                              :suggest-update))
 
 (defun %history-search-finish (state &optional (output :suggest-update))
-  (commit-history-search-transition
-   (history-search-finished-transition state output)))
+  (if (minusp (input-state-search-index state))
+      (%history-search-abort state)
+      (commit-history-search-transition
+       (history-search-finished-transition state output))))
 
 (defun %history-search-abort (state)
   (commit-history-search-transition
@@ -205,7 +207,7 @@ one in the cycle; the last step removes the filter."
     ((:ctrl-s :down :ctrl-n)
      (%make-history-search-key-command :kind :selection :delta -1))
     (:enter
-     (%make-history-search-key-command :kind :finish :output :execute))
+     (%make-history-search-key-command :kind :finish :output :suggest-update))
     ((:right :ctrl-f)
      (%make-history-search-key-command :kind :finish :output :suggest-update))
     ((:escape :ctrl-g)
@@ -280,7 +282,7 @@ into the returned state so the next selection move starts from it."
                 (text (nth index matches)))
            (%history-search-matched-state state text index)))
         (t
-         (%history-search-original-state state))))))
+         (copy-input-state-with (%history-search-original-state state) :search-index -1))))))
 
 (defun reduce-search-input-state (state key-event)
   (commit-history-search-key-command

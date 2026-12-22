@@ -26,6 +26,7 @@
              :search-query ""
              :search-original-buffer (input-state-buffer state)
              :search-original-cursor (input-state-cursor-pos state)
+             :search-original-mode (if (eq (input-state-mode state) :vi-command) :vi-command :insert)
              :search-index 0)
             :search-start)))
 
@@ -322,7 +323,7 @@ default binding in place, or NIL."
            (override (assoc type +vi-insert-dispatch-overrides+)))
       (when (and override
                  (not (gethash type *input-dispatch-user-keys*))
-                 (eq (input-dispatch-binding-action-name type)
+                 (eq (gethash type *input-dispatch-bindings*)
                      (cdr (assoc type +default-input-dispatch-bindings+))))
         (%input-dispatch-action-for-name (cdr override))))))
 

@@ -142,13 +142,10 @@
     (:shift-alt-ctrl-left . :none) (:shift-alt-ctrl-right . :none)))
 
 (defparameter +vi-insert-dispatch-overrides+
-  ;; KEY-EVENT-TYPE -> ACTION-NAME used instead of the default binding while
-  ;; the editor is in vi mode: Ctrl-N accepts the suggestion, Ctrl-_ opens the
-  ;; external editor and Ctrl-G is unbound, as in fish's vi insert mode. A key
-  ;; the user rebound with BIND keeps the user's action.
-  '((:ctrl-n . :accept-suggestion-only)
-    (:ctrl-underscore . :edit-command)
-    (:ctrl-g . :none)))
+  ;; User bindings take precedence over these fish vi insert defaults.
+  (quote ((:ctrl-n . :accept-suggestion-only)
+          (:ctrl-a . :none) (:ctrl-e . :none) (:ctrl-b . :none)
+          (:ctrl-t . :none) (:ctrl-underscore . :none) (:ctrl-g . :none))))
 
 (defvar *input-dispatch-bindings*
   (let ((table (make-hash-table :test 'eq)))

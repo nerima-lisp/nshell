@@ -16,8 +16,47 @@
                (eq :insert (nshell.presentation:input-state-mode restored))
                (string= original (nshell.presentation:input-state-buffer restored))
                (= (length left) (nshell.presentation:input-state-cursor-pos restored)))))))
+  (it "fish-history-vi-key-priority"
+    (:tags (quote (:fish-history)))
+    (with-repl-test-state
+      (let ((nshell.presentation::*vi-mode-enabled* t)
+            (nshell.presentation::*fzf-available-p* t)
+            (nshell.presentation::*input-dispatch-user-keys* (make-hash-table :test (quote eq))))
+        (dolist (key (quote (:ctrl-a :ctrl-e :ctrl-b :ctrl-t :ctrl-underscore :ctrl-g)))
+          (multiple-value-bind (state output) (reduce-once (input-state :buffer "abc" :cursor-pos 1) key)
+            (expect :none :to-be output)
+            (expect "abc" :to-equal (nshell.presentation:input-state-buffer state))
+            (expect 1 :to-equal (nshell.presentation:input-state-cursor-pos state))))
+        (expect :edit-command :to-be (nth-value 1 (reduce-once (input-state :buffer "abc" :mode :vi-command) :ctrl-underscore)))
+        (let ((normal (input-state :buffer "abc" :mode :vi-command)))
+          (setf (gethash :ctrl-r nshell.presentation::*input-dispatch-user-keys*) t)
+          (let ((nshell.presentation::*input-dispatch-bindings* (make-hash-table :test (quote eq))))
+            (setf (gethash :ctrl-r nshell.presentation::*input-dispatch-bindings*) :redraw)
+            (expect :redraw :to-be (nth-value 1 (reduce-once normal :ctrl-r))))))))
+  (it "fish-history-accept-without-execution"
+    (:tags (quote (:fish-history)))
+    (with-repl-test-state
+      (let ((nshell.presentation::*vi-mode-enabled* t))
+        (dolist (mode (quote (:insert :vi-command)))
+          (let ((original (input-state :buffer "draft" :cursor-pos 2 :mode mode)))
+            (multiple-value-bind (search start-output) (reduce-once original :ctrl-r)
+              (expect :search-start :to-be start-output)
+              (let ((selected (nshell.presentation:apply-history-search-results-to-input-state search (list "echo chosen"))))
+                (multiple-value-bind (accepted output) (reduce-once selected :enter)
+                  (expect :suggest-update :to-be output)
+                  (expect :insert :to-be (nshell.presentation:input-state-mode accepted))
+                  (expect "echo chosen" :to-equal (nshell.presentation:input-state-buffer accepted))
+                  (expect 11 :to-equal (nshell.presentation:input-state-cursor-pos accepted))
+                  (expect :execute :to-be (nth-value 1 (reduce-once accepted :enter)))))
+              (dolist (event (quote (:escape :enter)))
+                (let ((empty (nshell.presentation:apply-history-search-results-to-input-state search nil)))
+                  (multiple-value-bind (restored output) (reduce-once empty event)
+                    (expect :suggest-update :to-be output)
+                    (expect mode :to-be (nshell.presentation:input-state-mode restored))
+                    (expect "draft" :to-equal (nshell.presentation:input-state-buffer restored))
+                    (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos restored)))))))))))
 
-  ;; Property: Accepting a selected result keeps its text for execute or edit.
+  ;; Property: Accepting a selected result keeps its text for editing.
   (it "pbt-search-accept-preserves-selection"
     (check-property (:trials 50)
         ((selected (gen-shell-word :min-length 1 :max-length 16))
@@ -31,7 +70,7 @@
                         (string= selected (nshell.presentation:input-state-buffer accepted))
                         (= (length selected)
                            (nshell.presentation:input-state-cursor-pos accepted)))))
-               (quote ((:enter :execute) (:right :suggest-update)
+               (quote ((:enter :suggest-update) (:right :suggest-update)
                        (:ctrl-f :suggest-update)))))))
 
   ;; Property: Ctrl-C clears arbitrary input in both insert and search modes.
@@ -95,8 +134,8 @@
         (is-search-session-with-completion-cleared restored)
         (expect :suggest-update :to-be output))))
 
-  ;; Retained: :enter on fixed "git status" pins the :execute output and session clear; input fixed.
-  (it "input-state-history-search-enter-executes-selected-buffer"
+  ;; Retained: :enter on fixed "git status" pins the :suggest-update output and session clear; input fixed.
+  (it "input-state-history-search-enter-accepts-selected-buffer"
     (let ((state (history-search-state
                   :buffer "git status"
                   :query "status"
@@ -105,10 +144,10 @@
       (with-reduced-input-state (finished output) (reduce-once state :enter)
         (expect "git status" :to-equal (nshell.presentation:input-state-buffer finished))
         (is-search-session-cleared finished)
-        (expect :execute :to-be output))))
+        (expect :suggest-update :to-be output))))
 
-  ;; Retained: the fixed matches list pins ctrl-r moving to "git log" before :enter executes it.
-  (it "input-state-history-search-enter-executes-navigated-selection-not-the-first-match"
+  ;; Retained: the fixed matches list pins ctrl-r moving to "git log" before :enter accepts it.
+  (it "input-state-history-search-enter-accepts-navigated-selection-not-the-first-match"
     "Enter after moving the selection with Ctrl-R accepts the currently selected match, not the newest one."
     (let* ((state (history-search-state
                    :query "git"
@@ -125,7 +164,7 @@
           (with-reduced-input-state (finished output) (reduce-once applied :enter)
             (expect "git log" :to-equal (nshell.presentation:input-state-buffer finished))
             (is-search-session-cleared finished)
-            (expect :execute :to-be output))))))
+            (expect :suggest-update :to-be output))))))
 
   ;; Retained: pins ctrl-g restoring "git" after ctrl-r moved the selection to "git log".
   (it "input-state-history-search-escape-restores-original-buffer-after-navigating-selection"

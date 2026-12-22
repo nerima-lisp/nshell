@@ -32,7 +32,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
   - =yy= のあとの =P= はカーソル行の上に行を置く (vim と同じ)。fish は行末の文字で終わる。これは fish のバグとみなす。
   - =f= =r= =p= =Ctrl-A= の数の前置は vim のとおり効かせる。fish は無視する。
   - 結合文字の上の移動と削除は grapheme 単位。fish は code point 単位。
-  - =Ctrl-A= =Ctrl-E= =Ctrl-B= =Ctrl-T= =Ctrl-R= は insert モードで Emacs 風に効かせる。fish は割り当てない。
+  - insert モードの =Ctrl-A= =Ctrl-E= =Ctrl-B= =Ctrl-T= =Ctrl-_= は割り当てない。=Ctrl-R= は手元の割当に従い履歴検索を開く。
   - =db= =cb= はカーソル位置の文字の手前までを対象にする (vim と同じ)。fish はカーソルの文字も消す。=cw= が空白の上にあるときは、その空白だけを変える (vim と同じ)。fish は次の語まで変える。
   - =$= と =l= は行の最後の文字で止まる (vim と同じ)。fish は改行の上まで動く。
   - 最終行での =dj= =dk= =dd= は直前の改行ごと行を消す (vim と同じ)。fish は文字だけを消すか改行を残す。
@@ -79,7 +79,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 :CUSTOM_ID: sec-4
 :END:
 | x D C s d{動き} c{動き} y{動き} dd cc yy | [あり] |                                                                                          |
-| p P u Ctrl-R (redo)                      | [あり] |                                                                                          |
+| p P u                                    | [あり] | Ctrl-R は履歴検索を開き、Ctrl-_ は外部エディタを開く。                                   |
 | X S Y                                    | [追加] | 前の文字を削除・行を置き換え・行をヤンク。確認: 表の X-basic X-start S-basic multi-S Y-then-p |
 | o O                                      | [追加] | 下・上に行を開いて insert。確認: 表の o-basic O-basic multi-o multi-O |
 | J                                        | [追加] | 次の行と連結。確認: 表の J-basic multi-J |
@@ -112,7 +112,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 ="*= と ="+= はどちらもホストのクリップボードを指す (X11 の primary selection と clipboard は区別しない)。="*y= ="*yy= ="*y{motion}= は、ヤンクしたテキストをクリップボードにも送る。="*p= ="*P= は pbpaste・wl-paste・xclip・xsel の最初に使えるものの出力を、文字単位のテキストとして挿入する (vim と違い行単位にはならない)。コマンドがないか出力が空なら何もしない。挿入してもキルリングと無名レジスタは変わらない。それ以外のレジスタ名 (="a= など) は無視し、そのあとのコマンドは通常どおり動く。
 
 ** insert モードで共有するキー
-| Tab Shift-Tab / Ctrl-N (候補受け入れ)           | [変更] | vi の insert モードでは、Ctrl-N は行末で候補を受け入れる (候補がなければ何もしない。fish と同じ)。Ctrl-F は 1 文字進み、行末では候補を受け入れる。Ctrl-_ は外部エディタ、Ctrl-R は履歴検索、Ctrl-G は割り当てない。fish は Ctrl-F・Ctrl-_・Ctrl-R に何も割り当てないので、この 3 つは fish と違う (=Ctrl-_= は表の行が fish と同じ結果になる)。vi を使わないときは従来どおり (Ctrl-N は履歴の次、Ctrl-_ は取り消し)。BIND で割り当てを変えたキーは変えない |
+| Tab Shift-Tab / Ctrl-N (候補受け入れ)           | [変更] | vi の insert モードでは、Ctrl-N は行末で候補を受け入れる (候補がなければ何もしない。fish と同じ)。Ctrl-F は 1 文字進み、行末では候補を受け入れる。Ctrl-R は履歴検索を開く。Ctrl-A・Ctrl-E・Ctrl-B・Ctrl-T・Ctrl-_・Ctrl-G は割り当てない。vi を使わないときは従来どおり (Ctrl-N は履歴の次、Ctrl-_ は取り消し)。検索結果の Enter は編集欄へ戻すだけで、次の Enter が実行する。BIND で割り当てを変えたキーは変えない |
 | Ctrl-Y Alt-Y Ctrl-U Ctrl-K Ctrl-W Ctrl-L Ctrl-D | [あり] |                                |
 | Alt-. Alt-S Alt-E Ctrl-R                        | [あり] |                                |
 | Alt-#                                           | [追加] | コメント化                     |

@@ -157,6 +157,7 @@ current value). Same NAME/STATE contract as %INPUT-STATE-COPY-ARGS."
                                            search-query
                                            search-original-buffer
                                            search-original-cursor
+                                           search-original-mode
                                            search-index-supplied-p
                                            search-index
                                            ask-original-buffer
@@ -177,9 +178,12 @@ current value). Same NAME/STATE contract as %INPUT-STATE-COPY-ARGS."
                              (input-state-search-original-buffer state)
                              :clear-value "")
     :search-original-cursor (input-state-copy-override-resolve
-                             (input-state-copy-optional-value-override
-                              search-original-cursor)
-                             (input-state-search-original-cursor state)))
+                             (input-state-copy-optional-value-override search-original-cursor)
+                             (input-state-search-original-cursor state))
+    :search-original-mode (input-state-copy-override-resolve
+                           (input-state-copy-optional-value-override search-original-mode)
+                           (input-state-search-original-mode state)
+                           :clear-value :insert))
    (list
     :ask-original-buffer (input-state-copy-override-resolve
                           (input-state-copy-optional-value-override

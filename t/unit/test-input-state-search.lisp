@@ -303,8 +303,7 @@
       (expect :selection :to-be (nshell.presentation::history-search-key-command-kind older))
       (expect 1 :to-equal (nshell.presentation::history-search-key-command-delta older))
       (expect :finish :to-be (nshell.presentation::history-search-key-command-kind execute))
-      (expect :execute :to-be (nshell.presentation::history-search-key-command-output
-               execute))))
+      (expect :suggest-update :to-be (nshell.presentation::history-search-key-command-output execute))))
 
   ;; Retained: the ctrl-r, s, t, backspace sequence pins query "s" with buffer "git" unchanged.
   (it "input-state-history-search-edits-query-not-buffer"
@@ -464,4 +463,4 @@
                          :query "nomatch"
                          :original-buffer "git status"
                          :original-cursor 4
-                         :index 2)))))
+                         :index -1)))))

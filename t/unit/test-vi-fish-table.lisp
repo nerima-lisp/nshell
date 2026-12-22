@@ -99,11 +99,8 @@ a row nshell does not reach yet."
            (row "r-count" "xxxd" 2 "default")
            (row "p-count" "baaa" 3 "default")
            (row "ctrl-a-count" "a 17 b" 3 "default"))
-     (list "nshell keeps the Emacs-style insert keys that fish leaves unbound"
-           (row "ins-ctrl-a" "abcdef" 0 "insert")
-           (row "ins-ctrl-e" "abcdef" 6 "insert")
-           (row "ins-ctrl-b" "abcdef" 2 "insert")
-           (row "ins-ctrl-t" "abdcef" 4 "insert")
+     (list "User history and forward bindings override fish vi keys"
+           (row "redo" "abc" 0 "search")
            (row "ins-ctrl-r" "abcdef" 3 "search")
            (row "ins-ctrl-f" "abcdef" 4 "insert"))
      (list "nshell moves by grapheme cluster, fish by code point"

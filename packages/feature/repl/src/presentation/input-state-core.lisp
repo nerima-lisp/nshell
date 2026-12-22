@@ -39,6 +39,7 @@
    (search-query "")
    (search-original-buffer "")
    (search-original-cursor nil)
+   (search-original-mode :insert)
    (search-index 0)
    (ask-original-buffer "")
    (ask-original-cursor nil)

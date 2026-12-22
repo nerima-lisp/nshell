@@ -50,6 +50,7 @@
   (list :search-query :clear
         :search-original-buffer :clear
         :search-original-cursor :clear
+        :search-original-mode :clear
         :search-index 0))
 
 (defun %assert-input-session-clear-kind (clear kind)

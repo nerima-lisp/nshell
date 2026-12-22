@@ -247,11 +247,20 @@ when reading past a comment #."
   (if scan-result
       (highlight-line-from-scanner input scan-result cursor-position absolute-start)
     (%highlight-line-legacy input)))
+(defun %descriptor-duplication-p (operator)
+  "True for an operator such as 2>&1 that names its target itself."
+  (let ((ampersand (position #\& operator)))
+    (and ampersand
+         (< (1+ ampersand) (length operator))
+         (let ((last (char operator (1- (length operator)))))
+           (or (digit-char-p last) (char= last #\-))))))
+
 (defun %highlight-line-legacy (input)
   "Parse INPUT and return highlight spans for fish-style syntax coloring."
   (let* ((tokenization (nshell.domain.parsing:tokenize input))
          (tokens (nshell.domain.parsing:tokenization-result-tokens tokenization))
          (first-word t)
+         (target-expected nil)
          (diagnostics (nshell.domain.parsing:parse-errors
                        (nshell.domain.parsing:parse-command-line input)))
          (token-spans
@@ -263,15 +272,21 @@ when reading past a comment #."
                                               (diagnostic-overlaps-token-p diagnostic tok))
                                             diagnostics)
                                       :error
-                                      (classify-token-role type value first-word
+                                      (classify-token-role type value
+                                                            (and first-word (not target-expected))
                                                             :quoted-p quoted-p))))
                        (when (and (eq type :word)
+                                  (not target-expected)
                                   (not (and first-word
                                             (not quoted-p)
                                             (nshell.domain.parsing:shell-assignment-word-p value))))
                          (setf first-word nil))
-                       (when (member type +operator-token-types+ :test #'eq)
+                       (when (and (member type +operator-token-types+ :test #'eq)
+                                  (not (eq type :redirect)))
                          (setf first-word t))
+                       (setf target-expected
+                             (and (eq type :redirect)
+                                  (not (%descriptor-duplication-p value))))
                        (%make-highlight-span
                         (nshell.domain.parsing:token-start tok)
                         (nshell.domain.parsing:token-end tok)

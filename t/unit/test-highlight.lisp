@@ -638,3 +638,27 @@ must not be stat-ed twice in a row."
               (cons (car nshell.presentation::*highlight-path-probe-cache-stamp*) 0))
         (nshell.presentation::%highlight-probe-path "/tmp/whatever")
         (expect 2 :to-equal probes)))))
+
+(describe "highlight-redirect-target-tests"
+  (it "never colors a redirection target as a command"
+    (let ((nshell.presentation::*highlight-command-resolver* nil)
+          (nshell.presentation::*highlight-path-exists-p*
+            (lambda (path) (string= path "/dev/null"))))
+      (flet ((role-of (input word)
+               (let ((start (search word input :from-end t)))
+                 (nshell.presentation:highlight-span-role
+                  (find start (nshell.presentation:highlight-line input)
+                        :key (function nshell.presentation:highlight-span-start))))))
+        (dolist (row (quote (("echo a > /dev/null" "/dev/null" :path)
+                             ("echo a >> out" "out" :argument)
+                             ("cat < /dev/null" "/dev/null" :path)
+                             ("echo a 2> /dev/null" "/dev/null" :path)
+                             ("echo a &> out" "out" :argument)
+                             ("> out echo" "echo" :command)
+                             ("> out echo" "out" :argument)
+                             ("echo a > out | wc" "wc" :command)
+                             ("echo a 2>&1 | wc" "wc" :command)
+                             ("echo a 2>&1 tail" "tail" :argument))))
+          (destructuring-bind (input word role) row
+            (expect (list input word (role-of input word))
+                    :to-equal (list input word role))))))))

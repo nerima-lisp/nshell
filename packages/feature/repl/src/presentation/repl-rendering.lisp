@@ -176,6 +176,27 @@
       (:kitty (when (eq (getf image :format) :png) :kitty))
       (:iterm2 :iterm2))))
 
+(defun %focus-fish-completion-search (query danger-count width)
+  (when (and *interactive-terminal-installed-p* (> width 1))
+    (let* ((rows (+ (%transient-output-row-offset) danger-count 1))
+           (column (rendered-position-column
+                    (%rendered-buffer-position (input-state-buffer *input-state*)
+                                               (input-state-cursor-pos *input-state*)
+                                               *prompt-rendered-prompt-width*
+                                               :terminal-width *prompt-rendered-terminal-width*)))
+           (visible (%truncate-string-to-width (format nil "search: ~a" query) (1- width))))
+      (setf *completion-search-focus-restore* (list rows (1+ column)))
+      (nshell.infrastructure.terminal:ansi-cursor-down rows)
+      (nshell.infrastructure.terminal:ansi-cursor-column
+       (1+ (nshell.infrastructure.terminal:string-display-width visible))))))
+
+(defun %restore-fish-completion-focus ()
+  (when *completion-search-focus-restore*
+    (destructuring-bind (rows column) *completion-search-focus-restore*
+      (setf *completion-search-focus-restore* nil)
+      (nshell.infrastructure.terminal:ansi-cursor-up rows)
+      (nshell.infrastructure.terminal:ansi-cursor-column column))))
+
 (defun %render-current-completion-results () (let ((finished nil))
   (unwind-protect
        (multiple-value-prog1
@@ -246,28 +267,22 @@
                  (count (length visible-candidates))
                  (selected-index
                    (if pager-active-p
-                       (if (plusp count)
-                           (max 0 (min (1- count)
-                                       (getf pager :index 0)))
-                           0)
-                       (if (and (integerp candidate-index)
-                                (<= 0 candidate-index)
-                                (< candidate-index count))
-                           candidate-index
-                           (if (plusp count) 0 nil))))
+                       (if (getf pager :fish)
+                           (let ((index (getf pager :index -1)))
+                             (and (<= 0 index) (< index count) index))
+                           (if (plusp count) (max 0 (min (1- count) (getf pager :index 0))) 0))
+                       (if (and (integerp candidate-index) (<= 0 candidate-index) (< candidate-index count))
+                           candidate-index (if (plusp count) 0 nil))))
                  (preview-lines
                    (if pager-was-active-p
                        (preview-for visible-candidates selected-index)
                        initial-preview))
                  (query (and pager-active-p (getf pager :query "")))
                  (footer
-                   (when pager-active-p
+                   (when (and pager-active-p (not (getf pager :fish)))
                      (format nil "~a~d/~d  arrows move, Enter accepts, Esc/Ctrl-C cancels"
-                             (if (string= query "")
-                                 ""
-                                 (format nil "Filter: ~a | " query))
-                             (if (plusp count) (1+ selected-index) 0)
-                             count))))
+                             (if (string= query "") "" (format nil "Filter: ~a | " query))
+                             (if (plusp count) (1+ selected-index) 0) count))))
             (let* ((lines 0)
                    (danger-count 0)
                    (output (with-output-to-string (*standard-output*)
@@ -295,20 +310,32 @@
                            (when (>= terminal-width 3)
                              (write-string "  "))
                            (%write-styled line role theme))
-                         (+ (length visible)
-                            (render-completions
-                             visible-candidates
-                             :selected-index selected-index
-                             :terminal-width terminal-width
-                             :max-rows (max 0 (- row-budget (length visible)))
-                             :footer footer
-                      :empty-message (when pager-active-p
-                                       (if (and (getf pager :file-picker) *file-picker-worker*)
-                                           "Searching..." "No matches"))
-                      :preview-lines preview-lines
-                      :theme (nshell.domain.configuration:config-theme *config*))))))))))
+                         (when (and (getf pager :fish) (eq (getf pager :phase) :search) (> row-budget (length visible)))
+                           (format t "~%~a" (%truncate-string-to-width (format nil "search: ~a" query) (max 0 (1- terminal-width)))))
+                         (+ (length visible) (if (and (getf pager :fish) (eq (getf pager :phase) :search) (> row-budget (length visible))) 1 0)
+                            (multiple-value-bind (rendered scroll)
+                                (render-completions
+                                 visible-candidates
+                                 :selected-index selected-index
+                                 :selection-marker-p (and pager-active-p (getf pager :fish))
+                                 :scroll-row (and (getf pager :fish) (getf pager :scroll 0))
+                                 :terminal-width terminal-width
+                                 :max-rows (max 0 (- row-budget (length visible)
+                                                     (if (and (getf pager :fish) (eq (getf pager :phase) :search) (> row-budget (length visible))) 1 0)))
+                                 :footer footer
+                                 :empty-message (when pager-active-p
+                                                  (cond ((getf pager :fish) "(no matches)")
+                                                        ((and (getf pager :file-picker) *file-picker-worker*) "Searching...")
+                                                        (t "No matches")))
+                                 :preview-lines preview-lines
+                                 :theme (nshell.domain.configuration:config-theme *config*))
+                              (when (getf pager :fish)
+                                (let ((updated (copy-list pager)))
+                                  (setf (getf updated :scroll) scroll
+                                        *input-state* (copy-input-state-with *input-state* :completion-pager updated))))
+                              rendered)))))))))
               (%reserve-completion-output (count #\Newline output))
-              (setf *completion-rendered-lines*
+              (prog1 (setf *completion-rendered-lines*
                     (%render-transient-output-below-prompt
                      (lambda ()
                        (write-string output)
@@ -324,7 +351,9 @@
                                (setf *preview-image-id* (1+ (random #xfffffffe))))
                              (%display-preview-image *standard-output* *completion-preview-image*
                                                      protocol columns *preview-image-id*))))
-                       lines)))))))))
+                       lines)))
+                (when (and (getf pager :fish) (eq (getf pager :phase) :search) (> row-budget danger-count))
+                  (%focus-fish-completion-search query danger-count terminal-width)))))))))
          (setf finished t))
     (unless finished (%clear-preview-image))))))
 

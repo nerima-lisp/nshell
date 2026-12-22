@@ -363,3 +363,136 @@
         (expect "echo " :to-equal
                 (nshell.presentation:input-state-buffer new-state))
         (expect :redraw :to-be output)))))
+
+(describe "fish-completion-search"
+  (it "opens the same unselected list for two candidates"
+    (:tags (quote (:fish-completion-search)))
+    (with-repl-test-state
+      (let* ((base (input-state :buffer "echo " :cursor-pos 5))
+             (nshell.presentation::*input-state* base))
+        (with-temporary-functions
+            (((quote nshell.presentation::%refresh-completion-session-state)
+              (lambda (state) (values state (list "alpha" "beta"))))
+             ((quote nshell.presentation::%completion-pager-row-budget) (lambda () 10))
+             ((quote nshell.presentation::terminal-width) (lambda () 80)))
+          (nshell.presentation::%process-complete-output-event)
+          (let ((pager (nshell.presentation::input-state-completion-pager nshell.presentation::*input-state*)))
+            (expect pager :to-be-truthy)
+            (expect -1 :to-equal (getf pager :index)))))))
+  (it "searches a list and Ctrl-R restores the saved list then the base line"
+    (:tags (quote (:fish-completion-search)))
+    (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
+                              :completion-base-buffer "echo " :completion-base-cursor 5
+                              :last-candidates (list "alpha" "beta")
+                              :completion-pager (list :fish t :phase :list :query "" :index -1))))
+      (multiple-value-bind (search output) (reduce-once base :ctrl-s)
+        (expect :redraw :to-be output)
+        (expect :search :to-be (getf (nshell.presentation::input-state-completion-pager search) :phase))
+        (expect (search "alpha" (nshell.presentation:input-state-buffer search)) :to-be-truthy)
+        (multiple-value-bind (listing back-output) (reduce-once search :ctrl-r)
+          (expect :redraw :to-be back-output)
+          (expect :list :to-be (getf (nshell.presentation::input-state-completion-pager listing) :phase))
+          (expect -1 :to-equal (getf (nshell.presentation::input-state-completion-pager listing) :index))
+          (expect "echo " :to-equal (nshell.presentation:input-state-buffer listing))
+          (multiple-value-bind (restored close-output) (reduce-once listing :ctrl-r)
+            (expect :redraw :to-be close-output)
+            (expect nil :to-be (nshell.presentation::input-state-completion-pager restored))
+            (expect "echo " :to-equal (nshell.presentation:input-state-buffer restored)))))))
+  (it "inserts an unmatched search query on Enter without execution"
+    (:tags (quote (:fish-completion-search)))
+    (let ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
+                             :completion-base-buffer "echo " :completion-base-cursor 5
+                             :last-candidates (list "alpha" "beta")
+                             :completion-pager (list :fish t :phase :list :query "" :index -1))))
+      (let* ((search (nth-value 0 (reduce-once base :ctrl-s)))
+             (z (nth-value 0 (reduce-once search :char #\z)))
+             (zz (nth-value 0 (reduce-once z :char #\z))))
+        (multiple-value-bind (accepted output) (reduce-once zz :enter)
+          (expect :execute :not :to-be output)
+          (expect "echo zz" :to-equal (nshell.presentation:input-state-buffer accepted)))))))
+
+(describe "fish-completion-search selection"
+  (it "cycles and restores a prior selection after filtering"
+    (:tags (quote (:fish-completion-search)))
+    (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
+                              :completion-base-buffer "echo " :completion-base-cursor 5
+                              :last-candidates (list "alpha" "beta")
+                              :completion-pager (list :fish t :phase :list :query "" :index -1)))
+           (first (nth-value 0 (reduce-once base :tab)))
+           (second (nth-value 0 (reduce-once first :tab)))
+           (search (nth-value 0 (reduce-once second :ctrl-s)))
+           (filtered (nth-value 0 (reduce-once search :char #\a)))
+           (back (nth-value 0 (reduce-once filtered :ctrl-r))))
+      (expect (search "alpha" (nshell.presentation:input-state-buffer first)) :to-be-truthy)
+      (expect (search "beta" (nshell.presentation:input-state-buffer second)) :to-be-truthy)
+      (expect (nshell.presentation:input-state-buffer second) :to-equal (nshell.presentation:input-state-buffer back))
+      (expect 1 :to-equal (getf (nshell.presentation::input-state-completion-pager back) :index))))
+  (it "retains normal and visual mode on cancel"
+    (:tags (quote (:fish-completion-search)))
+    (dolist (mode (quote (:vi-command :vi-visual)))
+      (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode mode :vi-visual-anchor 2
+                                :completion-base-buffer "echo " :completion-base-cursor 5
+                                :last-candidates (list "alpha" "beta")
+                                :completion-pager (list :fish t :phase :list :query "" :index -1 :base-anchor 2)))
+             (selected (nth-value 0 (reduce-once base :tab)))
+             (restored (nth-value 0 (reduce-once selected :escape))))
+        (expect mode :to-be (nshell.presentation:input-state-mode restored))
+        (expect "echo " :to-equal (nshell.presentation:input-state-buffer restored))
+        (expect 5 :to-equal (nshell.presentation:input-state-cursor-pos restored))
+        (expect 2 :to-equal (nshell.presentation::input-state-vi-visual-anchor restored))))))
+
+(describe "fish-completion-search priority"
+  (it "opens from insert normal and visual only without a pending count"
+    (:tags (quote (:fish-completion-search)))
+    (with-repl-test-state
+      (let ((nshell.presentation::*vi-mode-enabled* t))
+        (dolist (mode (quote (:insert :vi-command :vi-visual)))
+          (expect :complete :to-be (nth-value 1 (reduce-once (input-state :mode mode) :tab))))
+        (expect :complete-search :to-be (nth-value 1 (reduce-once (input-state :mode :insert) :shift-tab)))
+        (expect :none :to-be (nth-value 1 (reduce-once (input-state :mode :vi-command :vi-count 2) :tab))))))
+  (it "obeys an explicit binding while the completion list is open"
+    (:tags (quote (:fish-completion-search)))
+    (with-repl-test-state
+      (let ((nshell.presentation::*input-dispatch-user-keys* (make-hash-table :test (quote eq)))
+            (nshell.presentation::*input-dispatch-bindings* (make-hash-table :test (quote eq)))
+            (base (input-state :buffer "echo " :cursor-pos 5
+                               :completion-base-buffer "echo " :completion-base-cursor 5
+                               :last-candidates (list "alpha" "beta")
+                               :completion-pager (list :fish t :phase :list :query "" :index -1))))
+        (setf (gethash :ctrl-r nshell.presentation::*input-dispatch-user-keys*) t
+              (gethash :ctrl-r nshell.presentation::*input-dispatch-bindings*) :redraw)
+        (expect :redraw :to-be (nth-value 1 (reduce-once base :ctrl-r)))))))
+
+(describe "fish-completion-search visual single candidate"
+  (it "selects the completed word in the original visual direction"
+    (:tags (quote (:fish-completion-search)))
+    (dolist (case (quote ((0 4 8) (6 8 4))))
+      (destructuring-bind (original-anchor expected-anchor expected-cursor) case
+        (with-repl-test-state
+          (let* ((base (input-state :buffer "cat a end" :cursor-pos 4 :mode :vi-visual :vi-visual-anchor original-anchor))
+                 (nshell.presentation::*input-state* base))
+            (with-temporary-function ((quote nshell.presentation::%refresh-completion-session-state)
+                                      (lambda (state)
+                                        (values (nshell.presentation::copy-input-state-with state :buffer "cat alpha end" :cursor-pos 9)
+                                                (list "alpha"))))
+              (nshell.presentation::%process-complete-output-event)
+              (expect :vi-visual :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+              (expect expected-anchor :to-equal (nshell.presentation::input-state-vi-visual-anchor nshell.presentation::*input-state*))
+              (expect expected-cursor :to-equal (nshell.presentation:input-state-cursor-pos nshell.presentation::*input-state*)))))))))
+
+(describe "fish-completion-search Ctrl-R"
+  (it "returns from zero results to the list before opening history"
+    (:tags (quote (:fish-completion-search)))
+    (with-repl-test-state
+      (let* ((base (input-state :buffer "echo " :cursor-pos 5
+                                :completion-base-buffer "echo " :completion-base-cursor 5
+                                :last-candidates (list "alpha" "beta")
+                                :completion-pager (list :fish t :phase :list :query "" :index -1)))
+             (search (nth-value 0 (reduce-once base :ctrl-s)))
+             (empty (nth-value 0 (reduce-once search :char #\z)))
+             (list-state (nth-value 0 (reduce-once empty :ctrl-r)))
+             (edit-state (nth-value 0 (reduce-once list-state :ctrl-r))))
+        (expect :list :to-be (getf (nshell.presentation::input-state-completion-pager list-state) :phase))
+        (expect "echo " :to-equal (nshell.presentation:input-state-buffer list-state))
+        (expect nil :to-be (nshell.presentation::input-state-completion-pager edit-state))
+        (expect :search-start :to-be (nth-value 1 (reduce-once edit-state :ctrl-r)))))))

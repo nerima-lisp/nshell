@@ -38,6 +38,7 @@
       (setf *preview-image-visible-p* nil))))
 
 (defun clear-rendered-completions ()
+  (%restore-fish-completion-focus)
   (%clear-preview-image)
   (when (> *completion-rendered-lines* 0)
     (%clear-rendered-transient-output *completion-rendered-lines*)

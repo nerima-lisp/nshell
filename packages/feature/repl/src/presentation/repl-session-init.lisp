@@ -232,6 +232,7 @@ skipped, while history still follows HISTORY-P."
                (%make-safe-mode-assistant-boundary)
                (nshell.feature.assistant:make-assistant-provider-boundary)))
         *completion-rendered-lines* 0
+        *completion-search-focus-restore* nil
         *prompt-rendered-lines* 0
         *prompt-rendered-cursor-row* 0
         *prompt-rendered-terminal-width* +default-terminal-width+

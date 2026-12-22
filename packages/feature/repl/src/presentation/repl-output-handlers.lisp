@@ -1356,34 +1356,41 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
   (define-output-event-handler %process-complete-output-event
     with-cleared-rendered-completions-and-prompt-cont
     (unless (%completion-session-valid-p *input-state*)
-      (let* ((base-state *input-state*)
-             (base-buffer (input-state-buffer base-state))
-             (base-cursor (input-state-cursor-pos base-state))
-             (row-budget (%completion-pager-row-budget))
-             (terminal-width (terminal-width)))
-        (multiple-value-bind (refreshed-state candidates)
-            (%refresh-completion-session-state base-state)
+      (let ((base-state *input-state*))
+        (multiple-value-bind (refreshed candidates) (%refresh-completion-session-state base-state)
           (setf *input-state*
-                (cond
-                  ((null candidates) refreshed-state)
-                  ((or (> (length candidates)
-                           (* row-budget (max 1 terminal-width)))
-                        (> (completion-render-line-count
-                           candidates
-                           :terminal-width terminal-width)
-                           row-budget))
-                   (copy-input-state-with
-                    base-state
-                    :last-candidates candidates
-                    :completion-base-buffer base-buffer
-                    :completion-base-cursor base-cursor
-                    :completion-pager (list :query "" :index 0)
-                    :suggestion :clear))
-                  (t
-                   (copy-input-state-with
-                    refreshed-state
-                    :completion-base-buffer base-buffer
-                    :completion-base-cursor base-cursor))))))))
+                (cond ((null candidates) refreshed)
+                      ((and (= (length candidates) 1) (not *completion-start-search-p*))
+                       (if (and (eq (input-state-mode base-state) :vi-visual)
+                                (input-state-vi-visual-anchor base-state))
+                           (let* ((seed (copy-input-state-with base-state
+                                           :last-candidates candidates
+                                           :completion-base-buffer (input-state-buffer base-state)
+                                           :completion-base-cursor (input-state-cursor-pos base-state)
+                                           :completion-pager (list :fish t :phase :list :query "" :index 0
+                                                                   :base-anchor (input-state-vi-visual-anchor base-state)))))
+                             (clear-completion-session-state
+                              (%fish-completion-preview seed (input-state-completion-pager seed))))
+                           (clear-completion-session-state refreshed)))
+                      (t (let* ((old-cursor (input-state-cursor-pos base-state))
+                                (new-cursor (input-state-cursor-pos refreshed))
+                                (old-anchor (input-state-vi-visual-anchor base-state))
+                                (anchor (and old-anchor
+                                             (if (>= old-anchor old-cursor)
+                                                 (max 0 (+ old-anchor (- new-cursor old-cursor)))
+                                                 old-anchor)))
+                                (listed (copy-input-state-with refreshed
+                                          :vi-visual-anchor (or anchor :clear)
+                                          :last-candidates candidates
+                                          :completion-base-buffer (input-state-buffer refreshed)
+                                          :completion-base-cursor new-cursor
+                                          :completion-pager (list :fish t :phase :list :query "" :index -1
+                                                                  :base-anchor anchor)
+                                          :suggestion :clear)))
+                           (if *completion-start-search-p*
+                               (nth-value 0 (%reduce-fish-completion-pager
+                                             listed (nshell.domain.input:make-key-event :ctrl-s nil nil nil)))
+                               listed)))))))))
 
 (define-output-event-handler %process-suggest-update-output-event
     with-cleared-rendered-completions-and-prompt-cont

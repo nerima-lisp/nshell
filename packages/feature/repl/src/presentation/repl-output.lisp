@@ -13,6 +13,7 @@
     ((:palette-start :palette-update :palette-accept :palette-close) (%process-command-palette-output-event output-event))
     (:quit (%process-quit-output-event))
     (:complete (%process-complete-output-event))
+    (:complete-search (let ((*completion-start-search-p* t)) (%process-complete-output-event)))
     (:suggest-update (%process-suggest-update-output-event))
     (:ask-start (%process-ask-start-output-event))
     (:ask-submit (%process-ask-submit-output-event))

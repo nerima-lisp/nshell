@@ -32,6 +32,7 @@ LEVEL is :PENDING, :SAFE or :CONFIRM.")
 (defvar *failure-explain-available-p* nil)
 (progn
   (defvar *completion-rendered-lines* 0)
+  (defvar *completion-search-focus-restore* nil)
   (defvar *human-danger-cache* nil)
   (defvar *human-danger-final-p* nil)
   (defvar *human-block-confirmation* nil))

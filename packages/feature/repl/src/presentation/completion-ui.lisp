@@ -73,12 +73,16 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
         (concatenate (quote string) styled-text
                      (make-string (- width visible) :initial-element #\Space)))))
 
-(defun %write-selected-candidate (candidate visible-text width theme common-prefix)
+(defun %write-selected-candidate (candidate visible-text width theme common-prefix &optional marker-p)
   (let* ((background (theme-color->ansi theme :completion-selected))
-         (styled (%format-candidate-styled
-                  candidate theme common-prefix background
-                  (nshell.infrastructure.terminal:string-display-width visible-text))))
-    (write-string (%pad-styled-cell styled visible-text width))
+         (marker (if (and marker-p (string= background ""))
+                     (if (> width 1) "► " "►") ""))
+         (content-width (max 0 (- width (length marker))))
+         (visible (if (plusp content-width) (%truncate-string-to-width visible-text content-width) ""))
+         (styled (%format-candidate-styled candidate theme common-prefix background
+                                          (nshell.infrastructure.terminal:string-display-width visible))))
+    (write-string marker)
+    (write-string (%pad-styled-cell styled visible content-width))
     (unless (string= background "")
       (nshell.infrastructure.terminal:ansi-reset-style))))
 
@@ -206,15 +210,9 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
                                    :footer-p footer-p
                                    :preview-lines preview-lines))))
 
-(defun render-completions (candidates
-                           &key
-                           selected-index
-                           (terminal-width (terminal-width))
+(defun render-completions (candidates &key selected-index (terminal-width (terminal-width))
                            (theme (nshell.domain.configuration:default-theme))
-                           max-rows
-                           footer
-                           empty-message
-                           preview-lines)
+                           max-rows footer empty-message preview-lines selection-marker-p scroll-row)
   (progn
   (when (%completion-side-preview-p candidates preview-lines terminal-width)
     (return-from render-completions
@@ -247,12 +245,18 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
            (selected-row (if selected-index
                              (floor selected-index columns)
                              0))
-           (start-row (if (plusp visible-rows)
-                          (max 0
-                               (min (- total-rows visible-rows)
-                                    (- selected-row
-                                       (floor (1- visible-rows) 2))))
-                          0))
+           (start-row
+             (if (plusp visible-rows)
+                 (let ((maximum (max 0 (- total-rows visible-rows))))
+                   (if (integerp scroll-row)
+                       (let ((old (max 0 (min maximum scroll-row))))
+                         (cond ((null selected-index) old)
+                               ((< selected-row old) selected-row)
+                               ((>= selected-row (+ old visible-rows))
+                                (min maximum (1+ (- selected-row visible-rows))))
+                               (t old)))
+                       (max 0 (min maximum (- selected-row (floor (1- visible-rows) 2))))))
+                 0))
            (empty-row-p (and (zerop candidate-count)
                              empty-message
                              (plusp content-budget)))
@@ -275,7 +279,7 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
                            for visible-item = (%truncate-string-to-width
                                                item content-width)
                            do (if (eql index selected-index)
-                                  (%write-selected-candidate candidate visible-item column-width theme common-prefix)
+                                  (%write-selected-candidate candidate visible-item column-width theme common-prefix selection-marker-p)
                                   (write-string
                                    (%pad-styled-cell
                                     (%format-candidate-styled candidate theme common-prefix "" content-width)
@@ -290,4 +294,4 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
         (when footer-visible-p
           (format t "~a~%"
                   (%truncate-string-to-width footer terminal-width)))
-        rendered-lines)))))
+        (values rendered-lines start-row))))))

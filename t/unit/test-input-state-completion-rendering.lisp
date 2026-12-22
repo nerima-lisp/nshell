@@ -955,3 +955,69 @@
              (lines (nshell.presentation::%candidate-preview-lines flag "rg -F" 5 80)))
         (expect (some (lambda (line) (search "fixed strings" line)) lines) :to-be-truthy)
         (expect (some (lambda (line) (search "-E" line)) lines) :to-be-truthy)))))
+
+(describe "fish-completion-search rendering"
+  (it "marks only the selected completion without color"
+    (:tags (quote (:fish-completion-search)))
+    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :none)
+          (theme (nshell.domain.configuration:default-theme)))
+      (let ((selected (capture-standard-output
+                        (nshell.presentation::render-completions
+                         (list "alpha" "beta") :selected-index 1 :selection-marker-p t :theme theme)))
+            (unselected (capture-standard-output
+                          (nshell.presentation::render-completions
+                           (list "alpha" "beta") :selected-index nil :selection-marker-p t :theme theme))))
+        (expect (search "► beta" selected) :to-be-truthy)
+        (expect (find #\Esc selected) :to-be-falsy)
+        (expect (search "►" unselected) :to-be-falsy))))
+  (it "renders the query before an empty result without a key guide"
+    (:tags (quote (:fish-completion-search)))
+    (with-repl-test-state
+      (let ((nshell.presentation::*input-state*
+              (input-state :buffer "echo " :cursor-pos 5
+                           :completion-base-buffer "echo " :completion-base-cursor 5
+                           :last-candidates (list "alpha" "beta")
+                           :completion-pager (list :fish t :phase :search :query "zz" :index -1))))
+        (with-fixed-terminal-size (24 80)
+          (let ((output (capture-standard-output (nshell.presentation::%render-current-completion-results))))
+            (expect (search "search: zz" output) :to-be-truthy)
+            (expect (search "(no matches)" output) :to-be-truthy)
+            (expect (search "arrows move" output) :to-be-falsy)))))))
+
+(describe "fish-completion-search scrolling"
+  (it "scrolls only when the selected row leaves the viewport"
+    (:tags (quote (:fish-completion-search)))
+    (let ((candidates (list "alpha" "bravo" "charlie" "delta")))
+      (flet ((viewport (selected previous)
+               (let ((scroll nil))
+                 (capture-standard-output
+                   (setf scroll (nth-value 1
+                     (nshell.presentation::render-completions candidates :selected-index selected
+                      :terminal-width 9 :max-rows 2 :scroll-row previous))))
+                 scroll)))
+        (expect 0 :to-equal (viewport 0 0))
+        (expect 0 :to-equal (viewport 1 0))
+        (expect 1 :to-equal (viewport 2 0))))))
+
+(describe "fish-completion-search focus"
+  (it "moves to the query and restores the input position before clearing"
+    (:tags (quote (:fish-completion-search)))
+    (with-repl-test-state
+      (let ((nshell.presentation::*input-state* (input-state :buffer "echo alpha" :cursor-pos 10))
+            (nshell.presentation::*interactive-terminal-installed-p* t)
+            (nshell.presentation::*prompt-rendered-lines* 1)
+            (nshell.presentation::*prompt-rendered-cursor-row* 0)
+            (nshell.presentation::*prompt-rendered-prompt-width* 3)
+            (nshell.presentation::*prompt-rendered-terminal-width* 80)
+            (nshell.presentation::*completion-search-focus-restore* nil)
+            (moves nil))
+        (with-temporary-functions
+            (((quote nshell.infrastructure.terminal:ansi-cursor-down) (lambda (n &rest args) (declare (ignore args)) (push (list :down n) moves)))
+             ((quote nshell.infrastructure.terminal:ansi-cursor-up) (lambda (n &rest args) (declare (ignore args)) (push (list :up n) moves)))
+             ((quote nshell.infrastructure.terminal:ansi-cursor-column) (lambda (n &rest args) (declare (ignore args)) (push (list :column n) moves))))
+          (nshell.presentation::%focus-fish-completion-search "pi" 0 80)
+          (expect (list :down 1) :to-equal (first (last moves)))
+          (expect (list :column 11) :to-equal (first moves))
+          (nshell.presentation::%restore-fish-completion-focus)
+          (expect (member (list :up 1) moves :test (function equal)) :to-be-truthy)
+          (expect nil :to-be nshell.presentation::*completion-search-focus-restore*))))))

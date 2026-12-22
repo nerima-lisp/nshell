@@ -791,7 +791,7 @@ wrapped line's other rows on screen as stale duplicates."
        (lambda () (render-prompt-cont))))))
 (defun %execute-empty-input ()
   (with-reset-rendered-prompt-state-and-prompt-cont
-    (format t "~%")
+    (%commit-rendered-input)
     (setf *last-command-duration-ms* nil)
     (setf *last-command-output* nil
           *failure-explain-available-p* nil)
@@ -865,7 +865,7 @@ wrapped line's other rows on screen as stale duplicates."
   (defun %human-danger-assessment (text)
     (if (and *human-danger-cache*
              (equal (list 0 (length text) text) (first *human-danger-cache*)))
-        (values (second *human-danger-cache*) (third *human-danger-cache*))
+        (values-list (rest *human-danger-cache*))
         (multiple-value-bind (status classification reason)
             (if *human-danger-final-p*
                 (%assistant-proposal-assessment text)
@@ -876,10 +876,13 @@ wrapped line's other rows on screen as stale duplicates."
                 (explanation (if (eq status :classified)
                                  (nshell.feature.assistant:assistant-safety-result-reason
                                   classification)
-                                 reason)))
+                                 reason))
+                (reasons (when (eq status :classified)
+                           (nshell.feature.assistant:assistant-safety-result-reasons
+                            classification))))
             (setf *human-danger-cache* (list (list 0 (length text) text)
-                                            level explanation))
-            (values level explanation)))))
+                                             level explanation reasons))
+            (values level explanation reasons)))))
 
   (defvar *human-block-confirmation-source* nil)
 
@@ -901,11 +904,21 @@ wrapped line's other rows on screen as stale duplicates."
          (values t reason)))))
 
   (defun %human-danger-lines (text width)
-    (multiple-value-bind (level reason) (%human-danger-assessment text)
+    "The indicator rows for TEXT and its level. A typed line whose only reason to
+be confirmed is that its commands are unknown gets no row."
+    (multiple-value-bind (level reason reasons) (%human-danger-assessment text)
       (when (and *human-block-confirmation*
                  (equal text *human-block-confirmation-source*))
         (setf level :block
               reason (cdr *human-block-confirmation*)))
+      (when (and (eq level :confirm) reasons)
+        (let ((notable (find "classify/unknown-command" reasons
+                             :key #'car :test-not #'equal)))
+          (cond
+            (notable (setf reason (cdr notable)))
+            ((not (and *input-state*
+                       (input-state-proposal-origin *input-state*)))
+             (setf level nil)))))
       (when (member level '(:confirm :block))
         (let* ((description
                  (format nil "● ~(~a~)~@[  ~a~]~a"
@@ -994,7 +1007,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
    (progn
      (clear-rendered-completions)
      (clear-rendered-transient-panel)
-     (format t "~%")
+     (%commit-rendered-input)
      (setf *osc133-state* :command)
      (%emit-terminal-integration-sequence :osc133 "C")
      (%emit-terminal-integration-sequence
@@ -1157,7 +1170,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
 (defun %execute-parse-error (result)
   (with-reset-rendered-prompt-state-and-prompt-cont
     (progn
-      (format t "~%")
+      (%commit-rendered-input)
       (setf *osc133-state* :none))
     (report-parse-diagnostics result *error-output*)
     (%set-command-failure-state 2)))
@@ -1194,7 +1207,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
             (expansion-error
              (with-reset-rendered-prompt-state-and-prompt-cont
                (progn
-                 (format t "~%nshell: ~a~%" expansion-error)
+                 (%commit-rendered-input)
+                 (format t "nshell: ~a~%" expansion-error)
                  (setf *osc133-state* :none))
                (%set-command-failure-state 2)))
             ((every (lambda (character)

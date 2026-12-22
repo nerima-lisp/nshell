@@ -43,14 +43,13 @@ Set ~NSHELL_STATUS_LINE=on~ to show the status line in a supported interactive t
 
 Directory changes do not display Nix or direnv suggestions by default. Set ~NSHELL_NIX_SUGGESTIONS=on~ to show suggestions when a project contains a supported environment file. Safe mode does not show these suggestions.
 
-To restore the previous prompt formats for the current session, run:
+To restore the previous prompt, set ~NSHELL_PATH_STYLE=legacy~, ~NSHELL_PROMPT_OK=❯~, ~NSHELL_PROMPT_ERROR=❯~, ~NSHELL_STATUS_LINE=on~, and ~NSHELL_FAILURE_DETAIL=on~ before starting nshell, then run:
 
 #+begin_src text
 prompt left '{path} {git} {status} '
-prompt right '{exit} {duration} {time} {ai}'
 #+end_src
 
-Set ~NSHELL_PATH_STYLE=legacy~, ~NSHELL_PROMPT_OK=❯~, ~NSHELL_PROMPT_ERROR=❯~, ~NSHELL_STATUS_LINE=on~, and ~NSHELL_FAILURE_DETAIL=on~ before starting nshell to restore the previous path shortening, status symbols, status line, and failure details.
+The =prompt left= command is required: with the environment variables alone, no space follows the status symbol. Do not add =prompt right=, because an explicit right format is shown even while the status line is visible.
 
 For a different custom prompt that includes the user and host, run:
 
@@ -76,4 +75,4 @@ Structural editing moves through S-expressions and deletes a form at the cursor.
 | =alt-ctrl-delete= | =delete-backward-sexp= |
 
 ** Vi mode
-Interactive sessions start with Vi key bindings in insert mode. You can run =set -o vi= or =set +o vi= during an interactive session. The terminal cursor is a block in normal and visual modes, a bar while inserting, and an underline in replace mode; disabling Vi mode restores the terminal's default cursor shape. In normal mode, =Ctrl-R= opens history search rather than redo, =Ctrl-O= selects an existing ghq repository or worktree, and =Ctrl-_= opens the external editor. Explicit =bind= settings take precedence.
+Interactive sessions start with Vi key bindings in insert mode. You can run =set -o vi= or =set +o vi= during an interactive session. The terminal cursor is a block in normal and visual modes, a bar while inserting, and an underline in replace mode; disabling Vi mode restores the terminal's default cursor shape. In normal mode, =Ctrl-R= opens history search rather than redo, =Ctrl-O= selects an existing ghq repository or worktree, and =Ctrl-_= opens the external editor. Explicit =bind= settings take precedence. Normal mode has no working redo key: neither =bind ctrl-r redo= nor =Alt-R= restores an edit undone there.

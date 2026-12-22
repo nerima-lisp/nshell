@@ -282,6 +282,7 @@
   (with-cleared-rendered-completions-and-reset-prompt-cont
     (unless nshell.application:*safe-mode-p*
       (clear-rendered-prompt)
+      (finish-output)
       (multiple-value-bind (destination status) (%choose-existing-worktree)
         (case status
           (:ok (let ((context (%make-repl-shell-context)))

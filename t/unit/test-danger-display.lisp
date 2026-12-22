@@ -360,4 +360,42 @@
                           :to-be (not (eq level :safe)))
                   (expect (not (null (search "●" output)))
                           :to-be (not (eq level :safe)))
-                  (expect (search "panel-two" output) :to-be-truthy))))))))))
+                  (expect (search "panel-two" output) :to-be-truthy)))))))))
+  (it "draws no row for a typed line whose only reason is an unknown command"
+    (dolist (line (list "frobnicate --all" "frobnicate | frobnicate-too"))
+      (with-repl-test-state
+        (with-repl-input-state (:buffer line)
+          (expect :confirm :to-be
+                  (nshell.presentation::%human-danger-assessment line))
+          (expect (nshell.presentation::%human-danger-lines line 80)
+                  :to-be-null)))))
+  (it "keeps the row and names the notable reason when another rule matches"
+    (dolist (line (list "rm x" "frobnicate | rm x" "frobnicate > log"))
+      (with-repl-test-state
+        (with-repl-input-state (:buffer line)
+          (multiple-value-bind (lines level)
+              (nshell.presentation::%human-danger-lines line 80)
+            (expect :confirm :to-be level)
+            (expect (search "●" (format nil "~{~a~}" lines)) :to-be-truthy)
+            (expect (search "unknown command" (format nil "~{~a~}" lines))
+                    :to-be-null))))))
+  (it "keeps a block row whatever its reason says"
+    (with-repl-test-state
+      (with-temporary-functions
+          (((quote nshell.presentation::%human-danger-assessment)
+            (lambda (text)
+              (declare (ignore text))
+              (values :block "unknown command"
+                      (list (cons "classify/unknown-command" "unknown command"))))))
+        (multiple-value-bind (lines level)
+            (nshell.presentation::%human-danger-lines "echo panel-test" 80)
+          (expect :block :to-be level)
+          (expect (search "unknown command" (format nil "~{~a~}" lines))
+                  :to-be-truthy)))))
+  (it "keeps the row for an unknown command an assistant proposed"
+    (with-repl-test-state
+      (with-repl-input-state (:buffer "frobnicate --all" :proposal-origin t)
+        (multiple-value-bind (lines level)
+            (nshell.presentation::%human-danger-lines "frobnicate --all" 80)
+          (expect :confirm :to-be level)
+          (expect lines :to-be-truthy))))))

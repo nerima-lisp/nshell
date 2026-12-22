@@ -296,6 +296,24 @@
           :suggest-update
           (:buffer "abdc" :cursor-pos 4)))))
 
+  ;; Without vi mode, fzf, or a user binding, Ctrl-T keeps the transpose default.
+  (it "input-state-ctrl-t-transposes-by-default-without-vi-mode-or-fzf"
+    (with-fresh-input-dispatch-bindings
+      (let ((nshell.presentation::*vi-mode-enabled* nil)
+            (nshell.presentation::*fzf-available-p* nil))
+        (loop for (buffer cursor expected expected-cursor)
+                in '(("abcd" 2 "acbd" 3)
+                     ("abcd" 4 "abdc" 4))
+              do (with-reduced-input-state (transposed output)
+                     (reduce-once (input-state :buffer buffer :cursor-pos cursor) :ctrl-t)
+                   (expect :suggest-update :to-be output)
+                   (is-input-state transposed :buffer expected :cursor-pos expected-cursor)))
+        (with-expected-noop-input-state-reductions (new-state output)
+            :ctrl-t
+            (list (input-state :buffer "" :cursor-pos 0)
+                  (input-state :buffer "a" :cursor-pos 1)
+                  (input-state :buffer "ab" :cursor-pos 0))))))
+
   ;; Retained: fixes three ctrl-t no-op cursor boundaries: empty, "a"/1, and "ab"/0.
   (it "input-state-ctrl-t-noops-without-left-char"
   (with-fresh-input-dispatch-bindings

@@ -49,7 +49,7 @@ Tab は複数候補の共通接頭辞まで補い、未選択の一覧を開く�
   ● confirm  build/ を削除 (214 ファイル)
 #+end_example
 
-入力中に confirm・block の印を出し、safe では印を出さない。block のときだけ Enter を 2 回求める。判定は Enter や explain と同じ規則 (06-A) の結果を、入力の区間をキーにしてキャッシュして使う。
+入力中に confirm・block の印を出し、safe では印を出さない。confirm でも、理由が =classify/unknown-command= だけで AI 提案由来でない入力には印を出さない。ほかの理由が混ざるときは、unknown-command 以外の最初の理由を表示する。分類と承認はこの表示規則の影響を受けない。block のときだけ Enter を 2 回求める。判定は Enter や explain と同じ規則 (06-A) の結果を、入力の区間をキーにしてキャッシュして使う。
 
 * 見た目の方針
 :PROPERTIES:

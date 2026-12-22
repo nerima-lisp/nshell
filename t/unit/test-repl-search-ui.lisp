@@ -45,6 +45,12 @@
       (expect :insert :to-be (nshell.presentation:input-state-mode cancelled))
       (expect :insert :to-be (nshell.presentation::input-state-ask-original-mode cancelled))))
   ;; Retained: the exact displayed text or theme role is the contract.
+  (it "keeps the header of a multi-line query on one row"
+    (expect "search: a↳b" :to-equal
+            (nshell.presentation::%search-header-text (format nil "a~%b") 1))
+    (expect "search: a↳b (no matches)" :to-equal
+            (nshell.presentation::%search-header-text (format nil "a~%b") 0)))
+
   (it "render-search-results-prints-header-with-match-count"
     (let* ((theme (nshell.domain.configuration:default-theme))
            (output (capture-standard-output

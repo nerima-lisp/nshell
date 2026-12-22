@@ -259,7 +259,7 @@
       ;; produces a deterministic single line regardless of the ambient working
       ;; directory (the default prompt renders the cwd, which is a long path in
       ;; the build sandbox and would otherwise wrap "git status" onto a 2nd row).
-      (with-stable-repl-prompt (:width 4 :text "ns> ")
+      (with-displayed-safety-level (:confirm) (with-stable-repl-prompt (:width 4 :text "ns> ")
        (with-fixed-terminal-size (24 80)
         (with-repl-input-state (:buffer "git"
                               :cursor-pos 3
@@ -276,7 +276,7 @@
           (expect 0 :to-equal nshell.presentation::*prompt-rendered-cursor-row*)
           (progn
             (expect 3 :to-equal nshell.presentation::*completion-rendered-lines*)
-            (expect (search "●" output) :to-be-truthy)
+            (expect (search "● confirm" output) :to-be-truthy)
             (expect (search "grep" (%strip-sgr-sequences output)) :to-be-truthy))
           (is-input-state nshell.presentation::*input-state*
                           :buffer "git"
@@ -285,7 +285,7 @@
                           :completion-base-buffer "git"
                           :completion-base-cursor 3
                           :last-candidates '("git" "grep")
-                          :suggestion " status")))))))
+                          :suggestion " status"))))))))
 
   (it "repl-insert-last-history-argument-updates-input-and-undo-stack"
     "The REPL handler resolves Alt-dot against history and records a local undo point."
@@ -420,7 +420,7 @@
   (it "repl-render-plan-restores-wrapped-wide-cursor-output"
     "A full redraw should preserve wrapped wide text and cursor escape bytes."
     (with-repl-test-state
-      (with-stable-repl-prompt (:width 4 :text "ns> ")
+      (with-displayed-safety-level (:confirm) (with-stable-repl-prompt (:width 4 :text "ns> ")
         (with-fixed-terminal-size (24 10)
           (with-repl-render-state (:buffer "echo あbc" :cursor-pos 5)
             (let* ((output
@@ -446,7 +446,7 @@
                 (expect (search "●" output) :to-be-truthy)
                 (expect (esc-sequence "8")
                         :to-equal
-                        (subseq output (- (length output) 2))))))))))
+                        (subseq output (- (length output) 2)))))))))))
 
   (it "repl-complete-renders-a-valid-existing-session"
     "Completion redraw should reuse candidates from a valid existing session."

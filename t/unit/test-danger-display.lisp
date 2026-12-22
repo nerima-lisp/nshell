@@ -278,8 +278,8 @@
         (let ((output
                 (with-output-to-string (*standard-output*)
                   (nshell.presentation::%render-human-danger-lines
-                   (list "● safe  allowed") :safe nil))))
-          (expect output :to-equal (format nil "~c~%~c[1A~c[1G~c~%  ● safe  allowed" #\Return #\Esc #\Esc #\Return))
+                   (list "● confirm  allowed") :confirm nil))))
+          (expect output :to-equal (format nil "~c~%~c[1A~c[1G~c~%  ● confirm  allowed" #\Return #\Esc #\Esc #\Return))
           (expect 1 :to-equal nshell.presentation::*transient-panel-rendered-lines*)))))
   (it "does not indent the indicator past a one-column terminal"
     (let ((nshell.presentation::*prompt-rendered-lines* 1)
@@ -298,7 +298,7 @@
         (let ((output
                 (with-output-to-string (*standard-output*)
                   (nshell.presentation::%render-human-danger-lines
-                   (list "●") :safe nil))))
+                   (list "●") :confirm nil))))
           (expect output :to-equal (format nil "~c~%~c[1A~c[1G~c~%●" #\Return #\Esc #\Esc #\Return))))))
   (it "does not require a second Enter for an eval with a variable"
     (with-repl-test-state
@@ -340,16 +340,23 @@
                     :to-be-truthy)
             (expect (search "もう一度 Enter" (format nil "~{~a~}" lines))
                     :to-be-truthy))))))
-  (it "keeps the indicator visible with completion candidates"
+  (it "draws the indicator for confirm and block but not for safe"
+    (:tags (quote (:fish-safe-row)))
     (with-repl-test-state
       (with-stable-repl-prompt ()
         (with-fixed-terminal-size (24 80)
-          (with-repl-input-state (:buffer "echo panel-test"
-                                  :cursor-pos 15
-                                  :completion-index 0
-                                  :last-candidates (list "panel-test" "panel-two"))
-            (let ((output
-                    (capture-standard-output
-                      (nshell.presentation::render-prompt-cont))))
-              (expect (search "● safe" output) :to-be-truthy)
-              (expect (search "panel-two" (%strip-sgr-sequences output)) :to-be-truthy))))))))
+          (dolist (level (list :safe :confirm :block))
+            (with-displayed-safety-level (level)
+              (with-repl-input-state (:buffer "echo panel-test"
+                                      :cursor-pos 15
+                                      :completion-index 0
+                                      :last-candidates (list "panel-test" "panel-two"))
+                (let ((output
+                        (%strip-sgr-sequences
+                         (capture-standard-output
+                           (nshell.presentation::render-prompt-cont)))))
+                  (expect (not (null (search (format nil "● ~(~a~)" level) output)))
+                          :to-be (not (eq level :safe)))
+                  (expect (not (null (search "●" output)))
+                          :to-be (not (eq level :safe)))
+                  (expect (search "panel-two" output) :to-be-truthy))))))))))

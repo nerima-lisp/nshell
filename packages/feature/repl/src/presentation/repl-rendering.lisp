@@ -300,7 +300,6 @@
                                 (subseq danger-lines 0
                                         (min (length danger-lines) row-budget)))
                               (role (case level
-                                      (:safe :prompt-ok)
                                       (:confirm :operator)
                                       (:block :error)))
                               (theme (nshell.domain.configuration:config-theme
@@ -439,7 +438,6 @@
                        *prompt-rendered-lines* 1 (if *status-line-rendered-p* 1 0))))
            (visible (subseq lines 0 (min (length lines) available)))
            (role (case level
-                   (:safe :prompt-ok)
                    (:confirm :operator)
                    (:block :error))))
       (when visible

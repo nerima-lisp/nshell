@@ -906,7 +906,7 @@ wrapped line's other rows on screen as stale duplicates."
                  (equal text *human-block-confirmation-source*))
         (setf level :block
               reason (cdr *human-block-confirmation*)))
-      (when level
+      (when (member level '(:confirm :block))
         (let* ((description
                  (format nil "● ~(~a~)~@[  ~a~]~a"
                          level reason

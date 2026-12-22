@@ -49,7 +49,7 @@ Tab は複数候補の共通接頭辞まで補い、未選択の一覧を開く�
   ● confirm  build/ を削除 (214 ファイル)
 #+end_example
 
-入力中に safe・confirm・block の印を出し、block のときだけ Enter を 2 回求める。判定は Enter や explain と同じ規則 (06-A) の結果を、入力の区間をキーにしてキャッシュして使う。
+入力中に confirm・block の印を出し、safe では印を出さない。block のときだけ Enter を 2 回求める。判定は Enter や explain と同じ規則 (06-A) の結果を、入力の区間をキーにしてキャッシュして使う。
 
 * 見た目の方針
 :PROPERTIES:
@@ -75,7 +75,7 @@ git
 
 ​#FF79C6
 
-成功・safe
+成功
 
 ​#50FA7B
 

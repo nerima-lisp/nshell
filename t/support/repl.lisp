@@ -131,6 +131,20 @@
         (lambda () (values ,rows ,columns)))
      ,@body))
 
+(defmacro with-displayed-safety-level ((level) &body body)
+  `(let ((nshell.presentation::*human-danger-cache* nil)
+         (nshell.presentation::*human-block-confirmation* nil)
+         (level-under-test ,level))
+     (with-temporary-functions
+         (((quote nshell.presentation::%human-display-assessment)
+           (lambda (text)
+             (declare (ignore text))
+             (values :classified
+                     (nshell.feature.assistant::make-assistant-safety-result
+                      :classification level-under-test)
+                     nil))))
+       ,@body)))
+
 (defmacro with-repl-input-state (initargs &body body)
   `(let ((nshell.presentation::*input-state* (input-state ,@initargs)))
      ,@body))

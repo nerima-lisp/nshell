@@ -197,9 +197,9 @@
 
 (defun %worktree-unambiguous-p (ghq path)
   (let ((components (remove "" (uiop:split-string path :separator "/") :test #'string=)))
-    (when (and (%worktree-path-syntax-p path) (>= (length components) 2))
-      (let* ((suffix (last components 2))
-             (query (format nil "~a/~a" (first suffix) (second suffix)))
+    (when (and (%worktree-path-syntax-p path) (>= (length components) 3))
+      (let* ((suffix (last components 3))
+             (query (format nil "~a/~a/~a" (first suffix) (second suffix) (third suffix)))
              (output (%worktree-capture ghq (list "list" "--full-path" "--exact" query))))
         (string= output (format nil "~a~%" path))))))
 
@@ -258,10 +258,7 @@
         (let* ((lines (uiop:split-string (%worktree-capture (namestring ghq) '("list" "--full-path"))
                                          :separator (string #\Newline)))
                (repositories (remove-duplicates
-                              (remove-if-not (lambda (candidate)
-                                               (and (%worktree-existing-directory-p candidate)
-                                                    (%worktree-unambiguous-p (namestring ghq) candidate)))
-                                             lines)
+                              (remove-if-not #'%worktree-existing-directory-p lines)
                               :test (function string=))))
           (unless repositories (return-from %choose-existing-worktree (values nil :error)))
           (multiple-value-bind (repository status) (%worktree-pick (namestring fzf) repositories)

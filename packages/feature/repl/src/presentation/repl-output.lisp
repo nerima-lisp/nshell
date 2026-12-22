@@ -28,6 +28,7 @@
     (:history-token-older (%process-history-token-older-output-event))
     (:history-token-newer (%process-history-token-newer-output-event))
     (:edit-command (%process-edit-command-output-event))
+    (:existing-worktree-selection (%existing-worktree-selection-output-event))
     (:fzf-file (%fzf-file-output-event))
     (:file-picker (%file-picker-output-event))
     (:fzf-directory (%fzf-directory-output-event))

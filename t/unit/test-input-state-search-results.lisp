@@ -292,3 +292,24 @@
         (expect 10 :to-equal (nshell.presentation:input-state-cursor-pos new-state))
         (expect " --short" :to-equal (nshell.presentation:input-state-suggestion new-state))
         (expect :clear-screen :to-be output)))))
+
+(describe "fish-existing-worktree-selection"
+  (it "emits selection only in normal mode and respects explicit bindings"
+    (:tags (quote (:fish-worktree)))
+    (with-repl-test-state
+      (let ((nshell.presentation::*vi-mode-enabled* t)
+            (nshell.presentation::*input-dispatch-user-keys* (make-hash-table :test 'eq))
+            (nshell.presentation::*input-dispatch-bindings* (make-hash-table :test 'eq)))
+        (let ((normal (input-state :buffer "unfinished" :cursor-pos 4 :mode :vi-command)))
+          (multiple-value-bind (next output) (reduce-once normal :ctrl-o)
+            (expect :existing-worktree-selection :to-be output)
+            (expect "unfinished" :to-equal (nshell.presentation:input-state-buffer next))
+            (expect 4 :to-equal (nshell.presentation:input-state-cursor-pos next))
+            (expect :vi-command :to-be (nshell.presentation:input-state-mode next)))
+          (setf (gethash :ctrl-o nshell.presentation::*input-dispatch-user-keys*) t
+                (gethash :ctrl-o nshell.presentation::*input-dispatch-bindings*) :redraw)
+          (expect :redraw :to-be (nth-value 1 (reduce-once normal :ctrl-o))))
+        (progn
+          (remhash :ctrl-o nshell.presentation::*input-dispatch-user-keys*)
+          (remhash :ctrl-o nshell.presentation::*input-dispatch-bindings*))
+        (expect :none :to-be (nth-value 1 (reduce-once (input-state :buffer "x" :mode :insert) :ctrl-o)))))))

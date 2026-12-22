@@ -1093,6 +1093,12 @@ touching the kill ring or the unnamed register's yank type."
                ((and (eq mode :vi-command) (null (%vi-pending-kind state)))
                 (%start-history-search state))
                (t (values state :none))))
+        (:ctrl-o
+         (cond ((gethash type *input-dispatch-user-keys*)
+                (reduce-insert-input-state-action state (input-dispatch-action-for-key-event key-event)))
+               ((and (eq mode :vi-command) (null (%vi-pending-kind state)))
+                (values state :existing-worktree-selection))
+               (t (values state :none))))
         (:ctrl-underscore
          (cond ((gethash type *input-dispatch-user-keys*)
                 (reduce-insert-input-state-action state (input-dispatch-action-for-key-event key-event)))

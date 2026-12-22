@@ -874,3 +874,159 @@
             (expect (search "CPS_WS_ALIVE" rendered) :to-be-truthy)
             (expect (search "Goodbye!" rendered) :to-be-truthy)
             (expect (search "nshell error" rendered) :to-be-falsy)))))))
+
+(describe "fish-existing-worktree-selection boundary"
+  (it "parses existing non-bare worktrees without splitting spaces"
+    (:tags (quote (:fish-worktree-boundary)))
+    (let* ((nul (string (code-char 0)))
+           (porcelain (format nil "worktree /repo.git~Abare~A~Aworktree /space here/tree~AHEAD 123~Abranch refs/heads/main~A~Aworktree /gone~Aprunable gone~A~A" nul nul nul nul nul nul nul nul nul nul)))
+      (expect (list "/space here/tree") :to-equal
+              (nshell.presentation::%worktree-parse-porcelain porcelain))))
+  (it "accepts exactly one unchanged presented selection"
+    (:tags (quote (:fish-worktree-boundary)))
+    (let ((nul (string (code-char 0))))
+      (expect "/space here/tree" :to-equal
+              (nshell.presentation::%worktree-checked-selection
+               (concatenate 'string "/space here/tree" nul)
+               (list "/space here/tree" "/other")))
+      (dolist (output (list "" (concatenate 'string "/other" nul "/space here/tree" nul)
+                            (concatenate 'string "/not-listed" nul)
+                            (format nil "/space~%here/tree~A" nul)))
+        (expect nil :to-be
+                (nshell.presentation::%worktree-checked-selection output (list "/space here/tree" "/other")))))))
+
+(describe "fish-existing-worktree-selection integration"
+  (it "uses temporary ghq git and fzf commands for a repository with spaces"
+    (:tags (quote (:fish-worktree-boundary)))
+    (host-kit:with-temporary-directory (root)
+      (let* ((repository (merge-pathnames "repo with spaces/" root))
+             (ghq (merge-pathnames "ghq" root))
+             (git (merge-pathnames "git" root))
+             (fzf (merge-pathnames "fzf" root))
+             (repo-name (string-right-trim "/" (namestring repository)))
+             (quoted (nshell.domain.parsing::%shell-quote repo-name)))
+        (ensure-directories-exist (merge-pathnames "placeholder" repository))
+        (dolist (pair (list (list ghq (format nil "printf '%s\\n' ~a" quoted))
+                            (list git "printf 'false\\n'")
+                            (list fzf (format nil "printf '%s\\0' ~a" quoted))))
+          (with-open-file (out (first pair) :direction :output :if-exists :supersede :if-does-not-exist :create)
+            (format out "#!/bin/sh~%~a~%" (second pair)))
+          (sb-posix:chmod (namestring (first pair)) #o700))
+        (with-repl-test-state
+          (with-temporary-functions
+              (((quote nshell.presentation::%repl-external-command-available-p)
+                (lambda (name) (cdr (assoc name (list (cons "ghq" ghq) (cons "git" git) (cons "fzf" fzf)) :test (function string=)))))
+               ((quote nshell.presentation::sync-exported-environment) (lambda () nil))
+               ((quote nshell.infrastructure.terminal:ansi-disable-sgr-mouse) (lambda () nil))
+               ((quote nshell.infrastructure.terminal:ansi-disable-bracketed-paste) (lambda () nil))
+               ((quote nshell.infrastructure.terminal:ansi-disable-focus-reporting) (lambda () nil))
+               ((quote nshell.infrastructure.terminal:restore-terminal-mode) (lambda (&rest args) (declare (ignore args)) nil))
+               ((quote nshell.infrastructure.terminal:enable-raw-mode) (lambda () nil))
+               ((quote nshell.infrastructure.terminal:ansi-enable-bracketed-paste) (lambda () nil))
+               ((quote nshell.infrastructure.terminal:ansi-enable-focus-reporting) (lambda () nil)))
+            (multiple-value-bind (result status) (nshell.presentation::%choose-existing-worktree)
+              (expect :ok :to-be status)
+              (expect repo-name :to-equal result)))))))
+  (it "does not start a picker in safe mode"
+    (:tags (quote (:fish-worktree-boundary)))
+    (with-repl-test-state
+      (let ((nshell.application:*safe-mode-p* t) (started nil))
+        (with-temporary-function ((quote nshell.presentation::%choose-existing-worktree)
+                                  (lambda () (setf started t)))
+          (nshell.presentation::process-output-event :existing-worktree-selection)
+          (expect nil :to-be started))))))
+
+(describe "fish-existing-worktree-selection stages"
+  (it "selects an existing worktree and revalidates both lists"
+    (:tags (quote (:fish-worktree-boundary)))
+    (let ((picks 0) (ghq-count 0) (git-count 0)
+          (nul (string (code-char 0))))
+      (with-temporary-functions
+          (((quote nshell.presentation::%repl-external-command-available-p)
+            (lambda (name) (pathname (concatenate 'string "/bin/" name))))
+           ((quote nshell.presentation::%worktree-unambiguous-p)
+            (lambda (program candidate) (declare (ignore program candidate)) (incf ghq-count) t))
+           ((quote nshell.presentation::%worktree-existing-directory-p) (lambda (path) (member path (quote ("/repo.git" "/space here/tree")) :test (function string=))))
+           ((quote nshell.presentation::%worktree-capture)
+            (lambda (program args)
+              (cond ((search "ghq" program) (incf ghq-count) (format nil "/repo.git~%"))
+                    ((member "rev-parse" args :test (function string=)) (format nil "true~%"))
+                    (t (incf git-count) (format nil "worktree /repo.git~Abare~A~Aworktree /space here/tree~AHEAD abc~A~A" nul nul nul nul nul nul)))))
+           ((quote nshell.presentation::%worktree-pick)
+            (lambda (program choices)
+              (declare (ignore program))
+              (incf picks)
+              (values (first choices) :ok))))
+        (multiple-value-bind (result status) (nshell.presentation::%choose-existing-worktree)
+          (expect :ok :to-be status)
+          (expect "/space here/tree" :to-equal result)
+          (expect 2 :to-equal picks)
+          (expect 3 :to-equal ghq-count)
+          (expect 2 :to-equal git-count)))))
+  (it "cancels without changing the draft or starting another selector"
+    (:tags (quote (:fish-worktree-boundary)))
+    (with-repl-test-state
+      (let ((calls 0)
+            (nshell.presentation::*input-state* (input-state :buffer "unfinished" :cursor-pos 4 :mode :vi-command)))
+        (with-temporary-function ((quote nshell.presentation::%choose-existing-worktree)
+                                  (lambda () (incf calls) (values nil :cancel)))
+          (let ((diagnostic (with-output-to-string (*error-output*)
+                              (nshell.presentation::process-output-event :existing-worktree-selection))))
+            (expect "" :to-equal diagnostic)
+            (expect 1 :to-equal calls)
+            (expect "unfinished" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (expect 4 :to-equal (nshell.presentation:input-state-cursor-pos nshell.presentation::*input-state*))
+            (expect :vi-command :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))))))))
+
+(describe "fish-existing-worktree-selection safety"
+  (it "rejects a candidate that is only a newline-delimited fragment"
+    (:tags (quote (:fish-worktree-safety)))
+    (with-temporary-function ((quote nshell.presentation::%worktree-capture)
+                              (lambda (program args)
+                                (declare (ignore program args))
+                                (format nil "/other/path~%/owner/repo~%")))
+      (expect nil :to-be (nshell.presentation::%worktree-unambiguous-p "/bin/ghq" "/owner/repo"))))
+  (it "attempts raw-mode restoration even when terminal restoration signals"
+    (:tags (quote (:fish-worktree-safety)))
+    (let ((restore-count 0) (raw-count 0))
+      (with-temporary-functions
+          (((quote nshell.presentation::sync-exported-environment) (lambda () nil))
+           ((quote nshell.infrastructure.terminal:ansi-disable-sgr-mouse) (lambda () nil))
+           ((quote nshell.infrastructure.terminal:ansi-disable-bracketed-paste) (lambda () nil))
+           ((quote nshell.infrastructure.terminal:ansi-disable-focus-reporting) (lambda () nil))
+           ((quote nshell.infrastructure.terminal:restore-terminal-mode)
+            (lambda (&rest args) (declare (ignore args))
+              (incf restore-count) (when (= restore-count 2) (error "restore failed"))))
+           ((quote nshell.infrastructure.terminal:enable-raw-mode) (lambda () (incf raw-count)))
+           ((quote nshell.infrastructure.terminal:ansi-enable-bracketed-paste) (lambda () nil))
+           ((quote nshell.infrastructure.terminal:ansi-enable-focus-reporting) (lambda () nil))
+           ((quote nshell.infrastructure.acl:run-external-exec) (lambda (&rest args) (declare (ignore args)) 1)))
+        (handler-case (nshell.presentation::%worktree-pick "/bin/fzf" (list "/owner/repo"))
+          (error () nil))
+        (expect 1 :to-equal raw-count)))))
+
+(describe "fish-existing-worktree-selection failure"
+  (it "reports one diagnostic and preserves the draft when selection fails"
+    (:tags (quote (:fish-worktree-boundary)))
+    (with-repl-test-state
+      (let ((nshell.presentation::*input-state* (input-state :buffer "draft" :cursor-pos 2 :mode :vi-command))
+            (before (namestring (host-kit:getcwd))))
+        (with-temporary-function ((quote nshell.presentation::%choose-existing-worktree)
+                                  (lambda () (values nil :error)))
+          (let ((diagnostic (with-output-to-string (*error-output*)
+                              (nshell.presentation::process-output-event :existing-worktree-selection))))
+            (expect (format nil "nshell: repository selection failed~%") :to-equal diagnostic)
+            (expect before :to-equal (namestring (host-kit:getcwd)))
+            (expect "draft" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos nshell.presentation::*input-state*))
+            (expect :vi-command :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*)))))))
+  (it "fails without starting selection when a dependency is missing"
+    (:tags (quote (:fish-worktree-boundary)))
+    (let ((picks 0))
+      (with-temporary-functions
+          (((quote nshell.presentation::%repl-external-command-available-p) (lambda (name) (declare (ignore name)) nil))
+           ((quote nshell.presentation::%worktree-pick) (lambda (&rest args) (declare (ignore args)) (incf picks))))
+        (multiple-value-bind (destination status) (nshell.presentation::%choose-existing-worktree)
+          (expect nil :to-be destination)
+          (expect :error :to-be status)
+          (expect 0 :to-equal picks))))))

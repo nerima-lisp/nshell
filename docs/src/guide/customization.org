@@ -33,7 +33,7 @@ Set =NSHELL_EAST_ASIAN_AMBIGUOUS_WIDTH= to =auto= (the default), =narrow=, or =w
 nshell emits styling for 16-color, 256-color, and truecolor terminals. Set =NO_COLOR= to a nonempty value to suppress styling.
 
 * Customizing the prompt
-Set the left and right prompt formats independently with =prompt left FORMAT= and =prompt right FORMAT=. Each command changes the corresponding prompt for the current session. A format is literal text with ={segment}= placeholders; ={{= and =}}= insert literal braces. Available segments are =path=, =git=, =host=, =user=, =status=, =exit=, =duration=, =time=, =jobs=, and =ai=. Empty segments also remove one adjacent run of spaces.
+Set the left and right prompt formats independently with =prompt left FORMAT= and =prompt right FORMAT=. Each command changes the corresponding prompt for the current session. A format is literal text with ={segment}= placeholders; ={{= and =}}= insert literal braces. Available segments are =vi-mode=, =path=, =git=, =host=, =user=, =status=, =exit=, =duration=, =time=, =jobs=, and =ai=. Empty segments also remove one adjacent run of spaces.
 
 =prompt show= prints both active formats, and =prompt preview FORMAT= renders a format without installing it. =prompt reset= restores the environment formats or the built-in defaults. Set =NSHELL_PROMPT= and =NSHELL_RIGHT_PROMPT= in the environment or export them from =init.lisp= or =conf.d/*.lisp=.
 
@@ -42,6 +42,17 @@ Set =NSHELL_PROMPT_OK= and =NSHELL_PROMPT_ERROR= to the status text for a succes
 Set ~NSHELL_STATUS_LINE=on~ to show the status line in a supported interactive terminal with enough room. Set ~NSHELL_FAILURE_DETAIL=on~ to show failure details and AI guidance after a failed command. Both are hidden by default, and AI commands remain available. Set ~NSHELL_DIAGNOSTIC=short~ to display missing commands in an interactive session as =nshell: Unknown command: NAME=, including commands in pipelines. This setting does not change batch or JSON diagnostics.
 
 Directory changes do not display Nix or direnv suggestions by default. Set ~NSHELL_NIX_SUGGESTIONS=on~ to show suggestions when a project contains a supported environment file. Safe mode does not show these suggestions.
+
+To restore the previous prompt formats for the current session, run:
+
+#+begin_src text
+prompt left '{path} {git} {status} '
+prompt right '{exit} {duration} {time} {ai}'
+#+end_src
+
+Set ~NSHELL_PATH_STYLE=legacy~, ~NSHELL_PROMPT_OK=❯~, ~NSHELL_PROMPT_ERROR=❯~, ~NSHELL_STATUS_LINE=on~, and ~NSHELL_FAILURE_DETAIL=on~ before starting nshell to restore the previous path shortening, status symbols, status line, and failure details.
+
+For a different custom prompt that includes the user and host, run:
 
 #+begin_src text
 prompt left '{user}@{host} {path}{git} $ '
@@ -65,4 +76,4 @@ Structural editing moves through S-expressions and deletes a form at the cursor.
 | =alt-ctrl-delete= | =delete-backward-sexp= |
 
 ** Vi mode
-Interactive sessions start with Vi key bindings in insert mode. You can run =set -o vi= or =set +o vi= during an interactive session. The terminal cursor is a block in normal mode and a bar while inserting; disabling Vi mode restores the terminal's default cursor shape.
+Interactive sessions start with Vi key bindings in insert mode. You can run =set -o vi= or =set +o vi= during an interactive session. The terminal cursor is a block in normal and visual modes, a bar while inserting, and an underline in replace mode; disabling Vi mode restores the terminal's default cursor shape. In normal mode, =Ctrl-R= opens history search rather than redo, =Ctrl-O= selects an existing ghq repository or worktree, and =Ctrl-_= opens the external editor. Explicit =bind= settings take precedence.

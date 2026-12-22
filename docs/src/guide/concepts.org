@@ -67,9 +67,11 @@ Completion candidates come from a logic knowledge base compiled into a [[https:/
 Command metadata is expressed as facts and rules. Filesystem completion joins the candidate query path, so a menu can mix flags, subcommands, and paths. Candidate sources still use command-specific rules and routing priorities.
 
 * Autosuggestions come from history
-As you type, nshell searches command history for the most recent entry with the current line as a prefix and shows the remainder dimmed after the cursor. Accepting it with =→= or =Ctrl-F= inserts the rest. You can continue typing without accepting the suggestion.
+As you type, nshell searches command history for the most recent entry with the current line as a prefix and shows the remainder dimmed after the cursor. At the end of the line, =→= or =Ctrl-F= accepts the suggestion. In vi insert mode, =Ctrl-F= moves one character forward when the cursor is inside the line. You can continue typing without accepting the suggestion.
 
-=Ctrl-R= opens incremental reverse search for the cases where a prefix is not what you remember. It draws the matching history entries under the prompt with the matched text highlighted; =Ctrl-R= and =Ctrl-S= (or the arrow keys) move the selection, Enter runs the selected entry, and Escape puts back the line you were typing.
+=Ctrl-R= opens incremental reverse search in vi normal and insert modes. Type a query and use the arrows, =Ctrl-R=, or =Ctrl-S= to select an entry. The first Enter returns the entry to the editing line; a second Enter runs it. Escape restores the line, cursor, and mode from before the search.
+
+Tab opens completion candidates. For multiple matches, =Ctrl-S= searches their names and descriptions; Tab and Shift-Tab move the selection. In the search field, =Ctrl-R= returns to the candidate list. Press it again to close the list and keep the common prefix. Enter accepts a selected candidate without running the line.
 
 * History expansion is explicit
 Bare interactive command lines can refer to recent history with =!!=, =!$=, =!-N=, =!?text?=, and =!prefix=. Expansion happens before parsing, so a failed designator is reported without executing or recording the invalid line. Exclamation marks in single quotes and backslash-escaped exclamation marks remain literal. S-expression input does not use history expansion.

@@ -193,6 +193,55 @@
                        :to-be-falsy)
                (nshell.infrastructure.acl:pty-write fd (format nil "~c[A~c" #\Escape #\Return))
                (await-command fd "history-newest:<second>"))))))))
+  (it "fish-interactive-pty accepts normal-mode history before execution"
+    (:tags (quote (:fish-interactive-pty)))
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "searches history before executing the selected command"
+      (host-kit:with-temporary-directory (home)
+        (let* ((program (%absolute-sbcl-executable))
+               (history (merge-pathnames ".local/share/nshell/history" home))
+               (record-file (merge-pathnames "executed" home))
+               (command (format nil "echo E_PTY_RECORD >> ~S" (namestring record-file)))
+               (record (format nil "(:text ~S :timestamp 1 :cwd ~S :exit-code 0 :duration-ms 1 :origin :typed)~%"
+                               command "/scenario/work"))
+               (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (ensure-directories-exist history)
+          (with-open-file (out history :direction :output :if-exists :supersede)
+            (format out "# nshell-history-v3 ~D~%~A" (1- (length record)) record))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn
+                            program
+                            (append (list "--noinform" "--disable-debugger")
+                                    (%asdf-bootstrap-forms (namestring (asdf:system-source-directory :nshell)))
+                                    (list "--eval" "(asdf:load-system :nshell)"
+                                          "--eval" (%nshell-main-form '("--no-config"))))
+                            :environment
+                            (cons (format nil "HOME=~A" (namestring home))
+                                  (remove-if (lambda (entry) (uiop:string-prefix-p "HOME=" entry))
+                                             (%e2e-child-environment)))
+                            :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-startup fd pid)
+                   (nshell.infrastructure.acl:pty-write fd (string #\Escape))
+                   (expect (search "[N]" (%e2e-pty-read-until fd "[N]" :process-id pid :strip-sgr t)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (concatenate 'string (string (code-char 18)) "E_PTY_RECORD"))
+                   (expect (search "echo E_PTY_RECORD" (%e2e-pty-read-search-result fd "E_PTY_RECORD" "echo E_PTY_RECORD" pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (string #\Return))
+                   (expect (search "E_PTY_RECORD" (%e2e-pty-read-until fd "E_PTY_RECORD" :process-id pid :strip-sgr t)) :to-be-truthy)
+                   (expect (probe-file record-file) :to-be-falsy)
+                   (nshell.infrastructure.acl:pty-write fd (format nil "; echo E_PTY_DONE_$((1+1))~c" #\Return))
+                   (expect (search (format nil "E_PTY_DONE_2~c~c" #\Return #\Newline)
+                                   (%e2e-pty-read-until fd (format nil "E_PTY_DONE_2~c~c" #\Return #\Newline) :process-id pid)) :to-be-truthy)
+                   (expect (format nil "E_PTY_RECORD~%") :to-equal (uiop:read-file-string record-file))
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty))))))
+
   (it "e2e-history-searches-seeded-session-history"
     #-(or darwin linux)
     (skip "PTY tests are only supported on Darwin and Linux")

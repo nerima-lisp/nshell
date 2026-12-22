@@ -305,7 +305,8 @@
       (expect :finish :to-be (nshell.presentation::history-search-key-command-kind execute))
       (expect :suggest-update :to-be (nshell.presentation::history-search-key-command-output execute))))
 
-  ;; Retained: the ctrl-r, s, t, backspace sequence pins query "s" with buffer "git" unchanged.
+  ;; Retained: the ctrl-r, s, t, backspace sequence edits the query, seeded from
+  ;; buffer "git", and leaves the buffer unchanged.
   (it "input-state-history-search-edits-query-not-buffer"
     (with-reduced-input-state (search-state)
         (reduce-once (input-state :buffer "git" :cursor-pos 3)
@@ -313,14 +314,14 @@
       (with-reduced-input-state (s-state s-output)
           (reduce-once search-state :char #\s)
         (expect "git" :to-equal (nshell.presentation:input-state-buffer s-state))
-        (is-search-state s-state :mode :search :query "s")
+        (is-search-state s-state :mode :search :query "gits")
         (expect :search-update :to-be s-output)
         (with-reduced-input-state (t-state)
             (reduce-once s-state :char #\t)
-          (expect "st" :to-equal (nshell.presentation:input-state-search-query t-state))
+          (expect "gitst" :to-equal (nshell.presentation:input-state-search-query t-state))
           (with-reduced-input-state (back-state back-output)
               (reduce-once t-state :backspace)
-            (expect "s" :to-equal (nshell.presentation:input-state-search-query back-state))
+            (expect "gits" :to-equal (nshell.presentation:input-state-search-query back-state))
             (expect :search-update :to-be back-output))))))
 
   ;; Retained: insert-only generator; :search paste edits query, not buffer, clears completion.

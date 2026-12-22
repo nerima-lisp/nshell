@@ -1042,11 +1042,27 @@
             (expect :ok :to-be status)
             (expect tree :to-equal destination)
             (expect 2 :to-equal picks)))))))
+(defclass delayed-terminal-stream (sb-gray:fundamental-character-output-stream)
+  ((terminal :initarg :terminal)
+   (pending :initform (make-string-output-stream))))
+
+(defmethod sb-gray:stream-write-char ((stream delayed-terminal-stream) character)
+  (write-char character (slot-value stream 'pending)))
+
+(defmethod sb-gray:stream-finish-output ((stream delayed-terminal-stream))
+  (write-string (get-output-stream-string (slot-value stream 'pending))
+                (slot-value stream 'terminal))
+  nil)
+
+(defmethod sb-gray:stream-force-output ((stream delayed-terminal-stream))
+  (sb-gray:stream-finish-output stream))
+
 (describe "fish-existing-worktree-selection prompt cleanup"
   (it "clears the old input line before an early selection error"
     (with-repl-test-state
       (let* ((stream (make-string-output-stream))
-             (*standard-output* stream) (*error-output* stream)
+             (*standard-output* (make-instance 'delayed-terminal-stream :terminal stream))
+             (*error-output* stream)
              (nshell.presentation::*prompt-rendered-lines* 1)
              (nshell.presentation::*prompt-rendered-cursor-row* 0)
              (nshell.presentation::*input-state* (input-state :buffer "draft" :cursor-pos 3 :mode :vi-command)))

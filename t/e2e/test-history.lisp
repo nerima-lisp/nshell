@@ -852,10 +852,11 @@
                      (expect (search "OLD_CONTINUATION" output) :to-be-truthy))
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
                    (let* ((pid (nshell.infrastructure.acl:pty-process-pid pty))
-                          (first (%e2e-pty-read-until fd "echo H06_OLD_START" :process-id pid :strip-sgr t))
+                          (selected (%shared-e2e-wire "► echo H06_OLD_START"))
+                          (first (%e2e-pty-read-until fd selected :process-id pid :strip-sgr t))
                           (output (%e2e-pty-read-until fd "H06_NEEDLE_OLD_CONTINUATION" :process-id pid
                                                        :strip-sgr t :initial-output first)))
-                     (expect (search "echo H06_OLD_START" output) :to-be-truthy)
+                     (expect (search selected output) :to-be-truthy)
                      (expect (search "OLD_CONTINUATION" output) :to-be-truthy))
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
                    (expect (search cursor (%e2e-pty-read-until fd cursor)) :to-be-truthy)
@@ -968,23 +969,47 @@
         (expect "git status --short" :to-equal (nshell.presentation:input-state-buffer finished)))))
 
   (it "e2e-history-reverse-search-starts-with-recent-history-and-restores-draft"
-  (with-repl-history-lines ("docker ps" "git status --short")
-    (with-repl-input-state (:buffer "git" :cursor-pos 3)
-      (multiple-value-bind (searching start-output)
-          (nshell.presentation:reduce-input-state nshell.presentation::*input-state* (input-key-event :ctrl-r))
-        (expect :search-start :to-be start-output)
-        (setf nshell.presentation::*input-state* searching)
-        (capture-process-output-event start-output))
-      (expect :search :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
-      (expect "git status --short" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
-      (expect "" :to-equal (nshell.presentation:input-state-search-query nshell.presentation::*input-state*))
-      (let ((restored (reduce-once nshell.presentation::*input-state* :escape)))
-        (expect "git" :to-equal (nshell.presentation:input-state-buffer restored))
-        (expect 3 :to-equal (nshell.presentation:input-state-cursor-pos restored))))))
+    (with-repl-history-lines ("docker ps" "git status --short")
+      (loop for (draft query shown) in '(("" "" "git status --short")
+                                         ("docker" "docker" "docker ps"))
+            do (with-repl-input-state (:buffer draft :cursor-pos (length draft))
+                 (multiple-value-bind (searching start-output)
+                     (nshell.presentation:reduce-input-state
+                      nshell.presentation::*input-state* (input-key-event :ctrl-r))
+                   (expect :search-start :to-be start-output)
+                   (setf nshell.presentation::*input-state* searching)
+                   (capture-process-output-event start-output))
+                 (expect :search :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+                 (expect shown :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+                 (expect query :to-equal (nshell.presentation:input-state-search-query nshell.presentation::*input-state*))
+                 (let ((restored (reduce-once nshell.presentation::*input-state* :escape)))
+                   (expect draft :to-equal (nshell.presentation:input-state-buffer restored))
+                   (expect (length draft) :to-equal (nshell.presentation:input-state-cursor-pos restored)))))))
+
+  (it "e2e-history-reverse-search-keeps-an-unmatched-draft"
+    (with-repl-history-lines ("echo old-entry")
+      (let ((nshell.presentation::*vi-mode-enabled* t))
+        (dolist (mode '(:insert :vi-command))
+          (with-repl-input-state (:buffer "echo my-unsent-draft" :cursor-pos 20 :mode mode)
+            (multiple-value-bind (searching start-output)
+                (nshell.presentation:reduce-input-state
+                 nshell.presentation::*input-state* (input-key-event :ctrl-r))
+              (setf nshell.presentation::*input-state* searching)
+              (capture-process-output-event start-output))
+            (expect "echo my-unsent-draft"
+                    :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+            (multiple-value-bind (finished output)
+                (nshell.presentation:reduce-input-state
+                 nshell.presentation::*input-state* (input-key-event :enter))
+              (expect :suggest-update :to-be output)
+              (expect mode :to-be (nshell.presentation:input-state-mode finished))
+              (expect "echo my-unsent-draft"
+                      :to-equal (nshell.presentation:input-state-buffer finished))
+              (expect :execute :to-be (nth-value 1 (reduce-once finished :enter)))))))))
 
   (it "e2e-history-reverse-search-accepts-match-for-editing"
     (let ((history (history-kit:make-history :capacity 10))
-          (state (input-state :buffer "git" :cursor-pos 3)))
+          (state (input-state :buffer "git " :cursor-pos 4)))
       (history-kit:history-add history "docker ps")
       (history-kit:history-add history "git status --short")
       (multiple-value-bind (search-state start-output)
@@ -1019,7 +1044,7 @@
 
   (it "e2e-history-reverse-search-accepts-bracketed-paste-query"
     (with-repl-history-lines ("docker ps" "git status --short")
-      (with-repl-input-state (:buffer "git" :cursor-pos 3)
+      (with-repl-input-state (:buffer "git " :cursor-pos 4)
         (multiple-value-bind (searching start-output)
             (nshell.presentation:reduce-input-state
              nshell.presentation::*input-state*
@@ -1035,7 +1060,7 @@
           (expect :search-update :to-be output)
           (setf nshell.presentation::*input-state* updated)
           (capture-process-output-event output))
-        (expect "status --short" :to-equal (nshell.presentation:input-state-search-query
+        (expect "git status --short" :to-equal (nshell.presentation:input-state-search-query
                       nshell.presentation::*input-state*))
         (is-input-state nshell.presentation::*input-state*
                         :buffer "git status --short"

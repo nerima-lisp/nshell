@@ -368,7 +368,8 @@ part to the worker and return the request's generation."
   (let ((state *suggestion-worker-state*))
     (and state
          *input-state*
-         (eq :insert (input-state-mode *input-state*))
+         (member (input-state-mode *input-state*)
+                 '(:insert :vi-command :vi-visual :vi-replace))
          (string= (%suggestion-worker-result-text result)
                   (input-state-buffer *input-state*))
          (sb-thread:with-mutex

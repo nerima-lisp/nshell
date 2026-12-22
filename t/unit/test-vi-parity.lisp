@@ -219,3 +219,33 @@
              (lambda (event) (push event events) nil))
           (nshell.presentation::%process-input-event (input-key-event :char #\x)))
         (expect '(:suggest-update) :to-equal events)))))
+
+(describe "vi normal mode shows recomputed suggestions"
+  (it "applies a worker result that arrives in normal, visual or replace mode"
+    (with-repl-test-state
+      (let ((nshell.presentation::*suggestion-worker-state*
+              (nshell.presentation::%make-suggestion-worker-state)))
+        (dolist (mode '(:vi-command :vi-visual :vi-replace))
+          (let ((nshell.presentation::*input-state*
+                  (input-state :buffer "git comm" :cursor-pos 7 :mode mode)))
+            (expect (nshell.presentation::%current-suggestion-worker-result-p
+                     (nshell.presentation::%make-suggestion-worker-result
+                      :generation 0 :text "git comm" :suggestion "it"))
+                    :to-be-truthy))))))
+  (it "keeps it through replace mode until the line changes"
+    (let ((nshell.presentation::*vi-mode-enabled* t))
+      (expect "pha beta gamma"
+              :to-equal (nshell.presentation:input-state-suggestion
+                         (%vi-parity-suggested '(#\R :escape))))))
+  (it "asks for a new one after a clipboard paste"
+    (with-repl-test-state
+      (let ((nshell.presentation::*vi-mode-enabled* t)
+            (nshell.presentation::*input-state*
+              (input-state :buffer "ab" :cursor-pos 1 :mode :vi-command))
+            (requests 0))
+        (with-temporary-functions
+            (('nshell.infrastructure.terminal:read-host-clipboard (lambda () "XY"))
+             ('nshell.presentation::%request-current-input-state-suggestion
+              (lambda (&optional text) (declare (ignore text)) (incf requests))))
+          (nshell.presentation::vi-put-from-clipboard t))
+        (expect 1 :to-equal requests)))))

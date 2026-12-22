@@ -91,4 +91,5 @@ from the host paste command only; an empty or missing clipboard changes nothing.
             (setf *input-state*
                   (record-undo-transition
                    old-state new-state output
-                   (nshell.infrastructure.terminal:make-key-event :char #\p)))))))))
+                   (nshell.infrastructure.terminal:make-key-event :char #\p)))
+            (%request-current-input-state-suggestion)))))))

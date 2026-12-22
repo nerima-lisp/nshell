@@ -215,7 +215,7 @@
 (defun %vi-carried-suggestion (old-state reduced-state final-state output)
   "fish keeps offering the autosuggestion in normal and visual mode. It stays
 while the line is unchanged; an acceptance leaves what is still to be taken."
-  (let ((modes '(:vi-command :vi-visual :vi-d :vi-c)))
+  (let ((modes '(:vi-command :vi-visual :vi-d :vi-c :vi-replace)))
     (if (and (member (input-state-mode final-state) modes)
              (member (input-state-mode old-state) (cons :insert modes)))
         (copy-input-state-with

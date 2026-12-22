@@ -90,7 +90,8 @@ key is pending."
               (reduce-input-state *input-state* event)
             ;; fish suggests for the line a normal-mode edit leaves behind.
             (when (and (eq output-event :redraw)
-                       (eq :vi-command (input-state-mode new-state))
+                       (member (input-state-mode new-state)
+                               '(:vi-command :vi-replace))
                        (not (string= (input-state-buffer *input-state*)
                                      (input-state-buffer new-state))))
               (setf output-event :suggest-update))

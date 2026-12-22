@@ -1504,7 +1504,8 @@
                  (dolist (line (quote ("git add " "git restore " "git diff " "git checkout -- "
                                        "git checkout main " "git log " "git --no-pager log "
                                        "nix build " "cat " "ssh build-host "
-                                       "make -f " "ssh -i " "git -C ")))
+                                       "make -f " "ssh -i " "git -C "
+                                       "ssh -vi " "make -kf ")))
                    (let ((texts (texts line)))
                      (expect (list line (or (has "alpha.txt" texts) (has "folder/" texts)))
                              :to-equal (list line t))))
@@ -1517,6 +1518,13 @@
                  (expect (has "main" (texts "git checkout -- ")) :to-be-falsy)
                  (expect (has "alpha.txt" (texts "git checkout alp")) :to-be-truthy)
                  (expect (has "./alpha.txt" (texts "git ./al")) :to-be-truthy)
+                 (setf nshell.domain.completion:*git-branch-lister* (constantly (list "feature/al")))
+                 (nshell.domain.completion::%invalidate-git-dynamic-cache)
+                 (expect (has "alpha.txt" (texts "git checkout al")) :to-be-truthy)
+                 (setf nshell.domain.completion:*git-modified-path-lister* (constantly (list "changed.txt")))
+                 (nshell.domain.completion::%invalidate-git-dynamic-cache)
+                 (expect (has "changed.txt" (texts "git checkout ")) :to-be-truthy)
+                 (expect (has "alpha.txt" (texts "git checkout ")) :to-be-falsy)
                  (expect (texts "kill " nil) :to-be-null)
                  (setf nshell.domain.completion::*make-target-lister* nil)
                  (expect (texts "make ") :to-be-null)))

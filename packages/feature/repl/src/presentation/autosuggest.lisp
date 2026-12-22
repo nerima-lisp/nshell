@@ -116,7 +116,9 @@
                       (%completion-insertion-text
                        text
                        :quote-context quote-context)))
-                (subseq escaped-text (length escaped-prefix))))))))))
+                (if (string= prefix "")
+                    (%completion-literal-tilde-text escaped-text quote-context)
+                    (subseq escaped-text (length escaped-prefix)))))))))))
 
 
 (defun %suggestion-scan-result (input)

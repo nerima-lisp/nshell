@@ -96,6 +96,17 @@
   "Commands whose subcommand slot takes no path, as fish declares for them. Any other
 command with subcommands offers files beside them.")
 
+(defun %option-awaits-value-p (word value-options)
+  "True when WORD is a value option, alone or closing a group of short options."
+  (flet ((takes-value-p (character)
+           (member (format nil "-~c" character) value-options :test #'string=)))
+    (or (and (member word value-options :test #'string=) t)
+        (and (> (length word) 2)
+             (char= (char word 0) #\-)
+             (char/= (char word 1) #\-)
+             (eql (position-if #'takes-value-p word :start 1)
+                  (1- (length word)))))))
+
 (defun %scan-argument-words (command words)
   "Return the positional words of WORDS and whether an option still awaits its value."
   (let ((value-options (rest (assoc command +value-taking-options+
@@ -106,7 +117,7 @@ command with subcommands offers files beside them.")
     (dolist (word words (values (nreverse positionals) value-expected-p))
       (cond
         (value-expected-p (setf value-expected-p nil))
-        ((member word value-options :test #'string=) (setf value-expected-p t))
+        ((%option-awaits-value-p word value-options) (setf value-expected-p t))
         ((not (%starts-with-p "-" word)) (push word positionals))))))
 
 (defun %subcommand-position-p (kb command words prefix positionals)
@@ -146,7 +157,10 @@ command with subcommands offers files beside them.")
     (cond
       ((and (%name-argument-position-p kb query)
             (or (string= prefix "")
-                (and candidates (not (find-if #'%path-separator-p prefix)))))
+                (and (not (find-if #'%path-separator-p prefix))
+                     (some (lambda (candidate)
+                             (%starts-with-p prefix (candidate-text candidate)))
+                           candidates))))
        candidates)
       (filesystem-candidates
        (%merge-candidates filesystem-candidates

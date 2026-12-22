@@ -295,4 +295,13 @@ git status --short")
                   :filesystem *completion-test-filesystem* :path "")))
           (expect (suggest "rm ") :to-be-null)
           (expect (suggest "rm vic") :to-equal "tim"))))))
-
+(describe "autosuggest-literal-tilde-name"
+  (it "does not offer a directory named ~ as a ghost that would name HOME"
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) nil)
+         (lambda (directory) (declare (ignore directory)) (list "~/")))
+      (with-seeded-completion-knowledge-base (kb)
+        (expect (nshell.presentation::completion-suggestion
+                 kb "cd " (nshell.domain.parsing:scan-input "cd ")
+                 :filesystem *completion-test-filesystem* :path "")
+                :to-equal "\\~/")))))

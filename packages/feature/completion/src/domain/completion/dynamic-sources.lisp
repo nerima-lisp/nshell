@@ -112,17 +112,23 @@ Synchronized because Tab completion and the autosuggestion worker share it.")
 (defun %git-modified-path-candidate (path)
   (make-candidate path :kind :file :description "modified"))
 
+(defun %git-modified-path-candidates (prefix directory)
+  (loop for path in (%git-modified-paths-for-directory directory)
+        when (and (stringp path) (%candidate-match-stage prefix path))
+          collect (%git-modified-path-candidate path)))
+
 (defun %git-dynamic-candidates (command argument-words prefix directory)
   (when (and directory (string= command "git"))
     (cond
       ((%git-branch-argument-position-p argument-words)
-       (loop for name in (%git-branches-for-directory directory)
-             when (and (stringp name) (%candidate-match-stage prefix name))
-               collect (%git-branch-candidate name)))
+       (nconc
+        (loop for name in (%git-branches-for-directory directory)
+              when (and (stringp name) (%candidate-match-stage prefix name))
+                collect (%git-branch-candidate name))
+        (when (equal (first argument-words) "checkout")
+          (%git-modified-path-candidates prefix directory))))
       ((%git-path-argument-position-p argument-words)
-       (loop for path in (%git-modified-paths-for-directory directory)
-             when (and (stringp path) (%candidate-match-stage prefix path))
-               collect (%git-modified-path-candidate path))))))
+       (%git-modified-path-candidates prefix directory)))))
 
 ;;; Pure text parsing for the git plumbing output the composition root feeds
 ;;; into *GIT-BRANCH-LISTER* / *GIT-MODIFIED-PATH-LISTER*. Kept here, rather

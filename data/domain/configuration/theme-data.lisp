@@ -67,6 +67,7 @@ terminal's default foreground so the flags alone carry the emphasis.")
     (:prompt-path :yellow)
     (:prompt-ok :green)
     (:prompt-error :red)
+    (:selection nil "--background=44475a")
     (:completion-selected nil "--background=44475a")))
 
 (defparameter +theme-presets+

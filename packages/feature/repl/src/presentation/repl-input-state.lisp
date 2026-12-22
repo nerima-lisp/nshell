@@ -90,4 +90,16 @@
     (make-input-state :buffer buffer
                       :cursor-pos (or cursor-pos (length buffer))
                       :abbreviation-expander #'%resolve-repl-abbreviation
-                      :proposal-origin proposal-origin)))
+                      :proposal-origin proposal-origin))
+
+  (defun make-replacement-input-state (previous text &key proposal-origin)
+    "The state after TEXT replaces the whole line of PREVIOUS. Vi normal mode is
+kept, with the cursor on the last character."
+    (let ((state (make-repl-input-state :buffer text
+                                        :proposal-origin proposal-origin)))
+      (if (eq (input-state-mode previous) :vi-command)
+          (copy-input-state-with
+           state
+           :mode :vi-command
+           :cursor-pos (%vi-previous-position text (length text)))
+          state))))

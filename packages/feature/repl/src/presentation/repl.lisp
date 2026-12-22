@@ -88,6 +88,12 @@ key is pending."
             (%await-current-suggestion-before-acceptance))
           (multiple-value-bind (new-state output-event)
               (reduce-input-state *input-state* event)
+            ;; fish suggests for the line a normal-mode edit leaves behind.
+            (when (and (eq output-event :redraw)
+                       (eq :vi-command (input-state-mode new-state))
+                       (not (string= (input-state-buffer *input-state*)
+                                     (input-state-buffer new-state))))
+              (setf output-event :suggest-update))
             ;; A pending result answers the old buffer, cursor and
             ;; suggestion; :SUGGEST-UPDATE schedules a new request instead.
             (when (and (not (eq output-event :suggest-update))

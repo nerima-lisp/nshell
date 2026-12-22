@@ -1425,9 +1425,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
 (defun %install-history-entry (entry proposal-origin)
   (setf *assistant-command-approval* nil
         *input-state*
-        (make-repl-input-state :buffer entry
-                               :cursor-pos (length entry)
-                               :proposal-origin proposal-origin))
+        (make-replacement-input-state *input-state* entry
+                                      :proposal-origin proposal-origin))
   (%request-current-input-state-suggestion))
 
 (define-output-event-handler %process-history-prev-output-event

@@ -357,10 +357,27 @@
          (setf finished t))
     (unless finished (%clear-preview-image))))))
 
+(defun %clip-highlight-spans (spans start end)
+  "The parts of SPANS inside [START, END), relative to START."
+  (loop for span in spans
+        for from = (max start (highlight-span-start span))
+        for to = (min end (highlight-span-end span))
+        when (< from to)
+          collect (%make-highlight-span (- from start) (- to start)
+                                        (highlight-span-role span))))
+
 (defun %render-edit-buffer-line
     (line absolute-start theme selection-start selection-end matching-spans
      scan-result cursor-position)
-  (loop with local-start = 0
+  ;; The whole line is highlighted once: a segment tokenized on its own would
+  ;; read its first word as a command.
+  (loop with spans = (handler-case
+                         (highlight-line line
+                                         :scan-result scan-result
+                                         :cursor-position cursor-position
+                                         :absolute-start absolute-start)
+                       (error () nil))
+        with local-start = 0
         with line-length = (length line)
         while (< local-start line-length)
         do (let* ((absolute-index (+ absolute-start local-start))
@@ -396,17 +413,10 @@
                 (format t "~c[7m~a~c[0m"
                         (code-char 27) segment (code-char 27)))
                (t
-                (handler-case
-                    (format t "~a"
-                            (highlight->ansi
-                             (highlight-line
-                              segment
-                              :scan-result scan-result
-                              :cursor-position cursor-position
-                              :absolute-start (+ absolute-start local-start))
-                             segment theme))
-                  (error ()
-                    (format t "~a" segment)))))
+                (write-string
+                 (highlight->ansi
+                  (%clip-highlight-spans spans local-start local-end)
+                  segment theme))))
              (setf local-start local-end))))
 
 (defun render-edit-buffer
@@ -590,12 +600,16 @@
         (format t " ")
         (%write-styled ask-suffix :prompt-assistant theme)
         (incf prompt-width (1+ (nshell.infrastructure.terminal:string-display-width ask-suffix))))
-      (progn
+      (multiple-value-bind (selection-start selection-end)
+          (when (eq (input-state-mode *input-state*) :vi-visual)
+            (%vi-visual-range *input-state*))
         (when (eq *osc133-state* :prompt)
           (%emit-terminal-integration-sequence :osc133 "B")
           (setf *osc133-state* :input))
         (render-edit-buffer
          text theme
+         :selection-start selection-start
+         :selection-end selection-end
          :matching-spans matching-spans
          :scan-result highlight-scan-result
          :cursor-position cursor-position))
@@ -635,7 +649,7 @@
     (when *interactive-terminal-installed-p*
       (if *vi-mode-enabled*
           (nshell.infrastructure.terminal:ansi-set-vi-mode-cursor-shape
-           (case (input-state-mode *input-state*)
+           (case (%vi-shown-mode *input-state*)
              (:insert :insert)
              (:vi-replace :replace)
              (t :normal)))

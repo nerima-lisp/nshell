@@ -1349,6 +1349,54 @@
                         :test (function string=))
                 :to-be-truthy)))))
 
+(describe "fish-cwd-completion bidi names"
+  (it "keeps every bidirectional control name out of the Tab completion UI"
+    (:tags (quote (:fish-cwd-completion)))
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory))
+           (cons "bad-good"
+                 (mapcar (lambda (code) (format nil "bad~cname" (code-char code)))
+                         '(#x061c #x200e #x200f #x2028 #x2029
+                           #x202a #x202b #x202c #x202d #x202e
+                           #x2066 #x2067 #x2068 #x2069))))
+         (lambda (directory) (declare (ignore directory)) nil))
+      (with-repl-test-state
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (with-repl-input-state (:buffer "cat bad" :cursor-pos 7)
+          (multiple-value-bind (state candidates)
+              (nshell.presentation::%refresh-completion-session-state
+               nshell.presentation::*input-state*)
+            (expect '("bad-good") :to-equal (completion-texts candidates))
+            (expect "cat bad-good" :to-equal
+                    (string-right-trim " " (nshell.presentation:input-state-buffer state)))))))))
+
+(describe "fish-cwd-completion unreadable places"
+  (it "adds no candidate and keeps the input for an unreadable directory"
+    (:tags (quote (:fish-cwd-completion)))
+    (when (zerop (sb-posix:getuid))
+      (skip "root can read a mode 000 directory"))
+    (host-kit:with-temporary-directory (root)
+      (let ((before (host-kit:getcwd))
+            (locked (merge-pathnames "locked/" root))
+            (filesystem (nshell.infrastructure.acl:make-host-filesystem)))
+        (ensure-directories-exist locked)
+        (host-kit:write-file-string "x" (merge-pathnames "inside" locked))
+        (unwind-protect
+             (progn
+               (host-kit:chdir root)
+               (sb-posix:chmod (namestring locked) 0)
+               (with-repl-test-state
+                 (setf nshell.presentation::*repl-filesystem* filesystem)
+                 (with-repl-input-state (:buffer "cat locked/" :cursor-pos 11)
+                   (multiple-value-bind (state candidates)
+                       (nshell.presentation::%refresh-completion-session-state
+                        nshell.presentation::*input-state*)
+                     (expect (completion-texts candidates) :to-be-null)
+                     (expect "cat locked/" :to-equal
+                             (nshell.presentation:input-state-buffer state))))))
+          (sb-posix:chmod (namestring locked) #o700)
+          (host-kit:chdir before))))))
+
 (describe "fish-cwd-completion option value types"
   (it "honors directory, file and enumerated option values"
     (:tags (quote (:fish-cwd-completion)))

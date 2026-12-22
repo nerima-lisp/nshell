@@ -70,3 +70,11 @@ cursor and erase controls nshell emits; every character is one column wide."
                       (t (incf index)))))
                  (t (when (graphic-char-p character) (put character))))))
     (map 'list (lambda (line) (string-right-trim " " line)) rows)))
+
+(defun %screen-e2e-rows (bytes columns)
+  "The screen rows after replaying BYTES, a PTY capture with one character per octet."
+  (%screen-replay
+   (sb-ext:octets-to-string
+    (map '(vector (unsigned-byte 8)) #'char-code bytes)
+    :external-format '(:utf-8 :replacement #\?))
+   columns))

@@ -1,13 +1,5 @@
 (in-package #:nshell/test)
 
-(defun %screen-e2e-rows (bytes columns)
-  "The screen rows after replaying BYTES, a PTY capture with one character per octet."
-  (%screen-replay
-   (sb-ext:octets-to-string
-    (map '(vector (unsigned-byte 8)) #'char-code bytes)
-    :external-format '(:utf-8 :replacement #\?))
-   columns))
-
 (describe "e2e-screen-output"
   (it "keeps unterminated output and runs multi-line input below itself"
     #-(or darwin linux)

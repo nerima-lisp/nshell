@@ -549,10 +549,10 @@
       (multiple-value-bind (new-state extended-p)
           (nshell.presentation::maybe-extend-completion-common-prefix state
                                                                       candidates)
-        (expect extended-p :to-be-truthy)
+        (expect (null extended-p) :to-be-truthy)
         (is-input-state new-state
-                        :buffer "cat nested/sexp-path.txt"
-                        :cursor-pos (length "cat nested/sexp-path.txt")
+                        :buffer buffer
+                        :cursor-pos (length typed-prefix)
                         :completion-index -1
                         :suggestion nil))))
 
@@ -1060,3 +1060,54 @@
                                                input
                                                (nshell.domain.completion:make-candidate text :kind kind))))
                 :to-equal (list input text expected))))))
+
+(describe "completion-inside-a-word"
+  (it "never drops the characters after the cursor"
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "alpha1" "alpha2" "beta"))
+         (lambda (directory) (declare (ignore directory)) nil))
+      (with-repl-test-state
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (dolist (row (quote (("ls alx yz" 5 "ls alx yz" 5)
+                             ("ls alha yz" 5 "ls alha yz" 5)
+                             ("ls ala" 5 "ls ala" 5)
+                             ("ls bex" 5 "ls bex" 5)
+                             ("ls alph yz" 6 "ls alpha yz" 8)
+                             ("ls al yz" 4 "ls alpha yz" 8)
+                             ("ls bea" 5 "ls beta " 8)
+                             ("ls al1" 5 "ls alpha1 " 10))))
+          (destructuring-bind (input cursor expected expected-cursor) row
+            (with-repl-input-state (:buffer input :cursor-pos cursor)
+              (let ((state (nshell.presentation::%refresh-completion-session-state
+                            nshell.presentation::*input-state*)))
+                (expect (list input
+                              (nshell.presentation::input-state-buffer state)
+                              (nshell.presentation::input-state-cursor-pos state))
+                        :to-equal (list input expected expected-cursor)))))))))
+  (it "leaves the line alone when an accepted candidate would drop characters"
+    (multiple-value-bind (buffer cursor)
+        (nshell.presentation:apply-completion
+         "ls alx yz" (nshell.domain.completion:make-candidate "alpha1" :kind :file) :cursor 5)
+      (expect (list buffer cursor) :to-equal (list "ls alx yz" 5))))
+  (it "treats a cursor right before a delimiter as the end of the word"
+    (dolist (row (quote (("ec x" 2 "echo x")
+                         ("ec~x" 2 "echo~x")
+                         ("ec%x" 2 "echo%x")
+                         ("(ec)" 3 "(echo)")
+                         ("(ec" 3 "(echo")
+                         ("ec(x)" 2 "echo(x)")
+                         ("ec|wc" 2 "echo|wc")
+                         ("ec;x" 2 "echo;x")
+                         ("ec&" 2 "echo&")
+                         ("ec<f" 2 "echo<f")
+                         ("ec>f" 2 "echo>f")
+                         ("ec\\)x" 2 "ec\\)x"))))
+      (destructuring-bind (input cursor expected) row
+        (flet ((decode (line)
+                 (substitute #\Tab #\~ (substitute #\Newline #\% line))))
+          (expect (list input (nth-value 0 (nshell.presentation:apply-completion
+                                            (decode input)
+                                            (nshell.domain.completion:make-candidate "echo" :kind :command)
+                                            :cursor cursor)))
+                  :to-equal (list input (decode expected))))))))
+

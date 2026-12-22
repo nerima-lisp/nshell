@@ -757,7 +757,9 @@
                        :function-table *functions*
                        (repl-completion-environment-arguments)))))
         (setf candidates
-              (frecency-ranked-completion-candidates command candidates))
+              (frecency-ranked-completion-candidates
+               command
+               (%completion-candidates-keeping-word text cursor candidates)))
         (if candidates
             (multiple-value-bind (extended-state extended-p)
                 (maybe-extend-completion-common-prefix state candidates)

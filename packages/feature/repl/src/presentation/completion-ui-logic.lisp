@@ -54,14 +54,35 @@ the terminal can display. The interactive UI receives candidates only from here.
      (quote-context nil)
      (raw-token "" :type string)))
 
+(defun %completion-parenthesis-positions (input start end)
+  "Offsets in [START, END) of the parentheses that are neither quoted nor escaped."
+  (let ((quote nil)
+        (escaped nil)
+        (positions nil))
+    (loop for index from start below end
+          for character = (char input index)
+          do (cond
+               (escaped (setf escaped nil))
+               ((and (char= character #\\) (not (eql quote #\')))
+                (setf escaped t))
+               (quote (when (char= character quote) (setf quote nil)))
+               ((member character '(#\" #\') :test #'char=) (setf quote character))
+               ((member character '(#\( #\)) :test #'char=) (push index positions))))
+    (nreverse positions)))
+
 (defun %completion-token-bounds (input cursor)
   "The word the cursor is inside or ends, else the empty word at the cursor."
   (let* ((cursor (max 0 (min cursor (length input))))
          (range (and (plusp cursor)
                      (shell-token-range-at-position input (1- cursor)))))
     (if range
-        (%make-completion-token-slice (shell-token-range-start range)
-                                      (shell-token-range-end range))
+        (let* ((start (shell-token-range-start range))
+               (end (shell-token-range-end range))
+               (parentheses (%completion-parenthesis-positions input start end))
+               (opening (find cursor parentheses :test #'> :from-end t))
+               (closing (find cursor parentheses :test #'<=)))
+          (%make-completion-token-slice (if opening (1+ opening) start)
+                                        (or closing end)))
         (%make-completion-token-slice cursor cursor))))
 
 (defun %completion-token-body-bounds (input bounds)
@@ -106,18 +127,68 @@ the terminal can display. The interactive UI receives candidates only from here.
     (%completion-splice-with-quote-context input start end replacement
                                             :quote-context quote-context)))
 
-(defun %completion-prefix-extends-token-p (prefix context input cursor)
-  (let* ((body-bounds (completion-token-context-body-bounds context))
-         (body-start (completion-token-slice-start body-bounds))
-         (body-end (completion-token-slice-end body-bounds))
-         (prefix-end (max body-start (min cursor body-end)))
-         (typed-prefix
-           (%completion-unescape-token
-            (subseq input body-start prefix-end)
-            :quote-context (completion-token-context-quote-context context))))
-    (and (> (length prefix) (length typed-prefix))
-         (string= typed-prefix
-                  (subseq prefix 0 (length typed-prefix))))))
+(defun %completion-cursor-inside-word-p (context cursor)
+  "True when the word being completed continues past the cursor."
+  (let ((body (completion-token-context-body-bounds context)))
+    (and (<= (completion-token-slice-start body) cursor)
+         (< cursor (completion-token-slice-end body)))))
+
+(defun %completion-subsequence-p (word text)
+  (let ((index 0))
+    (loop for character across text
+          when (and (< index (length word))
+                    (char-equal character (char word index)))
+            do (incf index))
+    (= index (length word))))
+
+(defun %completion-insertion-for (input context text kind)
+  (%completion-candidate-insertion-text
+   text
+   kind
+   (completion-token-context-raw-token context)
+   :quote-context (completion-token-context-quote-context context)
+   :typed-tilde-p (%completion-typed-tilde-p input context)))
+
+(defun %completion-keeps-word-p (context insertion)
+  (%completion-subsequence-p
+   (completion-token-context-raw-token context)
+   (%completion-unescape-token
+    insertion
+    :quote-context (completion-token-context-quote-context context))))
+
+(defun %completion-candidates-keeping-word (input cursor candidates)
+  "Inside a word, the candidates that start with the whole word, else the single
+candidate that keeps all of its characters in order."
+  (let ((context (%completion-token-context input cursor)))
+    (if (not (%completion-cursor-inside-word-p context cursor))
+        candidates
+        (let* ((word (completion-token-context-raw-token context))
+               (inserted
+                 (lambda (candidate)
+                   (%completion-unescape-token
+                    (%completion-insertion-for input context
+                                               (%candidate-text candidate)
+                                               (%candidate-kind candidate))
+                    :quote-context (completion-token-context-quote-context context))))
+               (extending
+                 (remove-if-not
+                  (lambda (candidate)
+                    (let ((text (funcall inserted candidate)))
+                      (and (>= (length text) (length word))
+                           (string-equal word text :end2 (length word)))))
+                  candidates)))
+          (or extending
+              (let ((keeping
+                      (remove-if-not
+                       (lambda (candidate)
+                         (%completion-subsequence-p word (funcall inserted candidate)))
+                       candidates)))
+                (and (null (rest keeping)) keeping)))))))
+
+(defun %completion-prefix-extends-token-p (prefix context)
+  (let ((word (completion-token-context-raw-token context)))
+    (and (> (length prefix) (length word))
+         (string= word (subseq prefix 0 (length word))))))
 
 (defun maybe-extend-completion-common-prefix (state candidates)
   "Apply an unambiguous candidate or a common prefix when it advances the token."
@@ -131,8 +202,7 @@ the terminal can display. The interactive UI receives candidates only from here.
                 (variable-p (every (lambda (candidate)
                                      (eq (%candidate-kind candidate) :variable))
                                    candidates)))
-            (if (or (%completion-prefix-extends-token-p
-                     prefix context buffer cursor)
+            (if (or (%completion-prefix-extends-token-p prefix context)
                     (= (length candidates) 1))
                 (multiple-value-bind (new-buffer new-cursor)
                     (if (= (length candidates) 1)
@@ -140,31 +210,26 @@ the terminal can display. The interactive UI receives candidates only from here.
                         (%completion-replace-token
                          buffer
                          context
-                         (%completion-candidate-insertion-text
-                          prefix
-                          (if variable-p :variable :command)
-                          (completion-token-context-raw-token context)
-                          :quote-context
-                          (completion-token-context-quote-context context)
-                          :typed-tilde-p (%completion-typed-tilde-p buffer context))))
-                  (values (copy-input-state-clearing-completion
-                           state
-                           :buffer new-buffer
-                           :cursor-pos new-cursor)
-                          t))
+                         (%completion-insertion-for buffer context prefix
+                                                    (if variable-p :variable :command))))
+                  (if (and (string= new-buffer buffer) (= new-cursor cursor))
+                      (values state nil)
+                      (values (copy-input-state-clearing-completion
+                               state
+                               :buffer new-buffer
+                               :cursor-pos new-cursor)
+                              t)))
                 (values state nil)))))))
 
 (defun apply-completion (input candidate &key (cursor (length input)))
   (let* ((context (%completion-token-context input cursor))
-         (raw (%candidate-text candidate))
          (text
-           (%completion-candidate-insertion-text
-            raw
-            (%candidate-kind candidate)
-            (completion-token-context-raw-token context)
-            :quote-context
-            (completion-token-context-quote-context context)
-            :typed-tilde-p (%completion-typed-tilde-p input context))))
+           (%completion-insertion-for input context
+                                      (%candidate-text candidate)
+                                      (%candidate-kind candidate))))
+    (when (and (%completion-cursor-inside-word-p context cursor)
+               (not (%completion-keeps-word-p context text)))
+      (return-from apply-completion (values input cursor)))
     (multiple-value-bind (completed position) (%completion-replace-token input context text)
       (let* ((bounds (completion-token-context-bounds context))
              (start (completion-token-slice-start bounds))
@@ -173,8 +238,7 @@ the terminal can display. The interactive UI receives candidates only from here.
              (quote-char (and quote-context (char input start)))
              (closed-p (and quote-char (> end (1+ start))
                             (char= (char input (1- end)) quote-char))))
-        (if (and (eq (%candidate-kind candidate) :file)
-                 (or (= cursor end) (and closed-p (= cursor (1- end)))))
+        (if (eq (%candidate-kind candidate) :file)
             (let* ((with-quote (if (and quote-char (not closed-p))
                                    (concatenate 'string (subseq completed 0 position)
                                                 (string quote-char) (subseq completed position))

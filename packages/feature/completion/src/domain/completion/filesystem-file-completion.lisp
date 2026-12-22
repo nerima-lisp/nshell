@@ -132,13 +132,6 @@ carrying its own trailing slash (%ENSURE-DIRECTORY-CANDIDATE-SUFFIX)."
     (let ((name-prefix (%file-completion-query-name-prefix query)))
       (when (and name
                  (not (string= name ""))
-                 (every (lambda (char)
-                          (let ((code (char-code char)))
-                            (and (>= code 32) (not (<= 127 code 159))
-                                 (not (member code '(#x061c #x200e #x200f #x2028 #x2029)))
-                                 (not (<= #x202a code #x202e))
-                                 (not (<= #x2066 code #x2069)))))
-                        name)
                  (or (and (plusp (length name-prefix))
                           (char= (char name-prefix 0) #\.))
                      (char/= (char name 0) #\.))

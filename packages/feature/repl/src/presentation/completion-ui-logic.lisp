@@ -23,6 +23,22 @@
           do (incf index))
     (subseq left 0 index)))
 
+(defun %terminal-safe-candidate-p (candidate)
+  "True when CANDIDATE's text holds no control or bidirectional control character."
+  (every (lambda (char)
+           (let ((code (char-code char)))
+             (and (>= code 32)
+                  (not (<= 127 code 159))
+                  (not (member code '(#x061c #x200e #x200f #x2028 #x2029)))
+                  (not (<= #x202a code #x202e))
+                  (not (<= #x2066 code #x2069)))))
+         (nshell.domain.completion:candidate-text candidate)))
+
+(defun %ui-completion-candidates (complete &rest arguments)
+  "Apply the completion function COMPLETE to ARGUMENTS and keep the candidates
+the terminal can display. The interactive UI receives candidates only from here."
+  (remove-if-not #'%terminal-safe-candidate-p (apply complete arguments)))
+
 (defun completion-common-prefix (candidates)
   (when candidates
     (reduce #'%common-prefix-two

@@ -1304,19 +1304,49 @@
       (expect "cat one\\ file " :to-equal (nshell.presentation:apply-completion "cat " file))
       (expect "cat one\\ file next" :to-equal (nshell.presentation:apply-completion "cat o next" file :cursor 5)))))
 
+(defun %unprintable-names ()
+  (mapcar (lambda (code) (format nil "bad~cname" (code-char code)))
+          '(10 27 127 155 #x202e)))
+
 (describe "fish-cwd-completion safety"
-  (it "does not offer filesystem names containing terminal control characters"
+
+  (it "keeps unprintable filesystem names out of the Tab completion UI"
     (:tags (quote (:fish-cwd-completion)))
     (with-test-file-filesystem
         ((lambda (directory) (declare (ignore directory))
-           (list (format nil "bad~cname" (code-char 27)) "bad-good"))
+           (cons "bad-good" (%unprintable-names)))
+         (lambda (directory) (declare (ignore directory))
+           (list (format nil "bad~cdir/" #\Newline))))
+      (with-repl-test-state
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (with-repl-input-state (:buffer "cat bad" :cursor-pos 7)
+          (multiple-value-bind (state candidates)
+              (nshell.presentation::%refresh-completion-session-state
+               nshell.presentation::*input-state*)
+            (expect '("bad-good") :to-equal (completion-texts candidates))
+            (expect '("bad-good") :to-equal
+                    (completion-texts (input-state-last-candidates state)))
+            (expect "cat bad-good" :to-equal
+                    (string-right-trim " " (input-state-buffer state))))))))
+
+  (it "never suggests an unprintable filesystem name"
+    (:tags (quote (:fish-cwd-completion)))
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (%unprintable-names))
          (lambda (directory) (declare (ignore directory)) nil))
-      (let ((texts (completion-texts
-                    (nshell.domain.completion:complete
-                     nshell.domain.completion::*built-in-rule-knowledge-base*
-                     "cat bad" :filesystem *completion-test-filesystem*))))
-        (expect (member "bad-good" texts :test (function string=)) :to-be-truthy)
-        (expect (some (lambda (text) (find (code-char 27) text)) texts) :to-be-falsy)))))
+      (dolist (name (%unprintable-names))
+        (expect (nshell.presentation::completion-suggestion
+                 (nshell.domain.completion:make-empty-knowledge-base)
+                 "cat bad"
+                 (nshell.domain.parsing:scan-input "cat bad" :cursor 7)
+                 :filesystem *completion-test-filesystem*)
+                :to-be-null)
+        (expect (member name (completion-texts
+                              (nshell.domain.completion:complete
+                               nshell.domain.completion::*built-in-rule-knowledge-base*
+                               "cat bad" :filesystem *completion-test-filesystem*))
+                        :test (function string=))
+                :to-be-truthy)))))
 
 (describe "fish-cwd-completion option value types"
   (it "honors directory, file and enumerated option values"

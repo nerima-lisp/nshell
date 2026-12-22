@@ -748,7 +748,8 @@
          (nshell.domain.completion:completion-context-argument-prefix context)))
       (let ((candidates
               (when (and completion-role-p (plusp (length text)))
-                (apply #'nshell.domain.completion:complete-in-context
+                (apply #'%ui-completion-candidates
+                       #'nshell.domain.completion:complete-in-context
                        *kb* text context
                        :path completion-path
                        :filesystem filesystem

@@ -73,7 +73,8 @@
                     (lambda (candidate)
                       (nshell.domain.completion:candidate-prefix-match-p
                        prefix candidate))
-                    (nshell.domain.completion:complete
+                    (%ui-completion-candidates
+                     #'nshell.domain.completion:complete
                      knowledge-base
                      input
                      :path path

@@ -996,6 +996,16 @@
             (expect (search "search: zz" output) :to-be-truthy)
             (expect (search "(no matches)" output) :to-be-truthy)
             (expect (search "arrows move" output) :to-be-falsy)))))))
+(describe "fish-pager-colors explicit reverse theme"
+  (it "keeps the selected nord candidate in one reverse style"
+    (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+           (theme (nshell.domain.configuration:find-theme-preset "nord"))
+           (candidate (nshell.domain.completion:make-candidate "alpha" :description "example"))
+           (actual (capture-standard-output
+                     (nshell.presentation::%write-selected-candidate candidate "alpha (example)" 15 theme "al")))
+           (expected (capture-standard-output
+                       (nshell.presentation::%write-styled "alpha (example)" :completion-selected theme))))
+      (expect expected :to-equal actual))))
 
 (describe "fish-completion-search scrolling"
   (it "scrolls only when the selected row leaves the viewport"

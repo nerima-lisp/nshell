@@ -1375,13 +1375,13 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                               (%fish-completion-preview seed (input-state-completion-pager seed))))
                            (clear-completion-session-state refreshed)))
                       (t (let* ((old-cursor (input-state-cursor-pos base-state))
-                                (new-cursor (input-state-cursor-pos refreshed))
+                                (new-cursor (let ((position (input-state-cursor-pos refreshed)) (anchor (input-state-vi-visual-anchor base-state))) (if (and (eq (input-state-mode base-state) :vi-visual) anchor (<= anchor old-cursor) (> position old-cursor)) (%vi-previous-position (input-state-buffer refreshed) position) position)))
                                 (old-anchor (input-state-vi-visual-anchor base-state))
                                 (anchor (and old-anchor
-                                             (if (>= old-anchor old-cursor)
+                                             (if (> old-anchor old-cursor)
                                                  (max 0 (+ old-anchor (- new-cursor old-cursor)))
                                                  old-anchor)))
-                                (listed (copy-input-state-with refreshed
+                                (listed (copy-input-state-with refreshed :cursor-pos new-cursor
                                           :vi-visual-anchor (or anchor :clear)
                                           :last-candidates candidates
                                           :completion-base-buffer (input-state-buffer refreshed)

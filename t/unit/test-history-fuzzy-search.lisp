@@ -59,6 +59,12 @@
       (add-history-record history "echo :here" :cwd "/p")
       (add-history-record history "echo x" :cwd "/p")
       (expect (fuzzy-search-texts history ":here") :to-equal '("echo :here")))))
+(describe "fish-history-empty-search"
+  (it "shows recent history newest first when the query is empty"
+    (let ((history (history-kit:make-history)))
+      (add-history-record history "first")
+      (add-history-record history "second")
+      (expect (fuzzy-search-texts history "") :to-equal (list "second" "first")))))
 
 (describe "Ctrl-R Tab filter cycle"
   (it "steps through :here, :fail, :ai and back to no filter"

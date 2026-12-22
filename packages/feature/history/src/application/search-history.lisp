@@ -196,8 +196,8 @@
   searched together as one query. Smart case uses only this free-text query:
   without uppercase letters, matching is case-insensitive; with an uppercase
   letter, it is case-sensitive. Metadata values do not affect that choice.
-  With no free text, filters apply to all history entries. Without free text or
-  a recognized filter, no entries are returned.
+  With no free text, filters apply to all history entries.
+  An empty query returns recent entries in newest-first order.
 
   The shorthand tokens :fail (status:failed), :ai (origin ai, proposal or agent)
   and :here (cwd:CWD for the :cwd key argument; plain text without it) narrow
@@ -212,7 +212,7 @@
   status or exit filters. cwd and host values must match exactly, including
   case. Duration limits use milliseconds and include the boundary. Entries
   without recorded durations match neither limit."
-  (%interactive-history-search-matches history query cwd))
+  (if (and (stringp query) (zerop (length query))) (history-kit:history-entries history) (%interactive-history-search-matches history query cwd)))
 
 (defun %directory-visit-weight (age)
   (cond ((< age 3600) 8)

@@ -79,8 +79,7 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
                      (if (> width 1) "► " "►") ""))
          (content-width (max 0 (- width (length marker))))
          (visible (if (plusp content-width) (%truncate-string-to-width visible-text content-width) ""))
-         (styled (%format-candidate-styled candidate theme common-prefix background
-                                          (nshell.infrastructure.terminal:string-display-width visible))))
+         (styled (let ((style (nshell.domain.configuration:theme-style theme :completion-selected))) (if (and style (nshell.domain.configuration:text-style-reverse style) (plusp (length background))) (concatenate (quote string) background visible) (%format-candidate-styled candidate theme common-prefix background (nshell.infrastructure.terminal:string-display-width visible))))))
     (write-string marker)
     (write-string (%pad-styled-cell styled visible content-width))
     (unless (string= background "")

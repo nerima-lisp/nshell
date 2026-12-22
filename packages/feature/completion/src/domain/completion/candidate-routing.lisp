@@ -133,7 +133,7 @@
 
 (defun %redirection-target-candidates (query)
   (or (completion-query-filesystem-candidates query)
-      (list (make-candidate (completion-query-arg-prefix query) :kind :file :description "file"))))
+      (list (make-candidate (completion-query-arg-prefix query) :kind :file))))
 
 (defun %completion-ranking-prefix (query)
   (if (%completion-query-command-position-p query) (completion-query-command query)

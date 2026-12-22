@@ -153,12 +153,7 @@ carrying its own trailing slash (%ENSURE-DIRECTORY-CANDIDATE-SUFFIX)."
                (text (if (eq kind :directory)
                          (%ensure-directory-candidate-suffix raw-text)
                          raw-text)))
-          (make-candidate text
-                          :kind kind
-                          :score (if (eq kind :directory) 70 60)
-                          :description (if (eq kind :directory)
-                                           "directory"
-                                           "file"))))))
+          (make-candidate text :kind kind :score (if (eq kind :directory) 70 60))))))
 
   (defun %file-completion-entry-candidate (entry kind query)
     (%file-completion-name-candidate (%entry-path-name entry) kind query)))

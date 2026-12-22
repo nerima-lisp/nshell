@@ -53,17 +53,17 @@
          (arg-prefix (completion-query-arg-prefix query))
          (argument-position-p (%completion-query-argument-position-p query)))
     (if (completion-context-redirection-target-p context)
-        (list (make-candidate arg-prefix :kind :file :description "file"))
+        (list (make-candidate arg-prefix :kind :file))
         (let ((rulebase (completion-rulebase kb-rules)))
           (flet ((query-all (goal)
                    (%prove-rulebase rulebase goal)))
             (cond
               ((and argument-position-p
                     (query-all (list (quote suggests-dir) command)))
-               (list (make-candidate "" :kind :directory :description "directory")))
+               (list (make-candidate "" :kind :directory)))
               ((and argument-position-p
                     (query-all (list (quote suggests-file) command)))
-               (list (make-candidate "" :kind :file :description "file")))
+               (list (make-candidate "" :kind :file)))
               (argument-position-p
                (let* ((solutions
                         (query-all

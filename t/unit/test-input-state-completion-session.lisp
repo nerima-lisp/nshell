@@ -410,6 +410,19 @@
         (multiple-value-bind (accepted output) (reduce-once zz :enter)
           (expect :execute :not :to-be output)
           (expect "echo zz" :to-equal (nshell.presentation:input-state-buffer accepted)))))))
+(describe "fish-completion-search enter never executes a selection"
+  (it "accepts a selected list or search candidate without executing"
+    (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
+                              :completion-base-buffer "echo " :completion-base-cursor 5
+                              :last-candidates (list "alpha" "beta")
+                              :completion-pager (list :fish t :phase :list :query "" :index -1)))
+           (selected (nth-value 0 (reduce-once base :tab)))
+           (search (nth-value 0 (reduce-once base :ctrl-s))))
+      (dolist (state (list selected search))
+        (multiple-value-bind (accepted output) (reduce-once state :enter)
+          (expect :suggest-update :to-be output)
+          (expect "echo alpha" :to-equal (nshell.presentation:input-state-buffer accepted))
+          (expect nil :to-be (nshell.presentation::input-state-completion-pager accepted)))))))
 
 (describe "fish-completion-search selection"
   (it "cycles and restores a prior selection after filtering"
@@ -584,3 +597,46 @@
            (result (getf (nshell.presentation::input-state-completion-pager pasted) :query)))
       (expect limit :to-equal (length result))
       (expect #\Z :to-be (char result (1- limit))))))
+(describe "fish-completion-search forward visual prefix"
+  (it "cancels to the inclusive end of the extended prefix"
+    (dolist (key (list :ctrl-r :escape))
+      (with-repl-test-state
+        (let ((nshell.presentation::*input-state*
+                (input-state :buffer "cat a" :cursor-pos 4 :mode :vi-visual :vi-visual-anchor 0)))
+          (with-temporary-functions
+              (((quote nshell.presentation::%refresh-completion-session-state)
+                (lambda (state)
+                  (values (nshell.presentation::copy-input-state-with state :buffer "cat alp" :cursor-pos 7)
+                          (list "alpha" "alpine"))))
+               ((quote nshell.presentation::%completion-pager-row-budget) (lambda () 10))
+               ((quote nshell.presentation::terminal-width) (lambda () 80)))
+            (nshell.presentation::%process-complete-output-event)
+            (let ((restored (nth-value 0 (reduce-once nshell.presentation::*input-state* key))))
+              (expect "cat alp" :to-equal (nshell.presentation:input-state-buffer restored))
+              (expect 6 :to-equal (nshell.presentation:input-state-cursor-pos restored))
+              (expect 0 :to-equal (nshell.presentation::input-state-vi-visual-anchor restored)))))))))
+(describe "fish-completion-search selected editing"
+  (it "keeps the selected candidate when typing or pasting"
+    (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
+                              :completion-base-buffer "echo " :completion-base-cursor 5
+                              :last-candidates (list "alpha" "beta")
+                              :completion-pager (list :fish t :phase :list :query "" :index -1)))
+           (selected (nth-value 0 (reduce-once (nth-value 0 (reduce-once base :tab)) :tab)))
+           (before (nshell.presentation:input-state-buffer selected))
+           (typed (nth-value 0 (reduce-once selected :char #\x)))
+           (pasted (nth-value 0 (reduce-once selected :paste nil nil (list :text "xyz")))))
+      (expect (concatenate (quote string) before "x") :to-equal (nshell.presentation:input-state-buffer typed))
+      (expect (concatenate (quote string) before "xyz") :to-equal (nshell.presentation:input-state-buffer pasted))))
+  (it "edits the selected candidate on Backspace, Ctrl-W and Ctrl-U"
+    (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
+                              :completion-base-buffer "echo " :completion-base-cursor 5
+                              :last-candidates (list "alpha" "beta")
+                              :completion-pager (list :fish t :phase :list :query "" :index -1)))
+           (selected (nth-value 0 (reduce-once (nth-value 0 (reduce-once base :tab)) :tab)))
+           (before (nshell.presentation:input-state-buffer selected))
+           (deleted (nth-value 0 (reduce-once selected :backspace)))
+           (word (nth-value 0 (reduce-once selected :ctrl-w)))
+           (line (nth-value 0 (reduce-once selected :ctrl-u))))
+      (expect (subseq before 0 (1- (length before))) :to-equal (nshell.presentation:input-state-buffer deleted))
+      (expect "echo " :to-equal (nshell.presentation:input-state-buffer word))
+      (expect "" :to-equal (nshell.presentation:input-state-buffer line)))))

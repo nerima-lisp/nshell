@@ -195,16 +195,9 @@
     (if (and (eql status 0) (not truncated-p)) output
         (error "repository listing failed"))))
 
-(defun %worktree-unambiguous-p (ghq path)
-  (let ((components (remove "" (uiop:split-string path :separator "/") :test #'string=)))
-    (when (and (%worktree-path-syntax-p path) (>= (length components) 3))
-      (let* ((suffix (last components 3))
-             (query (format nil "~a/~a/~a" (first suffix) (second suffix) (third suffix)))
-             (output (%worktree-capture ghq (list "list" "--full-path" "--exact" query))))
-        (string= output (format nil "~a~%" path))))))
+(defun %worktree-unambiguous-p (ghq path) (when (%worktree-path-syntax-p path) (let* ((roots (uiop:split-string (%worktree-capture ghq (list "root" "--all")) :separator (string #\Newline))) (prefixes (sort (loop for root in roots when (%worktree-path-syntax-p root) collect (if (string= root "/") "/" (concatenate (quote string) (string-right-trim "/" root) "/"))) (function >) :key (function length))) (prefix (find-if (lambda (root) (and (< (length root) (length path)) (uiop:string-prefix-p root path))) prefixes))) (when prefix (let* ((query (subseq path (length prefix))) (parts (uiop:split-string query :separator "/"))) (when (and (>= (length parts) 2) (every (lambda (part) (and (plusp (length part)) (not (member part (list "." "..") :test (function string=))))) parts)) (string= (%worktree-capture ghq (list "list" "--full-path" "--exact" query)) (format nil "~a~%" path))))))))
 
-(defun %worktree-existing-directory-p (path)
-  (and (%worktree-path-syntax-p path) (uiop:directory-exists-p path)))
+(defun %worktree-existing-directory-p (path) (and (%worktree-path-syntax-p path) (handler-case (sb-posix:s-isdir (sb-posix:stat-mode (sb-posix:stat path))) (sb-posix:syscall-error () nil))))
 
 (defun %worktree-repository-kind (git path)
   (let ((output (string-trim '(#\Newline #\Return) (%worktree-capture git (list "-C" path "rev-parse" "--is-bare-repository")))))
@@ -288,6 +281,7 @@
 (defun %existing-worktree-selection-output-event ()
   (with-cleared-rendered-completions-and-reset-prompt-cont
     (unless nshell.application:*safe-mode-p*
+      (clear-rendered-prompt)
       (multiple-value-bind (destination status) (%choose-existing-worktree)
         (case status
           (:ok (let ((context (%make-repl-shell-context)))

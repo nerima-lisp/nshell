@@ -1762,10 +1762,10 @@ child as running, so those reads must pause instead of counting as progress."
                  (progn (sleep 0.3) (%e2e-pty-write-line fd (format nil "cd ~A; printf G05_%s READY" (namestring directory))) (expect (search "G05_READY" (%e2e-pty-read-until fd "G05_READY")) :to-be-truthy))
                  (loop for tail on (list "(progn" (string #\Newline) "(^touch G05_FIRST" (string #\Newline)
                                      ")" (string #\Newline) "(^touch G05_SECOND)"
-                                     (esc-sequence "[A") (esc-sequence "[A") (string (code-char 5)) "X"
-                                     (esc-sequence "[B") (esc-sequence "[B") (string (code-char 5))
+                                     (esc-sequence "[A") (esc-sequence "[A") (esc-sequence "[F") "X"
+                                     (esc-sequence "[B") (esc-sequence "[B") (esc-sequence "[F")
                                      (string #\Newline) ")" (string #\Newline)
-                                     (string (code-char 3)) (string (code-char 1)) (string (code-char 11))
+                                     (string (code-char 3)) (esc-sequence "[H") (string (code-char 11))
                                      "echo G05_AFTER_$((1+1))" (string #\Newline))
                        for text = (first tail) do
                    (nshell.infrastructure.acl:pty-write fd text) (sleep 0.2)
@@ -2232,6 +2232,36 @@ child as running, so those reads must pause instead of counting as progress."
                  (expect (list pid :exited 0)
                          :to-equal (%wait-pty-child-exit pty :attempts 200 :delay 0.05))))
           (%terminate-pty-process pty))))))
+(describe "fish-completion-search selected Enter under PTY"
+  (it "accepts the list selection without executing until the next Enter"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "accepts a completion selection before execution"
+      (host-kit:with-temporary-directory (directory)
+        (let ((program (%absolute-sbcl-executable)) (pty nil))
+          (unless program (skip "requires an absolute SBCL runtime path"))
+          (host-kit:write-file-string "" (merge-pathnames "alpha" directory))
+          (host-kit:write-file-string "" (merge-pathnames "alpine" directory))
+          (unwind-protect
+               (progn
+                 (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments)
+                                            :environment (%e2e-child-environment) :rows 24 :cols 80))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                       (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                   (%e2e-pty-await-ready fd pid)
+                   (%e2e-pty-write-line fd (format nil "cd ~S; echo F_PTY_READY_$((1+1))" (namestring directory)))
+                   (expect (search (format nil "F_PTY_READY_2~c~c" #\Return #\Newline)
+                                   (%e2e-pty-read-until fd (format nil "F_PTY_READY_2~c~c" #\Return #\Newline) :process-id pid)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (format nil "echo F_EXECUTED >> result; echo a~c" #\Tab))
+                   (expect (search "alpha" (%e2e-pty-read-until fd "alpha" :process-id pid :strip-sgr t)) :to-be-truthy)
+                   (nshell.infrastructure.acl:pty-write fd (format nil "~c~c; echo F_AFTER >> result; echo F_PTY_FINISH_$((1+1))~c" #\Tab #\Return #\Return))
+                   (expect (search (format nil "F_PTY_FINISH_2~c~c" #\Return #\Newline)
+                                   (%e2e-pty-read-until fd (format nil "F_PTY_FINISH_2~c~c" #\Return #\Newline) :process-id pid)) :to-be-truthy)
+                   (expect (format nil "F_EXECUTED~%F_AFTER~%") :to-equal (uiop:read-file-string (merge-pathnames "result" directory)))
+                   (%e2e-pty-write-line fd "exit")
+                   (%assert-pty-child-exit pty)))
+            (%terminate-pty-process pty)))))))
 (describe "e2e-function-directory-scenario-tests"
   (it "P03 autoloads a function and continues interactive input"
     #-(or darwin linux)
@@ -2640,6 +2670,8 @@ child as running, so those reads must pause instead of counting as progress."
                  (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
                        (pid (nshell.infrastructure.acl:pty-process-pid pty)))
                    (%e2e-pty-await-ready fd pid)
+                   (%e2e-pty-write-line fd "bind ctrl-t fzf-file; echo S5_BIND_$((1+1))")
+                   (%e2e-pty-read-until fd "S5_BIND_2" :process-id pid)
                    (nshell.infrastructure.acl:pty-write fd "cat ")
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 20)))
                    (%e2e-pty-read-until fd "s5_fzf_file" :process-id pid)
@@ -3056,7 +3088,7 @@ child as running, so those reads must pause instead of counting as progress."
                        (status nil))
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 6)))
                    (nshell.infrastructure.acl:pty-write fd "xo")
-                   (nshell.infrastructure.acl:pty-write fd (string (code-char 1)))
+                   (nshell.infrastructure.acl:pty-write fd (esc-sequence "[H"))
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 6)))
                    (nshell.infrastructure.acl:pty-write fd "y")
                    (setf output (concatenate 'string output (%e2e-pty-read-until fd "xyo" :process-id pid)))
@@ -3205,12 +3237,16 @@ child as running, so those reads must pause instead of counting as progress."
                      (pid (nshell.infrastructure.acl:pty-process-pid pty)))
                  (%e2e-pty-await-ready fd pid)
                  (%e2e-pty-write-line fd "prompt left \"$TEST_PROMPT_FORMAT\"; echo L03_$((1+1))")
-                 (%e2e-pty-read-until fd "L03_2" :process-id pid)
-                 (let ((prompt (%e2e-pty-read-until fd "JOBS_" :process-id pid)))
+                 (let* ((output (%e2e-pty-read-until fd "L03_2" :process-id pid :strip-sgr t))
+                        (prompt (%e2e-pty-read-until fd "JOBS_" :process-id pid
+                                                     :strip-sgr t :initial-output output)))
                    (dolist (marker (list "STATUS_" "EXIT_" "DURATION_" "JOBS_"))
                      (expect (search marker prompt) :to-be-truthy)))
                  (%e2e-pty-write-line fd "false")
-                 (let ((prompt (%e2e-pty-read-until fd "JOBS_" :process-id pid)))
+                 (let* ((output (%e2e-pty-read-until fd "[1" :process-id pid :strip-sgr t))
+                        (tail (%e2e-pty-read-until fd "JOBS_" :process-id pid :strip-sgr t
+                                                  :initial-output (subseq output (search "[1" output :from-end t))))
+                        (prompt (concatenate 'string output tail)))
                    (dolist (marker (list "STATUS_" "EXIT_" "[1" "DURATION_" "JOBS_"))
                      (expect (search marker prompt) :to-be-truthy)))
                  (%e2e-pty-write-line fd "exit")

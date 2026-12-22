@@ -226,9 +226,11 @@
                    (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
                    (nshell.infrastructure.acl:pty-write fd "SHARED_SEED")
-                   (expect (search "H02_SHARED_SEED" (%e2e-pty-read-until fd "H02_SHARED_SEED"))
+                   (expect (search "H02_SHARED_SEED"
+                                   (%e2e-pty-read-search-result fd "SHARED_SEED" "H02_SHARED_SEED"
+                                                                (nshell.infrastructure.acl:pty-process-pid pty)))
                            :to-be-truthy)
-                   (nshell.infrastructure.acl:pty-write fd (format nil "~c~c~c" (code-char 3) (code-char 1) (code-char 11)))
+                   (nshell.infrastructure.acl:pty-write fd (format nil "~c~c[H~c" (code-char 3) #\Escape (code-char 11)))
                    (dotimes (i 2)
                      (declare (ignore i))
                      (%e2e-pty-write-line fd "echo H02_AFTER_$((1+1))")
@@ -800,8 +802,10 @@
                      (expect (search "NEW_CONTINUATION" output) :to-be-truthy)
                      (expect (search "OLD_CONTINUATION" output) :to-be-truthy))
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
-                   (let ((output (%e2e-pty-read-until fd (format nil "H06_NEEDLE_OLD_CONTINUATION~c[0m" #\Escape)
-                                                      :process-id (nshell.infrastructure.acl:pty-process-pid pty))))
+                   (let* ((pid (nshell.infrastructure.acl:pty-process-pid pty))
+                          (first (%e2e-pty-read-until fd "echo H06_OLD_START" :process-id pid :strip-sgr t))
+                          (output (%e2e-pty-read-until fd "H06_NEEDLE_OLD_CONTINUATION" :process-id pid
+                                                       :strip-sgr t :initial-output first)))
                      (expect (search "echo H06_OLD_START" output) :to-be-truthy)
                      (expect (search "OLD_CONTINUATION" output) :to-be-truthy))
                    (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
@@ -910,28 +914,24 @@
           (nshell.presentation:reduce-input-state
            state
            (input-key-event :enter))
-        (expect :execute :to-be output)
+        (progn (expect :suggest-update :to-be output) (expect :execute :to-be (nth-value 1 (nshell.presentation:reduce-input-state finished (input-key-event :enter)))))
         (expect :insert :to-be (nshell.presentation:input-state-mode finished))
         (expect "git status --short" :to-equal (nshell.presentation:input-state-buffer finished)))))
 
-  (it "e2e-history-reverse-search-start-does-not-preselect-history-before-query"
-    (with-repl-history-lines ("docker ps" "git status --short")
-      (with-repl-input-state (:buffer "git" :cursor-pos 3)
-        (multiple-value-bind (searching start-output)
-            (nshell.presentation:reduce-input-state
-             nshell.presentation::*input-state*
-             (input-key-event :ctrl-r))
-          (expect :search-start :to-be start-output)
-          (setf nshell.presentation::*input-state* searching)
-          (capture-process-output-event start-output))
-        (expect :search :to-be (nshell.presentation:input-state-mode
-                         nshell.presentation::*input-state*))
-        (expect "git" :to-equal (nshell.presentation:input-state-buffer
-                      nshell.presentation::*input-state*))
-        (expect 3 :to-equal (nshell.presentation:input-state-cursor-pos
-                nshell.presentation::*input-state*))
-        (expect "" :to-equal (nshell.presentation:input-state-search-query
-                      nshell.presentation::*input-state*)))))
+  (it "e2e-history-reverse-search-starts-with-recent-history-and-restores-draft"
+  (with-repl-history-lines ("docker ps" "git status --short")
+    (with-repl-input-state (:buffer "git" :cursor-pos 3)
+      (multiple-value-bind (searching start-output)
+          (nshell.presentation:reduce-input-state nshell.presentation::*input-state* (input-key-event :ctrl-r))
+        (expect :search-start :to-be start-output)
+        (setf nshell.presentation::*input-state* searching)
+        (capture-process-output-event start-output))
+      (expect :search :to-be (nshell.presentation:input-state-mode nshell.presentation::*input-state*))
+      (expect "git status --short" :to-equal (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
+      (expect "" :to-equal (nshell.presentation:input-state-search-query nshell.presentation::*input-state*))
+      (let ((restored (reduce-once nshell.presentation::*input-state* :escape)))
+        (expect "git" :to-equal (nshell.presentation:input-state-buffer restored))
+        (expect 3 :to-equal (nshell.presentation:input-state-cursor-pos restored))))))
 
   (it "e2e-history-reverse-search-accepts-match-for-editing"
     (let ((history (history-kit:make-history :capacity 10))

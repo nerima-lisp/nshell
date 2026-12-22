@@ -164,8 +164,7 @@
                      (update query (if (minusp index)
                                        (if (minusp delta) (1- count) 0)
                                        (mod (+ index delta) count))))))
-             (close-base ()
-               (clear-completion-session-state (%fish-completion-base-state state))))
+             (close-base (&optional accept-selection-p) (clear-completion-session-state (if (and accept-selection-p (not (minusp index))) state (%fish-completion-base-state state)))))
       (case type
         (:ctrl-s
          (if (eq phase :search) (values state :none)
@@ -203,7 +202,7 @@
                (if (and char (graphic-char-p char) (< (length query) +max-input-buffer-size+))
                    (filter-query (concatenate (quote string) query (string char)))
                    (values state :none)))
-             (reduce-input-state (close-base) key-event)))
+             (reduce-input-state (close-base t) key-event)))
         (:paste
          (if (eq phase :search)
              (let* ((text (getf (nshell.domain.input:key-event-data key-event) :text))
@@ -215,23 +214,23 @@
                                                 collect char and do (decf remaining))
                                         (quote string)))))
                (if added (filter-query (concatenate (quote string) query added)) (values state :none)))
-             (reduce-input-state (close-base) key-event)))
+             (reduce-input-state (close-base t) key-event)))
         (:backspace
          (if (eq phase :search)
              (if (plusp (length query)) (filter-query (subseq query 0 (1- (length query))))
                  (values state :redraw))
-             (reduce-input-state (close-base) key-event)))
+             (reduce-input-state (close-base t) key-event)))
         (:enter
          (cond ((>= index 0) (values (clear-completion-session-state state) :suggest-update))
                ((eq phase :search)
                 (multiple-value-bind (inserted output) (insert-string-at-cursor (close-base) query)
                   (declare (ignore output))
                   (values inserted :suggest-update)))
-               (t (reduce-input-state (close-base) key-event))))
+               (t (reduce-input-state (close-base t) key-event))))
         ((:escape :ctrl-g) (values (close-base) :redraw))
         (:ctrl-c (clear-input-state state))
         (:ctrl-l (values state :clear-screen))
-        (otherwise (values state :none))))))
+        (otherwise (if (and (eq phase :list) (member type (list :ctrl-w :ctrl-u))) (reduce-input-state (close-base t) key-event) (values state :none)))))))
 
 (defun reduce-completion-pager-input-state (state key-event)
   (when (getf (input-state-completion-pager state) :fish)

@@ -1252,6 +1252,25 @@
                  (expect (member "folder/" texts :test (function string=)) :to-be-truthy)
                  (expect (member "one file" texts :test (function string=)) :to-be-falsy)))
           (host-kit:chdir before))))))
+(describe "fish-completion-search filesystem descriptions"
+  (it "does not synthesize type descriptions for filesystem entries"
+    (host-kit:with-temporary-directory (root)
+      (let ((before (host-kit:getcwd))
+            (filesystem (nshell.infrastructure.acl:make-host-filesystem)))
+        (host-kit:write-file-string "x" (merge-pathnames "alpha" root))
+        (ensure-directories-exist (merge-pathnames "folder/item" root))
+        (unwind-protect
+             (progn
+               (host-kit:chdir root)
+               (let ((candidates (nshell.domain.completion:complete
+                                  nshell.domain.completion::*built-in-rule-knowledge-base*
+                                  "cat " :filesystem filesystem :path "")))
+                 (dolist (name (list "alpha" "folder/"))
+                   (let ((candidate (find name candidates :key (function nshell.domain.completion:candidate-text) :test (function string=))))
+                     (expect candidate :to-be-truthy)
+                     (expect (or (null (nshell.domain.completion:candidate-description candidate))
+                                 (string= "" (nshell.domain.completion:candidate-description candidate))) :to-be-truthy)))))
+          (host-kit:chdir before))))))
 
 (describe "fish-cwd-completion positions"
   (it "filters names and does not offer cwd executables as commands"

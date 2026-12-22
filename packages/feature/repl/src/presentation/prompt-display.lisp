@@ -209,7 +209,7 @@ mode is off: [N] normal, [I] insert, [V] visual, [R] replace."
     (case (case (input-state-mode *input-state*)
             (:search (input-state-search-original-mode *input-state*))
             ((:ask :ask-waiting) (input-state-ask-original-mode *input-state*))
-            (otherwise (input-state-mode *input-state*)))
+            (otherwise (%vi-shown-mode *input-state*)))
       ((:vi-command :vi-d :vi-c) "[N]")
       (:vi-visual "[V]")
       (:vi-replace "[R]")

@@ -368,7 +368,8 @@ part to the worker and return the request's generation."
   (let ((state *suggestion-worker-state*))
     (and state
          *input-state*
-         (eq :insert (input-state-mode *input-state*))
+         (member (input-state-mode *input-state*)
+                 '(:insert :vi-command :vi-visual :vi-replace))
          (string= (%suggestion-worker-result-text result)
                   (input-state-buffer *input-state*))
          (sb-thread:with-mutex
@@ -392,15 +393,16 @@ suggestion changed."
 
 (defun %suggestion-acceptance-key-event-p (event)
   (and *input-state*
-       (eq :insert (input-state-mode *input-state*))
-       (input-state-at-eol-p *input-state*)
-       (member
-        (input-dispatch-binding-action-name
-         (nshell.domain.input:key-event-type event))
-        '(:accept-suggestion
-          :move-eol-or-accept-suggestion
-          :accept-suggestion-word)
-        :test #'eq)))
+       (or (and (eq :insert (input-state-mode *input-state*))
+                (input-state-at-eol-p *input-state*)
+                (member
+                 (input-dispatch-binding-action-name
+                  (nshell.domain.input:key-event-type event))
+                 '(:accept-suggestion
+                   :move-eol-or-accept-suggestion
+                   :accept-suggestion-word)
+                 :test #'eq))
+           (%vi-suggestion-acceptance-kind *input-state* event))))
 
 (defun %pause-suggestion-acceptance-wait ()
   "One poll interval of the acceptance wait, taken only after the result was
@@ -415,7 +417,8 @@ shown. A dead worker cannot answer, so the suggestion is computed here."
   (let ((state *suggestion-worker-state*))
     (when (and state
                *input-state*
-               (eq :insert (input-state-mode *input-state*)))
+               (member (input-state-mode *input-state*)
+                       '(:insert :vi-command :vi-visual)))
       (let* ((text (copy-seq (input-state-buffer *input-state*)))
              (deadline (+ (get-internal-real-time)
                           (round (* *suggestion-acceptance-wait-seconds*

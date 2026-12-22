@@ -1389,19 +1389,30 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                               (%fish-completion-preview seed (input-state-completion-pager seed))))
                            (clear-completion-session-state refreshed)))
                       (t (let* ((old-cursor (input-state-cursor-pos base-state))
-                                (new-cursor (let ((position (input-state-cursor-pos refreshed)) (anchor (input-state-vi-visual-anchor base-state))) (if (and (eq (input-state-mode base-state) :vi-visual) anchor (<= anchor old-cursor) (> position old-cursor)) (%vi-previous-position (input-state-buffer refreshed) position) position)))
                                 (old-anchor (input-state-vi-visual-anchor base-state))
-                                (anchor (and old-anchor
-                                             (if (> old-anchor old-cursor)
-                                                 (max 0 (+ old-anchor (- new-cursor old-cursor)))
-                                                 old-anchor)))
-                                (listed (copy-input-state-with refreshed :cursor-pos new-cursor
+                                (position (input-state-cursor-pos refreshed))
+                                (selecting-p (and (eq (input-state-mode base-state) :vi-visual)
+                                                  old-anchor
+                                                  (> position old-cursor)))
+                                (backward-p (and selecting-p (> old-anchor old-cursor)))
+                                (new-cursor (if (and selecting-p (<= old-anchor old-cursor))
+                                                (%vi-previous-position (input-state-buffer refreshed) position)
+                                                position))
+                                (anchor (if backward-p
+                                            (+ old-anchor
+                                               (- (length (input-state-buffer refreshed))
+                                                  (length (input-state-buffer base-state))))
+                                            old-anchor))
+                                (listed (copy-input-state-with refreshed
+                                          :cursor-pos (if backward-p old-cursor new-cursor)
                                           :vi-visual-anchor (or anchor :clear)
                                           :last-candidates candidates
                                           :completion-base-buffer (input-state-buffer refreshed)
                                           :completion-base-cursor new-cursor
-                                          :completion-pager (list :fish t :phase :list :query "" :index -1
-                                                                  :base-anchor anchor)
+                                          :completion-pager (list* :fish t :phase :list :query "" :index -1
+                                                                   :base-anchor anchor
+                                                                   (when backward-p
+                                                                     (list :restore-cursor old-cursor)))
                                           :suggestion :clear)))
                            (if *completion-start-search-p*
                                (nth-value 0 (%reduce-fish-completion-pager
@@ -1439,9 +1450,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
 (defun %install-history-entry (entry proposal-origin)
   (setf *assistant-command-approval* nil
         *input-state*
-        (make-repl-input-state :buffer entry
-                               :cursor-pos (length entry)
-                               :proposal-origin proposal-origin))
+        (make-replacement-input-state *input-state* entry
+                                      :proposal-origin proposal-origin))
   (%request-current-input-state-suggestion))
 
 (define-output-event-handler %process-history-prev-output-event

@@ -51,6 +51,12 @@
     (expect "search: a↳b (no matches)" :to-equal
             (nshell.presentation::%search-header-text (format nil "a~%b") 0)))
 
+  (it "writes the continuation mark into the header of a base-string query"
+    (let ((query (coerce (format nil "a~%b") 'base-string)))
+      (expect (typep query 'base-string) :to-be-truthy)
+      (expect "search: a↳b" :to-equal
+              (nshell.presentation::%search-header-text query 1))))
+
   (it "render-search-results-prints-header-with-match-count"
     (let* ((theme (nshell.domain.configuration:default-theme))
            (output (capture-standard-output

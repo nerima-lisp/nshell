@@ -114,7 +114,8 @@
          (anchor (getf pager :base-anchor)))
     (copy-input-state-with state
                            :buffer (input-state-completion-base-buffer state)
-                           :cursor-pos (input-state-completion-base-cursor state)
+                           :cursor-pos (or (getf pager :restore-cursor)
+                                           (input-state-completion-base-cursor state))
                            :vi-visual-anchor (if anchor anchor :clear))))
 
 (defun %fish-completion-preview (state pager)
@@ -126,7 +127,7 @@
     (if (null candidate)
         with-pager
         (let* ((buffer (input-state-buffer base))
-               (cursor (input-state-cursor-pos base))
+               (cursor (input-state-completion-base-cursor state))
                (anchor (getf pager :base-anchor))
                (bounds (completion-token-context-bounds (%completion-token-context buffer cursor)))
                (start (completion-token-slice-start bounds)))
@@ -135,7 +136,8 @@
                 (let* ((token-end (completion-token-slice-end
                                    (%completion-token-bounds completed (1+ start))))
                        (last (max start (1- (min end token-end))))
-                       (forward (<= anchor cursor)))
+                       (forward (and (not (getf pager :restore-cursor))
+                                     (<= anchor cursor))))
                   (copy-input-state-with with-pager :buffer completed
                                          :cursor-pos (if forward last start)
                                          :vi-visual-anchor (if forward start last)))

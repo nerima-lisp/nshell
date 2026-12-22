@@ -90,4 +90,24 @@
     (make-input-state :buffer buffer
                       :cursor-pos (or cursor-pos (length buffer))
                       :abbreviation-expander #'%resolve-repl-abbreviation
-                      :proposal-origin proposal-origin)))
+                      :proposal-origin proposal-origin))
+
+  (defun make-replacement-input-state (previous text &key proposal-origin)
+    "The state after TEXT replaces the whole line of PREVIOUS. Vi normal mode is
+kept with its kill ring and undo history, the cursor on the last character."
+    (if (eq (input-state-mode previous) :vi-command)
+        (copy-input-state-clearing-completion
+         previous
+         :buffer text
+         :cursor-pos (%vi-previous-position text (length text))
+         :proposal-origin proposal-origin
+         :suggestion :clear
+         :vi-count nil
+         :vi-session (if (string= text (input-state-buffer previous))
+                         (%vi-session-plist-with previous)
+                         (%vi-session-plist-with
+                          previous
+                          :undo-stack (cons (%vi-snapshot previous)
+                                            (%vi-session-value previous :undo-stack))
+                          :redo-stack nil)))
+        (make-repl-input-state :buffer text :proposal-origin proposal-origin))))

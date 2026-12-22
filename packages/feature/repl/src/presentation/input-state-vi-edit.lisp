@@ -97,6 +97,66 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
   (defun %vi-pending-kind (state)
     (getf (%vi-session-value state :pending) :kind))
 
+  (defun %vi-suggestion-acceptance-kind (state key-event)
+    "How KEY-EVENT takes the autosuggestion in normal or visual mode: :WHOLE,
+:WORD, :BIGWORD, or NIL. fish accepts only from the last character of the line."
+    (let ((buffer (input-state-buffer state)))
+      (when (and (member (input-state-mode state) '(:vi-command :vi-visual))
+                 (null (%vi-pending-kind state))
+                 (plusp (length buffer))
+                 (>= (input-state-cursor-pos state)
+                     (%vi-previous-position buffer (length buffer))))
+        (case (nshell.domain.input:key-event-type key-event)
+          ((:right :end) :whole)
+          (:char (case (nshell.domain.input:key-event-char key-event)
+                   ((#\l #\$) :whole)
+                   ((#\w #\e) :word)
+                   ((#\W #\E) :bigword)))))))
+
+  (defun %vi-word-acceptance (suggestion key-character)
+    "The part of SUGGESTION that w, e, W or E takes. w and W also take the blanks
+after the word."
+    (let* ((end (suggestion-acceptance-segment-end
+                 (suggestion-next-acceptance-segment suggestion)))
+           (end (if (member key-character '(#\w #\W))
+                    (or (position-if-not (lambda (character)
+                                           (member character '(#\Space #\Tab)))
+                                         suggestion :start end)
+                        (length suggestion))
+                    end)))
+      (%make-suggestion-acceptance (subseq suggestion 0 end)
+                                   (subseq suggestion end))))
+
+  (defun %vi-accept-suggestion (state kind key-event)
+    "Take the suggestion for KEY-EVENT, keeping the mode, with the cursor on the
+new last character."
+    (let ((accepted (copy-input-state-with
+                     state :cursor-pos (length (input-state-buffer state)))))
+      (if (eq kind :whole)
+          (setf accepted (append-suggestion-to-input-state
+                          accepted (input-state-suggestion state)))
+          (loop repeat (%vi-count state)
+                while (input-state-suggestion accepted)
+                do (setf accepted
+                         (commit-suggestion-acceptance
+                          accepted
+                          (%vi-word-acceptance
+                           (input-state-suggestion accepted)
+                           (nshell.domain.input:key-event-char key-event))))))
+      (let ((buffer (input-state-buffer accepted)))
+        (values (copy-input-state-with
+                 accepted
+                 :vi-count nil
+                 :cursor-pos (%vi-previous-position buffer (length buffer)))
+                :suggest-update))))
+
+  (defun %vi-shown-mode (state)
+    "The mode the prompt mark and cursor shape show. r waiting for its character
+shows replace mode, as fish does."
+    (if (eq (%vi-pending-kind state) :replace)
+        :vi-replace
+        (input-state-mode state)))
+
   (defun %vi-pending-value (state key &optional default)
     (getf (%vi-session-value state :pending) key default))
 
@@ -1026,8 +1086,10 @@ touching the kill ring or the unnamed register's yank type."
          (multiple-value-bind (start end) (%vi-visual-range state)
            (%vi-commit-operator-range state start end start :c nil)))
         (#\y
+         ;; fish leaves the cursor just past the selection.
          (multiple-value-bind (start end) (%vi-visual-range state)
-           (%vi-commit-operator-range state start end start :y nil)))
+           (%vi-commit-operator-range
+            state start end (%vi-clamp-to-last-character buffer end) :y nil)))
         (#\i (values (%vi-enter-insert (%vi-leave-visual state)) :redraw))
         (#\a (values (%vi-enter-insert
                       (%vi-leave-visual state)
@@ -1036,17 +1098,88 @@ touching the kill ring or the unnamed register's yank type."
                      :redraw))
         (t (values state :none)))))
 
+  (defun %vi-cancel-pending (state)
+    (if (eq (input-state-mode state) :vi-visual)
+        (values (%vi-session-with state :pending nil) :redraw)
+        (values (%vi-command-state (%vi-session-with state :pending nil)) :redraw)))
+
+  (defun %vi-enter-key (state)
+    "Enter runs the line only when no key of an unfinished command or selection
+would be lost, as fish does."
+    (case (%vi-pending-kind state)
+      (:replace (%vi-replace-pending state #\Newline))
+      ((:find :text-object) (%vi-cancel-pending state))
+      (otherwise
+       (if (or (%vi-operator-mode-p state)
+               (eq (input-state-mode state) :vi-visual))
+           (values state :none)
+           (%enter-input-state (%vi-insert-state state))))))
+
+  (defun %vi-delete-under-interrupt (state)
+    "fish deletes only the character under the cursor on Ctrl-C while it waits
+for a replacement character."
+    (let* ((buffer (input-state-buffer state))
+           (position (input-state-cursor-pos state)))
+      (if (< position (%vi-line-end buffer position))
+          (values (copy-input-state-clearing-completion
+                   state
+                   :buffer (concatenate
+                            'string (subseq buffer 0 position)
+                            (subseq buffer (%vi-next-position buffer position))))
+                  :redraw)
+          (values state :none))))
+
+  (defun %vi-interrupt-key (state)
+    (case (%vi-pending-kind state)
+      (:replace (multiple-value-bind (deleted output)
+                    (%vi-delete-under-interrupt state)
+                  (values (%vi-command-state (%vi-session-with deleted :pending nil))
+                          output)))
+      ((:find :text-object) (%vi-cancel-pending state))
+      (otherwise
+       (cond ((eq (input-state-mode state) :vi-visual)
+              (values (%vi-command-state state) :redraw))
+             ((%vi-operator-mode-p state) (values state :none))
+             (t (clear-input-state state))))))
+
+  (defun %vi-idle-p (state)
+    (and (eq (input-state-mode state) :vi-command)
+         (null (%vi-pending-kind state))))
+
+  (defun record-vi-undo-step (old-state new-state)
+    "Keep one vi undo step per change: the line as it was before the command,
+selection or insertion that changed it, recorded once normal mode is idle."
+    (if (or *vi-replaying-change-p*
+            (not (eq (%vi-session-value old-state :undo-stack)
+                     (%vi-session-value new-state :undo-stack)))
+            (not (eq (%vi-session-value old-state :redo-stack)
+                     (%vi-session-value new-state :redo-stack))))
+        new-state
+        (let ((origin (or (%vi-session-value old-state :undo-origin)
+                          (and (or (%vi-idle-p old-state)
+                                   (not (string= (input-state-buffer old-state)
+                                                 (input-state-buffer new-state))))
+                               (%vi-snapshot old-state)))))
+          (cond
+            ((not (%vi-idle-p new-state))
+             (%vi-session-with new-state :undo-origin origin))
+            ((and origin
+                  (not (string= (getf origin :buffer)
+                                (input-state-buffer new-state))))
+             (%vi-session-with new-state
+                               :undo-origin nil
+                               :undo-stack (cons origin
+                                                 (%vi-session-value new-state :undo-stack))
+                               :redo-stack nil))
+            (t (%vi-session-with new-state :undo-origin nil))))))
+
   (defun reduce-vi-input-state (state key-event)
     (let ((type (nshell.domain.input:key-event-type key-event))
           (mode (input-state-mode state)))
       (case type
         (:ctrl-right-bracket (%start-ask-input-state state))
-        (:enter (if (eq (%vi-pending-kind state) :replace)
-                    (%vi-replace-pending state #\Newline)
-                    (%enter-input-state (%vi-insert-state state))))
-        (:ctrl-c (if (eq mode :vi-visual)
-                     (values (%vi-command-state state) :redraw)
-                     (clear-input-state state)))
+        (:enter (%vi-enter-key state))
+        (:ctrl-c (%vi-interrupt-key state))
         (:ctrl-l (%vi-values-clearing-count state :clear-screen))
         ((:ctrl-a :ctrl-x)
          (if (and (eq mode :vi-command) (null (%vi-pending-kind state)))
@@ -1081,20 +1214,27 @@ touching the kill ring or the unnamed register's yank type."
                               (input-state-cursor-pos state)))
           :redraw))
         ((:right)
-         (%vi-values-clearing-count
-          (%vi-command-state state
-                             :cursor-pos
-                             (min (%vi-last-column state)
-                                  (%vi-next-position
-                                   (input-state-buffer state)
-                                   (input-state-cursor-pos state))))
-          :redraw))
+         (if (and (input-state-suggestion state)
+                  (%vi-suggestion-acceptance-kind state key-event))
+             (%vi-accept-suggestion state :whole key-event)
+             (%vi-values-clearing-count
+              (%vi-command-state state
+                                 :cursor-pos
+                                 (min (%vi-last-column state)
+                                      (%vi-next-position
+                                       (input-state-buffer state)
+                                       (input-state-cursor-pos state))))
+              :redraw)))
         (:char
          (let ((ch (nshell.domain.input:key-event-char key-event)))
            (cond
              ((null ch) (values state :none))
              ((%vi-pending-kind state) (%vi-pending-command state ch))
              ((%vi-operator-mode-p state) (%vi-reduce-operator state ch))
+             ((and (input-state-suggestion state)
+                   (%vi-suggestion-acceptance-kind state key-event))
+              (%vi-accept-suggestion
+               state (%vi-suggestion-acceptance-kind state key-event) key-event))
              ((eq mode :vi-visual)
              (if (and (digit-char-p ch)
                       (or (not (char= ch #\0))
@@ -1103,7 +1243,10 @@ touching the kill ring or the unnamed register's yank type."
                  (%vi-reduce-visual state ch)))
              (t (%vi-reduce-normal state ch)))))
         (:home (%vi-normal-key-motion state mode #\0))
-        (:end (%vi-normal-key-motion state mode #\$))
+        (:end (if (and (input-state-suggestion state)
+                       (%vi-suggestion-acceptance-kind state key-event))
+                  (%vi-accept-suggestion state :whole key-event)
+                  (%vi-normal-key-motion state mode #\$)))
         (:backspace (%vi-normal-key-motion state mode #\h))
         (:delete (if (and (eq mode :vi-command) (null (%vi-pending-kind state)))
                      (%vi-delete-current state (%vi-count state) :clamp-p t)
@@ -1219,7 +1362,7 @@ the cursor, Backspace moves left without restoring text, and Escape returns to n
                           :redraw))
           (:escape (values (%vi-command-state state :cursor-pos (%vi-clamp-to-last-character buffer position)) :redraw))
           (:enter (%enter-input-state (%vi-insert-state state)))
-          (:ctrl-c (clear-input-state state))
+          (:ctrl-c (%vi-delete-under-interrupt state))
           (otherwise (values state :none))))))
 
   (defun %vi-normal-key-motion (state mode motion-character)
@@ -1287,27 +1430,15 @@ the cursor, Backspace moves left without restoring text, and Escape returns to n
             (t (%vi-session-with new-state :count-events nil))))))
 
   (defun %vi-finish-recorded-change (state)
-    (let* ((origin (%vi-session-value state :change-origin))
-           (recording (%vi-session-value state :recording-change))
-           (changed (and origin
-                         (not (string= (getf origin :buffer)
-                                       (input-state-buffer state)))))
-           (session (if changed
-                        (%vi-session-with
-                         state
-                         :undo-stack
-                         (cons origin
-                               (%vi-session-value state :undo-stack))
-                         :redo-stack nil
-                         :last-change recording)
-                        (%vi-session-with state :recording-change nil
-                                          :change-origin nil
-                                          :count-events nil))))
-      (if changed
-          (%vi-session-with session
-                            :recording-change nil
-                            :change-origin nil
-                            :count-events nil)
-          session)))
+    (let ((origin (%vi-session-value state :change-origin)))
+      (%vi-session-with
+       (if (and origin
+                (not (string= (getf origin :buffer) (input-state-buffer state))))
+           (%vi-session-with state
+                             :last-change (%vi-session-value state :recording-change))
+           state)
+       :recording-change nil
+       :change-origin nil
+       :count-events nil)))
 
 )

@@ -212,6 +212,22 @@
           state
           (clear-completion-session-state state)))))
 
+(defun %vi-carried-suggestion (old-state reduced-state final-state output)
+  "fish keeps offering the autosuggestion in normal and visual mode. It stays
+while the line is unchanged; an acceptance leaves what is still to be taken."
+  (let ((modes '(:vi-command :vi-visual :vi-d :vi-c :vi-replace)))
+    (if (and (member (input-state-mode final-state) modes)
+             (member (input-state-mode old-state) (cons :insert modes)))
+        (copy-input-state-with
+         final-state
+         :suggestion (or (cond ((string= (input-state-buffer old-state)
+                                         (input-state-buffer final-state))
+                                (input-state-suggestion old-state))
+                               ((eq output :suggest-update)
+                                (input-state-suggestion reduced-state)))
+                         :clear))
+        final-state)))
+
 (defun reduce-input-state (state key-event)
   "Apply KEY-EVENT to INPUT-STATE and return two values.
 
@@ -222,10 +238,14 @@ no I/O and mutates neither STATE nor KEY-EVENT."
     (let* ((reduction (input-session-reduction-for-key-event state key-event))
            (output (input-session-reduction-output reduction))
            (final-state
-             (finalize-input-state-transition
+             (%vi-carried-suggestion
               state
               (input-session-reduction-state reduction)
-              key-event))
+              (finalize-input-state-transition
+               state
+               (input-session-reduction-state reduction)
+               key-event)
+              output))
            (undo-state (record-undo-transition state final-state output key-event))
            (vi-tracking-p
              (or (member (input-state-mode state)
@@ -236,7 +256,17 @@ no I/O and mutates neither STATE nor KEY-EVENT."
                          :test (function eq))
                  (%vi-session-value state :recording-change)
                  (%vi-session-value state :count-events))))
-      (values (if vi-tracking-p
-                  (record-vi-input-transition state undo-state key-event output)
-                  undo-state)
+      (values (let ((recorded (if vi-tracking-p
+                                  (record-vi-input-transition
+                                   state undo-state key-event output)
+                                  undo-state)))
+                (if (and *vi-mode-enabled*
+                         (not (eq output :execute))
+                         ;; Cancelling the line is not a change to undo.
+                         (not (and (eq (nshell.domain.input:key-event-type
+                                        key-event)
+                                       :ctrl-c)
+                                   (zerop (length (input-state-buffer recorded))))))
+                    (record-vi-undo-step state recorded)
+                    recorded))
               output))))

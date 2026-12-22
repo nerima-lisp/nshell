@@ -640,6 +640,7 @@
    (:file "unit/test-input-state-suggestion")
    (:file "unit/test-input-state-vi")
    (:file "unit/test-vi-fish-table")
+   (:file "unit/test-vi-parity")
    (:file "unit/test-input-state-search")
    (:file "unit/test-input-state-ask")
    (:file "unit/test-input-state-structural-editing")

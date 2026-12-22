@@ -564,8 +564,7 @@
                                 :test (function string=))))
                  (expect legacy-signature :to-equal port-signature)
                  (expect (member
-                          (list (concatenate (quote string) directory-prefix "external-link/")
-                                :directory 70 "directory")
+                          (list (concatenate (quote string) directory-prefix "external-link/") :directory 70 "")
                           port-signature
                           :test (function equal))
                          :to-be-truthy))

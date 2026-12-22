@@ -343,10 +343,12 @@ git old")
 git old"
                    "printf GIT middle")) :to-be-truthy)))
 
-  ;; Retained: empty and operator-only searches do not select history.
-  (it "interactive-history-search-ignores-blank-query"
-    "Interactive reverse search should not preselect history before the user types."
+
+  (it "interactive-history-search-lists-recent-history-for-empty-query"
+    "Empty search shows recent entries; operator-only queries match nothing."
     (with-history (history "git status" "docker ps" "| trailing" "&& trailing")
-      (expect (nshell.application:interactive-history-search-use-case history "") :to-be-null)
+      (expect '("&& trailing" "| trailing" "docker ps" "git status") :to-equal
+              (mapcar #'history-kit:history-entry-text
+                      (nshell.application:interactive-history-search-use-case history "")))
       (expect (nshell.application:interactive-history-search-use-case history "|") :to-be-null)
       (expect (nshell.application:interactive-history-search-use-case history "&&") :to-be-null))))

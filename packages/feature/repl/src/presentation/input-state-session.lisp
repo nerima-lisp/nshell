@@ -260,7 +260,13 @@ no I/O and mutates neither STATE nor KEY-EVENT."
                                   (record-vi-input-transition
                                    state undo-state key-event output)
                                   undo-state)))
-                (if (and *vi-mode-enabled* (not (eq output :execute)))
+                (if (and *vi-mode-enabled*
+                         (not (eq output :execute))
+                         ;; Cancelling the line is not a change to undo.
+                         (not (and (eq (nshell.domain.input:key-event-type
+                                        key-event)
+                                       :ctrl-c)
+                                   (zerop (length (input-state-buffer recorded))))))
                     (record-vi-undo-step state recorded)
                     recorded))
               output))))

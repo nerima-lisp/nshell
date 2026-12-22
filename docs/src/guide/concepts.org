@@ -59,19 +59,27 @@ The REPL drives the reducer through a continuation-passing trampoline loop.
 The prompt, command line, and completion menu read styles from a shared theme: a mapping from a named role to a style such as =5fafff --bold= or =gray --italics=. =theme use= selects a palette; =theme set= changes a role. Theme roles control colors and text styles. Cursor movement and other terminal controls use separate escape sequences. Colors are downsampled for 256-color or 16-color terminals; a nonempty =NO_COLOR= disables color output. See [[file:customization.org][Customization]].
 
 * Highlighting answers a question before you press Enter
-The syntax highlighter resolves the command word against the same sources the executor will use: shell keywords, the builtin registry, functions, aliases, then PATH. A command that will fail with =command not found= is therefore red while you are still typing it, an existing path is underlined, and a variable reference is colored as one.
+The syntax highlighter resolves the command word against the same sources the executor will use: shell keywords, the builtin registry, functions, aliases, then PATH. A command that will fail with =command not found= is therefore red while you are still typing it, an existing path is underlined, and a variable reference is colored as one. The word after a redirection such as =>= is colored as a path, not as a command.
+
+* Safety marks before and after you press Enter
+While you type, a =● confirm= or =● block= row below the input line names why the command needs care; safe commands get no row. A line you typed whose only reason to be confirmed is that nshell does not know its commands gets no row either. The same reason still shows on a line proposed by the assistant, and hiding the row changes neither the classification nor approval.
+
+* Command output stays on screen
+Output that does not end with a newline is kept, followed by =⏎=, and the next prompt starts on its own row. When you submit multi-line input from any of its lines, the output starts below the whole input. Both rely on terminal control sequences, so =⏎= does not appear on a terminal without them.
 
 * Completion is a knowledge base, not a table
 Completion candidates come from a logic knowledge base compiled into a [[https://github.com/nerima-lisp/cl-prolog-kit][cl-prolog-kit]] rulebase, queried through predicates such as =completes=, =describes=, =has-flag=, =command-is=, =suggests-dir=, and =suggests-file=.
 
 Command metadata is expressed as facts and rules. Filesystem completion joins the candidate query path, so a menu can mix flags, subcommands, and paths. Candidate sources still use command-specific rules and routing priorities.
 
+Where a word names something other than a path, file names are left out. This covers subcommands of tools such as =git=, =nix=, and =cargo=, most git branch arguments, =make= targets, and the arguments of builtins such as =kill=, =export=, and =theme=. Type a path containing =/=, or a prefix that no name matches, to complete files there. =git checkout= lists branches and modified files.
+
 * Autosuggestions come from history
-As you type, nshell searches command history for the most recent entry with the current line as a prefix and shows the remainder dimmed after the cursor. At the end of the line, =→= or =Ctrl-F= accepts the suggestion. In vi insert mode, =Ctrl-F= moves one character forward when the cursor is inside the line. You can continue typing without accepting the suggestion.
+As you type, nshell searches command history for the most recent entry with the current line as a prefix and shows the remainder dimmed after the cursor. At the end of the line, =→= or =Ctrl-F= accepts the suggestion. In vi insert mode, =Ctrl-F= moves one character forward when the cursor is inside the line. You can continue typing without accepting the suggestion. When history has no match and the line ends in a space, a file or directory name is suggested only after =cd=, =pushd=, =popd=, =rmdir=, =source=, =.=, or a redirection.
 
 =Ctrl-R= opens incremental reverse search in vi normal and insert modes. A non-empty line becomes the initial query; if nothing matches, the line stays as it was. Type a query and use the arrows, =Ctrl-R=, or =Ctrl-S= to select an entry. The first Enter returns the entry to the editing line; a second Enter runs it. Escape restores the line, cursor, and mode from before the search.
 
-Tab opens completion candidates. For multiple matches, =Ctrl-S= searches their names and descriptions; Tab and Shift-Tab move the selection. In the search field, =Ctrl-R= returns to the candidate list. Press it again to close the list and keep the common prefix. Enter accepts a selected candidate without running the line.
+Tab opens completion candidates and keeps the text after the cursor. For multiple matches, =Ctrl-S= searches their names and descriptions; Tab and Shift-Tab move the selection. In the search field, =Ctrl-R= returns to the candidate list. Press it again to close the list and keep the common prefix. Enter accepts a selected candidate without running the line.
 
 * History expansion is explicit
 Bare interactive command lines can refer to recent history with =!!=, =!$=, =!-N=, =!?text?=, and =!prefix=. Expansion happens before parsing, so a failed designator is reported without executing or recording the invalid line. Exclamation marks in single quotes and backslash-escaped exclamation marks remain literal. S-expression input does not use history expansion.

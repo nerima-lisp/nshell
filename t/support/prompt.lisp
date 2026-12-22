@@ -33,25 +33,8 @@ test working directory. TERMINAL-WIDTH defaults wide enough that fish-style
 shortening never engages."
   (nshell.presentation::%display-cwd (namestring +prompt-test-cwd+) terminal-width))
 
-(defun current-left-prompt-segments (&key (exit-code 0) branch dirty (terminal-width 1000)
-                                          remote-session-p user)
-  "Return the left prompt segments for the fixed test boundaries. TERMINAL-WIDTH
-defaults wide enough that fish-style path shortening never engages."
-  (with-prompt-test-boundaries (:remote-session-p remote-session-p :user user)
-    (let ((nshell.domain.prompting:*git-status-resolver*
-            (lambda (dir)
-              (declare (ignore dir))
-              (values branch dirty))))
-      (nshell.domain.prompting:render-prompt-model
-       (nshell.presentation::%current-prompt-model exit-code nil terminal-width)))))
-
-(defun current-left-prompt-width (&key (exit-code 0) branch dirty (terminal-width 1000)
-                                       remote-session-p user)
-  "Return the visible width of the current left prompt."
-  (nshell.presentation::%segments-visible-width
-   (current-left-prompt-segments :exit-code exit-code :branch branch :dirty dirty
-                                 :terminal-width terminal-width
-                                 :remote-session-p remote-session-p :user user)))
+(defun current-left-prompt-width ()
+  (nshell.infrastructure.terminal:string-display-width "/project (*´ω｀*) < "))
 
 (defmacro with-prompt-format-overrides ((&key left-format right-format) &body body)
   "Run BODY with *PROMPT-LEFT-FORMAT*/*PROMPT-RIGHT-FORMAT* bound to

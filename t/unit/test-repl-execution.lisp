@@ -1157,4 +1157,16 @@ path must be converted from a pathname before being appended."
           (let ((output (capture-standard-output
                           (nshell.presentation::%execute-command-line "echo $Q08_NORMAL_MARKER"))))
             (expect (search "Q08_NORMAL_OK" output) :to-be-truthy)))))))
-(describe "interactive command failure hint" (it "shows status and Alt-W only after interactive failures" (dolist (case (quote ((t 7 t) (t 0 nil) (nil 7 nil)))) (with-repl-test-state (let ((nshell.presentation::*interactive-terminal-installed-p* (first case))) (with-temporary-function ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p) (lambda () (first case))) (let ((output (capture-standard-output (nshell.presentation::%execute-complete-command nil "test command" (lambda () (second case)))))) (expect (not (null (search "✗ 7" output))) :to-equal (third case)) (expect (not (null (search "Alt-W" output))) :to-equal (third case)))))))))
+(describe "interactive command failure hint"
+  (it "shows status and Alt-W only when enabled after interactive failures"
+    (dolist (case (quote ((t 7 nil nil) (t 7 "on" t) (t 0 "on" nil) (nil 7 "on" nil))))
+      (with-repl-test-state
+        (with-prompt-format-environment (when (third case) (list (cons "NSHELL_FAILURE_DETAIL" (third case))))
+          (let ((nshell.presentation::*interactive-terminal-installed-p* (first case)))
+            (with-temporary-function ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+                                      (lambda () (first case)))
+              (let ((output (capture-standard-output
+                              (nshell.presentation::%execute-complete-command
+                               nil "test command" (lambda () (second case))))))
+                (expect (not (null (search "✗ 7" output))) :to-equal (fourth case))
+                (expect (not (null (search "Alt-W" output))) :to-equal (fourth case))))))))))

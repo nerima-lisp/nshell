@@ -145,7 +145,7 @@
             (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos nshell.presentation::*input-state*))))))))
 (describe "status line environment"
   (it "respects the status line setting during interactive redraw"
-    (dolist (case (quote ((nil t) ("on" t) ("" t) ("other" t)
+    (dolist (case (quote ((nil nil) ("on" t) ("" t) ("other" t)
                           ("off" nil) ("OFF" nil) ("0" nil) ("FaLsE" nil))))
       (with-repl-test-state
         (with-stable-repl-prompt ()
@@ -181,9 +181,11 @@
                        (lambda () supported))
                     (let ((output (capture-standard-output (nshell.presentation::render-prompt-cont))))
                       (expect (not (null (search (if (eq format-kind :default) "[7 · ?]" "RIGHT-MARKER") output)))
-                              :to-equal (or (not (eq format-kind :default)) (not visible)))
+                              :to-equal (not (eq format-kind :default)))
                       (expect nshell.presentation::*status-line-rendered-p* :to-equal visible)
-                      (when visible (expect (search "✗ 7 · ai why (Alt-W)" output) :to-be-truthy))))))))))))))
+                      (when visible
+                        (expect (search "✗ 7" output) :to-be-truthy)
+                        (expect (search "ai why (Alt-W)" output) :to-be-falsy))))))))))))))
 (describe "repl status rendering"
   (it "draws the status line only for the interactive terminal"
     (dolist (interactive (list nil t))
@@ -191,7 +193,9 @@
         (with-stable-repl-prompt ()
           (with-fixed-terminal-size (24 80)
             (with-repl-render-state (:buffer "" :cursor-pos 0)
-              (let ((nshell.presentation::*interactive-terminal-installed-p* interactive))
+              (let ((nshell.presentation::*interactive-terminal-installed-p* interactive)
+                    (nshell.presentation::*prompt-format-environment-reader*
+                      (lambda (variable) (and (string= variable "NSHELL_STATUS_LINE") "on"))))
                 (with-temporary-function
                     ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
                      (lambda () interactive))

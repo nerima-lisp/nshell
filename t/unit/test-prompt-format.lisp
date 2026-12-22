@@ -92,7 +92,7 @@ status stay separated by exactly one space."
            (result (nshell.domain.prompting:render-prompt-format "{path}{status}" pm)))
       (expect "/repo" :to-equal (nshell.domain.prompting:prompt-segment-text (first result)))
       (expect :path :to-be (nshell.domain.prompting:prompt-segment-kind (first result)))
-      (expect "❯" :to-equal (nshell.domain.prompting:prompt-segment-text (second result)))
+      (expect "(*´ω｀*) < " :to-equal (nshell.domain.prompting:prompt-segment-text (second result)))
       (expect :exit :to-be (nshell.domain.prompting:prompt-segment-kind (second result)))))
 
   ;; Property: positive exit codes select the error segment kind.

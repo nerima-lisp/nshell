@@ -14,7 +14,7 @@
         (expect (list :path :literal :exit :literal)
                 :to-equal (mapcar #'nshell.domain.prompting:prompt-segment-kind result))
         (expect "~/project" :to-equal (nshell.domain.prompting:prompt-segment-text (first result)))
-        (expect "❯" :to-equal (nshell.domain.prompting:prompt-segment-text (third result))))))
+        (expect "(*´ω｀*) < " :to-equal (nshell.domain.prompting:prompt-segment-text (third result))))))
 
   ;; Generated users and hosts check ordering and interpolation across values.
   (it "remote-session-shows-user-at-host-before-the-path"
@@ -137,10 +137,10 @@
                                                '(:exit :exit-error)))
                                      result)))
           (expect :exit :to-be (nshell.domain.prompting:prompt-segment-kind prompt-char))
-          (expect "❯" :to-equal (nshell.domain.prompting:prompt-segment-text prompt-char))))))
+          (expect "(*´ω｀*) < " :to-equal (nshell.domain.prompting:prompt-segment-text prompt-char))))))
 
   ;; Generated nonzero exit codes check the error kind and glyph.
-  (it "a-failing-exit-code-renders-the-error-prompt-character-with-the-same-glyph"
+  (it "a-failing-exit-code-renders-the-error-prompt-face"
     ;; Seven remains the original nonzero exit regression input.
     (flet ((error-exit-p (code)
              (let* ((nshell.domain.prompting:*git-status-resolver*
@@ -155,7 +155,7 @@
                                result)))
                (and (= 1 (length segments))
                     (eq :exit-error (nshell.domain.prompting:prompt-segment-kind (first segments)))
-                    (string= "❯" (nshell.domain.prompting:prompt-segment-text (first segments)))))))
+                    (string= "ಥ﹏ಥ < " (nshell.domain.prompting:prompt-segment-text (first segments)))))))
       (expect (error-exit-p 7) :to-be-truthy)
       (check-property (:trials 50) ((code (gen-in-range 1 255)))
         (error-exit-p code))))

@@ -15,7 +15,7 @@ reflects the injected values instead of the real machine."
              :directory-fn (constantly #P"/home/tester/proj/"))))
       (let ((pm (nshell.presentation::%current-prompt-model 0 nil)))
         (expect "ci-box" :to-equal (nshell.domain.prompting:prompt-model-hostname pm))
-        (expect "/home/tester/proj" :to-equal
+        (expect "/h/tester/proj" :to-equal
                 (nshell.domain.prompting:prompt-model-cwd pm)))))
 
   (it "prompt-hostname-falls-back-to-localhost"

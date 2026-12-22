@@ -42,10 +42,11 @@
             (expect "prompt true" :to-equal (aref screen 6))
             (expect "" :to-equal (aref screen 7)))
           (expect 0 :to-equal nshell.presentation::*transient-panel-rendered-lines*)))))
-  (it "keeps the default extra clearing row"
+  (it "keeps the extra clearing row when the status line is enabled"
     (:tags '(:ui2-clear))
     (with-repl-test-state
-      (with-prompt-format-environment nil
+      (with-temporary-function
+          ('nshell.presentation::%status-line-enabled-p (lambda () t))
         (setf nshell.presentation::*prompt-rendered-lines* 1
               nshell.presentation::*prompt-rendered-cursor-row* 0
               nshell.presentation::*status-line-rendered-p* nil

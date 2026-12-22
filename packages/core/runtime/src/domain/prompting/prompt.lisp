@@ -123,12 +123,10 @@
      :host)))
 
 (defun %prompt-exit-segment (pm)
-  (make-prompt-segment
-   "❯"
-   (if (and (prompt-model-exit-code pm)
-            (not (zerop (prompt-model-exit-code pm))))
-       :exit-error
-       :exit)))
+  (let ((failed (and (prompt-model-exit-code pm)
+                     (not (zerop (prompt-model-exit-code pm))))))
+    (make-prompt-segment (if failed "ಥ﹏ಥ < " "(*´ω｀*) < ")
+                         (if failed :exit-error :exit))))
 
 (defun %prompt-time-segment ()
   (let ((text (funcall *prompt-time-resolver*)))

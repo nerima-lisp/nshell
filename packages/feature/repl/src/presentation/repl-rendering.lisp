@@ -98,10 +98,11 @@
       (format-file-preview-lines contents :max-lines 2 :max-width width))))
 (progn
   (defun %status-line-enabled-p ()
-    (and *interactive-terminal-installed-p*
-         (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
-         (not (member (funcall *prompt-format-environment-reader* "NSHELL_STATUS_LINE")
-                      (quote ("off" "0" "false")) :test (function string-equal)))))
+    (let ((setting (funcall *prompt-format-environment-reader* "NSHELL_STATUS_LINE")))
+      (and *interactive-terminal-installed-p*
+           (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+           setting
+           (not (member setting '("off" "0" "false") :test #'string-equal)))))
   (defun %status-line-available-p (prompt-lines &optional columns)
     (and (%status-line-enabled-p)
          (> (%transient-panel-terminal-rows) (+ prompt-lines 1))
@@ -131,7 +132,7 @@
                            "INSERT"))
                  (line (%format-repl-status-line :mode mode :directory (%display-cwd directory columns) :branch branch :jobs (%background-jobs-count)
                         :provider (and provider (nshell.feature.assistant:assistant-provider-label provider)) :rows rows :columns columns :width (max 0 (1- columns))
-                        :status *last-exit-code* :failure-explain-p *failure-explain-available-p*)))
+                        :status *last-exit-code* :failure-explain-p (and *failure-explain-available-p* (%failure-detail-enabled-p)))))
             (progn
               (let ((offset (max 0 (- (1- *prompt-rendered-lines*) *prompt-rendered-cursor-row*)))
                     (column (rendered-position-column
@@ -522,7 +523,7 @@
          (clear-rendered-transient-panel)
          (clear-rendered-search-results)
          (clear-rendered-prompt))
-    (let* ((terminal-width (terminal-width))
+    (let* ((terminal-width (terminal-width)) (header-rows 0)
            (prompt-width
              (progn
                (when (and *interactive-terminal-installed-p*
@@ -533,8 +534,8 @@
                   (boundary-hostname))
                  (%emit-terminal-integration-sequence :osc133 "A")
                  (setf *osc133-state* :prompt))
-               (render-prompt *config* *last-exit-code*
-                              :last-command-duration-ms *last-command-duration-ms*
+               (multiple-value-bind (width header)
+                   (render-prompt *config* *last-exit-code* :last-command-duration-ms *last-command-duration-ms*
                               :failure-explain-p *failure-explain-available-p*
                               :terminal-width terminal-width :window-title-p (and *interactive-terminal-installed-p*
                                    (eq *osc133-state* :prompt))
@@ -548,7 +549,9 @@
                                                                     (quote (:ask :ask-waiting)))
                                                             5 0))
                                        :suggestion (input-state-suggestion *input-state*)
-                                       :terminal-width terminal-width) terminal-width)))))))
+                                       :terminal-width terminal-width) terminal-width)))))
+                 (setf header-rows (if header (%rendered-buffer-line-count header :terminal-width terminal-width) 0))
+                 width)))
            (text (input-state-buffer *input-state*))
            (cursor-position (input-state-cursor-pos *input-state*))
            (reader-context (%repl-reader-context-for-source text))
@@ -586,8 +589,8 @@
                                              suggestion
                                              nil
                                              :terminal-width terminal-width)
-        (setf *prompt-rendered-lines* rendered-lines
-              *prompt-rendered-cursor-row* (rendered-position-row rendered-cursor)
+        (setf *prompt-rendered-lines* (+ header-rows rendered-lines)
+              *prompt-rendered-cursor-row* (+ header-rows (rendered-position-row rendered-cursor))
               *prompt-rendered-terminal-width* terminal-width
               *prompt-rendered-prompt-width* prompt-width)))
     (progn

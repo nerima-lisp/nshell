@@ -7,6 +7,83 @@
       (repl-test-set-env "NSHELL_PROMPT_OK" "ok-face" t)
       (expect (search "ok-face" (capture-render-prompt :left-format "{status}"))
               :to-be-truthy)))
+  (it "fish-default-prompt-width"
+    (:tags '(:ui2-fish))
+    (with-prompt-format-environment nil
+      (dolist (case (list (list 0 "(*´ω｀*) < ") (list 1 "ಥ﹏ಥ < ")))
+        (let ((output (capture-render-prompt :exit-code (first case) :terminal-width 80)))
+          (expect (search (second case) output) :to-be-truthy)))
+      (loop for width from 1 to 160 do
+        (multiple-value-bind (output results) (call-render-prompt :terminal-width width)
+          (declare (ignore output))
+          (expect (<= (first results) (1- width)) :to-be-truthy)))))
+  (it "fish-default-settings-and-graphemes"
+    (:tags '(:ui2-fish))
+    (with-repl-test-state
+      (let ((nshell.presentation::*interactive-terminal-installed-p* t)
+            (nshell.application:*safe-mode-p* nil))
+        (with-temporary-function
+            ((quote nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+             (lambda () t))
+          (with-prompt-format-environment nil
+            (expect (nshell.presentation::%status-line-enabled-p) :to-be-falsy)
+            (expect (nshell.presentation::%failure-detail-enabled-p) :to-be-falsy)
+            (expect "/a/b/charlie/delta" :to-equal
+                    (nshell.presentation::%display-cwd "/alpha/bravo/charlie/delta" 100)))
+          (with-prompt-format-environment
+              (list (cons "NSHELL_STATUS_LINE" "on") (cons "NSHELL_FAILURE_DETAIL" "on"))
+            (expect (nshell.presentation::%status-line-enabled-p) :to-be-truthy)
+            (expect (nshell.presentation::%failure-detail-enabled-p) :to-be-truthy)))))
+    (let ((cluster (format nil "e~c" (code-char #x301))))
+      (expect cluster :to-equal
+              (nshell.presentation::%shorten-path-component
+               (concatenate 'string cluster "x")))))
+  (it "fish-default-prompt-remote-safe-width"
+    (:tags '(:ui2-fish))
+    (with-prompt-format-environment nil
+      (let* ((cluster (format nil "e~c" (code-char #x301)))
+             (pm (nshell.domain.prompting:make-prompt-model
+                  :hostname "host" :user "user" :remote-session-p t
+                  :cwd (concatenate 'string "/" cluster "/deep/path")
+                  :vi-mode "[I]"))
+             (nshell.application:*safe-mode-p* t))
+        (loop for width from 1 to 160 do
+          (multiple-value-bind (segments header)
+              (nshell.presentation::%default-prompt-segments pm width nil)
+            (let* ((line (format nil "~{~a~}" (mapcar #'nshell.domain.prompting:prompt-segment-text segments)))
+                   (all (concatenate 'string (or header "") line)))
+              (expect (<= (nshell.presentation::%segments-visible-width segments) (1- width))
+                      :to-be-truthy)
+              (expect (search "[safe]" all) :to-be-truthy)
+              (expect (search "user@host" all) :to-be-truthy)
+              (when (find (code-char #x301) line)
+                (expect (search cluster line) :to-be-truthy))))))))
+  (it "fish-default-prompt-separate-header-redraw"
+    (:tags '(:ui2-fish))
+    (with-repl-test-state
+      (with-fixed-terminal-size (24 8)
+        (with-repl-render-state (:buffer "" :cursor-pos 0)
+          (with-prompt-test-boundaries (:remote-session-p t :user "user")
+            (with-prompt-format-environment nil
+              (let ((nshell.application:*safe-mode-p* t)
+                    (nshell.presentation::*prompt-hook-pending-p* nil))
+                (capture-standard-output (nshell.presentation::render-prompt-cont))
+                (expect (> nshell.presentation::*prompt-rendered-lines* 1) :to-be-truthy)
+                (expect (> nshell.presentation::*prompt-rendered-cursor-row* 0) :to-be-truthy))))))))
+  (it "fish-default-prompt-narrow-status"
+    (:tags '(:ui2-fish))
+    (with-prompt-format-environment nil
+      (let ((nshell.application:*safe-mode-p* nil))
+        (dolist (case '((1 "" "") (2 ">" "!") (3 "> " "! ")))
+          (dolist (status (list (list 0 (second case)) (list 1 (third case))))
+            (let ((pm (nshell.domain.prompting:make-prompt-model
+                       :cwd "/" :exit-code (first status))))
+              (multiple-value-bind (segments header)
+                  (nshell.presentation::%default-prompt-segments pm (first case) nil)
+                (expect header :to-be-null)
+                (expect (second status) :to-equal
+                        (format nil "~{~a~}"
+                                (mapcar #'nshell.domain.prompting:prompt-segment-text segments))))))))))
   (it "keeps the last two components as fish does"
     (:tags '(:ui2-fish))
     (dolist (case '(("/" "/") ("/alpha" "/alpha")
@@ -29,10 +106,19 @@
           (expect (search (second case) output) :to-be-truthy)
           (expect (nshell.infrastructure.terminal:string-display-width (second case))
                   :to-equal (first results))))))
-  (it "removes controls from status"
-    (:tags '(:ui2-fish))
-    (let ((text (format nil "a~Cb~Cc~Cd" #\Esc #\Newline (code-char 128))))
-      (expect "abcd" :to-equal (nshell.presentation::%safe-prompt-status text))))
+  (it "removes controls from prompt formats"
+    (:tags (quote (:ui2-fish)))
+    (with-repl-test-state
+      (with-prompt-format-environment nil
+        (let* ((text (format nil "a~Cb~Cc~Cd" #\Esc #\Newline (code-char 128)))
+               (pm (nshell.presentation::%current-prompt-model 0 nil))
+               (segments (nshell.presentation::%format-segments text pm nil))
+               (rendered (capture-render-prompt :left-format text))
+               (preview (nshell.presentation::preview-prompt-format text)))
+          (expect "abcd" :to-equal (nshell.domain.prompting:prompt-segment-text (first segments)))
+          (dolist (output (list rendered preview))
+            (dolist (control (list #\Esc #\Newline (code-char 128)))
+              (expect (find control output) :to-be-null)))))))
   (it "previews the configured status"
     (:tags '(:ui2-fish))
     (with-repl-test-state
@@ -42,27 +128,25 @@
                   :to-be-truthy))))))
 
 (describe "prompt-rendering-tests"
-  (it "s5 review marks an active Nix environment"
+  (it "omits the Nix environment from the default prompt"
     (with-repl-test-state
-      (repl-test-set-env "IN_NIX_SHELL" "impure" t)
-      (expect (search "[nix]" (capture-render-prompt :terminal-width 200))
-              :to-be-truthy)
-      (repl-test-set-env "IN_NIX_SHELL" "" t)
-      (expect (search "[nix]" (capture-render-prompt :terminal-width 200))
-              :to-be-falsy)))
+      (dolist (value '("impure" ""))
+        (repl-test-set-env "IN_NIX_SHELL" value t)
+        (expect (search "[nix]" (capture-render-prompt :terminal-width 200))
+                :to-be-falsy))))
   ;; Retained: this checks the concrete rendered output at the terminal alignment boundary.
   (it "render-prompt-truncates-right-prompt-to-current-terminal-width"
     "The presentation prompt uses the supplied terminal width for right prompt alignment."
     (let* ((nshell.domain.prompting:*prompt-time-resolver* (lambda () "abcdef"))
            (terminal-width (+ (current-left-prompt-width) 2 4))
-           (output (capture-render-prompt :terminal-width terminal-width)))
+           (output (capture-render-prompt :terminal-width terminal-width :right-format "{time}")))
       (expect (search "abcd" output) :to-be-truthy)
       (expect (search "abcdef" output) :to-be-falsy)))
 
   ;; Retained: the terminal protocol requires these exact save and restore sequences.
   (it "render-prompt-restores-cursor-after-right-prompt"
     "Right prompt rendering should leave the cursor after the left prompt for input text."
-    (let ((output (capture-render-prompt :terminal-width (+ (current-left-prompt-width) 10))))
+    (let ((output (capture-render-prompt :terminal-width (+ (current-left-prompt-width) 10) :right-format "X")))
       (expect (search (format nil "~C7" #\Esc) output) :to-be-truthy)
       (expect (search (format nil "~C8" #\Esc) output) :to-be-truthy)))
 
@@ -72,21 +156,19 @@
     (let ((nshell.domain.prompting:*prompt-time-resolver*
             (lambda ()
               "12:34")))
-      (let ((output (capture-render-prompt :terminal-width (+ (current-left-prompt-width) 12))))
+      (let ((output (capture-render-prompt :terminal-width (+ (current-left-prompt-width) 12) :right-format "{time}")))
         (expect (search "12:34" output) :to-be-truthy))))
 
   ;; Retained: this checks absence of a concrete duration in rendered output.
   (it "render-prompt-hides-a-sub-second-duration-in-the-right-prompt"
     "A duration under one second is not surfaced in the right prompt."
-    (let ((output (capture-render-prompt :terminal-width (+ (current-left-prompt-width) 20)
-                                         :duration-ms 123)))
+    (let ((output (capture-render-prompt :terminal-width (+ (current-left-prompt-width) 20) :duration-ms 123 :right-format "{duration}")))
       (expect (search "123ms" output) :to-be-falsy)))
 
   ;; Retained: this checks the formatted duration emitted by the presentation layer.
   (it "render-prompt-renders-duration-in-right-prompt"
     "The presentation layer should surface the last-command duration segment from one second up."
-    (let ((output (capture-render-prompt :terminal-width (+ (current-left-prompt-width) 20)
-                                         :duration-ms 1234)))
+    (let ((output (capture-render-prompt :terminal-width (+ (current-left-prompt-width) 20) :duration-ms 1234 :right-format "{duration}")))
       (expect (search "1.2s" output) :to-be-truthy)))
 
   ;; Generated literal formats and terminal widths check the returned visible width.
@@ -104,10 +186,12 @@
         (eql (length text) (first results)))))
 
   ;; Retained: this checks the dirty marker in concrete rendered output.
-  (it "render-prompt-shows-a-git-dirty-branch-on-the-left-prompt"
-    "A dirty branch renders on the left prompt with a trailing asterisk, not on the right."
-    (let ((output (capture-render-prompt :terminal-width 80 :branch "main" :dirty t)))
-      (expect (search "main*" output) :to-be-truthy)))
+  (it "render-prompt-shows-git-only-when-requested"
+    (let ((default (capture-render-prompt :terminal-width 80 :branch "main" :dirty t))
+          (explicit (capture-render-prompt :terminal-width 80 :branch "main" :dirty t
+                                           :left-format "{path} {git} {status}")))
+      (expect (search "main*" default) :to-be-falsy)
+      (expect (search "main*" explicit) :to-be-truthy)))
 
   ;; Retained: this checks the user and host text in rendered output.
   (it "render-prompt-shows-a-remote-session-host-segment"
@@ -130,13 +214,13 @@
       (expect (search "0t" output) :to-be-falsy)))
 
   ;; Retained: this checks the sidecar status text at the rendering boundary.
-  (it "render-prompt-shows-the-current-ai-sidecar-status"
+  (it "render-prompt-omits-sidecar-status-by-default"
     (let ((nshell.feature.assistant:*assistant-boundaries*
             (nshell.feature.assistant:make-assistant-boundary-context
              (nshell.feature.assistant:make-assistant-model-boundary
               :status-fn (lambda () (list :state :ready :version "1.0"))))))
       (let ((output (capture-render-prompt :terminal-width 200)))
-        (expect (search "AI 準備完了" output) :to-be-truthy))))
+        (expect (search "AI 準備完了" output) :to-be-falsy))))
 
   ;; Retained: the finite lifecycle table specifies exact text, kind, and theme roles.
   (it "prompt-ai-status-renders-every-model-lifecycle-state-with-its-theme-role"
@@ -163,13 +247,13 @@
                     :to-be-truthy))))))
 
   ;; Retained: this checks usage text after changing the assistant state.
-  (it "render-prompt-shows-the-ai-usage-segment-after-a-turn"
-    "The AI segment appears in the right prompt once ASSISTANT-USAGE-TURNS is positive."
+  (it "render-prompt-shows-ai-usage-only-when-requested"
     (unwind-protect
         (progn
           (setf (nshell.feature.assistant:assistant-usage-turns nshell.feature.assistant:*assistant-usage*) 1)
-          (let ((output (capture-render-prompt :terminal-width 200)))
-            (expect (search "AI " output) :to-be-truthy)))
+          (expect (search "AI " (capture-render-prompt :terminal-width 200)) :to-be-falsy)
+          (expect (search "AI " (capture-render-prompt :terminal-width 200 :right-format "{ai}"))
+                  :to-be-truthy))
       (nshell.feature.assistant:reset-assistant-usage)))
 
   ;; Generated directories check the complete OSC title; the fixed capability cases remain.
@@ -248,20 +332,24 @@
         (preserves-path-p (concatenate (quote string) "/" component)))))
 
   ;; Retained: this fixed case checks the exact shortened path above the width threshold.
-  (it "display-cwd-shortens-fish-style-past-the-absolute-width-threshold"
-    "A cwd wider than 40 columns is shortened even at a very wide terminal."
-    (let ((wide (nshell.presentation::%display-cwd
-                 "/srv/aaaaaaaaaa/bbbbbbbbbb/cccccccccc/dddddddddd/eeeeeeeeee/"
-                 1000)))
-      (expect "/s/a/b/c/d/eeeeeeeeee" :to-equal wide)))
+  (it "display-cwd-keeps-the-last-two-components"
+    (with-prompt-format-environment nil
+      (expect "/s/a/b/c/dddddddddd/eeeeeeeeee" :to-equal
+              (nshell.presentation::%display-cwd
+               "/srv/aaaaaaaaaa/bbbbbbbbbb/cccccccccc/dddddddddd/eeeeeeeeee/" 1000))))
 
   ;; Retained: these fixed outputs distinguish narrow and wide terminal thresholds.
-  (it "display-cwd-shortens-fish-style-when-the-terminal-is-narrow"
-    "A short cwd is still shortened when the terminal leaves fewer than 30 columns for input."
-    (expect "/s/t/project"
-            :to-equal (nshell.presentation::%display-cwd "/srv/take/project/" 40))
-    (expect "/srv/take/project"
-            :to-equal (nshell.presentation::%display-cwd "/srv/take/project/" 200)))
+  (it "display-cwd-honors-the-explicit-legacy-style"
+    (with-prompt-format-environment '(("NSHELL_PATH_STYLE" . "legacy"))
+      (expect "/s/t/project" :to-equal
+              (nshell.presentation::%display-cwd "/srv/take/project/" 40))
+      (expect "/srv/take/project" :to-equal
+              (nshell.presentation::%display-cwd "/srv/take/project/" 200)))
+    (with-prompt-format-environment nil
+      (expect "/s/take/project" :to-equal
+              (nshell.presentation::%display-cwd "/srv/take/project/" 40))
+      (expect "/s/take/project" :to-equal
+              (nshell.presentation::%display-cwd "/srv/take/project/" 200))))
 
   ;; Retained: root and home are fixed single-component boundary cases.
   (it "display-cwd-leaves-a-single-component-path-untouched"

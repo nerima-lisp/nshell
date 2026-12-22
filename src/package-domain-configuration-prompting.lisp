@@ -34,6 +34,7 @@ status and the clock arrive through the *GIT-STATUS-RESOLVER* and
     (:export #:nix-environment-proposals
              #:make-prompt-model #:prompt-model-hostname #:prompt-model-cwd
              #:prompt-model-directory #:prompt-model-exit-code
+             #:prompt-model-remote-session-p #:prompt-model-user #:prompt-model-vi-mode
              #:prompt-model-duration-ms #:prompt-model-segments
              #:prompt-model-right-segments #:prompt-segment
              #:make-prompt-segment #:prompt-segment-text

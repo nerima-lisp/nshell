@@ -13,8 +13,8 @@
                    (format stream "Unterminated { in prompt format")
                    (format stream "Unknown prompt segment: {~a}" segment))))))
 
-(defparameter +default-left-prompt-format+ "{path} {git} {status} ")
-(defparameter +default-right-prompt-format+ "{exit} {duration} {time} {ai}")
+(defparameter +default-left-prompt-format+ "{vi-mode} {path} {status}")
+(defparameter +default-right-prompt-format+ "")
 
 (defun %format-segment-path (pm fe jc at)
   (declare (ignore fe jc at))

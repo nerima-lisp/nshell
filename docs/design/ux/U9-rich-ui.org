@@ -1,33 +1,20 @@
-#+TITLE: イマドキのリッチな UI — ブロック・表・パレット
-Warp や最近の TUI のように、コマンドと出力を「ブロック」として扱い、表・プレビュー・パレットで目で追いやすくします。ただし端末の中で完結させ、tmux や ssh 越しでも崩れないようにします。
+#+TITLE: 対話端末の表示 — 表・パレット・ステータスライン
+既定の入力行には vi モード・パス・直前の終了状態を表示する。コマンドの出力はそのまま残し、確定後に装飾枠を追加しない。表やパレットなどの機能は端末内で使う。
 
-/ブロック表示・インラインの表・ステータスライン/
+/入力行とコマンド出力/
 
 #+begin_example
-╭─ ~/src/nshell  main  ·  make test                                                               ✓ 0.8s · 14:31
-│ ok 812 tests, 0 failures
-╰─
-╭─ ~/src/nshell  main  ·  cargo build                                         ✗ 101 · 3.2s · ai why で原因を見る
-│ error[E0425]: cannot find value `cfg` in this scope
-│   --> src/main.rs:42:9   (Ctrl+クリックでエディタへ)
-╰─
-╭─ ~/src/nshell  main  ·  (-> (files "src") (sort-by :size :desc) (take 4))                     ✓ 0.02s · 4 rows
-│ name                              type    size
-│ sexp-reader.lisp                  file    86 KB     ████████████████████
-│ sexp-evaluator.lisp               file    71 KB     ████████████████▌
-│ sexp-scanner.lisp                 file    52 KB     ████████████
-│ repl-output-handlers.lisp         file    47 KB     ███████████
-╰─
-
-❯ git push origin main
-
- INSERT  ~/src/nshell   main ↑1 ●  jobs 1  ai cc                                                 utf-8 · 120×36
+[I] ~/src/nshell (*´ω｀*) < make test
+ok 812 tests, 0 failures
+[I] ~/src/nshell (*´ω｀*) < cargo build
+error[E0425]: cannot find value `cfg` in this scope
+[I] ~/src/nshell ಥ﹏ಥ < 
 #+end_example
 
 /補完: 右にプレビュー (ブランチなら最近のコミット)/
 
 #+begin_example
-~/src/nshell main ❯ git switch re
+[I] ~/src/nshell (*´ω｀*) < git switch re
 ╭───────────────────────────────┬────────────────────────
 │ ▸ release/0.8                 │ a1f3e2c tidy reader
 │   refactor/kb                 │ 9c0d4b1 add DCG rules
@@ -81,7 +68,7 @@ Warp や最近の TUI のように、コマンドと出力を「ブロック」�
 
 ブロック表示
 
-コマンドと出力を 1 つの塊に。見出しに場所・状態・所要時間・時刻。失敗した塊は赤く、ai why への導線つき。入力欄が空のときは Alt-↑↓ で塊ごとに移動し、出力のコピーや再実行ができる。入力中の Alt-↑↓ は fish と同じく、カーソル位置の語で履歴を検索する (07)。
+確定後の行に装飾枠を表示しない。入力中の Alt-↑↓ はカーソル位置の語で履歴を検索する (07)。
 
 OSC 133 で境界を端末にも伝える
 
@@ -93,11 +80,11 @@ L4.7 の値パイプラインと共通
 
 ステータスライン
 
-プロンプトの下に 1 行: vi モード・場所・git・ジョブ・AI プロバイダ・端末サイズ。描くのは編集中だけで、スクロール領域は使わない。不要なら消せる。
-環境変数 =NSHELL_STATUS_LINE= が =off=・=0=・=false= のときは表示しない（大文字小文字は区別しない）。未設定とその他の値では表示する。
+有効な場合は編集中のプロンプトの下に vi モード・場所・git・ジョブ・AI プロバイダ・端末サイズを 1 行に表示する。スクロール領域は使わない。
+ステータスラインは未設定時には表示しない。環境変数 =NSHELL_STATUS_LINE= を =on= にすると表示する。=off=・=0=・=false= では表示しない（大文字小文字は区別しない）。
 この値は起動時の環境変数のほか、=init.lisp= または =conf.d/*.lisp= の =export= でも設定できる。
 
-右プロンプトの情報はここへ寄せられる
+右プロンプトは利用者が書式を指定したときに表示する。
 
 プレビューつき補完
 
@@ -139,8 +126,8 @@ kitty と iTerm2 に対応する。Sixel は未対応。
 :PROPERTIES:
 :CUSTOM_ID: sec-2
 :END:
-- 情報が増えるのは意味があるときだけ。成功した短いコマンドは 1 行の見出しで終わる。
+- 未設定時の入力行に補助行を常設しない。
 - 装飾は端末の文字と記号だけで作る。ウェブ画面や独自のウィンドウは持たない (tmux・ssh・Emacs でも同じ見た目)。
 - 表やステータスラインはcl-tty-kitの上にnshellで作り、文字幅の表を1つに保つ。
 - スクロールバックをそのまま残す。全画面を占有するのは (view) とパレットだけで、Esc で元に戻る。
-- 人が見るブロックの見出しと、AI が受け取るフィールド (status・duration_ms・cwd) は U0 の対応表どおり 1 対 1。
+- コマンド出力と診断は表示し、AI が受け取るフィールド (status・duration_ms・cwd) は U0 の対応表に従う。

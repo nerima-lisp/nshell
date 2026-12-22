@@ -807,12 +807,11 @@
 )
 
 (describe "session-greeting-tests"
-  (it "an-unset-greeting-keeps-the-version-banner"
+  (it "an-unset-greeting-is-silent"
     (with-repl-test-state
       (setf nshell.presentation::*environment*
             (nshell.domain.environment:make-environment))
-      (expect (search "nshell v" (nshell.presentation::session-greeting-text))
-              :to-be-truthy)))
+      (expect (nshell.presentation::session-greeting-text) :to-be-null)))
 
   (it "an-empty-greeting-starts-the-session-silently"
     (with-repl-test-state

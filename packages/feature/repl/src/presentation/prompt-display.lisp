@@ -40,13 +40,12 @@ otherwise remain in the terminal for typed input.")
       path))
 
 (defun %shorten-path-component (component)
-  "Cut COMPONENT to its first character, or its first two when it starts with
-a dot, so a hidden directory keeps that marker after shortening."
-  (cond
-    ((zerop (length component)) component)
-    ((and (char= (char component 0) #\.) (> (length component) 1))
-     (subseq component 0 2))
-    (t (subseq component 0 1))))
+  (let ((graphemes (cl-tty-kit:string-graphemes component)))
+    (cond
+      ((null graphemes) component)
+      ((and (string= (first graphemes) ".") (rest graphemes))
+       (concatenate 'string (first graphemes) (second graphemes)))
+      (t (first graphemes)))))
 
 (defun %path-leader-and-parts (path)
   "Split PATH into its display leader (\"~\", \"/\", or \"\") and the list of
@@ -100,16 +99,15 @@ arrives resolved (macOS keeps /tmp as a symlink to /private/tmp)."
                (%home-candidates home)))))
 
 (defun %display-cwd (cwd terminal-width)
-  "Return CWD with a home-directory prefix shortened to ~, its trailing slash
-dropped, and (when narrow) its interior components cut fish-style."
   (let* ((home (%matching-home-prefix cwd))
          (substituted (if home
                           (concatenate 'string "~" (subseq cwd (length home)))
                           cwd))
-         (trimmed (%strip-trailing-slash substituted)))
+         (trimmed (%strip-trailing-slash substituted))
+         (style (unless nshell.application:*safe-mode-p*
+                  (funcall *prompt-format-environment-reader* "NSHELL_PATH_STYLE"))))
     (cond
-      ((and (not nshell.application:*safe-mode-p*)
-            (equal (funcall *prompt-format-environment-reader* "NSHELL_PATH_STYLE") "fish"))
+      ((or (null style) (equal style "fish"))
        (%shorten-path-fish-two trimmed))
       ((%should-shorten-path-p trimmed terminal-width)
        (%shorten-path-fish-style trimmed))
@@ -350,6 +348,9 @@ NSHELL_RIGHT_PROMPT without depending on the real process environment.")
                (let ((code (char-code character)))
                  (or (<= code #x1f) (<= #x7f code #x9f))))
              text))
+(defun %failure-detail-enabled-p ()
+  (and (not nshell.application:*safe-mode-p*)
+       (equal (funcall *prompt-format-environment-reader* "NSHELL_FAILURE_DETAIL") "on")))
 
 (defun %customize-status-segments (segments)
   (mapcar (lambda (segment)
@@ -357,7 +358,6 @@ NSHELL_RIGHT_PROMPT without depending on the real process environment.")
                    (name (case kind (:exit "NSHELL_PROMPT_OK")
                                     (:exit-error "NSHELL_PROMPT_ERROR")))
                    (value (and name (not nshell.application:*safe-mode-p*)
-                               (string= (nshell.domain.prompting:prompt-segment-text segment) "❯")
                                (funcall *prompt-format-environment-reader* name))))
               (if value
                   (nshell.domain.prompting:make-prompt-segment
@@ -372,11 +372,59 @@ mid-session. NIL from both means \"use the built-in layout\"."
   (or override (%prompt-format-from-environment variable)))
 
 (defun %format-segments (format pm failure-explain-p)
-  (nshell.domain.prompting:render-prompt-format
-   format pm
-   :failure-explain-p failure-explain-p
-   :jobs-count (%background-jobs-count)
-   :assistant-text (%assistant-usage-text)))
+  (mapcar (lambda (segment)
+            (nshell.domain.prompting:make-prompt-segment
+             (%safe-prompt-status (nshell.domain.prompting:prompt-segment-text segment))
+             (nshell.domain.prompting:prompt-segment-kind segment)))
+          (nshell.domain.prompting:render-prompt-format
+           format pm
+           :failure-explain-p failure-explain-p
+           :jobs-count (%background-jobs-count)
+           :assistant-text (%assistant-usage-text))))
+(defun %default-prompt-segments (pm width failure-explain-p)
+  (let* ((make #'nshell.domain.prompting:make-prompt-segment)
+         (budget (max 0 (1- width)))
+         (host (when (nshell.domain.prompting:prompt-model-remote-session-p pm)
+                 (format nil "~@[~a@~]~a "
+                         (nshell.domain.prompting:prompt-model-user pm)
+                         (nshell.domain.prompting:prompt-model-hostname pm))))
+         (prefix (%safe-prompt-status
+                  (concatenate 'string
+                               (if nshell.application:*safe-mode-p*
+                                   +safe-mode-prompt-marker+ "")
+                               (or host ""))))
+         (mode (or (nshell.domain.prompting:prompt-model-vi-mode pm) ""))
+         (path (%safe-prompt-status (nshell.domain.prompting:prompt-model-cwd pm)))
+         (status (first (%customize-status-segments
+                         (%format-segments "{status}" pm failure-explain-p))))
+         (status-text (nshell.domain.prompting:prompt-segment-text status))
+         (kind (nshell.domain.prompting:prompt-segment-kind status))
+         (header nil))
+    (flet ((size (text) (nshell.infrastructure.terminal:string-display-width text)))
+      (when (> (size status-text) budget)
+        (setf status-text (cond ((>= budget 2) (if (eq kind :exit-error) "! " "> "))
+                                ((= budget 1) (if (eq kind :exit-error) "!" ">"))
+                                (t ""))))
+      (when (> (+ (size prefix) (size status-text)) budget)
+        (setf header prefix prefix ""))
+      (let ((graphemes (cl-tty-kit:string-graphemes path)))
+        (loop while (and graphemes
+                         (> (+ (size prefix) (if (plusp (length mode)) (1+ (size mode)) 0)
+                               (if (plusp (length path)) (1+ (size path)) 0)
+                               (size status-text))
+                            budget))
+              do (pop graphemes)
+                 (setf path (format nil "~{~a~}" graphemes))))
+      (when (> (+ (size prefix) (if (plusp (length mode)) (1+ (size mode)) 0)
+                  (size status-text))
+               budget)
+        (setf mode ""))
+      (values
+       (append (when (plusp (length prefix)) (list (funcall make prefix :host)))
+               (when (plusp (length mode)) (list (funcall make (concatenate 'string mode " ") :vi-mode)))
+               (when (plusp (length path)) (list (funcall make (concatenate 'string path " ") :path)))
+               (when (plusp (length status-text)) (list (funcall make status-text kind))))
+       header))))
 
 (defun apply-prompt-format (side value)
   "Install VALUE (a format string, or NIL to restore the default layout) as
@@ -410,40 +458,38 @@ return the resulting text, without installing it as the active format."
                                       (terminal-width (terminal-width))
                                       (window-title-p nil)
                                       (right-prompt-p t))
-  "Render the left prompt with theme colors, and the terminal window title
-when WINDOW-TITLE-P. *PROMPT-LEFT-FORMAT*/*PROMPT-RIGHT-FORMAT* (or
-NSHELL_PROMPT/NSHELL_RIGHT_PROMPT) replace the built-in layout on whichever
-side names a format."
+  (declare (ignore right-prompt-p))
   (let* ((theme (nshell.domain.configuration:config-theme config))
          (pm (%current-prompt-model last-exit last-command-duration-ms terminal-width))
          (left-format (%effective-prompt-format *prompt-left-format* "NSHELL_PROMPT"))
-         (right-format (%effective-prompt-format *prompt-right-format* "NSHELL_RIGHT_PROMPT"))
-         (segments (append
-                    (when nshell.application:*safe-mode-p*
-                      (list (nshell.domain.prompting:make-prompt-segment
-                             +safe-mode-prompt-marker+ :literal)))
-                    (%customize-status-segments
-                     (if left-format
-                         (%format-segments left-format pm failure-explain-p)
-                         (nshell.domain.prompting:render-prompt-model pm)))))
-         (right-segments (if right-format
+         (right-format (%effective-prompt-format *prompt-right-format* "NSHELL_RIGHT_PROMPT")))
+    (multiple-value-bind (segments header)
+        (if left-format
+            (values (append
+                     (when nshell.application:*safe-mode-p*
+                       (list (nshell.domain.prompting:make-prompt-segment
+                              +safe-mode-prompt-marker+ :literal)))
+                     (%customize-status-segments
+                      (%format-segments left-format pm failure-explain-p)))
+                    nil)
+            (%default-prompt-segments pm terminal-width failure-explain-p))
+      (when window-title-p
+        (%emit-terminal-integration-sequence
+         :title
+         (format nil "nshell: ~a"
+                 (or (nshell.domain.prompting:prompt-model-directory pm)
+                     (nshell.domain.prompting:prompt-model-cwd pm)))))
+      (when (and header (plusp (length header)))
+        (%write-colored-segments *standard-output* theme
+                                 (list (nshell.domain.prompting:make-prompt-segment header :host)))
+        (terpri))
+      (%write-colored-segments *standard-output* theme segments)
+      (when right-format
+        (%write-right-prompt theme segments
                              (%format-segments right-format pm failure-explain-p)
-                             (%right-prompt-segments pm failure-explain-p))))
-    (when window-title-p
-      (%emit-terminal-integration-sequence
-       :title
-       (format nil "nshell: ~a"
-               (or (nshell.domain.prompting:prompt-model-directory pm)
-                   (nshell.domain.prompting:prompt-model-cwd pm)))))
-    (%write-colored-segments *standard-output* theme segments)
-    (when (and right-segments
-               (or right-format
-                   (if (functionp right-prompt-p)
-                       (funcall right-prompt-p (%segments-visible-width segments))
-                       right-prompt-p)))
-      (%write-right-prompt theme segments right-segments terminal-width))
-    (finish-output)
-    (%segments-visible-width segments)))
+                             terminal-width))
+      (finish-output)
+      (values (%segments-visible-width segments) header))))
 (defun %emit-terminal-integration-sequence (kind value &optional host)
   (when (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
     (labels ((write-osc (payload)

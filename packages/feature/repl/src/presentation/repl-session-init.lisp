@@ -17,18 +17,10 @@
           (incf *assistant-session-sequence*)))
 
 (defun session-greeting-text ()
-  "The greeting line for this session, or NIL for silence. NSHELL_GREETING
-overrides the default version banner. An empty value disables the greeting.
-The variable is read after the configured startup file runs, so that file can
-set it."
   (let ((greeting (nshell.domain.environment:env-get (ensure-environment)
                                                      "NSHELL_GREETING")))
-    (cond
-      ((null greeting)
-       (with-output-to-string (stream)
-         (nshell.feature.command-line:print-version stream)))
-      ((string= greeting "") nil)
-      (t (format nil "~a~%" greeting)))))
+    (when (and greeting (plusp (length greeting)))
+      (format nil "~a~%" greeting))))
 
 (defun print-session-greeting ()
   (let ((greeting (session-greeting-text)))

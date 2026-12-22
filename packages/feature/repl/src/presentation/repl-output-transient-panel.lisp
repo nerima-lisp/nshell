@@ -44,8 +44,7 @@
   (when (plusp *transient-panel-rendered-lines*)
     (%clear-rendered-transient-output
      *transient-panel-rendered-lines*
-     (member (funcall *prompt-format-environment-reader* "NSHELL_STATUS_LINE")
-             '("off" "0" "false") :test #'string-equal)))
+     (not (%status-line-enabled-p))))
   (reset-rendered-transient-panel-state))
 
 (defun %uri-safe-input-p (value)

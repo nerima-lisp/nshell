@@ -1,20 +1,23 @@
 #+TITLE: 人間の UX ① 入力しているとき
 打っている間に「何が起きるか」が分かり、確定した行は静かに畳まれる。目標は fish の気持ちよさに、S式と安全判定の情報を足すことです。
 
+既定の入力行は vi モード、短縮したパス、直前の成功または失敗の顔を順に表示する。初回は成功として表示する。パスは末尾 2 階層を残し、上位の各階層を先頭の書記素に短縮する。HOME と境界が一致するパスは ~ に置き換える。
+
+入力列を 1 列残すため、狭い端末ではパスを左から書記素単位で削り、続いてモードを省く。顔も収まらなければ成功を > と空白、失敗を ! と空白に縮める。幅 2 列では末尾の空白も省き、幅 1 列では左表示を省く。safe とリモートの識別は優先し、同じ行に収まらないときは別行に置く。
+
 /入力中 (上) と、確定済みの行 (下)/
 
 #+begin_example
-~/src/nshell  main ↑1 ●                       2.3s · 14:32
-❯ git commit -m "tidy reader" --amend
+[I] ~/src/nshell (*´ω｀*) < git commit -m "tidy reader" --amend
 
-❯ make test                                         ✓ 0.8s
-❯ ls src                                                 ✓
+[I] ~/src/nshell (*´ω｀*) < make test
+[I] ~/src/nshell (*´ω｀*) < ls src
 #+end_example
 
 /補完メニュー: 種類と説明をそろえて表示/
 
 #+begin_example
-~/src/nshell main ❯ git checkout re
+[I] ~/src/nshell (*´ω｀*) < git checkout re
  ▸  release/0.8    branch · 2 日前
     refactor/kb    branch · 5 日前
     README.md      file · 変更あり
@@ -25,7 +28,7 @@
 /値パイプライン: 型に合う次の段だけ (06-D)/
 
 #+begin_example
-~/src/nshell main ❯ (-> (jobs) █
+[I] ~/src/nshell (*´ω｀*) < (-> (jobs) █
    records(job) に続けられる変換
  ▸  where     条件で絞る
     select    列を選ぶ
@@ -36,10 +39,10 @@
 /実行前の危険度: 人が打ったものは止めずに知らせる/
 
 #+begin_example
-~/src/nshell main ❯ rm -rf /
+[I] ~/src/nshell (*´ω｀*) < rm -rf /
   ● block  ルートの再帰削除 · もう一度 Enter で実行
 
-~/src/nshell main ❯ rm -r build
+[I] ~/src/nshell (*´ω｀*) < rm -r build
   ● confirm  build/ を削除 (214 ファイル)
 #+end_example
 
@@ -88,6 +91,6 @@ git
 - テーマを Dracula (既存のプリセット) にし、上の色になるようにロールを付け替える。16 / 256 色へは自動で落とす。
 - 実装したロールの割り当て: command・builtin・function は cyan (太字)、path は purple (下線)、option と completion-option は orange、completion-command は cyan、prompt-git は magenta、quote は yellow、prompt-ok は green、prompt-error は red。この割り当ては全プリセットで共通で、プリセットは色だけを変える。既定のプリセットは =dracula= 。
 - 記号は標準 Unicode だけ (❯ › ▸ ● ✓ ✗ ↑ ↓ と罫線 ╭)。Nerd Font は任意で、なくても崩れない。
-- 確定した行は U9 のブロック表示にする。
-- 右プロンプトは意味があるときだけ出す: 失敗の status、2 秒以上の所要時間、ジョブ数。ステータスライン (U9) を出しているときは既定の右プロンプトを出さない。利用者が明示した右プロンプトは表示する。
-- パネル類 (補完・提案・ヘルプ) は同じ罫線・余白・見出しの形にそろえる。
+- 確定した行に装飾枠を追加しない。
+- 右プロンプトは既定では出さない。利用者が明示した右書式は表示する。
+- 補完と履歴の一覧は必要な間だけ入力行の下に表示する。

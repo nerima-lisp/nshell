@@ -1072,7 +1072,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
            (progn
   (when (and *interactive-terminal-installed-p*
              (not *agent-session*)
-             (not (equal (funcall *prompt-format-environment-reader* "NSHELL_FAILURE_DETAIL") "off"))
+             (%failure-detail-enabled-p)
              (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
              (not (zerop recorded-exit-code)))
     (terpri)
@@ -1088,10 +1088,9 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                     (not *agent-session*))
                (setf *command-not-found-fallback-text* text
                        *preserve-transient-panel-on-next-prompt-p*
-                       (not (equal (funcall *prompt-format-environment-reader* "NSHELL_FAILURE_DETAIL") "off"))
+                       (%failure-detail-enabled-p)
                        *transient-panel-content*
-                       (unless (equal (funcall *prompt-format-environment-reader* "NSHELL_FAILURE_DETAIL") "off")
-                         '("⌃] で AI に聞く")))
+                       (when (%failure-detail-enabled-p) '("⌃] で AI に聞く")))
              (progn
                (when (and *agent-session*
                           (= recorded-exit-code 127)

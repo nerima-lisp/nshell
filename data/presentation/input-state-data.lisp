@@ -49,6 +49,7 @@ overwrites characters as they are typed (R)."
                                             (last-argument-end nil)
                                             (last-argument-index nil)
                                             (search-query "")
+                                            (search-literal-length 0)
                                             (search-original-buffer "")
                                             (search-original-cursor nil)
                                             (search-original-mode :insert)
@@ -75,7 +76,8 @@ COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
   token before cursor to its replacement string. KILL-RING stores killed text
   for later yank operations. LAST-ARGUMENT-* stores the editable span created by
   the last Alt-. history insertion so repeated Alt-. can replace it with older
-  arguments. SEARCH-QUERY, SEARCH-ORIGINAL-BUFFER, SEARCH-ORIGINAL-CURSOR,
+  arguments. SEARCH-QUERY, SEARCH-LITERAL-LENGTH (how much of its start came
+  from the line and is searched verbatim), SEARCH-ORIGINAL-BUFFER, SEARCH-ORIGINAL-CURSOR,
   SEARCH-ORIGINAL-MODE and SEARCH-INDEX model an effect-free history search;
   the outer REPL supplies matching rows and index -1 means no match. UNDO-STACK and REDO-STACK store
   snapshots for fish/readline-style local editing undo. PROPOSAL-ORIGIN is true
@@ -102,6 +104,7 @@ COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
   (last-argument-end nil :type (or null integer))
   (last-argument-index nil :type (or null integer))
   (search-query "" :type string)
+  (search-literal-length 0 :type (integer 0))
   (search-original-buffer "" :type string)
   (search-original-cursor nil :type (or null integer))
   (search-original-mode :insert :type (member :insert :vi-command))

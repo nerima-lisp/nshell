@@ -34,8 +34,9 @@
 (defun %vi-parity-redraw (&rest initargs)
   (with-stable-repl-prompt ()
     (with-fixed-terminal-size (24 80)
-      (with-repl-render-state initargs
-        (let ((nshell.presentation::*interactive-terminal-installed-p* t))
+      (with-repl-render-state ()
+        (let ((nshell.presentation::*input-state* (apply #'input-state initargs))
+              (nshell.presentation::*interactive-terminal-installed-p* t))
           (capture-standard-output
             (nshell.presentation::render-prompt-cont)))))))
 
@@ -99,7 +100,7 @@
         (expect (search underline
                         (%vi-parity-redraw :buffer "echo foo" :cursor-pos 0
                                            :mode :vi-command
-                                           :vi-session (nshell.presentation:input-state-vi-session
+                                           :vi-session (nshell.presentation::input-state-vi-session
                                                         pending)))
                 :to-be-truthy)
         (expect (search block-shape

@@ -626,7 +626,12 @@ touching the kill ring or the unnamed register's yank type."
                   :undo-stack (rest undo-stack)
                   :redo-stack (cons (%vi-snapshot state)
                                     (getf session :redo-stack))))
-                 (restored (%vi-restore-snapshot state snapshot)))
+                 (restored (%vi-restore-snapshot state snapshot))
+                 (restored (copy-input-state-with
+                            restored
+                            :cursor-pos (%vi-clamp-to-last-character
+                                         (input-state-buffer restored)
+                                         (input-state-cursor-pos restored)))))
             (values (copy-input-state-with restored
                                            :vi-session new-session
                                            :mode :vi-command
@@ -645,7 +650,12 @@ touching the kill ring or the unnamed register's yank type."
                   :redo-stack (rest redo-stack)
                   :undo-stack (cons (%vi-snapshot state)
                                     (getf session :undo-stack))))
-                 (restored (%vi-restore-snapshot state snapshot)))
+                 (restored (%vi-restore-snapshot state snapshot))
+                 (restored (copy-input-state-with
+                            restored
+                            :cursor-pos (%vi-clamp-to-last-character
+                                         (input-state-buffer restored)
+                                         (input-state-cursor-pos restored)))))
             (values (copy-input-state-with restored
                                            :vi-session new-session
                                            :mode :vi-command
@@ -969,6 +979,9 @@ touching the kill ring or the unnamed register's yank type."
         ((char= ch #\y) (values (%vi-start-operator state :y) :redraw))
         ((char= ch #\p) (%vi-put state t))
         ((char= ch #\P) (%vi-put state nil))
+        ((and (member ch '(#\j #\k)) (%vi-session-value state :recalled))
+         (%vi-values-clearing-count
+          state (if (char= ch #\j) :history-next :history-prev)))
         ((member ch '(#\j #\k))
          (let ((target (%vi-counted-vertical-position
                         (input-state-buffer state) position count
@@ -1146,7 +1159,26 @@ for a replacement character."
     (and (eq (input-state-mode state) :vi-command)
          (null (%vi-pending-kind state))))
 
-  (defun record-vi-undo-step (old-state new-state)
+  (defun %vi-history-walk-key-p (key-event)
+    "True for the keys that keep walking the history once a line was recalled."
+    (case (nshell.domain.input:key-event-type key-event)
+      ((:up :down) t)
+      (:char (member (nshell.domain.input:key-event-char key-event) '(#\j #\k)))))
+
+  (defun %vi-record-cancelled-line (old-state new-state)
+    "A line cleared with Ctrl-C comes back with u, as in fish."
+    (let ((origin (%vi-session-value old-state :undo-origin))
+          (stack (%vi-session-value new-state :undo-stack)))
+      (when (and origin
+                 (not (string= (getf origin :buffer)
+                               (input-state-buffer old-state))))
+        (push origin stack))
+      (%vi-session-with new-state
+                        :undo-origin nil
+                        :undo-stack (cons (%vi-snapshot old-state) stack)
+                        :redo-stack nil)))
+
+  (defun record-vi-undo-step (old-state new-state &key cancelled-line-p)
     "Keep one vi undo step per change: the line as it was before the command,
 selection or insertion that changed it, recorded once normal mode is idle."
     (if (or *vi-replaying-change-p*
@@ -1155,6 +1187,8 @@ selection or insertion that changed it, recorded once normal mode is idle."
             (not (eq (%vi-session-value old-state :redo-stack)
                      (%vi-session-value new-state :redo-stack))))
         new-state
+        (if cancelled-line-p
+            (%vi-record-cancelled-line old-state new-state)
         (let ((origin (or (%vi-session-value old-state :undo-origin)
                           (and (or (%vi-idle-p old-state)
                                    (not (string= (input-state-buffer old-state)
@@ -1171,7 +1205,28 @@ selection or insertion that changed it, recorded once normal mode is idle."
                                :undo-stack (cons origin
                                                  (%vi-session-value new-state :undo-stack))
                                :redo-stack nil))
-            (t (%vi-session-with new-state :undo-origin nil))))))
+            (t (%vi-session-with new-state :undo-origin nil)))))))
+
+  (defun %vi-abandon-replace (state)
+    "A key that is not a character ends the wait of r: fish deletes the
+character under the cursor and steps back."
+    (let ((position (input-state-cursor-pos state)))
+      (multiple-value-bind (deleted output) (%vi-delete-under-interrupt state)
+        (values (%vi-command-state
+                 (%vi-session-with deleted :pending nil)
+                 :cursor-pos (%vi-previous-position
+                              (input-state-buffer deleted) position))
+                output))))
+
+  (defun %vi-arrow-history (state output)
+    (case (%vi-pending-kind state)
+      (:replace (%vi-abandon-replace state))
+      ((:find :text-object) (%vi-cancel-pending state))
+      (otherwise
+       (if (%vi-operator-mode-p state)
+           (values state :none)
+           (%vi-values-clearing-count
+            (%vi-session-with state :pending nil) output)))))
 
   (defun reduce-vi-input-state (state key-event)
     (let ((type (nshell.domain.input:key-event-type key-event))
@@ -1203,17 +1258,22 @@ selection or insertion that changed it, recorded once normal mode is idle."
                ((and (eq mode :vi-command) (null (%vi-pending-kind state)))
                 (values state :edit-command))
                (t (values state :none))))
-        ((:up) (%vi-values-clearing-count state :history-prev))
-        ((:down) (%vi-values-clearing-count state :history-next))
+        ((:up) (%vi-arrow-history state :history-prev))
+        ((:down) (%vi-arrow-history state :history-next))
         ((:left)
+         (if (eq (%vi-pending-kind state) :replace)
+             (%vi-abandon-replace state)
          (%vi-values-clearing-count
           (%vi-command-state state
                              :cursor-pos
                              (%vi-previous-position
                               (input-state-buffer state)
                               (input-state-cursor-pos state)))
-          :redraw))
+          :redraw)))
         ((:right)
+         (cond
+          ((eq (%vi-pending-kind state) :replace) (%vi-abandon-replace state))
+          (t
          (if (and (input-state-suggestion state)
                   (%vi-suggestion-acceptance-kind state key-event))
              (%vi-accept-suggestion state :whole key-event)
@@ -1224,7 +1284,7 @@ selection or insertion that changed it, recorded once normal mode is idle."
                                       (%vi-next-position
                                        (input-state-buffer state)
                                        (input-state-cursor-pos state))))
-              :redraw)))
+              :redraw)))))
         (:char
          (let ((ch (nshell.domain.input:key-event-char key-event)))
            (cond

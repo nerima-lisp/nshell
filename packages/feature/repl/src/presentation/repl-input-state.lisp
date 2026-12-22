@@ -93,21 +93,26 @@
                       :proposal-origin proposal-origin))
 
   (defun make-replacement-input-state (previous text &key proposal-origin)
-    "The state after TEXT replaces the whole line of PREVIOUS. Vi normal mode is
-kept with its kill ring and undo history, the cursor on the last character."
-    (if (eq (input-state-mode previous) :vi-command)
-        (copy-input-state-clearing-completion
-         previous
-         :buffer text
-         :cursor-pos (%vi-previous-position text (length text))
-         :proposal-origin proposal-origin
-         :suggestion :clear
-         :vi-count nil
-         :vi-session (if (string= text (input-state-buffer previous))
-                         (%vi-session-plist-with previous)
-                         (%vi-session-plist-with
-                          previous
-                          :undo-stack (cons (%vi-snapshot previous)
-                                            (%vi-session-value previous :undo-stack))
-                          :redo-stack nil)))
+    "The state after TEXT replaces the whole line of PREVIOUS. Vi normal and
+visual mode are kept with their kill ring and undo history, the cursor on the
+last character."
+    (if (member (input-state-mode previous) '(:vi-command :vi-visual))
+        (let ((last (%vi-previous-position text (length text)))
+              (anchor (input-state-vi-visual-anchor previous)))
+          (copy-input-state-clearing-completion
+           previous
+           :buffer text
+           :cursor-pos last
+           :proposal-origin proposal-origin
+           :suggestion :clear
+           :vi-count nil
+           :vi-visual-anchor (if anchor (min anchor last) :clear)
+           :vi-session (if (string= text (input-state-buffer previous))
+                           (%vi-session-plist-with previous :recalled t)
+                           (%vi-session-plist-with
+                            previous
+                            :recalled t
+                            :undo-stack (cons (%vi-snapshot previous)
+                                              (%vi-session-value previous :undo-stack))
+                            :redo-stack nil))))
         (make-repl-input-state :buffer text :proposal-origin proposal-origin))))

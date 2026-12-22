@@ -317,3 +317,50 @@ A string is typed as characters, a keyword is a named key."
         (expect "echo"
                 :to-equal (nshell.presentation:input-state-buffer
                            (reduce-once-state recalled :char #\u)))))))
+
+(describe "vi Ctrl-C can be undone"
+  (it "brings the line back as fish does"
+    (expect "echo hello"
+            :to-equal (nshell.presentation:input-state-buffer
+                       (%vi-parity-keys "echo hello" 9 '(:ctrl-c :escape "u"))))
+    (expect "echo hell"
+            :to-equal (nshell.presentation:input-state-buffer
+                       (%vi-parity-keys "echo hello" 9 '("x" :ctrl-c :escape "u"))))
+    (expect '("echo hello" 9 :vi-command)
+            :to-equal (%vi-parity-line
+                       (%vi-parity-keys "echo hello" 9
+                                        '("A" :ctrl-c :escape "u"))))))
+
+(defun %vi-parity-recalled (keys text)
+  "Press KEYS on `echo' in normal mode, recall TEXT as the REPL does."
+  (let ((nshell.presentation::*vi-mode-enabled* t))
+    (nshell.presentation::make-replacement-input-state
+     (%vi-parity-keys "echo" 3 keys) text)))
+
+(defun %vi-parity-press (state type &optional char)
+  (let ((nshell.presentation::*vi-mode-enabled* t))
+    (multiple-value-list (reduce-once state type char))))
+
+(describe "vi history recall across modes"
+  (it "stays visual and keeps the selection anchor"
+    (let ((recalled (%vi-parity-recalled '("v") "echo aaa")))
+      (expect '("echo aaa" 7 :vi-visual) :to-equal (%vi-parity-line recalled))
+      (expect 3 :to-equal (nshell.presentation::input-state-vi-visual-anchor recalled))))
+  (it "does nothing on Up while an operator waits"
+    (multiple-value-bind (state outputs) (%vi-parity-keys "echo" 3 '("d" :up))
+      (expect '("echo" 3 :vi-d) :to-equal (%vi-parity-line state))
+      (expect (member :history-prev outputs) :to-be nil)))
+  (it "walks on with k over a recalled multiline command, then moves lines"
+    (let* ((recalled (%vi-parity-recalled '() (format nil "line1~%line2")))
+           (again (%vi-parity-press recalled :char #\k))
+           (moved (%vi-parity-press
+                   (first (%vi-parity-press recalled :char #\h)) :char #\k)))
+      (expect :history-prev :to-be (second again))
+      (expect :redraw :to-be (second moved))
+      (expect 3 :to-equal (nshell.presentation:input-state-cursor-pos (first moved)))))
+  (it "deletes the character instead of recalling while r waits"
+    (dolist (key '(:up :down :left :right))
+      (multiple-value-bind (state outputs) (%vi-parity-keys "echo" 3 (list "r" key))
+        (expect (list key "ech" 2 :vi-command)
+                :to-equal (cons key (%vi-parity-line state)))
+        (expect (member :history-prev outputs) :to-be nil)))))

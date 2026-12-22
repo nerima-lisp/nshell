@@ -615,6 +615,30 @@
               (expect "cat alp" :to-equal (nshell.presentation:input-state-buffer restored))
               (expect 6 :to-equal (nshell.presentation:input-state-cursor-pos restored))
               (expect 0 :to-equal (nshell.presentation::input-state-vi-visual-anchor restored)))))))))
+(describe "fish-completion-search backward visual prefix"
+  (it "cancels to a selection that covers the extended prefix"
+    (dolist (keys (list (list :ctrl-r) (list :escape)
+                        (list :ctrl-s :ctrl-r :ctrl-r) (list :ctrl-s :escape)))
+      (with-repl-test-state
+        (let ((nshell.presentation::*input-state*
+                (input-state :buffer "cat al zz" :cursor-pos 4 :mode :vi-visual :vi-visual-anchor 5)))
+          (with-temporary-functions
+              (((quote nshell.presentation::%refresh-completion-session-state)
+                (lambda (state)
+                  (values (nshell.presentation::copy-input-state-with state :buffer "cat alp zz" :cursor-pos 7)
+                          (list "alpha" "alpine"))))
+               ((quote nshell.presentation::%completion-pager-row-budget) (lambda () 10))
+               ((quote nshell.presentation::terminal-width) (lambda () 80)))
+            (nshell.presentation::%process-complete-output-event)
+            (let ((restored nshell.presentation::*input-state*))
+              (dolist (key keys)
+                (setf restored (nth-value 0 (reduce-once restored key))))
+              (expect "cat alp zz" :to-equal (nshell.presentation:input-state-buffer restored))
+              (expect 4 :to-equal (nshell.presentation:input-state-cursor-pos restored))
+              (expect 6 :to-equal (nshell.presentation::input-state-vi-visual-anchor restored))
+              (expect "cat  zz" :to-equal
+                      (nshell.presentation:input-state-buffer
+                       (nth-value 0 (reduce-once restored :char #\d)))))))))))
 (describe "fish-completion-search selected editing"
   (it "keeps the selected candidate when typing or pasting"
     (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert

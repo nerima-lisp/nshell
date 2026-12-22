@@ -32,8 +32,7 @@
 
 (describe "input-state-tests"
   ;; Property: Cycling replaces only the token and preserves the suffix.
-  (it "pbt-input-state-tab-cycling-preserves-suffix-after-cursor-token"
-    "Completion cycling at a middle cursor preserves text after the completed token."
+  (it "pbt-input-state-tab-cycling-preserves-suffix-after-cursor-token" (with-explicit-completion-cycle-bindings "Completion cycling at a middle cursor preserves text after the completed token."
     (check-property (:trials 50)
         ((command (gen-shell-word :min-length 1 :max-length 10))
          (prefix (gen-shell-word :min-length 1 :max-length 6))
@@ -57,11 +56,10 @@
                                  command second-candidate suffix)
                         (nshell.presentation:input-state-buffer second-state))
                (= (+ (length command) 1 (length second-candidate))
-                  (nshell.presentation:input-state-cursor-pos second-state)))))))
+                  (nshell.presentation:input-state-cursor-pos second-state))))))))
 
   ;; Property: Cycling preserves candidate metadata across successive candidates.
-  (it "pbt-input-state-tab-cycling-preserves-structured-candidate-metadata"
-    "Completion cycling uses candidate text without discarding candidate metadata."
+  (it "pbt-input-state-tab-cycling-preserves-structured-candidate-metadata" (with-explicit-completion-cycle-bindings "Completion cycling uses candidate text without discarding candidate metadata."
     (check-property (:trials 50)
         ((command (gen-shell-word :min-length 1 :max-length 10))
          (prefix (gen-shell-word :min-length 1 :max-length 6))
@@ -100,7 +98,7 @@
                  (string= first-description
                           (nshell.domain.completion:candidate-description (first stored)))
                  (string= second-description
-                          (nshell.domain.completion:candidate-description (second stored)))))))))
+                          (nshell.domain.completion:candidate-description (second stored))))))))))
 
   ;; Property: The common prefix is the character model's longest shared prefix.
   ;; The shorter trailing candidate is a fixed input; seed 8675309 does not generate it.

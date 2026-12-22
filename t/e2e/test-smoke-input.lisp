@@ -30,8 +30,7 @@
           (%terminate-pty-process pty))))))
 
 (describe "e2e-tests"
-  (it "e2e-seeded-completion-applies-hierarchical-subcommand-flag"
-    (with-seeded-completion-knowledge-base (kb)
+  (it "e2e-seeded-completion-applies-hierarchical-subcommand-flag" (with-explicit-completion-cycle-bindings (with-seeded-completion-knowledge-base (kb)
       (let* ((candidates
                (nshell.domain.completion:complete kb "git status --p"))
              (texts (completion-texts candidates))
@@ -45,10 +44,9 @@
           (is-input-state next-state
                           :buffer "git status --porcelain"
                           :cursor-pos (length "git status --porcelain"))
-          (expect :complete :to-be output)))))
+          (expect :complete :to-be output))))))
 
-  (it "e2e-seeded-completion-applies-nested-subcommand-flag"
-    (with-seeded-completion-knowledge-base (kb)
+  (it "e2e-seeded-completion-applies-nested-subcommand-flag" (with-explicit-completion-cycle-bindings (with-seeded-completion-knowledge-base (kb)
       (let* ((candidates
                (nshell.domain.completion:complete kb "docker compose up --d"))
              (texts (completion-texts candidates))
@@ -62,7 +60,7 @@
           (is-input-state next-state
                           :buffer "docker compose up --detach"
                           :cursor-pos (length "docker compose up --detach"))
-          (expect :complete :to-be output)))))
+          (expect :complete :to-be output))))))
 
   (it "e2e-abbreviation-expands-on-enter-before-execution"
     (with-repl-test-state
@@ -305,8 +303,7 @@
         (expect (search "P04_ABBR_OK" (capture-process-output-event event)) :to-be-truthy)
         (expect 0 :to-equal nshell.presentation::*last-exit-code*)))))
 (describe "q04-completion-scenario-tests"
-  (it "Q04 completes ec and clears the completion on Ctrl-C"
-    (with-seeded-completion-knowledge-base (kb)
+  (it "Q04 completes ec and clears the completion on Ctrl-C" (with-explicit-completion-cycle-bindings (with-seeded-completion-knowledge-base (kb)
       (let* ((candidates (nshell.domain.completion:complete kb "ec"))
              (texts (completion-texts candidates))
              (state (input-state :buffer "ec" :cursor-pos 2 :last-candidates texts)))
@@ -317,4 +314,4 @@
           (multiple-value-bind (cleared event) (reduce-once completed :ctrl-c)
             (declare (ignore event))
             (expect "" :to-equal (nshell.presentation:input-state-buffer cleared))
-            (expect nil :to-equal (nshell.presentation:input-state-last-candidates cleared))))))))
+            (expect nil :to-equal (nshell.presentation:input-state-last-candidates cleared)))))))))

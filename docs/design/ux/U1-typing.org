@@ -16,16 +16,17 @@
 [I] ~/src/nshell (*´ω｀*) < ls src
 #+end_example
 
-/補完メニュー: 種類と説明をそろえて表示/
+/補完メニュー: 候補と説明を入力行の下に表示/
 
 #+begin_example
 [I] ~/src/nshell (*´ω｀*) < git checkout re
- ▸  release/0.8    branch · 2 日前
-    refactor/kb    branch · 5 日前
-    README.md      file · 変更あり
-    --recurse-submodules  submodule も更新
-  4 件 · Tab 次へ · Shift-Tab 前へ · Enter 決定
+  release/0.8  (branch)
+  refactor/kb  (branch)
 #+end_example
+
+Tab は複数候補の共通接頭辞まで補い、未選択の一覧を開く。Ctrl-S は候補名と説明を絞る検索欄へ移る。検索中の Tab と Shift-Tab は候補を循環し、Enter は選択した候補を編集行へ戻す。検索中の Ctrl-R は検索前の一覧と選択位置に戻り、一覧での Ctrl-R と Esc は補完基準の行に戻る。検索結果がない場合の Enter は検索語を基準位置に挿入する。補完中の Enter は検索前の未選択一覧を除き、コマンドを実行しない。
+
+選択は背景色で示し、色を使わない端末では ► を付ける。候補のない一覧には =(no matches)= を表示する。検索の絞り込みでは候補を再取得しない。利用者の明示したキー割当は優先する。
 
 /値パイプライン: 型に合う次の段だけ (06-D)/
 

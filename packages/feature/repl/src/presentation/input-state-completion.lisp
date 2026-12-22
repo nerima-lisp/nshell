@@ -132,7 +132,9 @@
                (start (completion-token-slice-start bounds)))
           (multiple-value-bind (completed end) (apply-completion buffer candidate :cursor cursor)
             (if (and (eq (input-state-mode state) :vi-visual) anchor)
-                (let* ((last (max start (1- end)))
+                (let* ((token-end (completion-token-slice-end
+                                   (%completion-token-bounds completed (max start (1- end)))))
+                       (last (max start (1- (min end token-end))))
                        (forward (<= anchor cursor)))
                   (copy-input-state-with with-pager :buffer completed
                                          :cursor-pos (if forward last start)
@@ -206,10 +208,11 @@
          (if (eq phase :search)
              (let* ((text (getf (nshell.domain.input:key-event-data key-event) :text))
                     (added (and (stringp text)
-                                (coerce (loop for char across text
-                                              for remaining downfrom (- +max-input-buffer-size+ (length query))
+                                (coerce (loop with remaining = (- +max-input-buffer-size+ (length query))
+                                              for char across text
                                               while (plusp remaining)
-                                              when (graphic-char-p char) collect char)
+                                              when (graphic-char-p char)
+                                                collect char and do (decf remaining))
                                         (quote string)))))
                (if added (filter-query (concatenate (quote string) query added)) (values state :none)))
              (reduce-input-state (close-base) key-event)))

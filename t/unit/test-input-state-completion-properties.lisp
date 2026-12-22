@@ -121,8 +121,7 @@
                 (nshell.presentation:input-state-last-candidates new-state)))))))
 
   ;; Property: Cycling replaces only the token after the generated command prefix.
-  (it "pbt-input-state-tab-cycling-preserves-command-prefix"
-    "Completion cycling replaces only the generated token after the command prefix."
+  (it "pbt-input-state-tab-cycling-preserves-command-prefix" (with-explicit-completion-cycle-bindings "Completion cycling replaces only the generated token after the command prefix."
     (check-property (:trials 50)
         ((command (gen-shell-word :min-length 1 :max-length 10))
          (prefix (gen-shell-word :min-length 1 :max-length 6))
@@ -142,11 +141,10 @@
                (string= (format nil "~a ~a" command second-candidate)
                         (nshell.presentation:input-state-buffer second-state))
                (= (length (nshell.presentation:input-state-buffer second-state))
-                  (nshell.presentation:input-state-cursor-pos second-state)))))))
+                  (nshell.presentation:input-state-cursor-pos second-state))))))))
 
   ;; Property: Known shell separators have independently specified escaped forms.
-  (it "pbt-input-state-tab-shell-escapes-special-completion-candidates"
-    "Completion cycling inserts shell-escaped text for raw candidates with separators."
+  (it "pbt-input-state-tab-shell-escapes-special-completion-candidates" (with-explicit-completion-cycle-bindings "Completion cycling inserts shell-escaped text for raw candidates with separators."
     (check-property (:trials 50)
         ((command (gen-shell-word :min-length 1 :max-length 10))
          (prefix (gen-shell-word :min-length 1 :max-length 6))
@@ -162,11 +160,10 @@
           (and (string= (format nil "~a ~a" command escaped)
                         (nshell.presentation:input-state-buffer new-state))
                (= (+ (length command) 1 (length escaped))
-                  (nshell.presentation:input-state-cursor-pos new-state)))))))
+                  (nshell.presentation:input-state-cursor-pos new-state))))))))
 
   ;; Property: An escaped space remains in the token replaced by completion.
-  (it "pbt-input-state-tab-replaces-escaped-space-token"
-    "Escaped token separators remain part of the current completion token."
+  (it "pbt-input-state-tab-replaces-escaped-space-token" (with-explicit-completion-cycle-bindings "Escaped token separators remain part of the current completion token."
     (check-property (:trials 50)
         ((command (gen-shell-word :min-length 1 :max-length 10))
          (prefix (gen-shell-word :min-length 1 :max-length 6))
@@ -186,5 +183,5 @@
           (and (string= (format nil "~a ~a" command escaped-candidate)
                         (nshell.presentation:input-state-buffer new-state))
                (= (+ (length command) 1 (length escaped-candidate))
-                  (nshell.presentation:input-state-cursor-pos new-state))))))))
+                  (nshell.presentation:input-state-cursor-pos new-state)))))))))
 

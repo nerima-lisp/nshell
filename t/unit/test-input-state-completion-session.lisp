@@ -496,3 +496,91 @@
         (expect "echo " :to-equal (nshell.presentation:input-state-buffer list-state))
         (expect nil :to-be (nshell.presentation::input-state-completion-pager edit-state))
         (expect :search-start :to-be (nth-value 1 (reduce-once edit-state :ctrl-r)))))))
+
+(describe "fish-completion-search query and restoration"
+  (it "filters names and descriptions with pasted case-insensitive subsequences and restores them on deletion"
+    (:tags (quote (:fish-completion-search)))
+    (let* ((first (nshell.domain.completion:make-candidate "alpha" :description "Print Information"))
+           (second (nshell.domain.completion:make-candidate "pilot" :description "Other"))
+           (base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
+                              :completion-base-buffer "echo " :completion-base-cursor 5
+                              :last-candidates (list first second)
+                              :completion-pager (list :fish t :phase :list :query "" :index -1)))
+           (search (nth-value 0 (reduce-once base :ctrl-s)))
+           (filtered (nth-value 0 (reduce-once search :paste nil nil (list :text "PIN"))))
+           (remaining (nshell.presentation::completion-pager-filtered-candidates filtered))
+           (shortened (nth-value 0 (reduce-once filtered :backspace))))
+      (expect (list first) :to-equal remaining)
+      (expect "PIN" :to-equal (getf (nshell.presentation::input-state-completion-pager filtered) :query))
+      (expect (list first second) :to-equal (nshell.presentation::completion-pager-filtered-candidates shortened))))
+  (it "restores selection, scroll, line, cursor and visual direction after a search"
+    (:tags (quote (:fish-completion-search)))
+    (dolist (mode (quote (:insert :vi-command :vi-visual)))
+      (let* ((base (input-state :buffer "cat " :cursor-pos 4 :mode mode
+                                :vi-visual-anchor (and (eq mode :vi-visual) 0)
+                                :completion-base-buffer "cat " :completion-base-cursor 4
+                                :last-candidates (loop for i below 30 collect (format nil "file~2,'0d" i))
+                                :completion-pager (list :fish t :phase :list :query "" :index -1
+                                                        :scroll 3 :base-anchor (and (eq mode :vi-visual) 0))))
+             (selected (nth-value 0 (reduce-once base :shift-tab)))
+             (search (nth-value 0 (reduce-once selected :ctrl-s)))
+             (filtered (nth-value 0 (reduce-once search :char #\0)))
+             (back (nth-value 0 (reduce-once filtered :ctrl-r)))
+             (closed (nth-value 0 (reduce-once back :ctrl-r))))
+        (expect 29 :to-equal (getf (nshell.presentation::input-state-completion-pager back) :index))
+        (expect 3 :to-equal (getf (nshell.presentation::input-state-completion-pager back) :scroll))
+        (expect (nshell.presentation:input-state-buffer selected) :to-equal (nshell.presentation:input-state-buffer back))
+        (expect (nshell.presentation:input-state-cursor-pos selected) :to-equal (nshell.presentation:input-state-cursor-pos back))
+        (expect (nshell.presentation::input-state-vi-visual-anchor selected) :to-equal (nshell.presentation::input-state-vi-visual-anchor back))
+        (expect mode :to-be (nshell.presentation:input-state-mode closed))
+        (expect "cat " :to-equal (nshell.presentation:input-state-buffer closed))
+        (expect (and (eq mode :vi-visual) 0) :to-equal (nshell.presentation::input-state-vi-visual-anchor closed))))))
+
+(describe "fish-completion-search direct reverse completion"
+  (it "opens search from insert and returns to the unselected list without regenerating"
+    (:tags (quote (:fish-completion-search)))
+    (with-repl-test-state
+      (let ((nshell.presentation::*input-state* (input-state :buffer "cat a" :cursor-pos 5 :mode :insert))
+            (calls 0))
+        (with-temporary-functions
+            (((quote nshell.presentation::%refresh-completion-session-state)
+              (lambda (state) (incf calls) (values state (list "alpha" "alpine"))))
+             ((quote nshell.presentation::%completion-pager-row-budget) (lambda () 2))
+             ((quote nshell.presentation::terminal-width) (lambda () 80)))
+          (expect :complete-search :to-be (nth-value 1 (reduce-once nshell.presentation::*input-state* :shift-tab)))
+          (let ((nshell.presentation::*completion-start-search-p* t))
+            (nshell.presentation::%process-complete-output-event))
+          (let* ((search nshell.presentation::*input-state*)
+                 (listing (nth-value 0 (reduce-once search :ctrl-r)))
+                 (closed (nth-value 0 (reduce-once listing :ctrl-r))))
+            (expect :search :to-be (getf (nshell.presentation::input-state-completion-pager search) :phase))
+            (expect :list :to-be (getf (nshell.presentation::input-state-completion-pager listing) :phase))
+            (expect -1 :to-equal (getf (nshell.presentation::input-state-completion-pager listing) :index))
+            (expect "cat a" :to-equal (nshell.presentation:input-state-buffer closed))
+            (expect 1 :to-equal calls)))))))
+
+(describe "fish-completion-search visual word boundary"
+  (it "does not select a separating space after a completed file"
+    (:tags (quote (:fish-completion-search)))
+    (let ((base (input-state :buffer "cat a" :cursor-pos 4 :mode :vi-visual :vi-visual-anchor 0
+                             :completion-base-buffer "cat a" :completion-base-cursor 4
+                             :last-candidates (list "alpha")
+                             :completion-pager (list :fish t :phase :list :query "" :index -1 :base-anchor 0))))
+      (with-temporary-function ((quote nshell.presentation::apply-completion)
+                                (lambda (&rest args) (declare (ignore args)) (values "cat alpha " 10)))
+        (let ((selected (nth-value 0 (reduce-once base :tab))))
+          (expect "cat alpha " :to-equal (nshell.presentation:input-state-buffer selected))
+          (expect 4 :to-equal (nshell.presentation::input-state-vi-visual-anchor selected))
+          (expect 8 :to-equal (nshell.presentation:input-state-cursor-pos selected))))))
+  (it "keeps printable pasted characters after rejected controls at the query limit"
+    (:tags (quote (:fish-completion-search)))
+    (let* ((limit nshell.presentation::+max-input-buffer-size+)
+           (query (make-string (1- limit) :initial-element #\a))
+           (base (input-state :buffer "" :cursor-pos 0 :mode :insert
+                              :completion-base-buffer "" :completion-base-cursor 0
+                              :last-candidates nil
+                              :completion-pager (list :fish t :phase :search :query query :index -1)))
+           (pasted (nth-value 0 (reduce-once base :paste nil nil (list :text (format nil "~cZ" (code-char 1))))))
+           (result (getf (nshell.presentation::input-state-completion-pager pasted) :query)))
+      (expect limit :to-equal (length result))
+      (expect #\Z :to-be (char result (1- limit))))))

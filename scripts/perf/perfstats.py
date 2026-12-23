@@ -10,8 +10,9 @@ Subcommands:
   noise RAW [--b3 ...] [--b3-status TEXT] --out NOISE
 
 Exit codes of `judge`: 0 pass, 1 fail, 3 inconclusive, 2 usage or input error.
-Exit codes of `noise`: 0 every gated metric has an entry, 3 the noise file was
-written without some of them, 2 usage or input error.
+Exit codes of `noise`: 0 every gated metric has an entry and every required
+metric was measured, 3 the noise file was written without some of them, 2 usage
+or input error.
 """
 
 from __future__ import annotations
@@ -316,6 +317,10 @@ def run_problems(raw: dict[str, Any], b3_runs: list[tuple[str, int, Path]],
     """All metrics plus the run-level reasons that rule out a pass, B3 notes and uptimes."""
     metrics = list(raw.get("metrics", []))
     problems: list[str] = []
+    for metric in metrics:
+        problem = unjudgeable(metric) if metric.get("required") else None
+        if problem is not None:
+            problems.append(f"{metric['name']}: {problem[1]}")
     notes: list[str] = []
     uptimes: list[str] = []
     if b3_runs:

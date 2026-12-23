@@ -24,13 +24,24 @@ lockf LOCKFILE scripts/perf/compare.sh \
   --noise NOISE_DIR/noise.json --out RESULT_DIR BASELINE_BINARY CANDIDATE_BINARY
 #+end_src
 
-=noise.sh= runs the full =compare.sh= protocol with the same binary as both arms. Rerun it when the machine or the harness changes, and pass =noise.sh= the same =--harness-arg= sample-count options that =compare.sh= will use. =noise.sh= exits 3 when it could not measure a gated metric; the noise file then lists it under =missing= with the reason. Without =--noise=, =compare.sh= uses the thresholds in the table under "Statistics and thresholds" alone and prints a warning. =--note TEXT= records what differs between the two binaries (for example the build path) in the table and the JSON.
+=noise.sh= runs the full =compare.sh= protocol with the same binary as both arms. Rerun it when the machine or the harness changes, and pass =noise.sh= the same =--harness-arg= sample-count options that =compare.sh= will use. =noise.sh= exits 3 when it could not measure a gated metric or a required series (see "History command and cd Tab series"); the noise file then lists the reason under =missing= or =incomplete_reasons=. Without =--noise=, =compare.sh= uses the thresholds in the table under "Statistics and thresholds" alone and prints a warning. =--note TEXT= records what differs between the two binaries (for example the build path) in the table and the JSON.
 
 To include B3, pass both source trees: =--base-src DIR --cand-src DIR=. =compare.sh= then runs =b3-measure.sh= in ABBA order (=--b3-blocks N= repeats the A, B, B, A runs; default 1) with the caller's environment, which must provide what =b3-measure.sh= requires (=B3_SBCL=, =CL_SOURCE_REGISTRY=). When the two arms pin different dependencies, pass each arm's registry with =--base-registry REG --cand-registry REG=; =compare.sh= sets =CL_SOURCE_REGISTRY= to that value for the arm's =b3-measure.sh= and =legacy-bench.sh= runs and records both in =conditions.txt=. Without the source trees, the table reports B3 as not measured. =noise.sh --src DIR= adds B3 to the noise file the same way. A noise file taken without =--src= has no B3 consing entries, so B3 consing is inconclusive in a comparison that uses it (see "Statistics and thresholds").
 
 =--quick= uses tiny sample counts; use it only to check that the harness works. Its verdicts mean nothing.
 
 Requirements: =python3= (standard library only; tested with 3.14), =uptime=, =ps=, =lockf=. Tested on macOS only. The cold-startup metric uses =F_NOCACHE= and =mincore=, which are macOS-specific.
+
+* Rebuilding the v0.7.0 baseline binary
+=ratchet.py= accepts as =--base= only the store path recorded in =baseline/v0.7.0-m4-max.json= (=raw.arms.A=). If garbage collection has removed it, rebuild it from the recorded revision on the same system (aarch64-darwin), from the root of a checkout that contains that revision:
+
+#+begin_src sh
+recorded=$(python3 -c 'import json; print(json.load(open("scripts/perf/baseline/v0.7.0-m4-max.json"))["raw"]["arms"]["A"])')
+nix build "git+file://$PWD?rev=083f160395536c790155313f6ee3ca9fe0e46a32" --out-link nshell-v0.7.0
+test "$(realpath nshell-v0.7.0/bin/nshell)" = "$recorded" && "$recorded" --version
+#+end_src
+
+In a jj workspace or a bare clone, replace =$PWD= with the path of the Git repository. Keep the =nshell-v0.7.0= link while measuring: it protects the build from garbage collection. If =test= fails, the build is not the recorded one and =ratchet.py= exits 2. Do not edit the recorded path to match; =compare.sh= still accepts the build for an A/B comparison. This procedure has not been run since the recorded build was collected, so whether it reproduces the recorded path is unconfirmed.
 
 * P5 performance budgets and soak
 Run the local budget check on the machine used for =baseline/v0.7.0-m4-max.json=. Supply the v0.7.0 binary recorded in that file and the candidate package binary:
@@ -118,6 +129,35 @@ History is empty in these sessions, so autosuggest falls back to filesystem comp
 | =rss.idle_kb=                    | =ps= RSS of the =key.bare_1= sessions right after the first prompt                                                                         |
 | =rss.peak_kb.<scenario>=         | Peak RSS (=wait4= =ru_maxrss=) of each B2 session                                                                                          |
 
+** History command and cd Tab series
+These series run after all others, with fixtures of their own.
+
+| Metric                       | History records | Command             |
+|------------------------------+-----------------+---------------------|
+| =prompt.new_command_h10k=    | 10,000          | new in every sample |
+| =prompt.new_command_h90k=    | 90,000          | new in every sample |
+| =prompt.new_command_h100k=   | 100,000         | new in every sample |
+| =prompt.repeat_command_h10k= | 10,000          | the same every time |
+
+Each sample pastes an =echo= command and measures from Enter until the redraw of the prompt that follows the command's output. The time therefore includes running =echo= and saving the command. The warm-up samples save the repeated command, so its measured samples find it in the file and write nothing. At 100,000 records every new command exceeds the history limit, so versions that enforce the limit also archive the oldest record and rewrite the file. A session fails its correctness check when the history suggestion does not appear at the start, or when any command it ran is missing from the history file at the end.
+
+| Metric       | Definition                                                                                                                              |
+|--------------+-----------------------------------------------------------------------------------------------------------------------------------------|
+| =tab.cd_1k=  | Paste =cd = in a directory holding 1,000 directories, press Tab, time until a redraw has shown two of the names, as only the list does |
+| =tab.cd_10k= | The same with 10,000 directories                                                                                                        |
+
+Between =cd= samples the harness sends Ctrl-G and then Ctrl-U. v0.7.0 opens a filter when the list is taller than the screen; that filter ignores Ctrl-U and would take the next paste as its query. Ctrl-G closes the list in v0.7.0 and in current versions.
+
+The values are not gated, but the measurements are required: when one of the six series cannot be judged (too few valid sessions, or a failed correctness check), =compare.sh= and =noise.sh= exit 3.
+
+To check that the =prompt.new_command_*= series detect a slower save, build a candidate that waits 50 ms after the duplicate check and before any write. In =%append-history-record-under-lock= (=packages/feature/history/src/infrastructure/persistence/file-history.lisp=), put this form at the start of the =let*= body that binds =already-present=, before the =cond=:
+
+#+begin_src lisp
+(unless already-present (sleep 0.05))
+#+end_src
+
+There it covers both the append and the rewrite at the history limit. The three =prompt.new_command_*= series must rise by about 50 ms and =prompt.repeat_command_h10k= must not. A wait before the duplicate check would slow all four.
+
 * Sample counts and order
 | Item    | Per run                                                                                   |
 |---------+-------------------------------------------------------------------------------------------|
@@ -125,6 +165,8 @@ History is empty in these sessions, so autosuggest falls back to filesystem comp
 | B2 keys | 2 blocks per scenario: 4 processes per arm, 800 measured keys per arm                     |
 | Tab     | 2 blocks: 4 processes per arm, 15 samples per variant per process after 2 warm-up samples |
 | Prompt  | 2 blocks: 4 processes per arm, 30 samples per process after 3 warm-up samples             |
+| History | The prompt counts, for each history command series                                        |
+| cd Tab  | The Tab counts, for each cd series                                                        |
 
 A block runs A, B, B, A, so a linear drift in machine load affects both arms equally. At a load average around 70, one full run takes roughly 15 minutes; most of it is =key.path_20k=, where each key takes about 50-200 ms. The counts can be raised with =--harness-arg=, for example =--harness-arg --startup-blocks --harness-arg 20=.
 
@@ -140,17 +182,17 @@ For each metric the gate computes the difference B − A of a statistic (median,
 | B3 per-key consing (mean)          | +10%                                                                                                                            |
 | B3 per-key =stat=, file I/O, spawn | fail when every candidate run counts more than every baseline run; scenarios B3 marks ="io_gate":false= are reported, not gated |
 
-With a noise file, each threshold is raised to twice the same-binary variation when that is larger. The variation of a metric is =max(|CI low|, |CI high|)= of its A-vs-A difference, stored relative to the noise run's statistic and scaled to arm A of the current compare run. When a noise file is given but has no entry for a startup, key, prompt or B3 consing metric, that metric is inconclusive: its floor is unknown, and the table threshold alone could fail a difference the noise floor would allow. The B3 =stat=, file I/O and spawn counts have no noise floor, so they are judged by their rule with or without a noise file. With the default sample counts, each arm has 120 prompt samples, so prompt p95 rests on about six samples per arm; =--prompt-blocks= and =--prompt-samples= raise them. Because p95 is decided by roughly the top 6 samples of each arm (120 samples per arm by default), a heavy-tailed prompt distribution makes those few samples vary widely, and the smallest regression the gate can detect grows. Tab, RSS, and the key and prompt medians are reported with intervals but are not gated. The P5 ratchet judges Tab and RSS against the recorded baseline separately.
+With a noise file, each threshold is raised to twice the same-binary variation when that is larger. The variation of a metric is =max(|CI low|, |CI high|)= of its A-vs-A difference, stored relative to the noise run's statistic and scaled to arm A of the current compare run. When a noise file is given but has no entry for a startup, key, prompt or B3 consing metric, that metric is inconclusive: its floor is unknown, and the table threshold alone could fail a difference the noise floor would allow. The B3 =stat=, file I/O and spawn counts have no noise floor, so they are judged by their rule with or without a noise file. With the default sample counts, each arm has 120 prompt samples, so prompt p95 rests on about six samples per arm; =--prompt-blocks= and =--prompt-samples= raise them. Because p95 is decided by roughly the top 6 samples of each arm (120 samples per arm by default), a heavy-tailed prompt distribution makes those few samples vary widely, and the smallest regression the gate can detect grows. Tab, RSS, the history command series, and the key and prompt medians are reported with intervals but are not gated. The P5 ratchet judges Tab and RSS against the recorded baseline separately.
 
 * Outcomes and exit codes
 | Exit | Outcome      | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                 |
 |------+--------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 0    | pass         | No gated metric's CI lower bound exceeds its threshold                                                                                                                                                                                                                                                                                                                                                                  |
 | 1    | fail         | At least one gated metric's CI lower bound exceeds its threshold                                                                                                                                                                                                                                                                                                                                                        |
-| 3    | inconclusive | No fail, but the run cannot support a pass: a gated metric has fewer than 75% of its planned processes valid or could not be measured at all (for example the cold-startup launcher could not be built), a correctness check failed (missing history suggestion, warm core, frame without the typed character), the noise file has no entry for a gated metric, the harness stopped early, or a requested B3 run failed |
+| 3    | inconclusive | No fail, but the run cannot support a pass: a gated metric has fewer than 75% of its planned processes valid or could not be measured at all (for example the cold-startup launcher could not be built), a correctness check failed (missing history suggestion, warm core, frame without the typed character), the noise file has no entry for a gated metric, a required series could not be judged, the harness stopped early, or a requested B3 run failed |
 | 2    | usage error  | Bad arguments or unreadable input                                                                                                                                                                                                                                                                                                                                                                                       |
 
-A fail outranks inconclusive. A row marked =pass*= passed the rule, but its CI upper bound exceeds the threshold, so a regression of that size is not excluded at this sample count. A gated metric marked =n/a= is left out of the verdict; the table and =verdict.json= give the reason. =noise.sh= exits 0 when the noise file has an entry for every gated metric, 3 when it lacks one, and warns if the binary failed against itself.
+A fail outranks inconclusive. A row marked =pass*= passed the rule, but its CI upper bound exceeds the threshold, so a regression of that size is not excluded at this sample count. A gated metric marked =n/a= is left out of the verdict; the table and =verdict.json= give the reason. =noise.sh= exits 0 when the noise file has an entry for every gated metric and every required series was measured, 3 otherwise, and warns if the binary failed against itself.
 
 * Relation to bench/ and older scripts
 =bench/*.lisp= is the ASDF system =nshell/benchmark= (in-process completion API and process-launch benchmarks). =compare.sh --legacy= runs it through =legacy-bench.sh= once for arm A, then once for arm B, and stores =legacy-A.jsonl= and =legacy-B.jsonl= beside the results. These numbers are informational and not gated; with one run per arm they are not an A/B comparison. =--legacy= requires =--base-src= and =--cand-src=: the nshell system is loaded from each arm's source tree, and =bench/= is compiled from this checkout. =legacy-bench.sh= needs SBCL (=B3_SBCL= or =sbcl= on =PATH=) and =CL_SOURCE_REGISTRY= naming the toolkit dependencies. To run =--legacy= without B3, add =--b3-blocks 0=.

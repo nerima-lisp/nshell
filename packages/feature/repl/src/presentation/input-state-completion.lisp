@@ -142,13 +142,13 @@ to -1, no selection, and no selection leads to the end of the last column."
                            :vi-visual-anchor (if anchor anchor :clear))))
 
 (defun %fish-completion-preview (state pager)
-  (let* ((base (%fish-completion-base-state state))
-         (with-pager (copy-input-state-with base :completion-pager pager))
-         (candidates (completion-pager-filtered-candidates with-pager))
+  (let* ((base (%fish-completion-base-state
+                (copy-input-state-with state :completion-pager pager)))
+         (candidates (completion-pager-filtered-candidates base))
          (index (getf pager :index -1))
          (candidate (and (<= 0 index) (nth index candidates))))
     (if (null candidate)
-        with-pager
+        base
         (let* ((buffer (input-state-buffer base))
                (cursor (input-state-completion-base-cursor state))
                (anchor (getf pager :base-anchor))
@@ -161,10 +161,10 @@ to -1, no selection, and no selection leads to the end of the last column."
                        (last (max start (1- (min end token-end))))
                        (forward (and (not (getf pager :restore-cursor))
                                      (<= anchor cursor))))
-                  (copy-input-state-with with-pager :buffer completed
+                  (copy-input-state-with base :buffer completed
                                          :cursor-pos (if forward last start)
                                          :vi-visual-anchor (if forward start last)))
-                (copy-input-state-with with-pager :buffer completed :cursor-pos end)))))))
+                (copy-input-state-with base :buffer completed :cursor-pos end)))))))
 
 (defun %reduce-fish-completion-pager (state key-event)
   (let* ((pager (input-state-completion-pager state))

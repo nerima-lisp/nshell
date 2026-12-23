@@ -1297,7 +1297,7 @@
                     while IFS= read -r file; do
                       TERM=dumb paredit inspect check --file "$file"
                       file_count=$((file_count + 1))
-                    done < <(find ${formatSource}/src ${formatSource}/t ${formatSource}/scripts \
+                    done < <(find ${formatSource}/{src,packages,data,bench,t,scripts} \
                       -type f -name '*.lisp' -print)
 
                     test "$file_count" -gt 0

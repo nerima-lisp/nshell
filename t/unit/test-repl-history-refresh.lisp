@@ -33,6 +33,13 @@
   (dolist (text texts)
     (nshell.infrastructure.persistence:append-history-entry text)))
 
+(defun %history-refresh-execute (text &optional (evaluator (lambda () 0)))
+  (let ((nshell.presentation::*history-persistence-enabled-p* t)
+        (*standard-output* (make-broadcast-stream)))
+    (with-temporary-functions
+        (('nshell.presentation::render-prompt-cont (lambda () nil)))
+      (nshell.presentation::%execute-complete-command nil text evaluator))))
+
 (defmacro with-history-refresh-session ((reads) &body body)
   "Run BODY in a REPL test state whose history file is a fresh temporary file
 and whose history-file reads are counted in READS."
@@ -141,17 +148,44 @@ merged when the next prompt is drawn."
     (with-history-refresh-session (reads)
       (rewrite '("echo older"))
       (%history-refresh-new-prompt)
-      (let ((nshell.presentation::*history-persistence-enabled-p* t)
-            (*standard-output* (make-broadcast-stream)))
-        (with-temporary-functions
-            (('nshell.presentation::render-prompt-cont (lambda () nil)))
-          (nshell.presentation::%execute-complete-command
-           nil "echo own-run" (lambda () 0))))
+      (%history-refresh-execute "echo own-run")
       (let ((reads-after-execution reads))
         (setf nshell.presentation::*input-state*
               (nshell.presentation::make-repl-input-state))
         (expect "echo own-run" :to-equal (%history-refresh-prev-key))
         (expect reads-after-execution :to-equal reads))))
+  (it "an-own-execution-is-not-read-back-at-the-next-prompt"
+    (with-history-refresh-session (reads)
+      (rewrite '("echo older"))
+      (%history-refresh-new-prompt)
+      (dolist (text '("echo own-a" "echo own-b" "echo own-a"))
+        (%history-refresh-execute text)
+        (%history-refresh-new-prompt))
+      (expect 1 :to-equal reads)
+      (expect '("echo older" "echo own-a" "echo own-b")
+              :to-equal
+              (mapcar #'nshell.infrastructure.persistence:history-record-text
+                      (nshell.infrastructure.persistence:load-history-file)))))
+  (it "an-append-by-another-session-during-an-own-execution-is-merged"
+    "The own append that follows it must not mark the file as merged."
+    (with-history-refresh-session (reads)
+      (declare (ignorable reads))
+      (rewrite '("echo before"))
+      (%history-refresh-new-prompt)
+      (%history-refresh-execute
+       "echo own-run"
+       (lambda ()
+         ;; The other session's append does not update this session's snapshot.
+         (let ((nshell.infrastructure.persistence::*history-file-snapshot* nil))
+           (nshell.infrastructure.persistence:append-history-entry "echo external"))
+         0))
+      (%history-refresh-new-prompt)
+      (expect '("echo external" "echo own-run" "echo before")
+              :to-equal (%history-refresh-texts))
+      (expect '("echo before" "echo external" "echo own-run")
+              :to-equal
+              (mapcar #'nshell.infrastructure.persistence:history-record-text
+                      (nshell.infrastructure.persistence:load-history-file)))))
   (it "execution-persists-generated-history-metadata"
     (with-history-refresh-session (reads)
       (declare (ignorable reads))

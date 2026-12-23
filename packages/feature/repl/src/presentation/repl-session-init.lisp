@@ -155,6 +155,16 @@ reading the file.")
           (when read-p
             (setf *history-file-stamp* stamp)))))))
 
+(defun %append-own-history-entry (text)
+  "Append TEXT, which *HISTORY* already holds, to the history file. The file
+counts as merged afterwards only if it was merged before the append; otherwise
+the next refresh still reads what other sessions wrote."
+  (multiple-value-bind (result before after)
+      (nshell.infrastructure.persistence:append-history-entry text)
+    (when (and after (equal before *history-file-stamp*))
+      (setf *history-file-stamp* after))
+    result))
+
 (defun %seed-history-from-file (history)
   "Load persisted entries oldest first so the newest record is most recent in HISTORY."
   (setf *history-file-stamp* nil)

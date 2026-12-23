@@ -15,6 +15,8 @@
 (defvar *history-schema-warnings* (make-hash-table :test (function equal)))
 (defparameter +max-history-entry-length+ (* 1024 1024)
   "Maximum number of characters stored in one history entry.")
+(defparameter +max-history-records+ 100000
+  "Maximum number of records kept in the history file.")
 
 (defstruct (history-record
             (:constructor %make-history-record
@@ -37,6 +39,20 @@
 (defvar *history-file-mutations-enabled-p* nil
   "Whether this session may change the persisted history file.")
 (defvar *history-file-lock* (sb-thread:make-mutex :name "nshell history file"))
+
+(defstruct (history-file-snapshot
+            (:constructor %make-history-file-snapshot (path stamp texts count))
+            (:copier nil))
+  "What an append needs to know about a history file in the current format with
+no damaged record: its stamp, the set of its command texts, and its record
+count, which includes repeated texts."
+  (path "" :type string :read-only t)
+  (stamp nil :type list)
+  (texts nil :type hash-table :read-only t)
+  (count 0 :type (integer 0)))
+(defvar *history-file-snapshot* nil
+  "Snapshot of the history file as this process last read or appended to it, or
+NIL. Read and written only while the history file lock is held.")
 
 (defun %make-history-record-from-values (&key text timestamp cwd exit-code
                                                     duration-ms origin host)
@@ -94,13 +110,41 @@
   "Return the path used to persist command history."
   (or *history-file-path-override* (%default-history-file-path)))
 
+(defun %history-path-stamp (path)
+  (nshell.infrastructure.acl:path-stat-stamp (namestring path)))
+
 (defun history-file-stamp ()
   "Return the history file's device, inode, size, and subsecond mtime and ctime,
 or NIL when they cannot be read. An append changes the size; a replacement or
 an in-place rewrite changes the inode or the times."
   ;; Two writes within one tick of the file system's timestamp clock (coarse on
   ;; Linux) get equal times, so a same-size rewrite inside that tick is missed.
-  (nshell.infrastructure.acl:path-stat-stamp (namestring (history-file-path))))
+  (%history-path-stamp (history-file-path)))
+
+(defun %remember-history-file-snapshot (path stamp records problem schema)
+  "Keep what RECORDS says about PATH, or forget the last snapshot when an append
+to PATH has to repair, migrate, or rotate it. STAMP was taken before the read."
+  (setf *history-file-snapshot*
+        (when (and stamp
+                   (null problem)
+                   (eql schema +history-schema-version+)
+                   (<= (length records) +max-history-records+))
+          (let ((texts (make-hash-table :test #'equal
+                                        :size (max 16 (length records)))))
+            (dolist (record records)
+              (setf (gethash (history-record-text record) texts) t))
+            (%make-history-file-snapshot (namestring path) stamp texts
+                                         (length records))))))
+
+(defun %current-history-file-snapshot (path)
+  "Return the snapshot when PATH is unchanged since it was taken."
+  (let ((snapshot *history-file-snapshot*))
+    (when (and snapshot
+               (history-file-snapshot-stamp snapshot)
+               (string= (namestring path) (history-file-snapshot-path snapshot))
+               (equal (%history-path-stamp path)
+                      (history-file-snapshot-stamp snapshot)))
+      snapshot)))
 
 (defun %history-record-length-for-prefix (header prefix)
   (let ((prefix-length (length prefix)))
@@ -466,7 +510,7 @@ an in-place rewrite changes the inode or the times."
     (format nil "~a.~d" (namestring path) index))
 
   (defun %cap-history-records (path records)
-    (let ((overflow (- (length records) 100000)))
+    (let ((overflow (- (length records) +max-history-records+)))
       (if (plusp overflow)
           (let ((older (subseq records 0 overflow))
                 (newer (nthcdr overflow records)))
@@ -813,9 +857,11 @@ ORIGIN is one origin keyword or a list of acceptable origins."
             (%read-history-records file))
           (values nil nil))))
 
-  (defun %prepare-history-file (source target &key legacy-p)
+  (defun %prepare-history-file (source target &key legacy-p
+                                &aux (stamp (%history-path-stamp source)))
     (multiple-value-bind (records problem schema newest-schema)
         (%read-history-path source :fix-mode-p nil)
+      (%remember-history-file-snapshot source stamp records problem schema)
       (let ((old-version (or schema 0)))
         (when (> (or newest-schema 0) +history-schema-version+)
           (%report-history-schema-once "read future schema" source newest-schema)
@@ -889,17 +935,39 @@ read failed and was reported."
           (%report-history-error "read" path condition)
           (values nil nil)))))
 
-  (defun %append-history-record-under-lock (path record &key max-entries)
+  (defun %append-to-current-history-file (path record)
+    "Append RECORD to PATH, which is in the current format and has room for it.
+Return T and, when the snapshot described PATH, its stamps before and after."
+    (let ((snapshot (%current-history-file-snapshot path)))
+      (with-open-stream (output (%open-history-stream path :append t))
+        (file-position output :end)
+        (%append-history-record output record)
+        (finish-output output))
+      (if snapshot
+          (let ((before (history-file-snapshot-stamp snapshot))
+                (after (%history-path-stamp path)))
+            (setf (gethash (history-record-text record)
+                           (history-file-snapshot-texts snapshot))
+                  t
+                  (history-file-snapshot-stamp snapshot) after)
+            (incf (history-file-snapshot-count snapshot))
+            (values t before after))
+          t)))
+
+  (defun %append-history-record-after-reading (path record max-entries)
     (let* ((present (%history-file-present-p path))
+           (stamp (%history-path-stamp path))
            (stream (%open-history-stream path :append (not present) :fix-mode-p nil))
            (closed-p nil))
       (unwind-protect
            (multiple-value-bind (records problem schema newest-schema) (%read-history-records stream)
+             (%remember-history-file-snapshot path stamp records problem schema)
              (let* ((old-version (or schema 0))
                     (already-present
                       (find (history-record-text record) records
                             :key (function history-record-text) :test (function string=)))
-                    (over-limit (> (+ (length records) (if already-present 0 1)) 100000)))
+                    (over-limit (> (+ (length records) (if already-present 0 1))
+                                   +max-history-records+)))
                (cond
                  ((> (or newest-schema 0) +history-schema-version+)
                   (%report-history-schema-once "read future schema" path newest-schema)
@@ -937,15 +1005,33 @@ read failed and was reported."
                  (t
                   (close stream)
                   (setf closed-p t)
-                  (with-open-stream (output (%open-history-stream path :append t))
-                    (file-position output :end)
-                    (%append-history-record output record)
-                    (finish-output output))
-                  t))))
+                  (%append-to-current-history-file path record)))))
         (unless closed-p (close stream)))))
 
+  (defun %append-history-record-under-lock (path record &key max-entries)
+    "Append RECORD unless its text is present, reading PATH only when it changed
+since the last snapshot or has to be rotated."
+    (let* ((snapshot (%current-history-file-snapshot path))
+           (count (if snapshot (history-file-snapshot-count snapshot) 0))
+           (already-present
+             (and snapshot
+                  (gethash (history-record-text record)
+                           (history-file-snapshot-texts snapshot))))
+           (full (and max-entries (not already-present) (>= count max-entries))))
+      (cond
+        ((or (null snapshot)
+             (not (or already-present full (< count +max-history-records+))))
+         (%append-history-record-after-reading path record max-entries))
+        ((or already-present full)
+         (with-open-stream (stream (%open-history-stream path))
+           (declare (ignore stream)))
+         (if full :full t))
+        (t (%append-to-current-history-file path record)))))
+
   (defun append-history-entry (text &key timestamp cwd exit-code duration-ms origin host max-entries)
-    "Append TEXT unless already present. With MAX-ENTRIES, return :FULL instead of exceeding the limit."
+    "Append TEXT unless already present. With MAX-ENTRIES, return :FULL instead of exceeding the limit.
+When the only change to the file was this append, the second and third values
+are the file's stamps before and after it."
     (check-type max-entries (or null (integer 0 *)))
     (let ((path (history-file-path)))
       (handler-case

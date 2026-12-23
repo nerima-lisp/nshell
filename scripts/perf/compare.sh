@@ -241,7 +241,7 @@ if [[ $mode == noise ]]; then
   fi
   if [[ $noise_status -eq 3 ]]; then
     # compare.sh judges every gated metric missing from this file inconclusive.
-    printf 'noise.sh: the noise file lacks gated metrics (see %s); outcome inconclusive\n' \
+    printf 'noise.sh: the noise run is incomplete (see missing and incomplete_reasons in %s); outcome inconclusive\n' \
       "$out_dir/noise.json" >&2
     exit 3
   fi

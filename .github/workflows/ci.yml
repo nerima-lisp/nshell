@@ -137,7 +137,7 @@ jobs:
           python3 -B scripts/test_bash_expansion_policy.py
           python3 -B scripts/perf/test_soak.py
           python3 -B scripts/perf/test_ratchet.py
-          python3 -B scripts/perf/test_perfharness.py ColdAndJsonTests.test_cold_launcher_distinguishes_script_macho_and_elf ColdAndJsonTests.test_cold_requires_less_than_one_percent_resident
+          python3 -B scripts/perf/test_perfharness.py ColdAndJsonTests.test_cold_launcher_distinguishes_script_macho_and_elf ColdAndJsonTests.test_cold_requires_less_than_one_percent_resident HistoryAndCdSeriesTests
 
       - name: Run full test suite in a dev shell (non-sandboxed)
         env:

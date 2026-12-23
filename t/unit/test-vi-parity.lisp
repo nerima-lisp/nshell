@@ -746,3 +746,10 @@ make xy" 13 :vi-command)))))
       (expect text
               :to-equal (nshell.presentation:input-state-buffer
                          (%vi-parity-keys text 3 '("vldp")))))))
+
+(describe "vi c on an empty line"
+  (it "changes nothing"
+    (dolist (keys '(("cw") ("cW") ("ce") ("c" :up) ("c" :down)))
+      (expect (list keys "")
+              :to-equal (list keys (nshell.presentation:input-state-buffer
+                                    (%vi-parity-keys "" 0 keys)))))))

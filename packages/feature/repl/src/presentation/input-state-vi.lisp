@@ -156,13 +156,15 @@ the line when a step would cross a newline."
 (defun %vi-change-word-end (buffer position count &optional big)
   "The end of the range cw covers: like ce, but a word's last character counts
 as the whole word, and on a blank it changes COUNT blanks, as in vim."
-  (if (eq (%vi-class-at buffer position big) :space)
-      (min (%vi-line-end buffer position)
-           (%vi-counted-next-position buffer position count))
-      (let ((last (%vi-word-run-end-position buffer position big)))
-        (dotimes (_ (1- count))
-          (setf last (%vi-word-end-position buffer last big)))
-        (%vi-next-position buffer last))))
+  (cond
+    ((>= position (length buffer)) position)
+    ((eq (%vi-class-at buffer position big) :space)
+     (min (%vi-line-end buffer position)
+          (%vi-counted-next-position buffer position count)))
+    (t (let ((last (%vi-word-run-end-position buffer position big)))
+         (dotimes (_ (1- count))
+           (setf last (%vi-word-end-position buffer last big)))
+         (%vi-next-position buffer last)))))
 
 (defun %vi-matching-bracket-position (buffer position)
   "The position of the bracket that pairs with the first bracket at or after

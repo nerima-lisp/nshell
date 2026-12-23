@@ -752,13 +752,7 @@ fish does."
         (dolist (arrow arrows (values next output))
           (multiple-value-bind (moved moved-output)
               (reduce-vi-input-state next arrow)
-            ;; A queued arrow moves within a selection, as it does in fish.
-            (setf next (if (eq (input-state-mode next) :vi-visual)
-                           (copy-input-state-with
-                            moved
-                            :mode :vi-visual
-                            :vi-visual-anchor (input-state-vi-visual-anchor next))
-                           moved))
+            (setf next moved)
             (unless (eq moved-output :none)
               (setf output moved-output)))))))
 
@@ -1431,6 +1425,14 @@ character under the cursor and steps back."
                               (input-state-buffer deleted) position))
                 output))))
 
+  (defun %vi-arrow-move (state position)
+    "Move to POSITION for an arrow. A selection stays, as it does in fish."
+    (if (eq (input-state-mode state) :vi-visual)
+        (%vi-state-with-mode state :vi-visual
+                             :cursor-pos position
+                             :anchor (input-state-vi-visual-anchor state))
+        (%vi-command-state state :cursor-pos position)))
+
   (defun %vi-arrow-history (state output)
     (case (%vi-pending-kind state)
       (:replace (%vi-abandon-replace state))
@@ -1441,10 +1443,20 @@ character under the cursor and steps back."
                                 :after-arrow t)
                :none))
       (otherwise
-       (if (%vi-operator-mode-p state)
-           (values state :none)
-           (%vi-values-clearing-count
-            (%vi-session-with state :pending nil) output)))))
+       (cond
+         ((%vi-operator-mode-p state) (values state :none))
+         ;; In a selection the vertical arrows move by line and never recall.
+         ((eq (input-state-mode state) :vi-visual)
+          (let ((target (%vi-counted-vertical-position
+                         (input-state-buffer state)
+                         (input-state-cursor-pos state)
+                         1
+                         (if (eq output :history-next) 1 -1))))
+            (if target
+                (values (%vi-arrow-move state target) :redraw)
+                (values state :none))))
+         (t (%vi-values-clearing-count
+             (%vi-session-with state :pending nil) output))))))
 
   (defun reduce-vi-input-state (state key-event)
     (let ((type (nshell.domain.input:key-event-type key-event))
@@ -1484,11 +1496,10 @@ character under the cursor and steps back."
            (:find (%vi-arrow-during-find state key-event))
            (otherwise
             (%vi-values-clearing-count
-             (%vi-command-state state
-                                :cursor-pos
-                                (%vi-previous-position
-                                 (input-state-buffer state)
-                                 (input-state-cursor-pos state)))
+             (%vi-arrow-move state
+                             (%vi-previous-position
+                              (input-state-buffer state)
+                              (input-state-cursor-pos state)))
              :redraw))))
         ((:right)
          (cond
@@ -1500,12 +1511,11 @@ character under the cursor and steps back."
                   (%vi-suggestion-acceptance-kind state key-event))
              (%vi-accept-suggestion state :whole key-event)
              (%vi-values-clearing-count
-              (%vi-command-state state
-                                 :cursor-pos
-                                 (min (%vi-last-column state)
-                                      (%vi-next-position
-                                       (input-state-buffer state)
-                                       (input-state-cursor-pos state))))
+              (%vi-arrow-move state
+                              (min (%vi-last-column state)
+                                   (%vi-next-position
+                                    (input-state-buffer state)
+                                    (input-state-cursor-pos state))))
               :redraw)))))
         (:char
          (let ((ch (nshell.domain.input:key-event-char key-event)))

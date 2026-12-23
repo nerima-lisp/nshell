@@ -776,3 +776,26 @@ make xy" 13 :vi-command)))))
       (expect (list keys "")
               :to-equal (list keys (nshell.presentation:input-state-buffer
                                     (%vi-parity-keys "" 0 keys)))))))
+
+(describe "vi arrows keep a visual selection"
+  (it "moves the end of the selection with left and right"
+    (%vi-parity-table
+     (list
+      (list "one two three four five six seven" 8 '("v" :left "d")
+            "one twohree four five six seven" 6 :vi-command)
+      (list "one two three four five six seven" 8 '("v" :left :left "d")
+            "one twhree four five six seven" 5 :vi-command)
+      (list "one two three four five six seven" 8 '("v" :right :right "d")
+            "one two ee four five six seven" 7 :vi-command)
+      (list "one two three four five six seven" 8 '("v2" :left "d")
+            "one twohree four five six seven" 6 :vi-command)
+      (list "abc" 0 '("v" :left "d") "bc" 0 :vi-command))))
+  (it "moves by line with up and down and never recalls history"
+    (%vi-parity-table
+     (list
+      (list (format nil "aa bb~%cc dd~%ee ff~%gg hh") 8 '("v" :up "d")
+            (format nil "aadd~%ee ff~%gg hh") 1 :vi-command)
+      (list (format nil "aa bb~%cc dd~%ee ff~%gg hh") 8 '("v" :down "d")
+            (format nil "aa bb~%ccff~%gg hh") 7 :vi-command)
+      (list "echo abc" 4 '("v" :up) "echo abc" 4 :vi-visual)
+      (list "echo abc" 4 '("v" :down "d") "echoabc" 3 :vi-command)))))

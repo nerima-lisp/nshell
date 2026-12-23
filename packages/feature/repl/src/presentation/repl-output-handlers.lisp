@@ -1428,7 +1428,9 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
     with-cleared-rendered-completions-and-prompt-cont
     (let* ((query (input-state-search-query *input-state*))
            (entries (nshell.application:interactive-history-search-use-case
-                     *history* query :cwd (boundary-current-directory)))
+                     *history* query :cwd (boundary-current-directory)
+                     :literal-length (input-state-search-literal-length
+                                      *input-state*)))
            (texts (history-kit:history-entry-texts entries)))
       (setf *input-state*
             (apply-history-search-results-to-input-state *input-state* texts))))

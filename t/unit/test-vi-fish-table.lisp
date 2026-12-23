@@ -45,8 +45,16 @@
     (:search "search")
     (otherwise "default")))
 
+(defparameter +fish-vi-row-events+
+  '(("hash-comment" :execute) ("v-hash" :execute) ("multi-hash" :execute)
+    ("ins-alt-hash" :execute) ("ins-ctrl-n" :history-next)
+    ("n-up" :history-prev) ("n-k" :history-prev) ("n-j" :history-next))
+  "The rows whose keys run the line or walk the history, with those outputs in
+order. Every other row must do neither.")
+
 (defun fish-vi-run-row (row)
-  "Return the (BUFFER CURSOR MODE) the reducer reaches for ROW."
+  "Return the (BUFFER CURSOR MODE) the reducer reaches for ROW, and the execute
+and history outputs it produced on the way."
   (let ((nshell.presentation::*vi-mode-enabled* t)
         (state (input-state
                 :buffer (fish-vi-field row "buffer")
@@ -55,11 +63,14 @@
                           :vi-command
                           :insert))))
     (let ((history (apply #'history-with-lines
-                          (fish-vi-field row "history"))))
+                          (fish-vi-field row "history")))
+          (events '()))
       (dolist (token (fish-vi-field row "keys"))
         (multiple-value-bind (next output)
             (nshell.presentation:reduce-input-state
              state (fish-vi-key-event token))
+          (when (member output '(:execute :history-prev :history-next))
+            (push output events))
           (setf state
                 ;; The REPL runs the history word search; do the same here.
                 (case output
@@ -69,10 +80,11 @@
                   (:history-token-newer
                    (nth-value 0 (nshell.presentation::history-token-search-state
                                  next history :newer)))
-                  (otherwise next))))))
-    (list (nshell.presentation:input-state-buffer state)
-          (nshell.presentation:input-state-cursor-pos state)
-          (fish-vi-state-mode state))))
+                  (otherwise next)))))
+      (values (list (nshell.presentation:input-state-buffer state)
+                    (nshell.presentation:input-state-cursor-pos state)
+                    (fish-vi-state-mode state))
+              (nreverse events)))))
 
 (defun reduce-once-state-for-event (state event)
   (nth-value 0 (nshell.presentation:reduce-input-state state event)))
@@ -148,7 +160,11 @@ a row nshell does not reach yet."
            (divergent (find id (fish-vi-divergent-rows)
                             :key #'first :test #'string=)))
       (it (format nil "fish-vi-~A" id)
-        (let ((actual (fish-vi-run-row row)))
+        (multiple-value-bind (actual events) (fish-vi-run-row row)
+          (expect (cons id events)
+                  :to-equal
+                  (cons id (rest (assoc id +fish-vi-row-events+
+                                        :test #'string=))))
           (cond
             (divergent
              ;; Compare with what nshell should do. A row nshell does not reach

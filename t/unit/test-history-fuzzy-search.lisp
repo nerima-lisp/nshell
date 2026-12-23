@@ -84,3 +84,44 @@
         (expect ":here git" :to-equal (nshell.presentation:input-state-search-query next))
         (expect 0 :to-be (nshell.presentation:input-state-search-index next))
         (expect :search-update :to-be output)))))
+
+(describe "history-search-literal-draft"
+  (it "keeps the literal start verbatim and reads filters typed after it"
+    (let ((history (history-kit:make-history)))
+      (add-history-record history "make :fail" :exit-code 0)
+      (add-history-record history "make :fail all" :exit-code 2)
+      (add-history-record history "make all" :exit-code 2)
+      (expect (history-kit:history-entry-texts
+               (nshell.application:interactive-history-search-use-case
+                history "make :fail status:failed" :literal-length 10))
+              :to-equal '("make :fail all"))))
+
+  (it "applies fuzzy matching only after the literal start"
+    (let ((history (history-kit:make-history)))
+      (add-history-record history "git  checkout main")
+      (add-history-record history "git checkout main")
+      (expect (history-kit:history-entry-texts
+               (nshell.application:interactive-history-search-use-case
+                history "git  cm" :literal-length 5))
+              :to-equal '("git  checkout main"))
+      (expect (history-kit:history-entry-texts
+               (nshell.application:interactive-history-search-use-case
+                history "git  gm" :literal-length 5))
+              :to-equal nil)))
+
+  (it "Tab puts the filter after the literal start and removes it again"
+    (let ((query "a :fail"))
+      (dolist (expected '("a :fail :here" "a :fail :fail" "a :fail :ai" "a :fail"))
+        (setf query (nshell.presentation::history-search-query-with-next-filter
+                     query 7))
+        (expect expected :to-equal query))))
+
+  (it "backspace into the draft shortens the literal start"
+    (let ((state (reduce-once (input-state :buffer "ls" :cursor-pos 2) :ctrl-r)))
+      (expect 2 :to-be (nshell.presentation::input-state-search-literal-length state))
+      (let ((typed (reduce-once state :char #\a)))
+        (expect 2 :to-be (nshell.presentation::input-state-search-literal-length typed))
+        (let ((shorter (reduce-once (reduce-once typed :backspace) :backspace)))
+          (expect "l" :to-equal (nshell.presentation:input-state-search-query shorter))
+          (expect 1 :to-be (nshell.presentation::input-state-search-literal-length
+                            shorter)))))))

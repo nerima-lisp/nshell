@@ -19,7 +19,33 @@ if [ "$version" != "$want_version" ]; then
 fi
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# Cases run in xargs subshells, so fix the socket prefix here.
+prefix="fv-$$"
+
+# fish can outlive its tmux server and spin on the closed pty, so stop it by PID.
+stop_case() {
+  local sock="$1" dir="$2" pid tries=0
+  tmux -L "$sock" kill-server 2>/dev/null || true
+  [ -s "$dir/pid" ] || return 0
+  pid="$(cat "$dir/pid")"
+  rm -f "$dir/pid"
+  while ps -o command= -p "$pid" 2>/dev/null | grep -qF -- "$init"; do
+    [ "$tries" -lt 10 ] || { kill -KILL "$pid" 2>/dev/null || true; break; }
+    sleep 0.1; tries=$((tries + 1))
+  done
+}
+
+cleanup() {
+  local dir
+  for dir in "$work"/case-*; do
+    [ ! -d "$dir" ] || stop_case "$prefix-${dir##*/case-}" "$dir"
+  done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Send one key token: a single character is literal, a longer one is a tmux key name.
 send_key() {
@@ -34,7 +60,7 @@ send_key() {
 }
 
 run_case() {
-  local idx="$1" dir="$work/case-$1" sock="fv-$$-$1"
+  local idx="$1" dir="$work/case-$1" sock="$prefix-$1"
   mkdir -p "$dir"
   jq -j ".cases[$idx].buffer" "$table" >"$dir/buffer"
   jq -j ".cases[$idx].cursor" "$table" >"$dir/cursor"
@@ -46,7 +72,8 @@ run_case() {
     fish_args="-C 'set -g fish_history fish'"
   fi
   tmux -L "$sock" new-session -d -x 120 -y 30 -s t \
-    "env FV_DIR=$dir XDG_DATA_HOME=$dir/data XDG_CONFIG_HOME=$dir/config fish --no-config $fish_args -C 'source $init'"
+    "exec env FV_DIR=$dir XDG_DATA_HOME=$dir/data XDG_CONFIG_HOME=$dir/config fish --no-config $fish_args -C 'source $init'"
+  tmux -L "$sock" display-message -p -t t '#{pane_pid}' >"$dir/pid"
   local tries=0
   until tmux -L "$sock" capture-pane -p -t t | grep -q '> '; do
     sleep 0.1; tries=$((tries + 1)); [ "$tries" -lt 100 ] || break
@@ -62,7 +89,7 @@ run_case() {
   until [ -e "$dir/out.done" ]; do
     sleep 0.1; tries=$((tries + 1)); [ "$tries" -lt 50 ] || break
   done
-  tmux -L "$sock" kill-server 2>/dev/null || true
+  stop_case "$sock" "$dir"
   if [ -e "$dir/out.done" ]; then
     jq -n --rawfile b "$dir/out.buffer" --rawfile c "$dir/out.cursor" --rawfile m "$dir/out.mode" \
       '{buffer_after: ($b | rtrimstr("\n")), cursor_after: ($c | rtrimstr("\n") | tonumber),
@@ -71,8 +98,8 @@ run_case() {
     echo '{"error":"no dump from fish"}' >"$dir/result.json"
   fi
 }
-export -f run_case send_key
-export work table init
+export -f run_case send_key stop_case
+export work table init prefix
 
 count="$(jq '.cases | length' "$table")"
 # record fills in only the cases that have no expectation yet; FISH_VI_ALL=1 redoes them all.

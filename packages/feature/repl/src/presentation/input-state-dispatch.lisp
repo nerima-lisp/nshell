@@ -24,6 +24,7 @@
              state
              :mode :search
              :search-query (input-state-buffer state)
+             :search-literal-length (length (input-state-buffer state))
              :search-original-buffer (input-state-buffer state)
              :search-original-cursor (input-state-cursor-pos state)
              :search-original-mode (if (eq (input-state-mode state) :vi-command) :vi-command :insert)

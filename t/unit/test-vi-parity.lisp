@@ -297,7 +297,7 @@ A string is typed as characters, a keyword is a named key."
 (describe "vi undo"
   (it "restores the line after every kind of change"
     (dolist (keys '(("vld") ("vlx") ("~") ("Sabc" :escape) ("oz" :escape)
-                    ("Oz" :escape) ("gUw") ("Rxy" :escape) ("J") ("vl~")
+                    ("Oz" :escape) ("gUw") ("J") ("vl~")
                     ("vlcZ" :escape) ("iabc" :escape) ("dw") ("x")))
       (let ((state (%vi-parity-keys (format nil "make all~%make test") 12
                                     (append keys '("u")))))
@@ -317,3 +317,317 @@ A string is typed as characters, a keyword is a named key."
         (expect "echo"
                 :to-equal (nshell.presentation:input-state-buffer
                            (reduce-once-state recalled :char #\u)))))))
+
+(describe "vi Ctrl-C can be undone"
+  (it "brings the line back as fish does"
+    (expect "echo hello"
+            :to-equal (nshell.presentation:input-state-buffer
+                       (%vi-parity-keys "echo hello" 9 '(:ctrl-c :escape "u"))))
+    (expect "echo hell"
+            :to-equal (nshell.presentation:input-state-buffer
+                       (%vi-parity-keys "echo hello" 9 '("x" :ctrl-c :escape "u"))))
+    (expect '("echo hello" 9 :vi-command)
+            :to-equal (%vi-parity-line
+                       (%vi-parity-keys "echo hello" 9
+                                        '("A" :ctrl-c :escape "u"))))))
+
+(defun %vi-parity-recalled (keys text)
+  "Press KEYS on `echo' in normal mode, recall TEXT as the REPL does."
+  (let ((nshell.presentation::*vi-mode-enabled* t))
+    (nshell.presentation::make-replacement-input-state
+     (%vi-parity-keys "echo" 3 keys) text)))
+
+(defun %vi-parity-press (state type &optional char)
+  (let ((nshell.presentation::*vi-mode-enabled* t))
+    (multiple-value-list (reduce-once state type char))))
+
+(describe "vi history recall across modes"
+  (it "stays visual and keeps the selection anchor"
+    (let ((recalled (%vi-parity-recalled '("v") "echo aaa")))
+      (expect '("echo aaa" 7 :vi-visual) :to-equal (%vi-parity-line recalled))
+      (expect 3 :to-equal (nshell.presentation::input-state-vi-visual-anchor recalled))))
+  (it "does nothing on Up while an operator waits"
+    (multiple-value-bind (state outputs) (%vi-parity-keys "echo" 3 '("d" :up))
+      (expect '("echo" 3 :vi-d) :to-equal (%vi-parity-line state))
+      (expect (member :history-prev outputs) :to-be nil)))
+  (it "walks on with k over a recalled multiline command, then moves lines"
+    (let* ((recalled (%vi-parity-recalled '() (format nil "line1~%line2")))
+           (again (%vi-parity-press recalled :char #\k))
+           (moved (%vi-parity-press
+                   (first (%vi-parity-press recalled :char #\h)) :char #\k)))
+      (expect :history-prev :to-be (second again))
+      (expect :redraw :to-be (second moved))
+      (expect 3 :to-equal (nshell.presentation:input-state-cursor-pos (first moved)))))
+  (it "deletes the character instead of recalling while r waits"
+    (dolist (key '(:up :down :left :right))
+      (multiple-value-bind (state outputs) (%vi-parity-keys "echo" 3 (list "r" key))
+        (expect (list key "ech" 2 :vi-command)
+                :to-equal (cons key (%vi-parity-line state)))
+        (expect (member :history-prev outputs) :to-be nil)))))
+
+(defun %vi-parity-table (rows)
+  "Each row is (buffer cursor keys buffer-after cursor-after mode), as fish 4.9.3
+does it."
+  (loop for (buffer cursor keys . expected) in rows
+        do (expect (list* buffer cursor keys expected)
+                   :to-equal
+                   (list* buffer cursor keys
+                          (%vi-parity-line
+                           (%vi-parity-keys buffer cursor keys))))))
+
+(describe "vi operations measured in fish"
+  (it "leaves the cursor where fish does after a delete"
+    (%vi-parity-table
+     (list
+      (list "git push" 0 '("lvldp") "git push" 2 :vi-command)
+      (list "git push" 7 '("vbd") "git " 2 :vi-command)
+      (list "git push" 7 '("db") "git " 3 :vi-command)
+      (list "git push" 7 '("dbx") "git" 2 :vi-command)
+      (list "git push" 7 '("vbdx") "gi " 2 :vi-command)
+      (list "git push" 7 '("vhhhdp") "gitpush " 6 :vi-command)
+      (list "git push" 3 '("vld") "gitush" 2 :vi-command)
+      (list "git push -f" 4 '("dB") "ush -f" 0 :vi-command)
+      (list "foo bar baz" 5 '("vldp") "foo bar baz" 6 :vi-command)
+      (list "foo bar baz" 5 '("vlxp") "foo b arbaz" 7 :vi-command)
+      (list "foo bar baz" 10 '("vldp") "foo bar bza" 9 :vi-command)
+      (list "foo bar baz" 10 '("vhdp") "foo bar azb" 9 :vi-command))))
+  (it "moves a visual selection with j and k"
+    (%vi-parity-table
+     (list
+      (list "make all
+make test
+make xy" 3 '("vj") "make all
+make test
+make xy" 12 :vi-visual)
+      (list "make all
+make test
+make xy" 22 '("vkk") "make all
+make test
+make xy" 3 :vi-visual)
+      (list "make all
+make test
+make xy" 3 '("vjdp") "make all
+make test
+make xy" 12 :vi-command)
+      (list "make all
+make test
+make xy" 3 '("vjyp") "make all
+make e all
+maketest
+make xy" 23 :vi-command)
+      (list "make all
+make test
+make xy" 3 '("vjjdp") "make all
+make test
+make xy" 22 :vi-command)
+      (list "make all
+make test
+make xy" 12 '("vkdp") "make all
+make test
+make xy" 12 :vi-command)
+      (list "foo bar" 2 '("vkd") "fo bar" 1 :vi-command))))
+  (it "keeps the operator waiting on G and gg"
+    (%vi-parity-table
+     (list
+      (list "make all
+make test
+make xy" 0 '("dG") "make all
+make test
+make xy" 0 :vi-d)
+      (list "make all
+make test
+make xy" 0 '("dgg") "make all
+make test
+make xy" 0 :vi-d)
+      (list "make all
+make test
+make xy" 0 '("cG") "make all
+make test
+make xy" 0 :vi-c)
+      (list "make all
+make test
+make xy" 0 '("cgg") "make all
+make test
+make xy" 0 :vi-c)
+      (list "make all
+make test
+make xy" 0 '("yG") "make all
+make test
+make xy" 0 :vi-d)
+      (list "make all
+make test
+make xy" 12 '("dG") "make all
+make test
+make xy" 12 :vi-d)
+      (list "make all
+make test
+make xy" 12 '("dgg") "make all
+make test
+make xy" 12 :vi-d)
+      (list "make all
+make test
+make xy" 12 '("cG") "make all
+make test
+make xy" 12 :vi-c)
+      (list "make all
+make test
+make xy" 12 '("cgg") "make all
+make test
+make xy" 12 :vi-c)
+      (list "make all
+make test
+make xy" 12 '("yG") "make all
+make test
+make xy" 12 :vi-d)
+      (list "make all
+make test
+make xy" 25 '("dG") "make all
+make test
+make xy" 25 :vi-d)
+      (list "make all
+make test
+make xy" 25 '("dgg") "make all
+make test
+make xy" 25 :vi-d)
+      (list "make all
+make test
+make xy" 25 '("cG") "make all
+make test
+make xy" 25 :vi-c)
+      (list "make all
+make test
+make xy" 25 '("cgg") "make all
+make test
+make xy" 25 :vi-c)
+      (list "make all
+make test
+make xy" 25 '("yG") "make all
+make test
+make xy" 25 :vi-d)
+      (list "foo bar baz" 0 '("dGw") "bar baz" 0 :vi-command)
+      (list "foo bar baz" 4 '("dggw") "foo baz" 4 :vi-command))))
+  (it "joins lines with x on a newline"
+    (%vi-parity-table
+     (list
+      (list "make all
+make test
+make xy" 8 '("x") "make allmake test
+make xy" 8 :vi-command)
+      (list "make all
+make test
+make xy" 8 '(:delete) "make allmake test
+make xy" 8 :vi-command)
+      (list "make all
+make test
+make xy" 7 '("x") "make al
+make test
+make xy" 7 :vi-command))))
+  (it "puts the cursor on the last character after J on the last line"
+    (%vi-parity-table
+     (list
+      (list "foo bar baz" 0 '("J") "foo bar ba" 9 :vi-command)
+      (list "foo bar baz" 0 '("2J") "foo bar ba" 9 :vi-command)
+      (list "make all
+make test
+make xy" 22 '("J") "make all
+make test
+make x" 24 :vi-command))))
+  (it "ignores y _"
+    (%vi-parity-table
+     (list
+      (list "foo bar baz" 5 '("y_") "foo bar baz" 5 :vi-d))))
+  (it "yanks down with y j as fish does"
+    (%vi-parity-table
+     (list
+      (list "foo bar baz" 0 '("yj") "foo bar baz" 0 :vi-command)
+      (list "foo bar baz" 5 '("yj") "foo bar baz" 5 :vi-command)
+      (list "foo bar baz" 10 '("yj") "foo bar bza" 9 :vi-command)
+      (list "foo bar baz" 0 '("yjP") "ffoo bar baz" 0 :vi-command)
+      (list "foo bar baz" 10 '("yjP") "foo bar bzza" 9 :vi-command)
+      (list "make all
+make test
+make xy" 3 '("yj") "make all
+make test
+make xy" 12 :vi-command)
+      (list "make all
+make test
+make xy" 3 '("2yj") "make all
+make test
+make xy" 22 :vi-command)
+      (list "make all
+make test
+make xy" 3 '("yjP") "make all
+make all
+makee test
+make xy" 21 :vi-command)
+      (list "make all
+make test
+make xy" 17 '("yj") "make all
+make tet
+make xys" 24 :vi-command)
+      (list "make all
+make test
+make xy" 22 '("yj") "make all
+make test
+make xy" 22 :vi-command)
+      (list "make all
+make test
+make xy" 25 '("yj") "make all
+make test
+make yx" 24 :vi-command))))
+  (it "yanks the next bracket pair with y i b"
+    (%vi-parity-table
+     (list
+      (list "echo (foo bar) baz" 0 '("yib") "echo (foo bar) baz" 13 :vi-command)
+      (list "echo (foo bar) baz" 6 '("yib") "echo (foo bar) baz" 13 :vi-command)
+      (list "echo (foo bar) baz" 13 '("yib") "echo (foo bar) baz" 13 :vi-command)
+      (list "echo (foo bar) baz" 15 '("yib") "echo (foo bar) baz" 15 :vi-command)
+      (list "a (bb) c (dd) e" 3 '("yib") "a (bb) c (dd) e" 5 :vi-command)
+      (list "a (bb) c (dd) e" 7 '("yib") "a (bb) c (dd) e" 12 :vi-command)
+      (list "x [ab] {cd}" 0 '("yib") "x [ab] {cd}" 5 :vi-command)
+      (list "echo (foo bar) baz" 0 '("yibP") "echo (foo barfoo bar) baz" 19 :vi-command)
+      (list "foo bar baz" 5 '("yib") "foo bar baz" 5 :vi-command))))
+  (it "enters insert on c i ( and c a ( outside brackets"
+    (%vi-parity-table
+     (list
+      (list "foo bar baz" 5 '("ci(") "foo bar baz" 5 :insert)
+      (list "foo bar baz" 5 '("ca(") "foo bar baz" 5 :insert)
+      (list "echo (foo bar) baz" 0 '("ci(") "echo (foo bar) baz" 0 :insert)
+      (list "echo (foo bar) baz" 0 '("ca)") "echo (foo bar) baz" 0 :insert)
+      (list "echo (foo bar) baz" 15 '("ci(") "echo (foo bar) baz" 6 :insert)
+      (list "echo (foo bar) baz" 15 '("ca(") "echo (foo bar) baz" 5 :insert)
+      (list "echo (foo bar) baz" 15 '("ci)") "echo (foo bar) baz" 14 :insert)
+      (list "a (bb) c (dd) e" 14 '("ca(") "a (bb) c (dd) e" 9 :insert))))
+  (it "runs gu and gU on the word at once"
+    (%vi-parity-table
+     (list
+      (list "Foo BAr baz" 0 '("gu") "foo BAr baz" 4 :vi-command)
+      (list "Foo BAr baz" 2 '("gU") "FoO BAr baz" 4 :vi-command)
+      (list "Foo BAr baz" 5 '("gu") "Foo Bar baz" 8 :vi-command)
+      (list "Foo BAr baz" 10 '("gU") "Foo BAr baZ" 10 :vi-command)
+      (list "Foo Bar Baz" 0 '("guw") "foo Bar Baz" 8 :vi-command)
+      (list "Foo Bar Baz" 5 '("guw") "Foo Bar Baz" 10 :vi-command)
+      (list "Foo Bar Baz" 0 '("g~w") "fOO Bar Baz" 4 :vi-command)
+      (list "Foo Bar Baz" 5 '("g~w") "Foo BAR Baz" 8 :vi-command)
+      (list "Foo BAr baz" 0 '("guu") "Foo BAr baz" 4 :vi-command))))
+  (it "undoes replace mode one step at a time"
+    (%vi-parity-table
+     (list
+      (list "foo 41 baz" 4 '("Rxy" :escape "u") "foo x baz" 5 :vi-command)
+      (list "foo 41 baz" 4 '("Rxy" :escape "uu") "foo x1 baz" 5 :vi-command)
+      (list "foo 41 baz" 4 '("Rxyz" :escape "u") "foo xybaz" 6 :vi-command)
+      (list "foo 41 baz" 4 '("Rx" :escape "u") "foo 1 baz" 4 :vi-command)
+      (list "abcdef" 0 '("R123" :escape "u") "12def" 2 :vi-command)
+      (list "abc" 2 '("R123" :escape "u") "ab" 1 :vi-command)
+      (list "" 0 '("Rabc" :escape "u") "" 0 :vi-command)
+      (list "make all
+make test
+make xy" 12 '("Rxy" :escape "u") "make all
+makxtest
+make xy" 13 :vi-command)))))
+
+(describe "vi J on graphemes"
+  (it "rests on the start of the last grapheme of the joined line"
+    (expect 0 :to-equal
+            (nshell.presentation:input-state-cursor-pos
+             (%vi-parity-keys (format nil "e~Cx" (code-char #x301)) 0 '("J"))))))

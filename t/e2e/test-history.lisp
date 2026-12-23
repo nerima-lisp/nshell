@@ -936,6 +936,29 @@ the latest insert-mode prompt row, which an executed line would have left behind
     #+(or darwin linux)
     (skip-when-pty-unavailable "executes pasted text with a history suggestion"
       (%assert-enter-typed-suggestion t)))
+  (it "e2e-history-reverse-search-reads-the-draft-literally"
+    (with-repl-test-state
+      (loop for (draft wanted other)
+              in '(("status:failure" "gh pr list --search status:failure" "ls")
+                   ("status:failed" "gh pr list --search status:failed" "ls")
+                   (":fail" "echo :fail" "ls")
+                   ("cwd:/nowhere" "echo cwd:/nowhere" "ls")
+                   ("echo  a" "echo  a" "echo a")
+                   ("say \"a" "say \"a b\"" "say a"))
+            do (let ((history (history-kit:make-history :capacity 10)))
+                 (add-history-record history wanted :exit-code 0 :origin :typed)
+                 (add-history-record history other :exit-code 0 :origin :typed)
+                 (setf nshell.presentation::*history* history)
+                 (with-repl-input-state (:buffer draft :cursor-pos (length draft))
+                   (multiple-value-bind (searching output)
+                       (nshell.presentation:reduce-input-state
+                        nshell.presentation::*input-state*
+                        (input-key-event :ctrl-r))
+                     (setf nshell.presentation::*input-state* searching)
+                     (capture-process-output-event output))
+                   (expect (nshell.presentation:input-state-buffer
+                            nshell.presentation::*input-state*)
+                           :to-equal wanted))))))
   (it "e2e-history-reverse-search-filters-failed-records"
     (with-repl-test-state
       (let ((history (history-kit:make-history :capacity 10)))

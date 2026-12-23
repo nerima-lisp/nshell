@@ -205,7 +205,7 @@ the column, or NIL when no line lies that way."
       (let ((next (%vi-vertical-position buffer (or current position) delta)))
         (if next (setf current next) (return current))))))
 
-(defun %vi-join-line-position (buffer position) "Join at the next newline, or remove the last character on the last line." (let* ((line-end (%vi-line-end buffer position)) (end (if (< line-end (length buffer)) (1+ line-end) line-end)) (start (if (< line-end (length buffer)) line-end (%vi-previous-position buffer line-end)))) (when (< start end) (let ((joined (concatenate (quote string) (subseq buffer 0 start) (subseq buffer end)))) (values joined (if (< line-end (length buffer)) start (min position (max 0 (1- (length joined))))))))))
+(defun %vi-join-line-position (buffer position) "Join at the next newline, or remove the last character on the last line." (let* ((line-end (%vi-line-end buffer position)) (end (if (< line-end (length buffer)) (1+ line-end) line-end)) (start (if (< line-end (length buffer)) line-end (%vi-previous-position buffer line-end)))) (when (< start end) (let ((joined (concatenate (quote string) (subseq buffer 0 start) (subseq buffer end)))) (values joined (if (< line-end (length buffer)) start (%vi-previous-position joined (length joined))))))))
 
 (defun %vi-transform-case (text kind)
   "TEXT with each character toggled (:case-toggle), lowered (:case-down) or

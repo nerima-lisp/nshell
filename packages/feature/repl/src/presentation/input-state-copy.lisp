@@ -38,7 +38,10 @@
                                                          last-argument-end-supplied-p)
                                       (last-argument-index nil
                                                            last-argument-index-supplied-p)
-                                      search-query search-original-buffer
+                                      search-query
+                                      (search-literal-length nil
+                                                             search-literal-length-supplied-p)
+                                      search-original-buffer
                                       search-original-cursor search-original-mode
                                       (search-index nil search-index-supplied-p)
                                       ask-original-buffer ask-original-cursor ask-original-mode
@@ -86,7 +89,8 @@
              last-argument-index-supplied-p last-argument-index)
             (%copy-input-state-session-initargs
              state
-             search-query search-original-buffer search-original-cursor search-original-mode
+             search-query search-literal-length-supplied-p search-literal-length
+             search-original-buffer search-original-cursor search-original-mode
              search-index-supplied-p search-index
              ask-original-buffer ask-original-cursor ask-original-mode
              undo-stack-supplied-p undo-stack

@@ -98,10 +98,12 @@ key is pending."
                 (if walk-output
                     (values *input-state* walk-output)
                     (reduce-input-state *input-state* event)))
-            ;; Moving or editing ends the history search, so the arrows move
-            ;; through the line again.
+            ;; Any other insert-mode key ends the history search, so the arrows
+            ;; move through the line again. In the other modes a count or an
+            ;; unfinished command keeps it until the line or the cursor changes.
             (when (and (not (member output-event '(:history-prev :history-next)))
-                       (or (string/= (input-state-buffer *input-state*)
+                       (or (eq :insert (input-state-mode *input-state*))
+                           (string/= (input-state-buffer *input-state*)
                                      (input-state-buffer new-state))
                            (/= (input-state-cursor-pos *input-state*)
                                (input-state-cursor-pos new-state))))

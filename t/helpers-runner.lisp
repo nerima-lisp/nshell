@@ -115,7 +115,9 @@ Runs single-threaded: many suites share process-global state (mock command
 tables, abbreviation/alias/history registries, shared mutable registries), so
 concurrent execution would race.  This mirrors how the FiveAM suite ran.
 Each test has a bounded execution time so a hung subprocess is reported as a
-test failure instead of blocking the entire verification indefinitely."
+test failure instead of blocking the entire verification indefinitely.
+Only the nshell/test system starts children that load nshell, so the run stops
+before its first test when such a child cannot start."
   (let ((discovery-stream (make-string-output-stream)))
     (let* ((plan (cl-weave:list-tests :reporter :sexp
                                       :stream discovery-stream
@@ -123,6 +125,8 @@ test failure instead of blocking the entire verification indefinitely."
            (selected-count (length plan)))
       (unless (plusp selected-count)
         (error "nshell test discovery selected no tests"))
+      (when (asdf:component-loaded-p "nshell/test")
+        (ensure-nshell-child-loads))
       (let ((passed-p (run-all :reporter :spec
                                :exclude-tags exclude-tags
                                :max-workers 1

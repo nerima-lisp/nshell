@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -194,6 +195,8 @@ class ColdAndJsonTests(unittest.TestCase):
 
 # A line editor just big enough for the history-command and cd series: it
 # redraws the typed line, runs echo, records it and lists directories on Tab.
+# With `pager`, a list opens the filter of v0.7.0: it takes pasted text and
+# ignores Ctrl-U until Ctrl-G closes it.
 FAKE_EDITOR = r"""#!%(python)s
 import os, sys, tty
 tty.setraw(0)
@@ -202,7 +205,7 @@ history = os.path.join(os.environ["XDG_DATA_HOME"], "nshell", "history")
 END = b"\x1b[0 q"
 def write(data):
     os.write(1, data)
-line, pending = b"", b""
+line, pending, query, saved = b"", b"", None, 0
 write(prompt + END)
 while True:
     chunk = os.read(0, 4096)
@@ -214,29 +217,43 @@ while True:
             stop = pending.find(b"\x1b[201~")
             if stop < 0:
                 break
-            line, pending = line + pending[6:stop], pending[stop + 6:]
+            text, pending = pending[6:stop], pending[stop + 6:]
+            if query is not None:
+                query += text
+                write(b"No matches\r\nFilter: " + query + END)
+                continue
+            line += text
             ghost = b"NSHELL_P07_RECORD_" if line.startswith(b"echo NSHELL") else b""
             write(prompt + line + ghost + END)
             continue
         key, pending = pending[:1], pending[1:]
-        if key == b"\x15":
+        if key == b"\x07":
+            query = None
+            write(prompt + line + END)
+        elif query is not None:
+            continue
+        elif key == b"\x15":
             line = b""
             write(prompt + END)
         elif key == b"\t":
             write(b"  ".join(sorted(os.fsencode(name) for name in os.listdir("."))[:%(listed)d]) + END)
+            query = b"" if %(pager)s else None
         elif key == b"\r":
             write(prompt + line + END + b"\r\n" + b" ".join(line.split()[1:]) + b"\r\n")
             if %(save)s:
                 with open(history, "ab") as stream:
                     stream.write(line + b"\n")
+                saved += 1
             line = b""
             write(prompt + END)
 """
 
 
-def fake_editor(directory: Path, save: bool = True, listed: int = 4, name: str = "editor") -> Path:
+def fake_editor(directory: Path, save: str = "True", listed: int = 4, pager: bool = False,
+                name: str = "editor") -> Path:
     path = directory / name
-    path.write_text(FAKE_EDITOR % {"python": sys.executable, "save": save, "listed": listed}, encoding="utf-8")
+    path.write_text(FAKE_EDITOR % {"python": sys.executable, "save": save, "listed": listed, "pager": pager},
+                    encoding="utf-8")
     path.chmod(0o755)
     return path
 
@@ -281,8 +298,70 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
     def test_unsaved_command_is_a_guard_failure(self):
         fixtures = {"work": self.work, "history": self.history}
         result = perfharness.run_history_command_session(
-            fake_editor(self.root, save=False), fixtures, self.root, True, 0, 1)
+            fake_editor(self.root, save="False"), fixtures, self.root, True, 0, 1)
         self.assertIn("history file", result["guard_failure"])
+
+    def test_every_new_command_must_reach_the_history_file(self):
+        fixtures = {"work": self.work, "history": self.history}
+        first_only = fake_editor(self.root, save="saved == 0")
+        result = perfharness.run_history_command_session(first_only, fixtures, self.root, True, 1, 2)
+        self.assertIn("2 of 3", result["guard_failure"] or "")
+        # A repeated command is saved once.
+        result = perfharness.run_history_command_session(first_only, fixtures, self.root, False, 1, 2)
+        self.assertIsNone(result["guard_failure"])
+
+    def test_cd_tab_leaves_the_filter_that_ignores_ctrl_u(self):
+        with patch.object(perfharness, "CD_TAB_VARIANTS", [("tab.cd_1k", 16)]):
+            directory = perfharness.make_cd_fixtures(self.root)[16]
+        with patch.object(perfharness, "COMMAND_TIMEOUT", 3.0):
+            result = perfharness.run_cd_tab_session(fake_editor(self.root, pager=True), directory, self.root, 1, 2)
+        self.assertEqual(len(result["values"]), 2)
+
+    def judge_exit_codes(self, metrics: list) -> tuple[int, int, dict]:
+        """Exit codes of `noise` and `judge` for METRICS beside one healthy gated metric, and the noise file."""
+        healthy = perfharness.Metric("prompt.empty_enter", "prompt", "ms", 1)
+        healthy.new_block()
+        for arm in ("A", "B"):
+            healthy.add(arm, [1.0, 1.0])
+        raw, noise = self.root / "raw.json", self.root / "noise.json"
+        raw.write_text(json.dumps({"arms": {"A": "a", "B": "b"}, "metrics": [healthy.data, *metrics]}))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            noise_code = perfstats.main(["noise", str(raw), "--out", str(noise)])
+            judge_code = perfstats.main(["judge", str(raw), "--json", str(self.root / "verdict.json"),
+                                         "--table", str(self.root / "verdict.txt")])
+        return noise_code, judge_code, json.loads(noise.read_text())
+
+    def test_failed_series_cannot_end_as_success(self):
+        failure = perfharness.HarnessError("no frame")
+        args = harness_args(fake_editor(self.root))
+        args.startup_blocks, args.tab_blocks, args.prompt_blocks = 0, 1, 1
+        with patch.object(perfharness, "HISTORY_COMMAND_VARIANTS",
+                          [(name, 3, vary) for name, _, vary in perfharness.HISTORY_COMMAND_VARIANTS]), \
+             patch.object(perfharness, "CD_TAB_VARIANTS", [("tab.cd_1k", 16), ("tab.cd_10k", 24)]), \
+             patch.object(perfharness, "TAB_VARIANTS", []), \
+             patch.object(perfharness, "BIG_DIR_ENTRIES", 2), \
+             patch.object(perfharness, "json_support", return_value=None), \
+             patch.object(perfharness, "run_history_command_session", side_effect=failure), \
+             patch.object(perfharness, "run_cd_tab_session", side_effect=failure):
+            raw = perfharness.run(args)
+        failed = raw["metrics"][-6:]
+        self.assertTrue(all(metric["errors"] for metric in failed))
+        for metrics in ([metric] for metric in failed):
+            with self.subTest(metric=metrics[0]["name"]):
+                noise_code, judge_code, noise = self.judge_exit_codes(metrics)
+                self.assertEqual((noise_code, judge_code), (perfstats.EXIT_INCONCLUSIVE,) * 2)
+                self.assertFalse(noise["complete"])
+                self.assertIn(metrics[0]["name"], " ".join(noise["incomplete_reasons"]))
+        guarded = perfharness.Metric("prompt.new_command_h10k", "prompt_history", "ms", 1, required=True)
+        guarded.data["guard_failures"].append("A: not saved")
+        self.assertEqual(self.judge_exit_codes([guarded.data])[:2], (perfstats.EXIT_INCONCLUSIVE,) * 2)
+
+    def test_failed_informational_series_keeps_its_outcome(self):
+        tab = perfharness.Metric("tab.path_small", "tab", "ms", 1)
+        tab.data["errors"].append("A block 0: no frame")
+        noise_code, judge_code, noise = self.judge_exit_codes([tab.data])
+        self.assertEqual((noise_code, judge_code), (perfstats.EXIT_PASS,) * 2)
+        self.assertTrue(noise["complete"])
 
     def test_cd_tab_finishes_only_when_the_list_shows_two_names(self):
         with patch.object(perfharness, "CD_TAB_VARIANTS", [("tab.cd_1k", 16)]):

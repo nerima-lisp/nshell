@@ -121,6 +121,31 @@
                     (subseq escaped-text (length escaped-prefix)))))))))))
 
 
+(defun %file-redirect-pending-p (scan-result)
+  "True when the last redirection of SCAN-RESULT takes a file, not a here-doc
+delimiter, a here-string or a file descriptor."
+  (let ((token (find :redirect (nshell.domain.parsing:scan-result-tokens scan-result)
+                     :key #'nshell.domain.parsing:scan-token-kind
+                     :from-end t)))
+    (and token
+         (let ((operator (nshell.domain.parsing:scan-token-text token)))
+           (not (or (search "<<" operator)
+                    (char= (char operator (1- (length operator))) #\&)))))))
+
+(defun %awaiting-redirect-target-p (input scan-result)
+  "True when the only thing wrong with INPUT is that it ends before a redirect target."
+  (and (eq (nshell.domain.parsing:scan-result-cursor-role scan-result)
+           :redirect-target)
+       (equal (nshell.domain.parsing:scan-result-invalid-span scan-result)
+              (list (length input) (length input)))
+       (%file-redirect-pending-p scan-result)
+       (every (lambda (diagnostic)
+                (member (nshell.domain.parsing:parse-diagnostic-kind diagnostic)
+                        '(:missing-redirection-target :unclosed-block)
+                        :test #'eq))
+              (nshell.domain.parsing:parse-errors
+               (nshell.domain.parsing:parse-command-line input)))))
+
 (defun %suggestion-scan-result (input)
   "Return INPUT's scan result when a suggestion may follow its cursor, or NIL."
   (unless (nshell.domain.parsing:shell-input-blank-p input)
@@ -129,8 +154,9 @@
                 (nshell.domain.parsing:scan-input input)
               (error () nil))))
       (when (and scan-result
-                 (not (eq (nshell.domain.parsing:scan-result-status scan-result)
-                          :invalid))
+                 (or (not (eq (nshell.domain.parsing:scan-result-status scan-result)
+                              :invalid))
+                     (%awaiting-redirect-target-p input scan-result))
                  (not (some
                        (lambda (token)
                          (let ((span (nshell.domain.parsing:scan-token-span token)))

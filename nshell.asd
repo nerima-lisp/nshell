@@ -723,7 +723,8 @@
    (:file "unit/test-util-strings")
    (:file "unit/test-raw-byte-output")
    (:file "unit/static-check-allowlist")
-   (:file "unit/test-static-checks"))
+   (:file "unit/test-static-checks")
+   (:file "unit/test-check-launchers"))
    ;; Not HOST-KIT:SYMBOL-CALL, and no longer UIOP:SYMBOL-CALL either: a .asd is
    ;; read by the plain CL reader before :depends-on is ever consulted, so any
    ;; PKG:SYMBOL token here must resolve against a package already in the image.

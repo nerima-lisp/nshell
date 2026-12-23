@@ -1619,3 +1619,67 @@
                                 :buffer ""
                                 :cursor-pos 0
                                 :last-candidates nil)))))))))
+
+(describe "fish-name-argument-completion"
+  (it "offers the names each command takes and leaves plain files out"
+    (with-test-filesystem
+        (:directory-files (lambda (directory)
+                            (if (search "zz-bin" (namestring directory))
+                                (list "zz-tool")
+                                (list "local-file")))
+         :subdirectories (constantly (list "local-dir/"))
+         :executable-p (lambda (entry) (search "zz-tool" (namestring entry))))
+      (let ((aliases (make-hash-table :test #'equal))
+            (functions (make-hash-table :test #'equal)))
+        (setf (gethash "zz-alias" aliases) "echo"
+              (gethash "zz-function" functions) t)
+        (flet ((texts (line)
+                 (completion-texts
+                  (nshell.domain.completion:complete
+                   nshell.domain.completion::*built-in-rule-knowledge-base*
+                   line :path "/zz-bin" :filesystem *completion-test-filesystem*
+                   :alias-table aliases :function-table functions)))
+               (present (names texts)
+                 (remove-if-not (lambda (name) (member name texts :test #'string=))
+                                names)))
+          (dolist (row '(("type " "cd" "zz-tool" "zz-alias" "zz-function" "local-dir/")
+                         ("type cd " "cd" "zz-tool" "zz-alias" "zz-function" "local-dir/")
+                         ("type -a " "cd" "zz-tool" "zz-alias" "zz-function" "local-dir/")
+                         ("which " "cd" "zz-tool" "zz-alias" "zz-function" "local-dir/")
+                         ("command " "cd" "zz-tool" "zz-alias" "zz-function" "local-dir/")
+                         ("command -v " "cd" "zz-tool" "zz-alias" "zz-function" "local-dir/")
+                         ("builtin " "cd")
+                         ("functions " "zz-function")
+                         ("functions -e " "zz-function")
+                         ("function " "zz-function")
+                         ("help ")
+                         ("wait ")
+                         ("exit ")
+                         ("command ls " "local-dir/" "local-file")
+                         ("builtin echo " "local-dir/" "local-file")
+                         ("jobs " "local-dir/" "local-file")))
+            (destructuring-bind (line &rest expected) row
+              (expect (list line
+                            (present '("cd" "zz-tool" "zz-alias" "zz-function"
+                                       "local-dir/" "local-file")
+                                     (texts line)))
+                      :to-equal (list line expected))))
+          (dolist (command '("type" "which" "command" "builtin" "functions" "function"
+                             "help" "wait" "exit"))
+            (dolist (word '("local-f" "-"))
+              (let ((line (format nil "~a ~a" command word)))
+                (expect (list line (present '("local-file") (texts line)))
+                        :to-equal (list line nil)))))))))
+
+  (it "keeps paths for a word with a slash and options for a word with a dash"
+    (with-test-file-filesystem
+        ((constantly (list "local-file"))
+         (constantly (list "local-dir/")))
+      (flet ((candidates (line)
+               (nshell.domain.completion:complete
+                nshell.domain.completion::*built-in-rule-knowledge-base*
+                line :path "" :filesystem *completion-test-filesystem*)))
+        (assert-completion-texts-include (candidates "type ./") "./local-file" "./local-dir/")
+        (let ((options (candidates "type --")))
+          (assert-completion-texts-include options "--query" "--help")
+          (assert-completion-texts-exclude options "local-file" "local-dir/" "cd"))))))

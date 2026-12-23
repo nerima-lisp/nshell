@@ -6,7 +6,7 @@
     (let ((completed nil))
       (loop for interrupt from 1 to 100
             until completed
-            do (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-rotation-steps-XXXXXX"))
+            do (let* ((directory (make-temporary-history-directory "nshell-rotation-steps"))
                       (path (pathname (format nil "~a/history" directory)))
                       (one (format nil "~a.1" path))
                       (two (format nil "~a.2" path))
@@ -60,7 +60,7 @@
 
 (describe "history-rotation-gaps"
   (it "moves-sparse-archives-without-duplicating-them"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-rotation-gaps-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-rotation-gaps"))
            (path (pathname (format nil "~a/history" directory)))
            (one (format nil "~a.1" path))
            (two (format nil "~a.2" path))
@@ -102,7 +102,7 @@
 
 (describe "history-rotation-changed-active-file"
   (it "does-not-overwrite-a-newer-history-after-interruption"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-rotation-changed-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-rotation-changed"))
            (path (pathname (format nil "~a/history" directory)))
            (journal (format nil "~a.rotation" path))
            (one (format nil "~a.1" path))
@@ -142,7 +142,7 @@
 
 (describe "history-rotation-untrusted-journal"
   (it "refuses-a-symlinked-rotation-directory"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-rotation-symlink-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-rotation-symlink"))
            (path (pathname (format nil "~a/history" directory)))
            (target (format nil "~a/target" directory))
            (marker (format nil "~a/marker" target))

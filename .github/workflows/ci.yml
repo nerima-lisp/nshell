@@ -166,6 +166,30 @@ jobs:
           nix develop -c sbcl --script t/scripts/test-dependency-assertions.lisp
           nix develop -c sbcl --script scripts/test-history-storage.lisp
 
+      - name: Check selection, statistics and release bundle tools
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -B scripts/test-nfr-selection.py
+          python3 -B scripts/perf/test_perfstats.py
+          python3 -B scripts/perf/test_scripts.py
+          perl t/scripts/test-release-bundle.pl
+
+      - name: Check linked soak runs with the built binary
+        if: ${{ !cancelled() }}
+        env:
+          NSHELL_BIN: ${{ runner.temp }}/nshell-bin/bin/nshell
+          NSHELL_SOAK_TEST_ROOT: ${{ runner.temp }}/nshell-soak-chain
+          NSHELL_AI_COMMAND: /nonexistent
+        run: python3 -B scripts/perf/test_soak_chain.py
+
+      - name: Check the prompt, vi focus and history models
+        if: ${{ !cancelled() }}
+        run: |
+          nix shell --inputs-from . nixpkgs#z3 --command bash scripts/check-fish-prompt-layout.sh
+          nix shell --inputs-from . nixpkgs#tlaplus --command bash scripts/check-fish-vi-focus.sh
+          nix shell --inputs-from . nixpkgs#tlaplus --command tlc -workers 1 -metadir "$RUNNER_TEMP/tlc-recovery" t/models/HistoryRecovery.tla
+          nix shell --inputs-from . nixpkgs#tlaplus --command tlc -workers 1 -metadir "$RUNNER_TEMP/tlc-rotation" t/models/HistoryRotation.tla
+
   no-nix:
     name: no-Nix full suite (x86_64-linux)
     runs-on: ubuntu-latest

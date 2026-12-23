@@ -372,6 +372,76 @@ git status --short")
                              (nshell.presentation::%refresh-completion-session-state
                               nshell.presentation::*input-state*)))
                       :to-equal (list input expected))))))))
+  (it "keeps the name as it is after --"
+    (with-dash-named-file
+      (with-repl-test-state
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (dolist (row '(("rm -- " "rm -- -rf ")
+                       ("rm -- -" "rm -- -rf ")
+                       ("rm -- \"" "rm -- \"-rf\" ")
+                       ("rm -- a -" "rm -- a -rf ")
+                       ("sudo rm -- " "sudo rm -- -rf ")
+                       ("sudo -- rm " "sudo -- rm ./-rf ")
+                       ("sudo env -- rm " "sudo env -- rm ./-rf ")
+                       ("sudo env rm -- " "sudo env rm -- -rf ")
+                       ("command -- rm " "command -- rm ./-rf ")
+                       ("rm -- a; rm " "rm -- a; rm ./-rf ")
+                       ("rm --" "rm --")))
+          (destructuring-bind (input expected) row
+            (with-repl-input-state (:buffer input :cursor-pos (length input))
+              (expect (list input
+                            (nshell.presentation::input-state-buffer
+                             (nshell.presentation::%refresh-completion-session-state
+                              nshell.presentation::*input-state*)))
+                      :to-equal (list input expected))))))))
+  (it "reads -- only from the form that holds the word"
+    (dolist (row '(("(rm -- " "(rm -- -rf ")
+                   ("(rm -- a (cat " "(rm -- a (cat ./-rf ")
+                   ("(rm (cat -- a) " "(rm (cat -- a) ./-rf ")))
+      (destructuring-bind (input expected) row
+        (expect (list input
+                      (nth-value 0 (nshell.presentation:apply-completion
+                                    input
+                                    (nshell.domain.completion:make-candidate
+                                     "-rf" :kind :file))))
+                :to-equal (list input expected)))))
+  (it "extends to the common prefix of dash-named files as a path"
+    (let ((files (list (nshell.domain.completion:make-candidate "-ra" :kind :file)
+                       (nshell.domain.completion:make-candidate "-rb" :kind :file)))
+          (options (list (nshell.domain.completion:make-candidate "--all" :kind :option)
+                         (nshell.domain.completion:make-candidate "--almost-all" :kind :option))))
+      (dolist (row (list (list "rm " files "rm ./-r")
+                         (list "rm -" files "rm ./-r")
+                         (list "rm \"" files "rm \"./-r")
+                         (list "rm -- " files "rm -- -r")
+                         (list "ls -" options "ls --al")))
+        (destructuring-bind (input candidates expected) row
+          (expect (list input
+                        (nshell.presentation:input-state-buffer
+                         (nth-value 0
+                                    (nshell.presentation::maybe-extend-completion-common-prefix
+                                     (input-state :buffer input :cursor-pos (length input))
+                                     candidates))))
+                  :to-equal (list input expected)))))
+    (expect (nth-value 0 (nshell.presentation:apply-completion
+                          "rm ./-r"
+                          (nshell.domain.completion:make-candidate "-ra" :kind :file)))
+            :to-equal "rm ./-ra "))
+  (it "keeps every dash-named file on offer when Tab is pressed inside the word"
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "-ra" "-rb"))
+         (lambda (directory) (declare (ignore directory)) nil))
+      (with-repl-test-state
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (with-repl-input-state (:buffer "rm -r" :cursor-pos 4)
+          (multiple-value-bind (state candidates)
+              (nshell.presentation::%refresh-completion-session-state
+               nshell.presentation::*input-state*)
+            (expect (completion-texts candidates) :to-equal '("-ra" "-rb"))
+            (expect (nshell.presentation:input-state-buffer state) :to-equal "rm -r")
+            (expect (nth-value 0 (nshell.presentation:apply-completion
+                                  "rm -r" (first candidates) :cursor 4))
+                    :to-equal "rm ./-ra "))))))
   (it "inserts ./ when a file named -rf is chosen from the list"
     (let ((state (input-state
                   :buffer "rm "
@@ -410,7 +480,9 @@ git status --short")
                        ("rm -- -r" "f")
                        ("rm " nil)
                        ("rm -r" nil)
-                       ("sudo -- rm -r" nil)))
+                       ("sudo -- rm -r" nil)
+                       ("sudo env -- rm -r" nil)
+                       ("command -- rm -r" nil)))
           (destructuring-bind (input expected) row
             (expect (list input
                           (nshell.presentation:compute-suggestion

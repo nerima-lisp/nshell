@@ -62,15 +62,6 @@
    (nshell.domain.completion:candidate-kind candidate)
    prefix))
 
-(defun %autosuggest-after-option-terminator-p (input prefix)
-  "True when a -- before the word PREFIX ends the options of the command in INPUT."
-  (let ((words (nshell.domain.completion:completion-context-argument-words
-                (nshell.domain.completion::%unwrap-completion-context
-                 (nshell.domain.completion:completion-context-for input)))))
-    (and (member "--" (if (string= prefix "") words (butlast words))
-                 :test #'string=)
-         t)))
-
 (defun completion-suggestion
     (knowledge-base input scan-result &key path
                                         (filesystem (nshell.infrastructure.acl:make-host-filesystem))
@@ -87,7 +78,10 @@
                    (or (string/= prefix "")
                        (nshell.domain.completion:completion-empty-word-suggests-path-p input)))
                  (option-terminated-p
-                   (%autosuggest-after-option-terminator-p input prefix))
+                   (%completion-after-option-terminator-p
+                    input
+                    (completion-token-slice-start
+                     (%completion-token-bounds input (length input)))))
                  (candidates
                    (remove-if-not
                     (lambda (candidate)

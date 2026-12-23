@@ -64,8 +64,9 @@ when QUERY does not occur in TEXT."
 
 (defun %search-header-text (query count)
   ;; A BASE-STRING query cannot hold the continuation mark.
-  (let ((line (substitute #\↳ #\Newline
-                          (coerce query '(simple-array character (*))))))
+  (let ((line (nshell.infrastructure.terminal:terminal-visible-text
+               (substitute #\↳ #\Newline
+                           (coerce query '(simple-array character (*)))))))
     (if (zerop count)
         (format nil "search: ~a (no matches)" line)
         (format nil "search: ~a" line))))
@@ -99,12 +100,16 @@ when QUERY does not occur in TEXT."
                     (text-width (max 0 (- width
                                          (nshell.infrastructure.terminal:string-display-width prefix)
                                          badge-width)))
-                    (visible-text (%truncate-string-to-width line text-width))
+                    (visible-text (%truncate-string-to-width
+                                   (nshell.infrastructure.terminal:terminal-visible-text
+                                    line)
+                                   text-width))
                     (text-visible (concatenate (quote string) prefix visible-text)))
                (if selected-p
                    (%write-styled text-visible :completion-selected theme)
                    (let* ((match-start (history-search-match-start
-                                        visible-text query))
+                                        (subseq line 0 (length visible-text))
+                                        query))
                           (match-end (and match-start
                                           (min (+ match-start (length query))
                                                (length visible-text)))))

@@ -120,30 +120,39 @@ when QUERY does not occur in TEXT."
                  (%write-styled (first badge) (second badge) theme))))
     (length lines)))
 
+(defun %search-visible-matches (matches selected-index)
+  "The at most +HISTORY-SEARCH-MAX-VISIBLE-MATCHES+ consecutive MATCHES that hold
+the one at SELECTED-INDEX, and that match's index among them."
+  (let* ((count (length matches))
+         (start (max 0 (min (- (1+ selected-index)
+                               +history-search-max-visible-matches+)
+                            (- count +history-search-max-visible-matches+)))))
+    (values (subseq matches start
+                    (min count (+ start +history-search-max-visible-matches+)))
+            (- selected-index start))))
+
 (defun render-search-results (query matches selected-index
                               &key (terminal-width (terminal-width))
                                    (theme (nshell.domain.configuration:default-theme)))
   "Render the Ctrl-R match picker: a `:comment`-styled header line above up to
-+HISTORY-SEARCH-MAX-VISIBLE-MATCHES+ rows of MATCHES (newest first), the row at
++HISTORY-SEARCH-MAX-VISIBLE-MATCHES+ of MATCHES (newest first), the one at
 SELECTED-INDEX marked and styled `:completion-selected`. Returns the number of
-lines written, for the caller to clear on the next redraw."
-  (let* ((count (length matches))
-         (visible-matches
-           (subseq matches 0 (min +history-search-max-visible-matches+ count)))
-         (rendered-match-lines 0))
+lines written, the matches shown, and the selected index among those."
+  (multiple-value-bind (visible-matches visible-index)
+      (%search-visible-matches matches selected-index)
     (format t "~%")
     (%write-styled
-     (%truncate-string-to-width (%search-header-text query count)
+     (%truncate-string-to-width (%search-header-text query (length matches))
                                 terminal-width)
      :comment theme)
     (format t "~%")
-    (loop for match in visible-matches
-          for index from 0
-          do (incf rendered-match-lines
-                   (%search-result-row match query (eql index selected-index)
-                                       terminal-width theme))
-             (format t "~%"))
-    (1+ rendered-match-lines)))
+    (let ((rendered-match-lines
+            (loop for match in visible-matches
+                  for index from 0
+                  sum (%search-result-row match query (eql index visible-index)
+                                          terminal-width theme)
+                  do (format t "~%"))))
+      (values (1+ rendered-match-lines) visible-matches visible-index))))
 
 (defun %search-panel-window (lines matches selected-index height)
   "At most HEIGHT of the panel LINES: the header, then the part of the match
@@ -164,18 +173,25 @@ rows that holds the whole selected match, or its start when it is taller."
 
 (defun render-search-results-below-prompt (query matches selected-index)
   "Draw the picker in the rows below the input, cut to what the screen holds."
-  (let* ((panel
+  (let* ((visible-matches nil)
+         (visible-index 0)
+         (panel
            (with-output-to-string (*standard-output*)
-             (render-search-results
-              query matches selected-index
-              :theme (nshell.domain.configuration:config-theme *config*))))
+             (multiple-value-bind (line-count shown-matches shown-index)
+                 (render-search-results
+                  query matches selected-index
+                  :theme (nshell.domain.configuration:config-theme *config*))
+               (declare (ignore line-count))
+               (setf visible-matches shown-matches
+                     visible-index shown-index))))
          ;; The panel starts and ends with a newline.
          (lines (butlast (rest (uiop:split-string panel
                                                   :separator '(#\Newline)))))
          (available (max 0 (- (%transient-panel-terminal-rows)
                               *prompt-rendered-lines*
                               (if *status-line-rendered-p* 1 0))))
-         (visible (%search-panel-window lines matches selected-index available)))
+         (visible (%search-panel-window lines visible-matches visible-index
+                                        available)))
     (when visible
       (%reserve-rows-below-input (length visible))
       (%render-transient-output-below-prompt

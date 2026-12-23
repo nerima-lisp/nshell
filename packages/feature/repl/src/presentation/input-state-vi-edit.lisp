@@ -789,6 +789,10 @@ touching the kill ring or the unnamed register's yank type."
                                object-character
                                (%vi-pending-value state :around))
       (cond
+        ;; fish reads the key after an arrow as a delimiter, never as a word.
+        ((and (%vi-pending-value state :after-arrow)
+              (alphanumericp object-character))
+         (values (%vi-command-state state) :none))
         ((and (eq (%vi-operator state) :y)
               (eql object-character #\b)
               (not (%vi-pending-value state :around)))
@@ -1355,7 +1359,12 @@ character under the cursor and steps back."
   (defun %vi-arrow-history (state output)
     (case (%vi-pending-kind state)
       (:replace (%vi-abandon-replace state))
-      ((:find :text-object) (%vi-cancel-pending state))
+      (:find (values state :none))
+      (:text-object
+       (values (%vi-set-pending state :text-object
+                                :around (%vi-pending-value state :around)
+                                :after-arrow t)
+               :none))
       (otherwise
        (if (%vi-operator-mode-p state)
            (values state :none)

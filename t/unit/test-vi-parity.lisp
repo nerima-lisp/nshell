@@ -365,6 +365,31 @@ A string is typed as characters, a keyword is a named key."
                 :to-equal (cons key (%vi-parity-line state)))
         (expect (member :history-prev outputs) :to-be nil)))))
 
+(describe "vi arrows while a target character is awaited"
+  (it "keeps f, F, t and T waiting"
+    (loop for (keys cursor . expected) in '((("f" :up "b") 0 "echo abc xbz" 6 :vi-command)
+                                            (("t" :down "b") 0 "echo abc xbz" 5 :vi-command)
+                                            (("F" :up "e") 11 "echo abc xbz" 0 :vi-command)
+                                            (("v" "f" :up "c") 0 "echo abc xbz" 1 :vi-visual)
+                                            (("df" :up "b") 0 "c xbz" 0 :vi-command))
+          do (multiple-value-bind (state outputs)
+                 (%vi-parity-keys "echo abc xbz" cursor keys)
+               (expect (list keys (%vi-parity-line state))
+                       :to-equal (list keys expected))
+               (expect (member :history-prev outputs) :to-be nil))))
+  (it "deletes nothing for a word object named after an arrow"
+    (dolist (keys '(("di" :up "w") ("da" :down "W") ("ci" :up "w")))
+      (multiple-value-bind (state outputs)
+          (%vi-parity-keys "echo abc" 0 keys)
+        (expect (list keys (%vi-parity-line state))
+                :to-equal (list keys '("echo abc" 0 :vi-command)))
+        (expect (member :history-prev outputs) :to-be nil))))
+  (it "still applies a delimiter object named after an arrow"
+    (multiple-value-bind (state outputs)
+        (%vi-parity-keys "a \"bc\"" 3 '("di" :up "\""))
+      (declare (ignore outputs))
+      (expect "a \"\"" :to-equal (nshell.presentation:input-state-buffer state)))))
+
 (defun %vi-parity-table (rows)
   "Each row is (buffer cursor keys buffer-after cursor-after mode), as fish 4.9.3
 does it."

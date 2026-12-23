@@ -7,7 +7,9 @@
 (defun %advance-rendered-string (position text terminal-width)
   (let ((row (rendered-position-row position))
         (column (rendered-position-column position)))
-    (dolist (grapheme (cl-tty-kit:string-graphemes (or text "")))
+    (dolist (grapheme (cl-tty-kit:string-graphemes
+                       (nshell.infrastructure.terminal:terminal-visible-text
+                        (or text ""))))
       (multiple-value-setq (row column)
         (%advance-rendered-components row column grapheme terminal-width)))
     (%make-rendered-position row column)))
@@ -46,7 +48,9 @@
          (cursor-position (and cursor
                                (<= cursor 0)
                                initial-position)))
-    (dolist (grapheme (cl-tty-kit:string-graphemes (or text "")))
+    (dolist (grapheme (cl-tty-kit:string-graphemes
+                       (nshell.infrastructure.terminal:terminal-visible-text
+                        (or text ""))))
       (incf consumed (length grapheme))
       (multiple-value-setq (row column)
         (%advance-rendered-components row column grapheme terminal-width))
@@ -74,7 +78,8 @@
          (row (rendered-position-row initial-position))
          (column (rendered-position-column initial-position))
          (consumed 0))
-    (dolist (grapheme (cl-tty-kit:string-graphemes text))
+    (dolist (grapheme (cl-tty-kit:string-graphemes
+                       (nshell.infrastructure.terminal:terminal-visible-text text)))
       (when (>= consumed cursor)
         (return))
       (incf consumed (length grapheme))

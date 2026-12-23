@@ -67,8 +67,9 @@ when QUERY does not occur in TEXT."
 
 (defun %search-header-text (query count)
   ;; A BASE-STRING query cannot hold the continuation mark.
-  (let ((line (substitute #\↳ #\Newline
-                          (coerce query '(simple-array character (*))))))
+  (let ((line (nshell.infrastructure.terminal:terminal-visible-text
+               (substitute #\↳ #\Newline
+                           (coerce query '(simple-array character (*)))))))
     (if (zerop count)
         (format nil "search: ~a (no matches)" line)
         (format nil "search: ~a" line))))
@@ -102,17 +103,18 @@ is read once as a whole, so that a construct may continue over its lines."
           (t (highlight-bare-source source :cut-p cut-p :cut-word-p cut-word-p))))
     (error () nil)))
 
-(defun %write-search-result-text (visible-text spans query theme)
-  "Write VISIBLE-TEXT in the colors of SPANS with the leftmost occurrence of
-QUERY in the search-match role. Syntax that would look the same as the match,
-such as a bold command without colors, stays plain."
-  (let* ((end (length visible-text))
+(defun %write-search-result-text (text spans query theme)
+  "Write TEXT in the colors of SPANS with the leftmost occurrence of QUERY in the
+search-match role and control characters as visible characters. Syntax that would
+look the same as the match, such as a bold command without colors, stays plain."
+  (let* ((visible-text (nshell.infrastructure.terminal:terminal-visible-text text))
+         (end (length text))
          (match-ansi (theme-color->ansi theme :search-match))
          (spans (remove match-ansi spans
                         :key (lambda (span) (%highlight-span-ansi theme span))
                         :test #'string=))
          (match-start (or (and (plusp (length query))
-                               (history-search-match-start visible-text query))
+                               (history-search-match-start text query))
                           end))
          (match-end (min end (+ match-start (length query)))))
     (flet ((write-part (from to)
@@ -128,7 +130,8 @@ such as a bold command without colors, stays plain."
 
 (defun %search-result-lines (text marker badges width)
   "The rows of the history entry TEXT, each as its prefix, the part of the line
-that fits in WIDTH, the start of the line in TEXT and its badges."
+that fits in WIDTH with control characters as visible characters, the start of
+the line in TEXT and its badges."
   (loop with start = 0
         for end = (position #\Newline text :start start)
         for prefix = marker then (%truncate-string-to-width "↳ " width)
@@ -140,7 +143,8 @@ that fits in WIDTH, the start of the line in TEXT and its badges."
                                   :initial-value 0)
         collect (list prefix
                       (%truncate-string-to-width
-                       (subseq text start end)
+                       (nshell.infrastructure.terminal:terminal-visible-text
+                        (subseq text start end))
                        (max 0 (- width
                                  (nshell.infrastructure.terminal:string-display-width
                                   prefix)
@@ -188,13 +192,12 @@ without syntax colors."
              (if selected-p
                  (%write-styled (concatenate 'string prefix visible-text)
                                 :completion-selected theme)
-                 (progn
+                 (let ((line-end (+ line-start (length visible-text))))
                    (write-string prefix)
                    (%write-search-result-text
-                    visible-text
+                    (subseq text line-start line-end)
                     (when (< line-start highlight-end)
-                      (%clip-highlight-spans
-                       spans line-start (+ line-start (length visible-text))))
+                      (%clip-highlight-spans spans line-start line-end))
                     query theme)))
              (dolist (badge line-badges)
                (%write-styled (first badge) (second badge) theme)))

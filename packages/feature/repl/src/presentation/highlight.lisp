@@ -505,8 +505,11 @@ existing path, keeps its underline."
         (theme-color->ansi theme (highlight-span-role span)))))
 
 (defun highlight->ansi (spans input theme)
-  "Render highlighted INPUT with THEME colors as ANSI escape sequences."
-  (let ((result (make-string-output-stream))
+  "Render highlighted INPUT with THEME colors as ANSI escape sequences. Control
+characters in INPUT other than newlines and tabs become visible characters."
+  (let ((input (nshell.infrastructure.terminal:terminal-visible-text
+                input '(#\Newline #\Tab)))
+        (result (make-string-output-stream))
         (pos 0))
     (dolist (span spans)
       ;; Output unhighlighted gap

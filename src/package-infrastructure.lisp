@@ -143,6 +143,7 @@ re-exports so the line editor has a single place to import them from.")
             #:detect-terminal-capabilities #:terminal-feature-form
             #:terminal-query-allowed-p
             #:char-display-width #:grapheme-display-width #:string-display-width
+            #:terminal-control-char-p #:terminal-visible-text
             #:key-event #:key-event-p #:make-key-event
             #:key-event-type #:key-event-char #:key-event-number
             #:key-event-data #:controlling-terminal-p))

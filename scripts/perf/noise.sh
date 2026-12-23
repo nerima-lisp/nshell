@@ -9,9 +9,10 @@
 # Run it under the shared lock:
 #   lockf ~/.local/state/nshell-v08/locks/heavy.lock scripts/perf/noise.sh BINARY
 #
-# Exit status: 0 when the noise file has an entry for every gated metric,
-# 3 when the measurement produced no results or the noise file lacks a gated
-# metric (compare.sh judges such a metric inconclusive), 2 on usage errors.
+# Exit status: 0 when the noise file has an entry for every gated metric and
+# every required series was measured, 3 when the measurement produced no
+# results, the noise file lacks a gated metric (compare.sh judges such a metric
+# inconclusive) or a required series failed, 2 on usage errors.
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -31,7 +32,7 @@ while [[ $# -gt 0 ]]; do
     --src) need_value "$1" "$@"; args+=(--base-src "$2" --cand-src "$2"); shift 2 ;;
     --quick) args+=(--quick); shift ;;
     --harness-arg) need_value "$1" "$@"; args+=(--harness-arg "$2"); shift 2 ;;
-    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
     -*) printf 'noise.sh: unknown option %s\n' "$1" >&2; exit 2 ;;
     *) break ;;
   esac

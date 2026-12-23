@@ -45,6 +45,7 @@ CPR_QUERY = b"\x1b[6n"
 CPR_RESPONSE = b"\x1b[1;1R"
 PASTE_START = b"\x1b[200~"
 PASTE_END = b"\x1b[201~"
+CTRL_G = b"\x07"
 CTRL_U = b"\x15"
 BACKSPACE = b"\x7f"
 ANSI_RE = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])")
@@ -671,10 +672,13 @@ def run_history_command_session(binary: Path, fixtures: dict[str, Path], root: P
         session.drain(0.1)
         tag = f"NSP{uuid.uuid4().hex[:8]}"
         values = []
+        commands = set()
         for index in range(warmup + samples):
             number = index if vary else 0
             # Two spaces are typed and echo prints one, so only the output matches.
-            start, _ = session.send(PASTE_START + f"echo {tag}  {number}.".encode() + PASTE_END)
+            command = f"echo {tag}  {number}.".encode()
+            commands.add(command)
+            start, _ = session.send(PASTE_START + command + PASTE_END)
             session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
             session.drain(0.1)
             start, t0 = session.send(b"\r")
@@ -683,8 +687,10 @@ def run_history_command_session(binary: Path, fixtures: dict[str, Path], root: P
             if index >= warmup:
                 values.append((t1 - t0) / 1e6)
             session.drain(0.1)
-        if tag.encode() not in (isolation.home / "data" / "nshell" / "history").read_bytes():
-            guard_failure = "executed commands are missing from the history file"
+        history = (isolation.home / "data" / "nshell" / "history").read_bytes()
+        missing = sum(command not in history for command in commands)
+        if missing:
+            guard_failure = f"{missing} of {len(commands)} executed commands are missing from the history file"
         return {"values": values, "guard_failure": guard_failure}
     finally:
         session.close()
@@ -712,9 +718,12 @@ def run_cd_tab_session(binary: Path, directory: Path, root: Path, warmup: int, s
             if index >= warmup:
                 values.append((t1 - t0) / 1e6)
             session.drain(0.1)
-            start, _ = session.send(CTRL_U)
-            session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
-            session.drain(0.1)
+            # v0.7.0 opens a filter for a list taller than the screen, and the
+            # filter ignores Ctrl-U; Ctrl-G closes the list in every version.
+            for key in (CTRL_G, CTRL_U):
+                start, _ = session.send(key)
+                session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
+                session.drain(0.1)
         return {"values": values}
     finally:
         session.close()
@@ -724,12 +733,16 @@ def run_cd_tab_session(binary: Path, directory: Path, root: Path, warmup: int, s
 # --- orchestration --------------------------------------------------------
 
 class Metric:
-    def __init__(self, name: str, kind: str, unit: str, planned: int):
+    def __init__(self, name: str, kind: str, unit: str, planned: int, required: bool = False):
         self.data: dict[str, Any] = {
             "name": name, "kind": kind, "unit": unit, "planned_groups_per_arm": planned,
             "blocks": [], "errors": [], "guard_failures": [], "support": {"A": True, "B": True},
             "extra": [],
         }
+        if required:
+            # perfstats rules out a pass when this metric cannot be judged,
+            # even though its values are not gated.
+            self.data["required"] = True
         # Set when the metric cannot be measured at all; its samples stay
         # empty, so perfstats judges it inconclusive from the recorded errors.
         self.skip = False
@@ -902,7 +915,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         # outside work/, so the series above are measured as before.
         histories = make_history_command_fixtures(root)
         for name, count, vary in HISTORY_COMMAND_VARIANTS:
-            metric = Metric(name, "prompt_history", "ms", 2 * args.prompt_blocks)
+            metric = Metric(name, "prompt_history", "ms", 2 * args.prompt_blocks, required=True)
             metrics.append(metric)
             for block in range(args.prompt_blocks):
                 log(f"{name} block {block + 1}/{args.prompt_blocks}")
@@ -921,7 +934,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
         cd_directories = make_cd_fixtures(root)
         for name, count in CD_TAB_VARIANTS:
-            metric = Metric(name, "tab", "ms", 2 * args.tab_blocks)
+            metric = Metric(name, "tab", "ms", 2 * args.tab_blocks, required=True)
             metrics.append(metric)
             for block in range(args.tab_blocks):
                 log(f"{name} block {block + 1}/{args.tab_blocks}")

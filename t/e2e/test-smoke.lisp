@@ -2120,13 +2120,24 @@ child as running, so those reads must pause instead of counting as progress."
                      (%e2e-pty-read-until fd "Goodbye!" :process-id pid)
                      (%assert-pty-child-exit pty)))
               (%terminate-pty-process pty))))))))
+
+(defun %e2e-completion-environment (home)
+  "The E2E child environment with HOME, the C locale and the test PATH.
+It keeps NSHELL_ASDF_OUTPUT_DIR, so the child loads the runner's compiled files."
+  (append (list "LANG=C" "LC_ALL=C"
+                (format nil "PATH=~a" (%e2e-test-path))
+                (format nil "HOME=~a" (namestring home)))
+          (remove-if (lambda (entry)
+                       (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
+                             '("LANG=" "LC_ALL=" "PATH=" "HOME=")))
+                     (%e2e-child-environment))))
+
 (describe "completion scenario replacements"
   (it "completes command names through main"
     (host-kit:with-temporary-directory (dir)
       (multiple-value-bind (stdout stderr code)
           (%run-nshell-main (list "--no-config" "--command" "complete -C \"ec\"")
-                            :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
-                                               (format nil "HOME=~a" (namestring dir))))
+                            :environment (%e2e-completion-environment dir))
         (expect (search "echo" stdout) :to-be-truthy)
         (expect stderr :to-equal "")
         (expect code :to-equal 0))))
@@ -2136,8 +2147,7 @@ child as running, so those reads must pause instead of counting as progress."
           (%run-nshell-main
            (list "--no-config" "--command"
                  (format nil "cd ~a; mkdir target; touch target/swap; ln -s target/swap link_swap; complete -C 'cd link_swap'; rm target/swap; mkdir target/swap; complete -C 'cd link_swap'" (namestring dir)))
-           :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
-                              (format nil "HOME=~a" (namestring dir))))
+           :environment (%e2e-completion-environment dir))
         (expect 1 :to-equal (count "link_swap/" (uiop:split-string stdout :separator (list #\Newline)) :test #'string=))
         (expect stderr :to-equal "")
         (expect code :to-equal 0))))
@@ -2152,8 +2162,7 @@ child as running, so those reads must pause instead of counting as progress."
           (%run-nshell-main
            (list "--no-config" "--command"
                  (format nil "cd ~a; ln -s ordinary.txt file-link.txt; ln -s folder directory-link; ln -s missing.txt broken-link; complete -C 'cat space'; complete -C 'cat 日'; complete -C 'cat o'; complete -C 'ls f'; complete -C 'cat file'; complete -C 'ls dir'; complete -C 'cat bro'; complete -C 'ls .'" (namestring dir)))
-           :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
-                              (format nil "HOME=~a" (namestring dir))))
+           :environment (%e2e-completion-environment dir))
         (dolist (name '("space name.txt" "日本語.txt" "ordinary.txt" "folder/" "file-link.txt" "directory-link/" "broken-link" ".hidden.txt" ".hidden-dir/"))
           (expect (member name (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy))
         (expect stderr :to-equal "")
@@ -2167,8 +2176,7 @@ child as running, so those reads must pause instead of counting as progress."
           (%run-nshell-main
            (list "--no-config" "--command"
                  (format nil "cd ~a; ln -s plain.txt link.txt; complete -C \"cat plain\"; complete -C \"cat .\"; complete -C \"cat space\"; complete -C \"cat café\"; complete -C \"cat link\"" (namestring dir)))
-           :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
-                              (format nil "HOME=~a" (namestring dir))))
+           :environment (%e2e-completion-environment dir))
         (dolist (name '("plain.txt" ".hidden.txt" "space name.txt" "café.txt" "link.txt"))
           (expect (member name (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy))
         (expect stderr :to-equal "")
@@ -2184,8 +2192,7 @@ child as running, so those reads must pause instead of counting as progress."
           (%run-nshell-main
            (list "--no-config" "--command"
                  (format nil "cd ~a; complete -C 'cat ./entry_'" (namestring dir)))
-           :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
-                              (format nil "HOME=~a" (namestring dir))))
+           :environment (%e2e-completion-environment dir))
         (expect (member "./entry_19999.txt" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect stderr :to-equal "")
         (expect code :to-equal 0))
@@ -2193,8 +2200,7 @@ child as running, so those reads must pause instead of counting as progress."
           (%run-nshell-main
            (list "--no-config" "--command"
                  (format nil "cd ~a; complete -C 'cat entry_19999'; echo J12_COMPLETION_READY" (namestring dir)))
-           :environment (list "LANG=C" "LC_ALL=C" (format nil "PATH=~a" (%e2e-test-path))
-                              (format nil "HOME=~a" (namestring dir))))
+           :environment (%e2e-completion-environment dir))
         (expect (member "entry_19999.txt" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect (member "J12_COMPLETION_READY" (uiop:split-string stdout :separator '(#\Newline)) :test #'string=) :to-be-truthy)
         (expect stderr :to-equal "")

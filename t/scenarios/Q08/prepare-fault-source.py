@@ -10,7 +10,9 @@ from pathlib import Path
 
 
 FUNCTION = "(defun %process-input-event (event)"
-TARGET = "          (multiple-value-bind (new-state output-event)\n              (reduce-input-state *input-state* event)"
+# The fault goes before the form that binds the reducer's result.
+TARGET = "          (multiple-value-bind (new-state output-event)\n"
+REDUCER_CALL = "(reduce-input-state *input-state* event)"
 # The guarded body of %process-input-event: the fault must be raised inside it,
 # so crash recovery handles it like any other key-handler failure.
 GUARDED_BODY = "(call-with-crash-capture\n     (lambda ()"
@@ -56,6 +58,8 @@ def prepare_source(source_root: Path, destination: Path) -> None:
         end = len(source)
     function_body = source[start:end]
     if function_body.count(TARGET) != 1:
+        raise ValueError("expected one reducer binding in %process-input-event")
+    if function_body.count(REDUCER_CALL) != 1:
         raise ValueError("expected one reducer call in %process-input-event")
     if "Q08_TEST_CONDITION" in function_body:
         raise ValueError("fault injection is already present")
@@ -163,10 +167,11 @@ def prepare_source(source_root: Path, destination: Path) -> None:
         patched_function_end = len(patched)
     patched_function = patched[patched_function_start:patched_function_end]
     condition_index = patched_function.find("Q08_TEST_CONDITION")
-    reducer_index = patched_function.find(TARGET)
+    binding_index = patched_function.find(TARGET.strip())
+    reducer_index = patched_function.find(REDUCER_CALL)
     body_index = patched_function.find(GUARDED_BODY)
-    if body_index < 0 or not body_index < condition_index < reducer_index:
-        raise ValueError("fault injection must immediately precede the reducer")
+    if body_index < 0 or not body_index < condition_index < binding_index < reducer_index:
+        raise ValueError("fault injection must immediately precede the reducer binding")
     resolution = json.loads(
         run_paredit(
             [

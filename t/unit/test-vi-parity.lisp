@@ -739,3 +739,10 @@ make xy" 13 :vi-command)))))
                                     (input-state :buffer "" :cursor-pos 0
                                                  :mode :vi-command)
                                     keys))))))))
+
+(describe "vi d on a selection ending in a combining mark"
+  (it "keeps the put order fish has"
+    (let ((text (format nil "e~Cx a~C" (code-char #x301) (code-char #x301))))
+      (expect text
+              :to-equal (nshell.presentation:input-state-buffer
+                         (%vi-parity-keys text 3 '("vldp")))))))

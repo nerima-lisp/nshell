@@ -1252,8 +1252,16 @@ of the buffer its cursor steps back, so the text returns one character early."
            (multiple-value-bind (deleted output)
                (%vi-commit-operator-range state start end start :d nil)
              (let* ((rest (input-state-buffer deleted))
-                    (kept (%vi-clamp-to-last-character
-                           rest (input-state-cursor-pos deleted))))
+                    ;; fish deletes code points: the marks of the last selected
+                    ;; character stay behind, so d steps back once from START.
+                    (marks-left-p
+                      (> end (1+ (max (input-state-cursor-pos state)
+                                      (or (input-state-vi-visual-anchor state)
+                                          (input-state-cursor-pos state))))))
+                    (kept (if (and marks-left-p (char= ch #\d))
+                              (input-state-cursor-pos deleted)
+                              (%vi-clamp-to-last-character
+                               rest (input-state-cursor-pos deleted)))))
                (values (copy-input-state-with
                         deleted
                         :cursor-pos (if (char= ch #\d)

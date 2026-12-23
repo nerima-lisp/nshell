@@ -352,7 +352,8 @@
                              (%display-preview-image *standard-output* *completion-preview-image*
                                                      protocol columns *preview-image-id*))))
                        lines)))
-                (when (and (getf pager :fish) (eq (getf pager :phase) :search) (> row-budget danger-count))
+                (when (and (getf pager :fish) (eq (getf pager :phase) :search) (> row-budget danger-count)
+                           (or selected-index (zerop count)))
                   (%focus-fish-completion-search query danger-count terminal-width)))))))))
          (setf finished t))
     (unless finished (%clear-preview-image))))))

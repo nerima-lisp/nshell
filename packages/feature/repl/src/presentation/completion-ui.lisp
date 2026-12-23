@@ -102,7 +102,8 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
                                              (%format-candidate candidate))))
                         1))
          (column-width (+ max-width padding))
-         (columns (max 1 (floor terminal-width column-width))))
+         (columns (max 1 (min (length candidates)
+                              (floor terminal-width column-width)))))
     (values columns column-width)))
 
 (defun %completion-footer-visible-p (candidate-count footer-p max-rows)

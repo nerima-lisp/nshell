@@ -664,3 +664,142 @@
       (expect (subseq before 0 (1- (length before))) :to-equal (nshell.presentation:input-state-buffer deleted))
       (expect "echo " :to-equal (nshell.presentation:input-state-buffer word))
       (expect "" :to-equal (nshell.presentation:input-state-buffer line)))))
+
+(defun %fish-arrow-list (names &key (buffer "cat ") (cursor (length buffer))
+                                 (mode :insert) anchor)
+  (input-state :buffer buffer :cursor-pos cursor :mode mode :vi-visual-anchor anchor
+               :completion-base-buffer buffer :completion-base-cursor cursor
+               :last-candidates names
+               :completion-pager (list :fish t :phase :list :query "" :index -1
+                                       :base-anchor anchor)))
+
+(defun %fish-arrow-names (count &optional (suffix ""))
+  (loop for index below count
+        for letter = (code-char (+ (char-code #\a) index))
+        collect (format nil "~a~a~d~a" letter letter (1+ index) suffix)))
+
+(defun %fish-arrow-keys (state &rest keys)
+  (with-fixed-terminal-size (24 80)
+    (dolist (key keys state)
+      (setf state (if (characterp key)
+                      (reduce-once-state state :char key)
+                      (reduce-once-state state key))))))
+
+(defun %fish-arrow-index (state)
+  (getf (nshell.presentation::input-state-completion-pager state) :index))
+
+(defun %fish-arrow-walk (names key presses)
+  "The selected index after each of PRESSES presses of KEY."
+  (let ((state (%fish-arrow-list names)))
+    (loop repeat presses
+          do (setf state (%fish-arrow-keys state key))
+          collect (%fish-arrow-index state))))
+
+(defun %fish-arrow-line (state)
+  (list (nshell.presentation:input-state-buffer state)
+        (nshell.presentation:input-state-cursor-pos state)))
+
+(describe "fish-completion-search vertical arrows"
+  (it "moves one candidate at a time in a single row of 4, 6 or 7"
+    (:tags (quote (:fish-completion-search)))
+    (dolist (count '(4 6 7))
+      (let ((names (%fish-arrow-names count))
+            (forward (loop for index below count collect index)))
+        (expect (append forward (list 0 1))
+                :to-equal (%fish-arrow-walk names :down (+ count 2)))
+        (expect (append (reverse forward) (list -1 (1- count)))
+                :to-equal (%fish-arrow-walk names :up (+ count 2))))))
+  (it "continues in the next column past the edge of two full rows"
+    (:tags (quote (:fish-completion-search)))
+    (let ((names (%fish-arrow-names 10 "xxxxxxxxxx")))
+      (expect '(0 5 1 6 2 7 3 8 4 9 0)
+              :to-equal (%fish-arrow-walk names :down 11))
+      (expect '(9 4 8 3 7 2 6 1 5 0 -1 9)
+              :to-equal (%fish-arrow-walk names :up 12))))
+  (it "reaches every candidate when the last row is short"
+    (:tags (quote (:fish-completion-search)))
+    (let ((names (%fish-arrow-names 8 "xxxxxxxxxxx")))
+      (expect '(0 5 1 6 2 7 3 4 0) :to-equal (%fish-arrow-walk names :down 9))
+      (expect '(4 3 7 2 6 1 5 0 -1) :to-equal (%fish-arrow-walk names :up 9))))
+  (it "restores the line when Up leaves the first candidate"
+    (:tags (quote (:fish-completion-search)))
+    (let ((start (%fish-arrow-list (%fish-arrow-names 4))))
+      (expect "aa1" :to-equal
+              (string-trim " " (subseq (nshell.presentation:input-state-buffer
+                                        (%fish-arrow-keys start :down))
+                                       4)))
+      (expect '("cat " 4) :to-equal
+              (%fish-arrow-line (%fish-arrow-keys start :down :up))))))
+
+(describe "fish-completion-search horizontal arrows without a selection"
+  (it "moves only the cursor and keeps the list"
+    (:tags (quote (:fish-completion-search)))
+    (let ((start (%fish-arrow-list (%fish-arrow-names 4))))
+      (loop for (keys cursor) in '(((:left) 3) ((:left :left) 2) ((:right) 4)
+                                   ((:left :right :right) 4))
+            for moved = (apply #'%fish-arrow-keys start keys)
+            do (expect (list "cat " cursor) :to-equal (%fish-arrow-line moved))
+               (expect -1 :to-equal (%fish-arrow-index moved)))))
+  (it "edits and closes at the moved cursor"
+    (:tags (quote (:fish-completion-search)))
+    (let ((moved (%fish-arrow-keys (%fish-arrow-list (%fish-arrow-names 4)) :left :left)))
+      (expect '("cazt " 3) :to-equal (%fish-arrow-line (%fish-arrow-keys moved #\z)))
+      (expect '("ct " 1) :to-equal (%fish-arrow-line (%fish-arrow-keys moved :backspace)))
+      (dolist (keys '((:escape) (:ctrl-r) (:down :escape) (:down :up) (:ctrl-s :escape)))
+        (expect '("cat " 2) :to-equal
+                (%fish-arrow-line (apply #'%fish-arrow-keys moved keys))))))
+  (it "still completes where the list was opened"
+    (:tags (quote (:fish-completion-search)))
+    (let ((start (%fish-arrow-list (%fish-arrow-names 4))))
+      (expect (%fish-arrow-line (%fish-arrow-keys start :down))
+              :to-equal (%fish-arrow-line (%fish-arrow-keys start :left :down)))))
+  (it "moves the selection sideways once there is one"
+    (:tags (quote (:fish-completion-search)))
+    (let ((selected (%fish-arrow-keys (%fish-arrow-list (%fish-arrow-names 4)) :down)))
+      (expect 1 :to-equal (%fish-arrow-index (%fish-arrow-keys selected :right)))
+      (expect 3 :to-equal (%fish-arrow-index (%fish-arrow-keys selected :left)))))
+  (it "keeps the mode and the selection start in normal and visual mode"
+    (:tags (quote (:fish-completion-search)))
+    (loop for (mode anchor) in '((:vi-command nil) (:vi-visual 6))
+          for start = (%fish-arrow-list (%fish-arrow-names 4)
+                                        :buffer "cat  foo" :cursor 4 :mode mode :anchor anchor)
+          do (loop for (keys cursor) in '(((:left :left) 2) ((:left :left :right :right :right) 5))
+                   for moved = (apply #'%fish-arrow-keys start keys)
+                   do (expect (list "cat  foo" cursor) :to-equal (%fish-arrow-line moved))
+                      (expect mode :to-be (nshell.presentation:input-state-mode moved))
+                      (expect anchor :to-equal
+                              (nshell.presentation::input-state-vi-visual-anchor moved))
+                      (expect -1 :to-equal (%fish-arrow-index moved))))))
+
+(describe "fish-completion-search arrows while filtering"
+  (it "returns the focus to the line when Up leaves the first match"
+    (:tags (quote (:fish-completion-search)))
+    (let ((left (%fish-arrow-keys (%fish-arrow-list (%fish-arrow-names 4))
+                                  :ctrl-s #\a :up)))
+      (expect -1 :to-equal (%fish-arrow-index left))
+      (expect '("cat " 4) :to-equal (%fish-arrow-line left))
+      (expect '("cat " 3) :to-equal (%fish-arrow-line (%fish-arrow-keys left :left)))
+      (expect '("cat z" 5) :to-equal (%fish-arrow-line (%fish-arrow-keys left #\z)))
+      (expect '("cat" 3) :to-equal (%fish-arrow-line (%fish-arrow-keys left :backspace)))
+      (expect 0 :to-equal (%fish-arrow-index (%fish-arrow-keys left :down)))
+      (multiple-value-bind (closed output) (reduce-once left :enter)
+        (expect :execute :not :to-be output)
+        (expect '("cat " 4) :to-equal (%fish-arrow-line closed))
+        (expect nil :to-be (nshell.presentation::input-state-completion-pager closed)))))
+  (it "forgets cursor moves made while filtering when Ctrl-R returns to the list"
+    (:tags (quote (:fish-completion-search)))
+    (loop for (before cursor line) in '((() 4 ("cat z" 5)) ((:left) 3 ("catz " 4)))
+          for start = (apply #'%fish-arrow-keys
+                             (%fish-arrow-list (%fish-arrow-names 4)) before)
+          for back = (%fish-arrow-keys start :ctrl-s :up :left :left :ctrl-r)
+          do (expect (list "cat " cursor) :to-equal (%fish-arrow-line back))
+             (expect line :to-equal (%fish-arrow-line (%fish-arrow-keys back #\z)))
+             (expect (list "cat " cursor)
+                     :to-equal (%fish-arrow-line (%fish-arrow-keys back :escape)))))
+  (it "ignores every arrow when nothing matches"
+    (:tags (quote (:fish-completion-search)))
+    (let ((none (%fish-arrow-keys (%fish-arrow-list (%fish-arrow-names 4)) :ctrl-s #\q)))
+      (dolist (key '(:up :down :left :right))
+        (let ((after (%fish-arrow-keys none key)))
+          (expect -1 :to-equal (%fish-arrow-index after))
+          (expect '("cat " 4) :to-equal (%fish-arrow-line after)))))))

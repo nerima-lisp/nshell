@@ -109,12 +109,35 @@
                   (%file-picker-match-p query (%candidate-text candidate)))
                  (t (search query (%candidate-text candidate) :test (function char-equal)))))
          candidates))))
+(defun %completion-column-bottom (column count columns)
+  "The index of the last candidate in COLUMN of a grid filled row by row."
+  (+ column (* columns (floor (- count 1 column) columns))))
+
+(defun %completion-index-below (index count columns)
+  "The candidate Down selects from INDEX (-1 when none is selected): the next row,
+else the top of the next column, else the first candidate."
+  (let ((below (+ index columns))
+        (next-column (1+ (mod index columns))))
+    (cond ((minusp index) 0)
+          ((< below count) below)
+          ((< next-column columns) next-column)
+          (t 0))))
+
+(defun %completion-index-above (index count columns)
+  "The inverse of %COMPLETION-INDEX-BELOW, except that the first candidate leads
+to -1, no selection, and no selection leads to the end of the last column."
+  (cond ((minusp index) (%completion-column-bottom (1- columns) count columns))
+        ((>= index columns) (- index columns))
+        ((plusp index) (%completion-column-bottom (1- index) count columns))
+        (t -1)))
+
 (defun %fish-completion-base-state (state)
   (let* ((pager (input-state-completion-pager state))
          (anchor (getf pager :base-anchor)))
     (copy-input-state-with state
                            :buffer (input-state-completion-base-buffer state)
-                           :cursor-pos (or (getf pager :restore-cursor)
+                           :cursor-pos (or (getf pager :moved-cursor)
+                                           (getf pager :restore-cursor)
                                            (input-state-completion-base-cursor state))
                            :vi-visual-anchor (if anchor anchor :clear))))
 
@@ -166,6 +189,27 @@
                      (update query (if (minusp index)
                                        (if (minusp delta) (1- count) 0)
                                        (mod (+ index delta) count))))))
+             (query-focused-p ()
+               "Up from the first match returns the focus to the line, as in fish."
+               (and (eq phase :search)
+                    (or (>= index 0)
+                        (null (completion-pager-filtered-candidates state)))))
+             (move-vertically (next-index)
+               (let ((candidates (completion-pager-filtered-candidates state)))
+                 (if (null candidates)
+                     (values state :redraw)
+                     (update query (funcall next-index index (length candidates)
+                                            (%compute-columns candidates))))))
+             (move-horizontally (delta)
+               (if (and (minusp index) (completion-pager-filtered-candidates state))
+                   (let ((next (copy-list pager)))
+                     (setf (getf next :moved-cursor)
+                           (input-state-cursor-pos
+                            (reduce-input-state
+                             (copy-input-state-with (close-base) :suggestion :clear)
+                             key-event)))
+                     (values (%fish-completion-preview state next) :redraw))
+                   (move delta)))
              (close-base (&optional accept-selection-p) (clear-completion-session-state (if (and accept-selection-p (not (minusp index))) state (%fish-completion-base-state state)))))
       (case type
         (:ctrl-s
@@ -174,6 +218,7 @@
                (setf (getf next :saved-index) index
                      (getf next :saved-buffer) (input-state-buffer state)
                      (getf next :saved-cursor) (input-state-cursor-pos state)
+                     (getf next :saved-moved-cursor) (getf pager :moved-cursor)
                      (getf next :saved-anchor) (input-state-vi-visual-anchor state)
                      (getf next :saved-scroll) (getf pager :scroll))
                (let ((candidates (input-state-last-candidates state)))
@@ -185,6 +230,7 @@
              (let ((next (copy-list pager)))
                (setf (getf next :phase) :list (getf next :query) ""
                      (getf next :index) (getf pager :saved-index -1)
+                     (getf next :moved-cursor) (getf pager :saved-moved-cursor)
                      (getf next :scroll) (getf pager :saved-scroll))
                (values (copy-input-state-with state :completion-pager next
                                             :buffer (getf pager :saved-buffer)
@@ -194,19 +240,19 @@
              (values (close-base) :redraw)))
         (:tab (move 1))
         (:shift-tab (move -1))
-        (:left (move -1))
-        (:right (move 1))
-        (:up (multiple-value-bind (columns) (%compute-columns (completion-pager-filtered-candidates state)) (move (- columns))))
-        (:down (multiple-value-bind (columns) (%compute-columns (completion-pager-filtered-candidates state)) (move columns)))
+        (:left (move-horizontally -1))
+        (:right (move-horizontally 1))
+        (:up (move-vertically #'%completion-index-above))
+        (:down (move-vertically #'%completion-index-below))
         (:char
-         (if (eq phase :search)
+         (if (query-focused-p)
              (let ((char (nshell.domain.input:key-event-char key-event)))
                (if (and char (graphic-char-p char) (< (length query) +max-input-buffer-size+))
                    (filter-query (concatenate (quote string) query (string char)))
                    (values state :none)))
              (reduce-input-state (close-base t) key-event)))
         (:paste
-         (if (eq phase :search)
+         (if (query-focused-p)
              (let* ((text (getf (nshell.domain.input:key-event-data key-event) :text))
                     (added (and (stringp text)
                                 (coerce (loop with remaining = (- +max-input-buffer-size+ (length query))
@@ -218,16 +264,17 @@
                (if added (filter-query (concatenate (quote string) query added)) (values state :none)))
              (reduce-input-state (close-base t) key-event)))
         (:backspace
-         (if (eq phase :search)
+         (if (query-focused-p)
              (if (plusp (length query)) (filter-query (subseq query 0 (1- (length query))))
                  (values state :redraw))
              (reduce-input-state (close-base t) key-event)))
         (:enter
          (cond ((>= index 0) (values (clear-completion-session-state state) :suggest-update))
-               ((eq phase :search)
+               ((query-focused-p)
                 (multiple-value-bind (inserted output) (insert-string-at-cursor (close-base) query)
                   (declare (ignore output))
                   (values inserted :suggest-update)))
+               ((eq phase :search) (values (close-base) :suggest-update))
                (t (reduce-input-state (close-base t) key-event))))
         ((:escape :ctrl-g) (values (close-base) :redraw))
         (:ctrl-c (clear-input-state state))

@@ -53,6 +53,16 @@ class SoakTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             soak.history_count(text[:-2])
 
+    def test_history_count_skips_the_schema_line(self):
+        payload = '(:text "one")'
+        record = f'# nshell-history-v3 {len(payload)}\n{payload}\n'
+        schema = '#nshell-history schema_version='
+        self.assertEqual(soak.history_count(f'{schema}4\n'), 0)
+        self.assertEqual(soak.history_count(f'{schema}4\n{record}{record}'), 2)
+        for line in (schema, f'{schema}x'):
+            with self.assertRaises(ValueError):
+                soak.history_count(f'{line}\n{record}')
+
     def test_final_verdict_requires_four_clean_runs_and_bounded_rss(self):
         reports = [{"complete": True, "crashes": 0, "end_rss_kb": value, "elapsed_seconds": 21600}
                    for value in (100, 101, 102, 110)]

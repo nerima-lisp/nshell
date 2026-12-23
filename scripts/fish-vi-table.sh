@@ -49,12 +49,11 @@ trap 'exit 143' TERM
 
 # Send one key token: a single character is literal, a longer one is a tmux key name.
 send_key() {
-  local sock="$1" tok="$2"
-  if [ "${#tok}" -eq 1 ]; then
-    tmux -L "$sock" send-keys -t t -l -- "$tok"
-  else
-    tmux -L "$sock" send-keys -t t "$tok"
-  fi
+  local sock="$1" tok="$2" literal=()
+  [ "${#tok}" -ne 1 ] || literal=(-l)
+  # tmux reads a trailing ";" in an argument as a command separator and drops it.
+  [[ $tok != *\; ]] || tok="${tok%;}\\;"
+  tmux -L "$sock" send-keys -t t ${literal[@]+"${literal[@]}"} -- "$tok"
   # Longer than fish_escape_delay_ms (50), so ESC and the next key stay separate.
   sleep 0.12
 }

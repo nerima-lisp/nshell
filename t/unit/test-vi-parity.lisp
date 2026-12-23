@@ -658,3 +658,56 @@ make xy" 13 :vi-command)))))
     (expect 0 :to-equal
             (nshell.presentation:input-state-cursor-pos
              (%vi-parity-keys (format nil "e~Cx" (code-char #x301)) 0 '("J"))))))
+
+(describe "vi ; and , repeat the last f, F, t or T"
+  (it "moves to the next match and stops at the last one"
+    (%vi-parity-table
+     '(("ab.cd.ef.gh" 0 ("f.;") "ab.cd.ef.gh" 5 :vi-command)
+       ("ab.cd.ef.gh" 0 ("f.;;;") "ab.cd.ef.gh" 8 :vi-command)
+       ("ab.cd.ef.gh" 0 ("f.;,") "ab.cd.ef.gh" 2 :vi-command)
+       ("ab.cd.ef.gh" 10 ("F.;") "ab.cd.ef.gh" 5 :vi-command)
+       ("ab.cd.ef.gh" 10 ("F.,") "ab.cd.ef.gh" 8 :vi-command)
+       ("ab.cd.ef.gh" 0 ("fz;") "ab.cd.ef.gh" 0 :vi-command))))
+  (it "skips the neighbouring match after t and T"
+    (%vi-parity-table
+     '(("ab.cd.ef.gh" 0 ("t.;") "ab.cd.ef.gh" 4 :vi-command)
+       ("ab.cd.ef.gh" 0 ("t.;;") "ab.cd.ef.gh" 7 :vi-command)
+       ("ab.cd.ef.gh" 0 ("t.;,") "ab.cd.ef.gh" 3 :vi-command)
+       ("ab.cd.ef.gh" 10 ("T.;") "ab.cd.ef.gh" 6 :vi-command)
+       ("ab.cd.ef.gh" 10 ("T.,") "ab.cd.ef.gh" 9 :vi-command))))
+  (it "ignores a count"
+    (%vi-parity-table
+     '(("ab.cd.ef.gh" 0 ("f.2;") "ab.cd.ef.gh" 5 :vi-command)
+       ("ab.cd.ef.gh" 0 ("2d;") "b.cd.ef.gh" 0 :vi-command))))
+  (it "crosses lines as f does"
+    (let ((text (format nil "ab.cd~%ef.gh")))
+      (%vi-parity-table
+       (list (list text 0 '("fg") text 9 :vi-command)
+             (list text 0 '("f.;") text 8 :vi-command)
+             (list text 10 '("Fb") text 1 :vi-command)))))
+  (it "takes both ends for d, c and y"
+    (%vi-parity-table
+     '(("ab.cd.ef.gh" 0 ("f.d;") "abef.gh" 2 :vi-command)
+       ("ab.cd.ef.gh" 0 ("f.d,") "abcd.ef.gh" 2 :vi-command)
+       ("ab.cd.ef.gh" 0 ("t.d;") "a.ef.gh" 1 :vi-command)
+       ("ab.cd.ef.gh" 10 ("F.d;") "ab.cdgh" 5 :vi-command)
+       ("ab.cd.ef.gh" 10 ("T.d;") "ab.cd.h" 6 :vi-command)
+       ("ab.cd.ef.gh" 0 ("f.c;X") "abXef.gh" 3 :insert)
+       ("ab.cd.ef.gh" 0 ("t.c;X") "aX.ef.gh" 2 :insert)
+       ("ab.cd.ef.gh" 0 ("f.y;P") "ab.cd.cd..ef.gh" 8 :vi-command)
+       ("ab.cd.ef.gh" 10 ("F.y;P") "ab.cd.ef.ef..gh" 11 :vi-command))))
+  (it "takes the character under the cursor when there is no match"
+    (%vi-parity-table
+     '(("ab.cd.ef.gh" 0 ("d;") "b.cd.ef.gh" 0 :vi-command)
+       ("ab.cd.ef.gh" 0 ("d,") "b.cd.ef.gh" 0 :vi-command)
+       ("ab.cd.ef.gh" 0 ("c;X") "Xb.cd.ef.gh" 1 :insert)
+       ("ab.cd.ef.gh" 0 ("y;P") "aab.cd.ef.gh" 0 :vi-command))))
+  (it "extends a visual selection"
+    (%vi-parity-table
+     '(("ab.cd.ef.gh" 0 ("vf.;d") "ef.gh" 0 :vi-command)
+       ("ab.cd.ef.gh" 0 ("f.v;,d") "abcd.ef.gh" 1 :vi-command)
+       ("ab.cd.ef.gh" 10 ("vF.;d") "ab.cd" 3 :vi-command))))
+  (it "returns to the target when u undoes a repeated delete"
+    (%vi-parity-table
+     '(("ab.cd.ef.gh" 0 ("f.d;u") "ab.cd.ef.gh" 5 :vi-command)
+       ("ab.cd.ef.gh" 10 ("F.d;u") "ab.cd.ef.gh" 5 :vi-command)))))

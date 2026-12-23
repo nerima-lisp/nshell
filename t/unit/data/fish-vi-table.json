@@ -588,7 +588,7 @@
         ";"
       ],
       "buffer_after": "a.b.c.d",
-      "cursor_after": 1,
+      "cursor_after": 3,
       "mode_after": "default"
     },
     {
@@ -1076,7 +1076,7 @@
         "d",
         ","
       ],
-      "buffer_after": "ab.c.d",
+      "buffer_after": "ac.d",
       "cursor_after": 1,
       "mode_after": "default"
     },
@@ -3720,9 +3720,9 @@
         "d",
         ";"
       ],
-      "buffer_after": "a.b.c.d",
+      "buffer_after": "ac.d",
       "cursor_after": 1,
-      "mode_after": "operator"
+      "mode_after": "default"
     },
     {
       "id": "bracket-token-search",

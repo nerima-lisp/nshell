@@ -225,23 +225,31 @@ shows replace mode, as fish does."
   (defun %vi-current-line-number (buffer position)
     (1+ (count #\Newline buffer :end (min position (length buffer)))))
 
-  (defun %vi-find-target (state motion target-character count)
+  (defun %vi-find-target (state motion target-character count &optional skip-adjacent)
+    "Where MOTION (f, F, t or T) lands, or NIL. fish searches the whole buffer,
+across lines. SKIP-ADJACENT ignores the neighbouring character, as a repeated t
+or T does."
     (let* ((buffer (input-state-buffer state))
-           (cursor (input-state-cursor-pos state))
            (forward-p (member motion '(#\f #\t)))
-           (line-start (%vi-line-start buffer cursor))
-           (line-end (%vi-line-end buffer cursor))
-           (remaining count)
-           (scan (if forward-p
-                     (%vi-next-position buffer cursor)
-                     (%vi-previous-position buffer cursor)))
-           (target nil))
-      (loop while (if forward-p (< scan line-end) (and (> cursor line-start) (>= scan line-start))) do (when (char= (char buffer scan) target-character) (decf remaining) (when (zerop remaining) (setf target scan) (return))) (when (and (not forward-p) (= scan line-start)) (return)) (setf scan (if forward-p (%vi-next-position buffer scan) (%vi-previous-position buffer scan))))
-      (when target
-        (case motion
-          (#\t (setf target (%vi-previous-position buffer target)))
-          (#\T (setf target (%vi-next-position buffer target)))))
-      target))
+           (scan (input-state-cursor-pos state))
+           (skip (if skip-adjacent 1 0))
+           (remaining count))
+      (flet ((advance ()
+               (if (if forward-p
+                       (< (%vi-next-position buffer scan) (length buffer))
+                       (plusp scan))
+                   (setf scan (if forward-p
+                                  (%vi-next-position buffer scan)
+                                  (%vi-previous-position buffer scan)))
+                   nil)))
+        (loop while (advance)
+              do (cond ((plusp skip) (decf skip))
+                       ((and (char= (char buffer scan) target-character)
+                             (zerop (decf remaining)))
+                        (return (case motion
+                                  (#\t (%vi-previous-position buffer scan))
+                                  (#\T (%vi-next-position buffer scan))
+                                  (otherwise scan)))))))))
 
   (defun %vi-find-motion-type (motion reverse-p)
     (if reverse-p
@@ -760,28 +768,43 @@ touching the kill ring or the unnamed register's yank type."
          (values (%vi-command-state remembered :cursor-pos target)
                  :redraw)))))
 
+  (defun %vi-repeat-find-operator (state target)
+    "d; c; y; and their , forms take everything between the cursor and TARGET,
+both ends included. fish moves before it edits, so u returns to TARGET."
+    (let* ((buffer (input-state-buffer state))
+           (cursor (input-state-cursor-pos state))
+           (operator (%vi-operator state))
+           (start (min cursor target)))
+      (multiple-value-bind (edited output)
+          (%vi-commit-operator-range
+           state start (%vi-next-position buffer (max cursor target))
+           (if (eq operator :y) (max cursor target) start)
+           operator nil)
+        (values (if (and (eq operator :d)
+                         (string/= buffer (input-state-buffer edited)))
+                    (%vi-session-with
+                     edited
+                     :undo-stack (cons (%vi-snapshot
+                                        (copy-input-state-with state :cursor-pos target))
+                                       (%vi-session-value state :undo-stack))
+                     :redo-stack nil
+                     :undo-origin nil)
+                    edited)
+                output))))
+
   (defun %vi-repeat-find (state reverse-p)
-  (let* ((last-find (%vi-session-value state :last-find))
-         (motion (and last-find (%vi-find-motion-type (first last-find) reverse-p)))
-         (target-character (second last-find)))
-    (cond
-      ((not reverse-p) (values state :none))
-      ((null motion) (if (%vi-operator-mode-p state)
-                         (values state :none)
-                         (values (%vi-command-state state) :none)))
-      (t (let ((target (%vi-find-target state motion target-character (%vi-count state))))
-           (cond
-             ((and (null target) (%vi-operator-mode-p state))
-              (%vi-commit-operator-range state (input-state-cursor-pos state)
-                                         (%vi-next-position (input-state-buffer state)
-                                                            (input-state-cursor-pos state))
-                                         (input-state-cursor-pos state)
-                                         (%vi-operator state) nil))
-             ((null target) (values (%vi-command-state state) :none))
-             ((%vi-operator-mode-p state)
-              (%vi-apply-operator-edit state (%vi-find-operator-edit state motion target)
-                                       (%vi-operator state) nil))
-             (t (values (%vi-command-state state :cursor-pos target) :redraw))))))))
+    "; and , repeat the last f, F, t or T once; fish ignores a count here. An
+operator with nowhere to go takes the character under the cursor."
+    (let* ((last-find (%vi-session-value state :last-find))
+           (motion (and last-find (%vi-find-motion-type (first last-find) reverse-p)))
+           (target (and motion
+                        (%vi-find-target state motion (second last-find) 1
+                                         (member motion '(#\t #\T))))))
+      (cond
+        ((%vi-operator-mode-p state)
+         (%vi-repeat-find-operator state (or target (input-state-cursor-pos state))))
+        ((null target) (values (%vi-command-state state) :none))
+        (t (values (%vi-command-state state :cursor-pos target) :redraw)))))
 
   (defun %vi-pending-text-object (state object-character)
     (multiple-value-bind (start end)
@@ -1212,6 +1235,13 @@ of the buffer its cursor steps back, so the text returns one character early."
             (ecase ch (#\~ :case-toggle) (#\u :case-down) (#\U :case-up))
             nil)))
         (#\o (%vi-swap-visual-anchor state))
+        ((#\; #\,)
+         (multiple-value-bind (moved output) (%vi-repeat-find state (char= ch #\,))
+           (values (copy-input-state-with
+                    moved
+                    :mode :vi-visual
+                    :vi-visual-anchor (input-state-vi-visual-anchor state))
+                   output)))
         ((#\f #\F #\t #\T) (values (%vi-begin-find state ch) :redraw))
         ((#\d #\x)
          (multiple-value-bind (start end) (%vi-visual-range state)

@@ -146,10 +146,30 @@
                   :test #'eq))
         scan-result))))
 
+(defun %unknown-command-line-p (text resolvable-p)
+  "True when the command word of the line TEXT is a plain word RESOLVABLE-P
+rejects. A word that needs expansion is never called unknown."
+  (let* ((scan-result (handler-case (nshell.domain.parsing:scan-input text)
+                        (error () nil)))
+         (words (and scan-result
+                     (member :command-head
+                             (nshell.domain.parsing:scan-result-tokens scan-result)
+                             :key #'nshell.domain.parsing:scan-token-kind)))
+         (head (find-if-not #'nshell.domain.parsing:shell-assignment-word-p
+                            (mapcar #'nshell.domain.parsing:scan-token-text words))))
+    (and head
+         (notany (lambda (character) (find character "$*?~(){}`'\"\\"))
+                 head)
+         (not (funcall resolvable-p head)))))
+
 (defun compute-history-suggestion (history input &key directory)
   "The history part of COMPUTE-SUGGESTION: an in-memory search with no I/O."
   (when (%suggestion-scan-result input)
-    (nshell.application:history-suggestion history input :cwd directory)))
+    (nshell.application:history-suggestion
+     history input
+     :cwd directory
+     :unknown-command-line-p
+     (lambda (text) (%unknown-command-line-p text #'%repl-command-kind)))))
 
 (defun compute-suggestion
     (history input &key knowledge-base path
@@ -158,7 +178,18 @@
                               variable-names directory home-directory process-ids)
   (let ((scan-result (%suggestion-scan-result input)))
     (when scan-result
-      (or (nshell.application:history-suggestion history input :cwd directory)
+      ;; This runs on the suggestion worker too, so it resolves names from its
+      ;; arguments instead of the session's memoized lookup.
+      (or (nshell.application:history-suggestion
+           history input
+           :cwd directory
+           :unknown-command-line-p
+           (lambda (text)
+             (%unknown-command-line-p
+              text
+              (lambda (name)
+                (%repl-snapshot-command-p
+                 name path alias-table function-table)))))
           (completion-suggestion knowledge-base
                                  input
                                  scan-result

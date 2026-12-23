@@ -160,7 +160,10 @@ QUERY in order."
                matches)
       (first matches)))
 
-(defun history-suggestion (history input &key cwd)
+(defun history-suggestion (history input &key cwd unknown-command-line-p)
+  "The rest of the best history line that starts with INPUT, or NIL.
+UNKNOWN-COMMAND-LINE-P is asked about the text of entries that exited 127 only;
+those it accepts are not suggested."
   (labels ((entry-suffix (entry)
              (let* ((text (history-kit:history-entry-text entry))
                     (input-length (length input))
@@ -182,7 +185,13 @@ QUERY in order."
                      do (setf line-start (1+ line-end))))))
     (unless (nshell.domain.parsing:shell-input-blank-p input)
       (let* ((matches
-               (history-kit:history-search history input :mode :line-prefix))
+               (remove-if
+                (lambda (entry)
+                  (and unknown-command-line-p
+                       (eql 127 (history-kit:history-entry-exit-code entry))
+                       (funcall unknown-command-line-p
+                                (history-kit:history-entry-text entry))))
+                (history-kit:history-search history input :mode :line-prefix)))
              (cwd-matches
                (and (stringp cwd)
                     (remove-if-not

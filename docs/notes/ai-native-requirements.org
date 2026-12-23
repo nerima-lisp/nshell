@@ -158,7 +158,7 @@ ask 中は履歴 autosuggestion、abbr 展開、 =!!= 系の history expansion �
 
 *FR-002 コマンド提案の受け取り* · 必須 · verified - 応答確定時に提案が編集バッファを置換し、通常モードに戻る。置換は 1 回の undo で戻る。 - 提案は AST に変換され分類される。 =safe= はそのまま、 =confirm= は Enter 時に 1 度の確認、 =block= はバッファに載らず理由のみ。 - パース不能な提案はバッファに載らず、「解釈できない提案」として本文をパネルに出す。
 
-*FR-003 command not found フォールバック* · 必須 · verified (単一のトリガ地点: =packages/platform/src/infrastructure/acl/syscall-process-resolution.lisp= 6–35 行) - exit 127 の直後に 1 キーでその行を ask に送る。他のキーで案内は消え、その行は履歴に残らない。
+*FR-003 command not found フォールバック* · 必須 · verified (単一のトリガ地点: =packages/platform/src/infrastructure/acl/syscall-process-resolution.lisp= 6–35 行) - exit 127 の直後に 1 キーでその行を ask に送る。他のキーで案内は消える。その行は fish と同じく履歴に残り ↑ と Ctrl-R で呼び戻せるが、コマンドが解決できない間は自動提案に出ない。
 
 *FR-004 失敗の説明* · 必須 · verified (exit と所要時間は取得済み) / 出力本文は PTY スパイクの結果に依存 (FR-010) - 非 0 終了後、プロンプトに印が出る。1 キーで説明を要求。 - 送る文脈: コマンド、exit、所要時間、cwd、git 状態、直前出力 (末尾から上限バイト、redaction 済み)。 - 応答には「次の一手」を最大 3 件、Tab で編集バッファに載せられる。
 
@@ -358,7 +358,7 @@ ask 中は履歴 autosuggestion、abbr 展開、 =!!= 系の history expansion �
 | 安全分類       | =rm -rf /=, =git push --force=, ~dd of=/dev/…~, =curl …= \vert{} =sh= が confirm または block、 =ls=, =git status=, =grep= が safe。パイプラインは最悪ステージの分類 | unit、AST フィクスチャのみ、モデル不要                                                                                   |
 | redaction      | 環境変数の値、 =ghp_…= 、PEM、denylist path が送信ペイロードと監査ログに現れない                                                                             | unit、否定アサート                                                                                                       |
 | ask モード     | chord → サフィックス表示 → Enter で送信 → 記録フィクスチャの応答でバッファ置換 → undo で戻る                                                                 | unit (=t/support/input-state*.lisp=) + e2e (=t/support/repl.lisp= の =with-repl-input-state=, =with-stable-repl-prompt=) |
-| フォールバック | exit 127 の直後に 1 キーで ask に入り、他キーで案内が消え履歴に残らない                                                                                      | e2e                                                                                                                      |
+| フォールバック | exit 127 の直後に 1 キーで ask に入り、他キーで案内が消え、行は履歴に残る (提案には出ない)                                                                                      | e2e                                                                                                                      |
 | explain        | 非 0 後の印、1 キーでパネル、Tab で候補がバッファへ、任意キーで消える                                                                                        | integration (=capture-process-output-event=) + e2e                                                                       |
 | agent          | 3 ステップのフィクスチャで、承認なしに次へ進まない、 =s= で飛ぶ、 =q= で残りが走らない、 =block= で Enter 無効                                               | integration (状態機械) + e2e                                                                                             |
 | キャンセル     | 待機中 =⌃C= で 100ms 以内に中止表示、sidecar 生存。2 度目で再 spawn                                                                                          | e2e (PTY で nshell 駆動)                                                                                                 |

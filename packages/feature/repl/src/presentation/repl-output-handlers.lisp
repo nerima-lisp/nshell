@@ -1098,41 +1098,38 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
            (unless *agent-session*
              (emit-long-command-notification
               text recorded-exit-code duration-ms))
-           (if (and (= recorded-exit-code 127)
-                    *command-not-found-command*
-                    (not *agent-session*))
-               (setf *command-not-found-fallback-text* text
-                       *preserve-transient-panel-on-next-prompt-p*
-                       (%failure-detail-enabled-p)
-                       *transient-panel-content*
-                       (when (%failure-detail-enabled-p) '("⌃] で AI に聞く")))
-             (progn
-               (when (and *agent-session*
-                          (= recorded-exit-code 127)
-                          *command-not-found-command*)
-                 (setf *last-command-output*
-                       (or *last-command-output*
-                           (format nil "nshell: ~a: command not found~%"
-                                   *command-not-found-command*))
-                       *command-not-found-fallback-text* nil))
-               (when (and *history-persistence-enabled-p*
-                          (not (and (plusp (length text))
-                                    (char= (char text 0) #\Space))))
-                 (multiple-value-bind (history record)
-                     (nshell.infrastructure.persistence:history-record-add
-                      *history* text
-                      :timestamp timestamp
-                      :cwd cwd
-                      :exit-code recorded-exit-code
-                      :duration-ms duration-ms
-                      :origin origin
-                      :host host)
-                   (declare (ignore history))
-                   (history-kit:history-reset-navigation *history*)
-                   (let ((nshell.infrastructure.persistence:*history-record-to-append*
-                          record))
-                     (nshell.infrastructure.persistence:append-history-entry text)))
-                 (setf (gethash text *history-seen-command-texts*) t))))
+           (cond
+             ((not (and (= recorded-exit-code 127) *command-not-found-command*)))
+             ((not *agent-session*)
+              (setf *command-not-found-fallback-text* text
+                    *preserve-transient-panel-on-next-prompt-p*
+                    (%failure-detail-enabled-p)
+                    *transient-panel-content*
+                    (when (%failure-detail-enabled-p) '("⌃] で AI に聞く"))))
+             (t
+              (setf *last-command-output*
+                    (or *last-command-output*
+                        (format nil "nshell: ~a: command not found~%"
+                                *command-not-found-command*))
+                    *command-not-found-fallback-text* nil)))
+           (when (and *history-persistence-enabled-p*
+                      (not (and (plusp (length text))
+                                (char= (char text 0) #\Space))))
+             (multiple-value-bind (history record)
+                 (nshell.infrastructure.persistence:history-record-add
+                  *history* text
+                  :timestamp timestamp
+                  :cwd cwd
+                  :exit-code recorded-exit-code
+                  :duration-ms duration-ms
+                  :origin origin
+                  :host host)
+               (declare (ignore history))
+               (history-kit:history-reset-navigation *history*)
+               (let ((nshell.infrastructure.persistence:*history-record-to-append*
+                      record))
+                 (nshell.infrastructure.persistence:append-history-entry text)))
+             (setf (gethash text *history-seen-command-texts*) t))
            (setf *last-command-text* text
                  *assistant-pending-transcript*
                  (list :session-id *assistant-session-id*

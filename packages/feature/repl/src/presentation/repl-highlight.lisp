@@ -160,6 +160,16 @@ abbreviations, and finally PATH."
 
 (setf *highlight-command-resolver* #'%repl-command-kind)
 
+(defun %repl-snapshot-command-p (name path alias-table function-table)
+  "True when NAME resolves against the given PATH and tables. Unlike
+%REPL-COMMAND-KIND it reads no session state or memo, so the suggestion worker
+can call it."
+  (or (member name +repl-highlight-keywords+ :test #'string=)
+      (nshell.application:lookup-builtin name)
+      (%repl-table-member-p name function-table)
+      (%repl-table-member-p name alias-table)
+      (and path (host-kit:find-program name :path path))))
+
 (defun %edit-distance-within-one-p (a b)
   "True when A and B differ by at most one insertion, deletion, substitution,
 or transposition of adjacent characters."

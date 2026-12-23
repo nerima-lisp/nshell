@@ -707,7 +707,7 @@
                     (nshell.presentation:input-state-mode
                      nshell.presentation::*input-state*)) )))))
 
-  (it "clears-the-fallback-and-does-not-record-the-line-for-other-keys"
+  (it "clears-the-fallback-for-other-keys-without-recording-again"
     (with-repl-test-state
       (setf nshell.presentation::*command-not-found-fallback-text*
               "mystery command")

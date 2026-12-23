@@ -221,6 +221,44 @@ merged when the next prompt is drawn."
               (expect (search "echo \\\"$SCENARIO_SAVED_VALUE\\\"" file) :to-be-truthy)
               (expect (search " echo \\\"$SCENARIO_VALUE\\\"" file) :to-be-falsy)))))))
 
+  (it "repl-records-unknown-command-lines-but-does-not-suggest-them"
+    (with-history-refresh-session (reads)
+      (declare (ignorable reads))
+      (with-stable-repl-prompt ()
+        (with-fixed-terminal-size (24 80)
+          (let ((text "nshell-no-such-command-h15 arg")
+                (private " nshell-no-such-command-h16"))
+            (dolist (line (list private text))
+              (with-repl-input-state (:buffer line :cursor-pos (length line))
+                (capture-process-output-event :execute)))
+            (expect 127 :to-equal nshell.presentation::*last-exit-code*)
+            (expect (list text) :to-equal (%history-refresh-texts))
+            (expect (list text) :to-equal
+                    (mapcar #'nshell.infrastructure.persistence:history-record-text
+                            (nshell.infrastructure.persistence:load-history-file)))
+            (setf nshell.presentation::*command-not-found-fallback-text* nil
+                  nshell.presentation::*input-state*
+                  (nshell.presentation::make-repl-input-state))
+            (expect text :to-equal (%history-refresh-prev-key))
+            (expect nil :to-be
+                    (nshell.presentation::compute-history-suggestion
+                     nshell.presentation::*history* "nshell-no"))
+            (expect nil :to-be
+                    (nshell.presentation:compute-suggestion
+                     nshell.presentation::*history* "nshell-no"
+                     :path "/nonexistent")))))))
+  (it "a-127-line-whose-command-resolves-is-still-suggested"
+    (with-repl-test-state
+      (history-kit:history-add nshell.presentation::*history*
+                               "echo --h17" :exit-code 127)
+      (expect "h17" :to-equal
+              (nshell.presentation::compute-history-suggestion
+               nshell.presentation::*history* "echo --"))
+      (expect "h17" :to-equal
+              (nshell.presentation:compute-suggestion
+               nshell.presentation::*history* "echo --"
+               :path "/nonexistent"))))
+
   ;; Retained: real file replacement and stamp detection.
   (it "a-rewritten-history-file-adds-new-records-and-keeps-loaded-ones"
     "Truncation, rewrite, or rotation never removes entries already loaded in

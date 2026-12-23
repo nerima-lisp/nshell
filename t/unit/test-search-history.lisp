@@ -128,6 +128,23 @@ end")
       (history-kit:history-add history (concatenate (quote string) "echo " word) :exit-code 0)
       (search-suggestion-equals-p history "git" expected))))
 
+  (it "history-suggestion-asks-only-about-127-lines-whether-the-command-is-unknown"
+    (let ((history (history-kit:make-history))
+          (asked nil))
+      (history-kit:history-add history "gti status" :exit-code 127)
+      (history-kit:history-add history "gt log" :exit-code 1)
+      (flet ((unknown-p (text) (push text asked) t))
+        (expect nil :to-be
+                (nshell.application:history-suggestion
+                 history "gti" :unknown-command-line-p #'unknown-p))
+        (expect " log" :to-equal
+                (nshell.application:history-suggestion
+                 history "gt" :unknown-command-line-p #'unknown-p)))
+      (expect (list "gti status" "gti status") :to-equal asked)
+      (expect " status" :to-equal
+              (nshell.application:history-suggestion
+               history "gti" :unknown-command-line-p (constantly nil)))))
+
   ;; Retained: the prefix begins after a newline in the history entry.
   ;; Property: continuation-line matches return only their suffix.
   (it "history-suggestion-uses-continuation-line-prefix"

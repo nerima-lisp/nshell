@@ -17,6 +17,9 @@
   "Maximum number of characters stored in one history entry.")
 (defparameter +max-history-records+ 100000
   "Maximum number of records kept in the history file.")
+(defparameter +history-records-after-rotation+ 90000
+  "Number of newest records a rotation leaves in the history file. The gap to
+the maximum is how many appends pass before the next rotation.")
 
 (defstruct (history-record
             (:constructor %make-history-record
@@ -510,13 +513,13 @@ to PATH has to repair, migrate, or rotate it. STAMP was taken before the read."
     (format nil "~a.~d" (namestring path) index))
 
   (defun %cap-history-records (path records)
-    (let ((overflow (- (length records) +max-history-records+)))
-      (if (plusp overflow)
-          (let ((older (subseq records 0 overflow))
-                (newer (nthcdr overflow records)))
-            (%rotate-history-records path older newer)
-            newer)
-          records)))
+    (if (> (length records) +max-history-records+)
+        (let* ((older-count (- (length records) +history-records-after-rotation+))
+               (older (subseq records 0 older-count))
+               (newer (nthcdr older-count records)))
+          (%rotate-history-records path older newer)
+          newer)
+        records))
 
   (defun %write-history-records-atomically (path records)
     (multiple-value-bind (temporary-path fd)

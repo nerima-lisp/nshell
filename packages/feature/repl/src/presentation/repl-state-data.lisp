@@ -32,6 +32,8 @@ row of the rendered prompt, or NIL when no suggestion is on screen.")
 (defvar *history-navigation-proposal-origin* nil
   "Proposal origin of the input line a history walk started from.")
 (defvar *assistant-session-id* nil)
+(defvar *assistant-audit-failure-reported-p* nil
+  "True once this session has reported an AI request missing from the audit log.")
 (defvar *assistant-pending-transcript* nil)
 (defvar *agent-session* nil)
 (defvar *command-not-found-fallback-text* nil)

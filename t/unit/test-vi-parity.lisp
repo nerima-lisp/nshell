@@ -370,8 +370,7 @@ A string is typed as characters, a keyword is a named key."
     (loop for (keys cursor . expected) in '((("f" :up "b") 0 "echo abc xbz" 6 :vi-command)
                                             (("t" :down "b") 0 "echo abc xbz" 5 :vi-command)
                                             (("F" :up "e") 11 "echo abc xbz" 0 :vi-command)
-                                            (("v" "f" :up "c") 0 "echo abc xbz" 1 :vi-visual)
-                                            (("df" :up "b") 0 "c xbz" 0 :vi-command))
+                                            (("v" "f" :up "c") 0 "echo abc xbz" 1 :vi-visual))
           do (multiple-value-bind (state outputs)
                  (%vi-parity-keys "echo abc xbz" cursor keys)
                (expect (list keys (%vi-parity-line state))
@@ -387,6 +386,23 @@ A string is typed as characters, a keyword is a named key."
                (expect (list keys (%vi-parity-line state))
                        :to-equal (list keys (list "echo abc" 0 mode)))
                (expect (member :history-prev outputs) :to-be nil))))
+  (it "cancels an operator waiting for its target"
+    (dolist (keys '(("df" :up "b") ("df" :left "b") ("cf" :right "b")
+                    ("yt" :down "b")))
+      (expect (list keys (%vi-parity-line (%vi-parity-keys "echo abc xbz" 0 keys)))
+              :to-equal (list keys '("echo abc xbz" 0 :vi-command)))))
+  (it "runs left and right after the target is found or missed"
+    (loop for (keys cursor . expected)
+            in '((("f" :left "b") 0 "echo abc xbz" 5 :vi-command)
+                 (("f" :right "b") 0 "echo abc xbz" 7 :vi-command)
+                 (("t" :left "b") 0 "echo abc xbz" 4 :vi-command)
+                 (("f" :left :left "b") 0 "echo abc xbz" 4 :vi-command)
+                 (("f" :left "q") 4 "echo abc xbz" 3 :vi-command)
+                 (("F" :right "e") 11 "echo abc xbz" 1 :vi-command)
+                 (("v" "f" :left "x") 0 "echo abc xbz" 8 :vi-visual))
+          do (expect (list keys (%vi-parity-line
+                                 (%vi-parity-keys "echo abc xbz" cursor keys)))
+                     :to-equal (list keys expected))))
   (it "still applies a delimiter object named after an arrow"
     (multiple-value-bind (state outputs)
         (%vi-parity-keys "a \"bc\"" 3 '("di" :up "\""))

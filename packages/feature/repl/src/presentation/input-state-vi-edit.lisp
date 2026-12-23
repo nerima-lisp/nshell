@@ -745,6 +745,31 @@ touching the kill ring or the unnamed register's yank type."
     (member (input-state-mode state) '(:vi-d :vi-c) :test #'eq))
 
   (defun %vi-pending-find (state target-character)
+    "Find TARGET-CHARACTER, then run the arrows typed while it was awaited, as
+fish does."
+    (let ((arrows (%vi-pending-value state :arrows)))
+      (multiple-value-bind (next output) (%vi-finish-find state target-character)
+        (dolist (arrow arrows (values next output))
+          (multiple-value-bind (moved moved-output)
+              (reduce-vi-input-state next arrow)
+            (setf next moved)
+            (unless (eq moved-output :none)
+              (setf output moved-output)))))))
+
+  (defun %vi-arrow-during-find (state arrow)
+    "An operator waiting for its target is cancelled by any arrow. Otherwise
+ARROW, when given, is kept until the target arrives."
+    (cond
+      ((%vi-operator-mode-p state) (values (%vi-command-state state) :redraw))
+      (arrow (values (%vi-set-pending
+                      state :find
+                      :motion (%vi-pending-value state :motion)
+                      :arrows (append (%vi-pending-value state :arrows)
+                                      (list arrow)))
+                     :none))
+      (t (values state :none))))
+
+  (defun %vi-finish-find (state target-character)
     (let* ((motion (%vi-pending-value state :motion))
            (count 1)
            (target (%vi-find-target state motion target-character count))
@@ -1403,7 +1428,7 @@ character under the cursor and steps back."
   (defun %vi-arrow-history (state output)
     (case (%vi-pending-kind state)
       (:replace (%vi-abandon-replace state))
-      (:find (values state :none))
+      (:find (%vi-arrow-during-find state nil))
       (:text-object
        (values (%vi-set-pending state :text-object
                                 :around (%vi-pending-value state :around)
@@ -1448,18 +1473,22 @@ character under the cursor and steps back."
         ((:up) (%vi-arrow-history state :history-prev))
         ((:down) (%vi-arrow-history state :history-next))
         ((:left)
-         (if (eq (%vi-pending-kind state) :replace)
-             (%vi-abandon-replace state)
-         (%vi-values-clearing-count
-          (%vi-command-state state
-                             :cursor-pos
-                             (%vi-previous-position
-                              (input-state-buffer state)
-                              (input-state-cursor-pos state)))
-          :redraw)))
+         (case (%vi-pending-kind state)
+           (:replace (%vi-abandon-replace state))
+           (:find (%vi-arrow-during-find state key-event))
+           (otherwise
+            (%vi-values-clearing-count
+             (%vi-command-state state
+                                :cursor-pos
+                                (%vi-previous-position
+                                 (input-state-buffer state)
+                                 (input-state-cursor-pos state)))
+             :redraw))))
         ((:right)
          (cond
           ((eq (%vi-pending-kind state) :replace) (%vi-abandon-replace state))
+          ((eq (%vi-pending-kind state) :find)
+           (%vi-arrow-during-find state key-event))
           (t
          (if (and (input-state-suggestion state)
                   (%vi-suggestion-acceptance-kind state key-event))

@@ -103,11 +103,11 @@
       (expect (history-kit:history-entry-texts
                (nshell.application:interactive-history-search-use-case
                 history "git  cm" :literal-length 5))
-              :to-equal nil)
+              :to-equal '("git  checkout main"))
       (expect (history-kit:history-entry-texts
                (nshell.application:interactive-history-search-use-case
-                history "git  ckm" :literal-length 5))
-              :to-equal '("git  checkout main"))))
+                history "git  gm" :literal-length 5))
+              :to-equal nil)))
 
   (it "Tab puts the filter after the literal start and removes it again"
     (let ((query "a :fail"))

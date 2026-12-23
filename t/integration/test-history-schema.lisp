@@ -8,7 +8,7 @@
 
 (describe "history-schema-tests"
   (it "history-migrates-unversioned-file-with-byte-exact-backup"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-schema-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-history-schema"))
            (path (format nil "~a/history" directory))
            (backup (format nil "~a.pre-v0-1" path))
            (lock (format nil "~a.lock" path))
@@ -31,7 +31,7 @@
           (when (probe-file file) (delete-file file)))
         (sb-posix:rmdir directory))))
   (it "history-future-schema-is-read-only"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-future-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-history-future"))
            (path (format nil "~a/history" directory))
            (lock (format nil "~a.lock" path))
            (nshell.infrastructure.persistence:*history-file-path-override* path))
@@ -58,7 +58,7 @@
           (when (probe-file file) (delete-file file)))
         (sb-posix:rmdir directory))))
   (it "history-migrates-an-old-header-even-with-a-duplicate-current-header"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-mixed-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-history-mixed"))
            (path (format nil "~a/history" directory))
            (backup (format nil "~a.pre-v3-1" path))
            (lock (format nil "~a.lock" path))
@@ -80,7 +80,7 @@
           (when (probe-file file) (delete-file file)))
         (sb-posix:rmdir directory))))
   (it "history-migration-failure-keeps-the-original-and-warns-once"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-readonly-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-history-readonly"))
            (path (format nil "~a/history" directory))
            (lock (format nil "~a.lock" path))
            (nshell.infrastructure.persistence:*history-file-path-override* path))
@@ -107,7 +107,7 @@
           (when (probe-file file) (delete-file file)))
         (sb-posix:rmdir directory))))
   (it "read-only-history-does-not-migrate-or-create-a-lock"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-private-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-history-private"))
            (path (format nil "~a/history" directory))
            (lock (format nil "~a.lock" path))
            (nshell.infrastructure.persistence:*history-file-path-override* path))
@@ -127,7 +127,7 @@
 
 (describe "history-first-schema-tests"
   (it "ignores-contradictory-headers-after-the-first-line"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-first-schema-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-history-first-schema"))
            (path (format nil "~a/history" directory))
            (nshell.infrastructure.persistence:*history-file-path-override* path)
            (nshell.infrastructure.persistence::*history-file-mutations-enabled-p* t))

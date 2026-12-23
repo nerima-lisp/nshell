@@ -30,6 +30,13 @@
        (setf nshell.presentation::*history* history)
        ,@body)))
 
+(defun make-temporary-history-directory (prefix)
+  "Create a unique directory named after PREFIX and return its name without a trailing slash."
+  (sb-posix:mkdtemp
+   (sb-ext:native-namestring
+    (merge-pathnames (format nil "~a-XXXXXX" prefix)
+                     (host-kit:temporary-directory)))))
+
 (defmacro with-temporary-history-file ((path) &body body)
   "Bind PATH to a history file name in a fresh directory and select it as the store."
   (let ((directory (gensym "DIRECTORY")))

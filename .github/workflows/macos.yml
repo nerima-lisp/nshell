@@ -1,0 +1,103 @@
+name: macOS full suite
+
+on:
+  schedule:
+    - cron: '47 17 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full:
+    name: full suite (aarch64-darwin)
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/nix-setup
+        with:
+          cachix-cache: ${{ vars.CACHIX_CACHE || 'takeokunn-nshell' }}
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Build the nshell binary and the golden fixed bin
+        run: |
+          test "$(uname -sm)" = "Darwin arm64"
+          nix build .#default --print-build-logs --out-link "$RUNNER_TEMP/nshell-bin"
+          nix build .#spec-bin --print-build-logs --out-link "$RUNNER_TEMP/nshell-spec-bin"
+
+      - name: Run the full suite in a dev shell
+        id: suite
+        timeout-minutes: 60
+        run: |
+          set -o pipefail
+          state="$RUNNER_TEMP/nshell-test"
+          mkdir -p "$state/home" "$state/config" "$state/data" "$state/state" "$state/cache"
+          nix develop -c env HOME="$state/home" XDG_CONFIG_HOME="$state/config" \
+            XDG_DATA_HOME="$state/data" XDG_STATE_HOME="$state/state" XDG_CACHE_HOME="$state/cache" \
+            NSHELL_AI_COMMAND=/nonexistent NSHELL_TEST_PTY=1 CI=1 \
+            NSHELL_BIN="$RUNNER_TEMP/nshell-bin/bin/nshell" \
+            NSHELL_DELIVERY_BIN="$RUNNER_TEMP/nshell-bin/bin/nshell" \
+            NSHELL_SPEC_BIN_DIR="$RUNNER_TEMP/nshell-spec-bin/bin" \
+            sbcl --script run-tests.lisp 2>&1 | tee "$RUNNER_TEMP/full-suite.log"
+
+      - name: List skipped tests and classify failures
+        if: ${{ !cancelled() && steps.suite.outcome != 'skipped' }}
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/full-suite.log"
+          {
+            LC_ALL=C awk '
+              function finish() {
+                if (status == "SKIP") {
+                  skipped[++skips] = name ": " (reason == "" ? "no reason given" : reason)
+                } else if (status == "FAIL" || status == "ERROR") {
+                  if (mismatch) mismatches[++mismatch_count] = name
+                  else if (timeout) timeouts[++timeout_count] = name
+                  else others[++other_count] = name
+                }
+                status = ""
+              }
+              function section(title, items, count,    i) {
+                printf "### %s: %d\n\n", title, count
+                for (i = 1; i <= count; i++) print "- " items[i]
+                if (count) print ""
+              }
+              /^\[(PASS|SKIP|TODO|FAIL|ERROR)\] / {
+                finish()
+                status = substr($1, 2, length($1) - 2)
+                name = $0
+                sub(/^\[[A-Z]+\] /, "", name)
+                sub(/ \([0-9.]+s\)$/, "", name)
+                reason = ""; mismatch = 0; timeout = 0
+                next
+              }
+              /^[0-9]+ passed, / { finish(); totals = $0; next }
+              /^NSHELL_TESTS / { marker = $0 }
+              status == "SKIP" && /^ +reason: / { reason = $0; sub(/^ +reason: /, "", reason) }
+              /Test assertion failed:/ || /^ +matcher: / { mismatch = 1 }
+              /exceeded its [0-9]+ ms timeout/ || /[Tt]imed out/ || /did not (finish|appear|exit)/ { timeout = 1 }
+              END {
+                finish()
+                print (totals == "" ? "No totals line" : totals)
+                print ""
+                if (marker == "") print "The suite crashed or hit the step time limit before its final NSHELL_TESTS line, so the counts below are incomplete.\n"
+                section("Timed out", timeouts, timeout_count)
+                section("Expectation mismatch", mismatches, mismatch_count)
+                section("Other errors", others, other_count)
+                section("Skipped", skipped, skips)
+              }
+            ' "$log"
+            if ! grep -q '^NSHELL_TESTS ' "$log"; then
+              printf '### Last lines\n\n```text\n'
+              tail -n 40 "$log"
+              printf '```\n'
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"

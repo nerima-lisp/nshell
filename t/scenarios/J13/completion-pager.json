@@ -41,8 +41,70 @@
           "key": "Tab"
         },
         {
+          "type": "wait_screen",
+          "contains": "J13_ITEM_001",
+          "excludes": [
+            "J13_ITEM_050",
+            "J13_SEARCH_BETA"
+          ],
+          "timeout_seconds": 10
+        },
+        {
+          "type": "key",
+          "key": "Down"
+        },
+        {
+          "type": "wait_screen",
+          "contains": "J13_VIEWPORT> echo J13_ITEM_001",
+          "timeout_seconds": 10
+        },
+        {
+          "type": "key",
+          "key": "Down"
+        },
+        {
+          "type": "wait_screen",
+          "contains": "J13_VIEWPORT> echo J13_ITEM_005",
+          "timeout_seconds": 10
+        },
+        {
+          "type": "key",
+          "key": "Up"
+        },
+        {
+          "type": "wait_screen",
+          "contains": "J13_VIEWPORT> echo J13_ITEM_001",
+          "timeout_seconds": 10
+        },
+        {
+          "type": "key",
+          "key": "Up"
+        },
+        {
+          "type": "wait_screen",
+          "contains": "J13_VIEWPORT> echo J13_ITEM_099",
+          "excludes": [
+            "J13_ITEM_001",
+            "J13_ITEM_050"
+          ],
+          "timeout_seconds": 10
+        },
+        {
+          "type": "key",
+          "key": "Down"
+        },
+        {
+          "type": "wait_screen",
+          "contains": "J13_VIEWPORT> echo J13_ITEM_001",
+          "excludes": [
+            "J13_ITEM_050",
+            "J13_ITEM_100"
+          ],
+          "timeout_seconds": 10
+        },
+        {
           "type": "wait",
-          "contains": "arrows move",
+          "contains": "J13_ITEM_001",
           "timeout_seconds": 10
         }
       ]
@@ -60,12 +122,21 @@
           "key": "Tab"
         },
         {
+          "type": "wait_screen",
+          "contains": "J13_ITEM_001",
+          "timeout_seconds": 10
+        },
+        {
+          "type": "key",
+          "key": "C-s"
+        },
+        {
           "type": "keys",
           "text": "J"
         },
         {
           "type": "wait",
-          "contains": "Filter: J",
+          "contains": "search: J",
           "timeout_seconds": 10
         },
         {
@@ -74,16 +145,27 @@
         },
         {
           "type": "wait",
-          "contains": "Filter: J13_SEARCH_",
+          "contains": "search: J13_SEARCH_",
+          "timeout_seconds": 10
+        },
+        {
+          "type": "wait_screen",
+          "contains": "J13_SEARCH> echo J13_SEARCH_ALPHA",
+          "excludes": [
+            "J13_ITEM_"
+          ],
           "timeout_seconds": 10
         },
         {
           "type": "key",
-          "key": "Down"
+          "key": "Right"
         },
         {
-          "type": "wait",
-          "contains": "2/2",
+          "type": "wait_screen",
+          "contains": "J13_SEARCH> echo J13_SEARCH_BETA",
+          "excludes": [
+            "J13_ITEM_"
+          ],
           "timeout_seconds": 10
         },
         {
@@ -93,7 +175,15 @@
         },
         {
           "type": "wait",
-          "contains": "Filter: J13_SEARCH_",
+          "contains": "search: J13_SEARCH_",
+          "timeout_seconds": 10
+        },
+        {
+          "type": "wait_screen",
+          "contains": "J13_SEARCH> echo J13_SEARCH_BETA\nsearch: J13_SEARCH_",
+          "excludes": [
+            "J13_ITEM_"
+          ],
           "timeout_seconds": 10
         },
         {
@@ -101,12 +191,21 @@
           "key": "Enter"
         },
         {
+          "type": "wait_screen",
+          "contains": "J13_SEARCH> echo J13_SEARCH_BETA",
+          "excludes": [
+            "search: J13_SEARCH_",
+            "J13_SEARCH_ALPHA"
+          ],
+          "timeout_seconds": 10
+        },
+        {
           "type": "key",
           "key": "Enter"
         },
         {
-          "type": "wait",
-          "contains": "J13_SEARCH_BETA",
+          "type": "wait_screen",
+          "contains": "J13_SEARCH> echo J13_SEARCH_BETA\nJ13_SEARCH_BETA",
           "timeout_seconds": 10
         },
         {
@@ -136,20 +235,42 @@
           "key": "Tab"
         },
         {
+          "type": "wait_screen",
+          "contains": "J13_ITEM_001",
+          "timeout_seconds": 10
+        },
+        {
+          "type": "key",
+          "key": "Down"
+        },
+        {
+          "type": "wait_screen",
+          "contains": "J13_ESCAPE> echo J13_ESC_ORIGINAL J13_ITEM_001",
+          "timeout_seconds": 10
+        },
+        {
           "type": "key",
           "key": "Escape"
         },
         {
+          "type": "wait_screen",
+          "contains": "J13_ESCAPE> echo J13_ESC_ORIGINAL J13_",
+          "excludes": [
+            "J13_ITEM_"
+          ],
+          "timeout_seconds": 10
+        },
+        {
           "type": "keys",
-          "text": "J13_ESC_SUFFIX"
+          "text": "ESC_SUFFIX"
         },
         {
           "type": "key",
           "key": "Enter"
         },
         {
-          "type": "wait",
-          "contains": "J13_ESC_ORIGINAL J13_ESC_SUFFIX",
+          "type": "wait_screen",
+          "contains": "J13_ESCAPE> echo J13_ESC_ORIGINAL J13_ESC_SUFFIX\nJ13_ESC_ORIGINAL J13_ESC_SUFFIX",
           "timeout_seconds": 10
         },
         {
@@ -216,7 +337,6 @@
   "expected": {
     "stream": {
       "contains": [
-        "arrows move",
         "J13_SEARCH_BETA",
         "J13_ESC_ORIGINAL J13_ESC_SUFFIX",
         "J13_CTRL_C_NEXT_EXECUTED"
@@ -224,12 +344,12 @@
     },
     "screen": {
       "contains": [
-        "J13_VIEWPORT> echo",
-        "arrows move",
-        "J13_ITEM_001"
+        "J13_VIEWPORT> echo J13_ITEM_001",
+        "J13_ITEM_002"
       ],
       "excludes": [
-        "J13_ITEM_050"
+        "J13_ITEM_050",
+        "J13_ITEM_100"
       ]
     },
     "exit_code": 0

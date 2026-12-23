@@ -21,7 +21,7 @@
     "files": [
       {
         "path": "home/.config/nshell/init.lisp",
-        "content": "complete -c scenario-tool -l verbose -d \"Verbose output\"\n"
+        "content": "complete -c scenario-tool -l verbose -d \"Verbose output\"\ncomplete -c scenario-tool -l version -d \"Version output\"\n"
       }
     ]
   },
@@ -50,6 +50,25 @@
     {
       "type": "wait",
       "contains": "Verbose output",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "wait_screen",
+      "contains": "--verbose (Verbose output)",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "wait_screen",
+      "contains": "--version (Version output)",
+      "timeout_seconds": 10
+    },
+    {
+      "type": "key",
+      "key": "Tab"
+    },
+    {
+      "type": "wait_screen",
+      "contains": "scenario-tool --verbose",
       "timeout_seconds": 10
     },
     {

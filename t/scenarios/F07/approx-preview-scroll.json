@@ -59,7 +59,7 @@
     },
     {
       "type": "key",
-      "key": "Tab"
+      "key": "M-t"
     },
     {
       "type": "wait",
@@ -67,6 +67,12 @@
       "timeout_seconds": 10
     },
     {"type": "wait_screen", "contains": "BODY-B", "timeout_seconds": 10},
+    {"type": "check_cursor", "after": "VIEW> cat preview-"},
+    {"type": "key", "key": "Escape"},
+    {"type": "wait_screen", "contains": "VIEW> cat preview-\nINSERT",
+     "excludes": ["preview-one.txt", "preview-two.txt", "BODY-A"], "timeout_seconds": 10},
+    {"type": "key", "key": "Tab"},
+    {"type": "wait_screen", "contains": "preview-two.txt", "timeout_seconds": 10},
     {"type": "check_cursor", "after": "VIEW> cat preview-"},
     {
       "type": "keys",
@@ -79,7 +85,8 @@
     },
     {
       "type": "wait_screen",
-      "contains": "ZZDONE\nINSERT",
+      "contains": "VIEW> cat preview-ZZDONE\nINSERT",
+      "excludes": ["preview-one.txt", "preview-two.txt", "BODY-A"],
       "timeout_seconds": 10
     },
     {

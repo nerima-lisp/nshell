@@ -385,6 +385,21 @@ git status --short")
                        ("sudo env -- rm " "sudo env -- rm ./-rf ")
                        ("sudo env rm -- " "sudo env rm -- -rf ")
                        ("command -- rm " "command -- rm ./-rf ")
+                       ("sudo -k -- rm " "sudo -k -- rm ./-rf ")
+                       ("sudo -b -- rm " "sudo -b -- rm ./-rf ")
+                       ("sudo --preserve-env -- rm " "sudo --preserve-env -- rm ./-rf ")
+                       ("/usr/bin/sudo -- rm " "/usr/bin/sudo -- rm ./-rf ")
+                       ("/usr/bin/env -- rm " "/usr/bin/env -- rm ./-rf ")
+                       ("env -v -- rm " "env -v -- rm ./-rf ")
+                       ("env -P /bin -- rm " "env -P /bin -- rm ./-rf ")
+                       ("env --unset=FOO -- rm " "env --unset=FOO -- rm ./-rf ")
+                       ("time -l -- rm " "time -l -- rm ./-rf ")
+                       ("xargs -L 1 -- rm " "xargs -L 1 -- rm ./-rf ")
+                       ("xargs -E x -- rm " "xargs -E x -- rm ./-rf ")
+                       ("watch -- rm " "watch -- rm ./-rf ")
+                       ("caffeinate -- rm " "caffeinate -- rm ./-rf ")
+                       ("gtimeout 5 -- rm " "gtimeout 5 -- rm ./-rf ")
+                       ("/bin/rm -- " "/bin/rm -- -rf ")
                        ("rm -- a; rm " "rm -- a; rm ./-rf ")
                        ("rm --" "rm --")))
           (destructuring-bind (input expected) row
@@ -427,6 +442,28 @@ git status --short")
                           "rm ./-r"
                           (nshell.domain.completion:make-candidate "-ra" :kind :file)))
             :to-equal "rm ./-ra "))
+  (it "does not insert an option as the common prefix of an option and dash-named files"
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "-pa" "-pb"))
+         (lambda (directory) (declare (ignore directory)) nil))
+      (with-seeded-completion-knowledge-base (kb)
+        (flet ((candidates (input)
+                 (nshell.domain.completion:complete
+                  kb input :path "" :filesystem *completion-test-filesystem*)))
+          (expect (sort (completion-texts (candidates "read ")) #'string<)
+                  :to-equal '("-p" "-pa" "-pb"))
+          (dolist (row '(("read " "read ")
+                         ("read -" "read -")
+                         ("read -- " "read -- -p")))
+            (destructuring-bind (input expected) row
+              (expect (list input
+                            (nshell.presentation:input-state-buffer
+                             (nth-value
+                              0
+                              (nshell.presentation::maybe-extend-completion-common-prefix
+                               (input-state :buffer input :cursor-pos (length input))
+                               (candidates input)))))
+                      :to-equal (list input expected))))))))
   (it "keeps every dash-named file on offer when Tab is pressed inside the word"
     (with-test-file-filesystem
         ((lambda (directory) (declare (ignore directory)) (list "-ra" "-rb"))

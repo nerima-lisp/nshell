@@ -6,10 +6,24 @@
 
 (in-package #:nshell/test)
 
+(defun %report-host-operation-reason (condition stream)
+  "Print the failure that HOST-KIT wrapped in CONDITION, with assertion values."
+  (let ((reason (host-kit:host-operation-failed-reason condition)))
+    (format stream "~&HOST-OPERATION-FAILED reason: ~A" reason)
+    (when (typep reason 'cl-weave:assertion-failure)
+      (cl-weave::report-assertion-detail (cl-weave::failure-detail reason) stream))
+    (terpri stream)
+    (finish-output stream)))
+
 (cl-weave:around-each (next)
-  "Keep subprocess exports from one test from changing the next test's PATH."
-  (let ((nshell.infrastructure.acl:*exported-environment* nil))
-    (funcall next)))
+  "Isolate subprocess exports and report failures wrapped by HOST-KIT.
+The handler declines, so the runner still receives the original condition."
+  (let ((nshell.infrastructure.acl:*exported-environment* nil)
+        (output *standard-output*))
+    (handler-bind ((host-kit:host-operation-failed
+                     (lambda (condition)
+                       (%report-host-operation-reason condition output))))
+      (funcall next))))
 
 (defun in-hermetic-sandbox-p ()
   "True in hermetic Nix builds, not in impure nix develop shells.
@@ -78,6 +92,22 @@ facility, but the non-sandboxed CI job is required to exercise it."
      (t
       (progn ,@body))))
 
+(defun %make-test-progress-reporter (stream)
+  "Return a cl-weave attempt observer that writes one flushed DONE line to STREAM.
+The time is measured since the previous attempt completed, so it is the
+duration of the attempt only while tests run one at a time."
+  (let ((previous (get-internal-real-time)))
+    (lambda (path assertion-count)
+      (declare (ignore assertion-count))
+      (let ((now (get-internal-real-time)))
+        (fresh-line *error-output*)
+        (finish-output *error-output*)
+        (format stream "~&DONE ~,3Fs ~{~A~^ > ~}~%"
+                (/ (- now previous) internal-time-units-per-second)
+                path)
+        (finish-output stream)
+        (setf previous now)))))
+
 (defun run-tests (&key exclude-tags)
   "Run selected nshell tests through cl-weave.
 
@@ -93,12 +123,12 @@ test failure instead of blocking the entire verification indefinitely."
            (selected-count (length plan)))
       (unless (plusp selected-count)
         (error "nshell test discovery selected no tests"))
-      (let* ((events (cl-weave:run (cl-weave:root-suite)
-                                   :reporter :spec
-                                   :exclude-tags exclude-tags
-                                   :max-workers 1
-                                   :timeout-ms 120000))
-             (passed-p (cl-weave:results-status events)))
+      (let ((passed-p (run-all :reporter :spec
+                               :exclude-tags exclude-tags
+                               :max-workers 1
+                               :timeout-ms 120000
+                               :on-test-attempt-complete
+                               (%make-test-progress-reporter *standard-output*))))
         (format t "~&NSHELL_TESTS selected=~D passed=~A~%"
                 selected-count
                 passed-p)

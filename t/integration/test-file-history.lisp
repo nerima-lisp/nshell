@@ -838,3 +838,106 @@ head insertion HISTORY-PREVIOUS relies on."
                  (expect legacy-text :to-equal (host-kit:read-file-string legacy))))
           (if old-home (sb-posix:setenv "HOME" old-home 1) (sb-posix:unsetenv "HOME"))
           (if old-xdg (sb-posix:setenv "XDG_DATA_HOME" old-xdg 1) (sb-posix:unsetenv "XDG_DATA_HOME")))))))
+
+(defmacro with-counted-history-reads ((reads) &body body)
+  "Run BODY as a new session on an absent temporary history file, counting full
+reads of a history file in READS."
+  (let ((directory (gensym "DIRECTORY"))
+        (original (gensym "ORIGINAL")))
+    `(host-kit:with-temporary-directory (,directory)
+       (let ((nshell.infrastructure.persistence:*history-file-path-override*
+               (merge-pathnames "history" ,directory))
+             (nshell.infrastructure.persistence::*history-file-snapshot* nil)
+             (,reads 0)
+             (,original (symbol-function
+                         'nshell.infrastructure.persistence::%read-history-records)))
+         (with-temporary-functions
+             (('nshell.infrastructure.persistence::%read-history-records
+               (lambda (stream)
+                 (incf ,reads)
+                 (funcall ,original stream))))
+           ,@body)))))
+
+(defun %saved-history-texts ()
+  (mapcar #'nshell.infrastructure.persistence:history-record-text
+          (nshell.infrastructure.persistence::%read-history-path
+           nshell.infrastructure.persistence:*history-file-path-override*)))
+
+(defun %save-history-texts (&rest texts)
+  (dolist (text texts)
+    (nshell.infrastructure.persistence:append-history-entry text)))
+
+(describe "file-history-append-snapshot-tests"
+  (it "appends-without-reading-while-the-file-is-unchanged"
+    (with-counted-history-reads (reads)
+      (%save-history-texts "one" "two")
+      (nshell.infrastructure.persistence:load-history-file)
+      (setf reads 0)
+      (%save-history-texts "three" "four" "one" "three")
+      (expect 0 :to-equal reads)
+      (expect '("one" "two" "three" "four") :to-equal (%saved-history-texts))))
+
+  (it "keeps-the-records-of-two-sessions-that-append-in-turn"
+    (with-counted-history-reads (reads)
+      (let ((snapshots (list nil nil)))
+        (loop for (session text) in '((0 "a1") (1 "b1") (0 "a2") (1 "shared")
+                                      (0 "shared") (1 "b2") (0 "a3"))
+              do (let ((nshell.infrastructure.persistence::*history-file-snapshot*
+                         (nth session snapshots)))
+                   (%save-history-texts text)
+                   (setf (nth session snapshots)
+                         nshell.infrastructure.persistence::*history-file-snapshot*))))
+      (expect '("a1" "b1" "a2" "shared" "b2" "a3")
+              :to-equal (%saved-history-texts))))
+
+  (it "saves-a-deleted-command-again"
+    (with-counted-history-reads (reads)
+      (let ((nshell.infrastructure.persistence:*history-file-mutations-enabled-p* t))
+        (%save-history-texts "target" "kept")
+        (nshell.infrastructure.persistence:load-history-file)
+        (nshell.infrastructure.persistence:delete-history-entry "target")
+        (expect '("kept") :to-equal (%saved-history-texts))
+        (%save-history-texts "target")
+        (expect '("kept" "target") :to-equal (%saved-history-texts)))))
+
+  (it "applies-max-entries-without-reading"
+    (with-counted-history-reads (reads)
+      (%save-history-texts "one" "two")
+      (nshell.infrastructure.persistence:load-history-file)
+      (setf reads 0)
+      (expect :full :to-be
+              (nshell.infrastructure.persistence:append-history-entry
+               "three" :max-entries 2))
+      (expect t :to-be
+              (nshell.infrastructure.persistence:append-history-entry
+               "two" :max-entries 2))
+      (expect t :to-be
+              (nshell.infrastructure.persistence:append-history-entry
+               "three" :max-entries 3))
+      (expect 0 :to-equal reads)
+      (expect '("one" "two" "three") :to-equal (%saved-history-texts))))
+
+  (it "repairs-damage-that-appeared-after-the-last-read"
+    (with-counted-history-reads (reads)
+      (let ((path nshell.infrastructure.persistence:*history-file-path-override*))
+        (%save-history-texts "one" "two")
+        (nshell.infrastructure.persistence:load-history-file)
+        (with-open-file (stream path :direction :output :if-exists :append)
+          (format stream "# nshell-history-v3 100~%short"))
+        (%save-history-texts "three")
+        (expect '("one" "two" "three") :to-equal (%saved-history-texts))
+        (expect (probe-file (format nil "~a.corrupt-1" (namestring path)))
+                :to-be-truthy))))
+
+  (it "leaves-a-newer-schema-that-appeared-after-the-last-read-unchanged"
+    (with-counted-history-reads (reads)
+      (let ((path nshell.infrastructure.persistence:*history-file-path-override*)
+            (future (format nil "#nshell-history schema_version=99~%"))
+            (*error-output* (make-broadcast-stream)))
+        (%save-history-texts "one" "two")
+        (nshell.infrastructure.persistence:load-history-file)
+        (with-open-file (stream path :direction :output :if-exists :supersede)
+          (write-string future stream))
+        (expect nil :to-be
+                (nshell.infrastructure.persistence:append-history-entry "three"))
+        (expect future :to-equal (uiop:read-file-string path))))))

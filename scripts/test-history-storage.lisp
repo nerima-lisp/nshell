@@ -10,8 +10,9 @@
          (intern "CURRENT-ENVIRONMENT-VALUE"
                  "NSHELL.INFRASTRUCTURE.ACL"))
         (lambda (name) (sb-ext:posix-getenv name)))
-  ;; No storage check compares stamps, so whole-second times stand in for the
-  ;; subsecond stamp of the real ACL function.
+  ;; Every change these checks make between two appends alters the size, the
+  ;; inode, or only the mode, so whole-second times stand in for the subsecond
+  ;; stamp of the real ACL function.
   (setf (symbol-function
          (intern "PATH-STAT-STAMP" "NSHELL.INFRASTRUCTURE.ACL"))
         (lambda (path)

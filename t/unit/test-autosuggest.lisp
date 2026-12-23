@@ -294,7 +294,50 @@ git status --short")
                   kb line (nshell.domain.parsing:scan-input line)
                   :filesystem *completion-test-filesystem* :path "")))
           (expect (suggest "rm ") :to-be-null)
-          (expect (suggest "rm vic") :to-equal "tim"))))))
+          (expect (suggest "rm vic") :to-equal "tim")))))
+  (it "suggests a file or a history line right after a redirection"
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "victim"))
+         (lambda (directory) (declare (ignore directory)) nil))
+      (with-seeded-completion-knowledge-base (kb)
+        (flet ((suggest (history line)
+                 (nshell.presentation:compute-suggestion
+                  history line :knowledge-base kb :path ""
+                  :filesystem *completion-test-filesystem*)))
+          (dolist (line '("echo hi > " "echo hi >" "echo hi >> " "cat < "
+                          "echo a; echo hi > "))
+            (expect (list line (suggest (history-kit:make-history) line))
+                    :to-equal (list line "victim")))
+          (expect (suggest (history-with-lines "echo hi > out.txt") "echo hi > ")
+                  :to-equal "out.txt")
+          (expect (nshell.presentation::compute-history-suggestion
+                   (history-with-lines "echo hi > out.txt") "echo hi > ")
+                  :to-equal "out.txt")
+          (expect (suggest (history-kit:make-history) "rm ") :to-be-null)))))
+  (it "suggests no file where a redirection does not take one"
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "victim"))
+         (lambda (directory) (declare (ignore directory)) nil))
+      (with-seeded-completion-knowledge-base (kb)
+        (dolist (line '("cat << " "cat <<- " "cat <<< " "echo hi >& " "echo hi 2>& "))
+          (expect (list line
+                        (nshell.presentation:compute-suggestion
+                         (history-kit:make-history) line
+                         :knowledge-base kb :path ""
+                         :filesystem *completion-test-filesystem*))
+                  :to-equal (list line nil))))))
+  (it "suggests nothing after a redirection when the line is already wrong"
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "victim"))
+         (lambda (directory) (declare (ignore directory)) nil))
+      (with-seeded-completion-knowledge-base (kb)
+        (dolist (line '("echo ) > " "echo a | | cat > " "echo hi > > " "> "))
+          (expect (list line
+                        (nshell.presentation:compute-suggestion
+                         (history-with-lines (concatenate 'string line "out.txt"))
+                         line :knowledge-base kb :path ""
+                         :filesystem *completion-test-filesystem*))
+                  :to-equal (list line nil)))))))
 (describe "autosuggest-literal-tilde-name"
   (it "does not offer a directory named ~ as a ghost that would name HOME"
     (with-test-file-filesystem

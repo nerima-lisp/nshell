@@ -159,22 +159,42 @@ A -- after one of them may belong to it, so it does not protect a later word.")
 
 (defun %completion-owns-option-terminator-p (command)
   "True when a -- among the arguments of COMMAND ends the options of COMMAND itself.
-A COMMAND that starts with a dash is a wrapper option that unwrapping did not know."
+A COMMAND that starts with a dash is a wrapper option that unwrapping did not know,
+and one that contains = is an assignment that the wrapper reads."
   (let ((name (subseq command
                       (1+ (or (position #\/ command :from-end t) -1)))))
     (not (or (and (plusp (length command))
                   (char= (char command 0) #\-))
+             (find #\= command)
              (member name +completion-opaque-wrappers+ :test #'string=)
              (member name nshell.domain.completion::+completion-wrappers+
                      :test #'string=)))))
 
 (defun %completion-innermost-command-context (text)
-  "The completion context of TEXT with every known wrapper command removed."
-  (loop for context = (nshell.domain.completion:completion-context-for text)
+  "The completion context of TEXT with every known wrapper command removed.
+The second value lists the words after the first wrapper, up to and including the
+innermost command."
+  (loop with wrapper-words = nil
+        for context = (nshell.domain.completion:completion-context-for text)
           then inner
         for inner = (nshell.domain.completion::%unwrap-completion-context context)
         until (eq inner context)
-        finally (return context)))
+        do (setf wrapper-words
+                 (append wrapper-words
+                         (butlast
+                          (nshell.domain.completion:completion-context-argument-words
+                           context)
+                          (length
+                           (nshell.domain.completion:completion-context-argument-words
+                            inner)))))
+        finally (return (values context wrapper-words))))
+
+(defun %completion-short-option-cluster-p (word)
+  "True when WORD is one dash and two or more characters, like -nu.
+Its last option may take the next word as a value."
+  (and (> (length word) 2)
+       (char= (char word 0) #\-)
+       (char/= (char word 1) #\-)))
 
 (defun %completion-after-option-terminator-p (input word-start)
   "True when a -- before WORD-START ends the options of the command that the word
@@ -184,10 +204,11 @@ starting there belongs to."
       (if (char= (char input position) #\()
           (push position openings)
           (pop openings)))
-    (let* ((form-start (if openings (1+ (first openings)) 0))
-           (context (%completion-innermost-command-context
-                     (subseq input form-start word-start))))
-      (and (%completion-owns-option-terminator-p
+    (multiple-value-bind (context wrapper-words)
+        (%completion-innermost-command-context
+         (subseq input (if openings (1+ (first openings)) 0) word-start))
+      (and (notany #'%completion-short-option-cluster-p wrapper-words)
+           (%completion-owns-option-terminator-p
             (nshell.domain.completion:completion-context-command context))
            (member "--"
                    (nshell.domain.completion:completion-context-argument-words context)

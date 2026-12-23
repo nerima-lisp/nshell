@@ -387,6 +387,8 @@ does it."
       (list "git push" 7 '("vhhhdp") "gitpush " 6 :vi-command)
       (list "git push" 3 '("vld") "gitush" 2 :vi-command)
       (list "git push -f" 4 '("dB") "ush -f" 0 :vi-command)
+      (list "git push -f" 4 '("cBZ") "Zush -f" 1 :insert)
+      (list "cat /tmp/a.txt" 8 '("dB") "cat a.txt" 4 :vi-command)
       (list "foo bar baz" 5 '("vldp") "foo bar baz" 6 :vi-command)
       (list "foo bar baz" 5 '("vlxp") "foo b arbaz" 7 :vi-command)
       (list "foo bar baz" 10 '("vldp") "foo bar bza" 9 :vi-command)

@@ -412,7 +412,9 @@ past the end, as normal mode requires."
           position (if (eq operator :c) :insert :vi-command)))
         ((char= ch #\B)
          (let ((start (%vi-counted-word-left-position buffer position count t)))
-           (%make-vi-operator-edit start position start
+           (%make-vi-operator-edit start
+                                   (min line-end (%vi-next-position buffer position))
+                                   start
                                    (if (eq operator :c) :insert :vi-command))))
         ((char= ch #\$)
          (%make-vi-operator-edit
@@ -889,10 +891,21 @@ of the buffer its cursor steps back, so the text returns one character early."
                                     (%vi-transform-case
                                      (subseq buffer position end) kind)
                                     (subseq buffer end)))
-           (cursor (%vi-clamp-to-last-character new-buffer end)))
+           (cursor (%vi-clamp-to-last-character new-buffer end))
+           (changed
+             (if (string= buffer new-buffer)
+                 state
+                 ;; fish moves before it edits, so u leaves the cursor there.
+                 (%vi-session-with
+                  state
+                  :undo-stack (cons (%vi-snapshot
+                                     (copy-input-state-with state :cursor-pos cursor))
+                                    (%vi-session-value state :undo-stack))
+                  :redo-stack nil
+                  :undo-origin nil))))
       (values (%vi-command-state
                (copy-input-state-clearing-completion
-                state :buffer new-buffer :cursor-pos cursor)
+                changed :buffer new-buffer :cursor-pos cursor)
                :cursor-pos cursor)
               :redraw)))
 

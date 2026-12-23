@@ -47,7 +47,7 @@
 
 (defparameter +fish-vi-row-events+
   '(("hash-comment" :execute) ("v-hash" :execute) ("multi-hash" :execute)
-    ("ins-alt-hash" :execute) ("ins-ctrl-n" :history-next)
+    ("ins-alt-hash" :execute)
     ("n-up" :history-prev) ("n-k" :history-prev) ("n-j" :history-next))
   "The rows whose keys run the line or walk the history, with those outputs in
 order. Every other row must do neither.")

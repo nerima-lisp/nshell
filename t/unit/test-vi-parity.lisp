@@ -799,3 +799,76 @@ make xy" 13 :vi-command)))))
             (format nil "aa bb~%ccff~%gg hh") 7 :vi-command)
       (list "echo abc" 4 '("v" :up) "echo abc" 4 :vi-visual)
       (list "echo abc" 4 '("v" :down "d") "echoabc" 3 :vi-command)))))
+
+(describe "vi counts after an operator"
+  (it "multiplies them with the count before it"
+    (%vi-parity-table
+     '(("one two three four five six seven" 0 ("d2w")
+        "three four five six seven" 0 :vi-command)
+       ("one two three four five six seven" 0 ("2d3w") "seven" 0 :vi-command)
+       ("one two three four five six seven" 0 ("d12l")
+        "e four five six seven" 0 :vi-command)
+       ("one two three four five six seven" 0 ("d2e")
+        " three four five six seven" 0 :vi-command)
+       ("one two three four five six seven" 19 ("d2b")
+        "one two ive six seven" 8 :vi-command)
+       ("one two three four five six seven" 19 ("d2h")
+        "one two three foufive six seven" 17 :vi-command)
+       ("one two three four five six seven" 0 ("c2wX")
+        "X three four five six seven" 1 :insert)
+       ("one two three four five six seven" 0 ("d2wu")
+        "one two three four five six seven" 0 :vi-command))))
+  (it "applies to f, F, t, T, ; and ,"
+    (%vi-parity-table
+     '(("one two three four five six seven" 0 ("d2fo")
+        "ur five six seven" 0 :vi-command)
+       ("one two three four five six seven" 0 ("2dfo")
+        "ur five six seven" 0 :vi-command)
+       ("one two three four five six seven" 0 ("d2to")
+        "o three four five six seven" 0 :vi-command)
+       ("one two three four five six seven" 19 ("d2Fo")
+        "one twfive six seven" 6 :vi-command)
+       ("one two three four five six seven" 19 ("d2To")
+        "one two three fofive six seven" 16 :vi-command)
+       ("one two three four five six seven" 0 ("fod2;")
+        "one twur five six seven" 6 :vi-command)
+       ("ab.cd.ef.gh" 0 ("t.d2;") "a.gh" 1 :vi-command))))
+  (it "only moves when f has fewer targets than the count"
+    (%vi-parity-table
+     '(("one two three four five six seven" 0 ("d3fo")
+        "one two three four five six seven" 15 :vi-command)
+       ("one two three four five six seven" 0 ("d3to")
+        "o three four five six seven" 0 :vi-command)
+       ("one two three four five six seven" 19 ("d3Fo")
+        "five six seven" 0 :vi-command))))
+  (it "never reads 0 as a digit and then takes the cursor character"
+    (%vi-parity-table
+     '(("one two three four five six seven" 19 ("d20") "ive six seven" 0 :vi-command)
+       ("one two three four five six seven" 19 ("d0") "five six seven" 0 :vi-command))))
+  (it "runs a counted word object as a word motion from the cursor"
+    (%vi-parity-table
+     '(("one two three four five six seven" 5 ("d2iw")
+        "one tfour five six seven" 5 :vi-command)
+       ("one two three four five six seven" 5 ("d2aw")
+        "one tfour five six seven" 5 :vi-command)
+       ("one two three four five six seven" 5 ("d1iw")
+        "one tthree four five six seven" 5 :vi-command)
+       ("one two three four five six seven" 5 ("c2iwX")
+        "one tX four five six seven" 6 :insert)
+       ("one two three four five six seven" 5 ("d1$") "one t" 4 :vi-command)
+       ("one two three four five six seven" 0 ("2diw")
+        " two three four five six seven" 0 :vi-command))))
+  (it "works on lines"
+    (let ((lines (format nil "aa bb~%cc dd~%ee ff~%gg hh")))
+      (%vi-parity-table
+       (list
+        (list lines 0 '("d2d") (format nil "ee ff~%gg hh") 0 :vi-command)
+        (list lines 0 '("d2j") (format nil "e ff~%gg hh") 0 :vi-command)
+        (list lines 13 '("d2k") (format nil "a ff~%gg hh") 1 :vi-command)
+        (list lines 0 '("d2$") (format nil "cc dd~%ee ff~%gg hh") 0 :vi-command)
+        (list lines 0 '("c2cX") (format nil "X~%cc dd~%ee ff~%gg hh") 1 :insert)))))
+  (it "keeps the operator waiting where fish does"
+    (dolist (keys '(("d2G") ("d2gg") ("d2%") ("d2i\"")))
+      (expect (list keys (%vi-parity-line
+                          (%vi-parity-keys "a \"bc\" d" 0 keys)))
+              :to-equal (list keys '("a \"bc\" d" 0 :vi-d))))))

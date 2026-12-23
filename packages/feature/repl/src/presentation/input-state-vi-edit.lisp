@@ -453,6 +453,7 @@ past the end, as normal mode requires."
      :mode (if (eq operator :c) :vi-c :vi-d)
      :vi-session (%vi-session-plist-with state
                                    :operator operator
+                                   :op-count nil
                                    :pending nil)))
 
   (defun %vi-apply-operator-edit (state edit operator linewise-p)
@@ -769,12 +770,33 @@ ARROW, when given, is kept until the target arrives."
                      :none))
       (t (values state :none))))
 
+  (defun %vi-farthest-find-target (state motion target-character count
+                                   &optional skip-adjacent)
+    "The COUNTth match, or the last one there is. The second value is true when
+there were COUNT of them."
+    (let ((farthest nil))
+      (loop for n from 1 to count
+            for target = (%vi-find-target state motion target-character n
+                                          skip-adjacent)
+            unless target
+              do (return-from %vi-farthest-find-target (values farthest nil))
+            do (setf farthest target))
+      (values farthest t)))
+
   (defun %vi-finish-find (state target-character)
-    (let* ((motion (%vi-pending-value state :motion))
-           (count 1)
-           (target (%vi-find-target state motion target-character count))
-           (remembered (%vi-session-with state
-                                         :last-find (list motion target-character))))
+    (multiple-value-bind (target complete-p)
+        (%vi-farthest-find-target state
+                                  (%vi-pending-value state :motion)
+                                  target-character
+                                  ;; A typed t or T ignores the count in fish.
+                                  (if (and (%vi-operator-mode-p state)
+                                           (member (%vi-pending-value state :motion)
+                                                   '(#\f #\F)))
+                                      (%vi-count state)
+                                      1))
+     (let* ((motion (%vi-pending-value state :motion))
+            (remembered (%vi-session-with state
+                                          :last-find (list motion target-character))))
       (cond
         ((eq (input-state-mode state) :vi-visual)
          (values (copy-input-state-with
@@ -784,6 +806,9 @@ ARROW, when given, is kept until the target arrives."
                  :redraw))
         ((null target)
          (values (%vi-command-state remembered) :none))
+        ;; fish only moves when f falls short of its count; F, t and T still edit.
+        ((and (%vi-operator-mode-p state) (not complete-p) (eql motion #\f))
+         (values (%vi-command-state remembered :cursor-pos target) :redraw))
         ((%vi-operator-mode-p state)
          (let* ((operator (%vi-operator state))
                 (edit (%vi-find-operator-edit remembered motion target))
@@ -791,7 +816,7 @@ ARROW, when given, is kept until the target arrives."
            (%vi-apply-operator-edit remembered edit operator linewise-p)))
         (t
          (values (%vi-command-state remembered :cursor-pos target)
-                 :redraw)))))
+                 :redraw))))))
 
   (defun %vi-repeat-find-operator (state target)
     "d; c; y; and their , forms take everything between the cursor and TARGET,
@@ -818,20 +843,45 @@ both ends included. fish moves before it edits, so u returns to TARGET."
                 output))))
 
   (defun %vi-repeat-find (state reverse-p)
-    "; and , repeat the last f, F, t or T once; fish ignores a count here. An
-operator with nowhere to go takes the character under the cursor."
+    "; and , repeat the last f, F, t or T once, or an operator's count of times;
+fish ignores the count of a plain ; or ,. An operator with nowhere to go takes
+the character under the cursor."
     (let* ((last-find (%vi-session-value state :last-find))
            (motion (and last-find (%vi-find-motion-type (first last-find) reverse-p)))
            (target (and motion
-                        (%vi-find-target state motion (second last-find) 1
-                                         (member motion '(#\t #\T))))))
+                        (values (%vi-farthest-find-target
+                                 state motion (second last-find)
+                                 (if (%vi-operator-mode-p state) (%vi-count state) 1)
+                                 (member motion '(#\t #\T)))))))
       (cond
         ((%vi-operator-mode-p state)
          (%vi-repeat-find-operator state (or target (input-state-cursor-pos state))))
         ((null target) (values (%vi-command-state state) :none))
         (t (values (%vi-command-state state :cursor-pos target) :redraw)))))
 
+  (defun %vi-counted-object (state object-character op-count)
+    "With a count after the operator, fish runs diw and daw as dw from the cursor
+and keeps the operator waiting for any other object once the count is two."
+    (cond
+      ((find object-character "wW")
+       (let ((counted (copy-input-state-with
+                       (%vi-session-with state :pending nil)
+                       :vi-count op-count)))
+         (%vi-apply-operator-edit
+          counted
+          (vi-operator-edit-for-motion counted object-character
+                                       (%vi-operator state))
+          (%vi-operator state)
+          nil)))
+      (t (values (%vi-session-with state :pending nil) :redraw))))
+
   (defun %vi-pending-text-object (state object-character)
+    (let ((op-count (%vi-session-value state :op-count)))
+      (when (and op-count
+                 (not (%vi-pending-value state :after-arrow))
+                 (or (find object-character "wW") (> op-count 1)))
+        (return-from %vi-pending-text-object
+          (%vi-counted-object state object-character op-count))))
     (multiple-value-bind (start end)
         (%vi-text-object-range state
                                object-character
@@ -1034,8 +1084,60 @@ of the buffer its cursor steps back, so the text returns one character early."
       (:text-object (%vi-pending-text-object state ch))
       (otherwise (values (%vi-command-state state) :redraw))))
 
+  (defun %vi-accumulate-operator-count (state digit)
+    (%vi-session-with state
+                      :op-count (+ (* 10 (or (%vi-session-value state :op-count) 0))
+                                   (digit-char-p digit))))
+
+  (defun %vi-inclusive-line-start-edit (state operator)
+    "d0 and d^ with a count after the operator take the cursor character too."
+    (let* ((buffer (input-state-buffer state))
+           (position (input-state-cursor-pos state))
+           (start (%vi-line-start buffer position)))
+      (%vi-apply-operator-edit
+       state
+       (%make-vi-operator-edit start (%vi-next-position buffer position) start
+                               (if (eq operator :c) :insert :vi-command))
+       operator nil)))
+
+  (defun %vi-counted-line-end-edit (state operator op-count)
+    "d$ with a count after the operator: two or more also take the newline, and d
+leaves the cursor on a character."
+    (let* ((buffer (input-state-buffer state))
+           (edit (vi-operator-edit-for-motion state #\$ operator))
+           (end (if (> op-count 1)
+                    (min (length buffer)
+                         (1+ (%vi-line-end buffer (input-state-cursor-pos state))))
+                    (vi-operator-edit-end edit))))
+      (multiple-value-bind (edited output)
+          (%vi-apply-operator-edit
+           state
+           (%make-vi-operator-edit (vi-operator-edit-start edit)
+                                   end
+                                   (vi-operator-edit-cursor edit)
+                                   (if (eq operator :c) :insert :vi-command))
+           operator nil)
+        (values (if (eq operator :d)
+                    (copy-input-state-with
+                     edited
+                     :cursor-pos (%vi-clamp-to-last-character
+                                  (input-state-buffer edited)
+                                  (input-state-cursor-pos edited)))
+                    edited)
+                output))))
+
   (defun %vi-reduce-operator (state ch)
-    (let ((operator (%vi-operator state)))
+    (let* ((operator (%vi-operator state))
+           (op-count (%vi-session-value state :op-count))
+           (self-p (char= ch (%vi-operator-self-char operator))))
+      ;; The counts before and after the operator multiply; fish takes one line
+      ;; for cc and yy whatever the count after the operator.
+      (when op-count
+        (setf state (copy-input-state-with
+                     state
+                     :vi-count (if (and self-p (member operator '(:c :y)))
+                                   nil
+                                   (* (%vi-count state) op-count)))))
       (cond
         ((member ch '(#\f #\F #\t #\T))
          (values (%vi-begin-find state ch) :redraw))
@@ -1051,6 +1153,13 @@ of the buffer its cursor steps back, so the text returns one character early."
          (values state :none))
         ((and (eq operator :y) (char= ch #\j))
          (%vi-yank-down state))
+        ((and op-count (member ch '(#\0 #\^)))
+         (%vi-inclusive-line-start-edit state operator))
+        ((and op-count (char= ch #\$))
+         (%vi-counted-line-end-edit state operator op-count))
+        ;; fish keeps the operator waiting for these.
+        ((and op-count (char= ch #\%))
+         (values state :none))
         (t
          (let ((edit (vi-operator-edit-for-motion state ch operator)))
            (if edit
@@ -1522,7 +1631,11 @@ character under the cursor and steps back."
            (cond
              ((null ch) (values state :none))
              ((%vi-pending-kind state) (%vi-pending-command state ch))
-             ((%vi-operator-mode-p state) (%vi-reduce-operator state ch))
+             ((%vi-operator-mode-p state)
+              ;; 0 is always the motion, never a digit of this count.
+              (if (and (digit-char-p ch) (char/= ch #\0))
+                  (values (%vi-accumulate-operator-count state ch) :redraw)
+                  (%vi-reduce-operator state ch)))
              ((and (input-state-suggestion state)
                    (%vi-suggestion-acceptance-kind state key-event))
               (%vi-accept-suggestion

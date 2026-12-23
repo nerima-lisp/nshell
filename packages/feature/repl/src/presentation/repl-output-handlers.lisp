@@ -929,14 +929,8 @@ be confirmed is that its commands are unknown gets no row."
                              " · もう一度 Enter で実行"
                              "")))
                (visible
-                 (map (quote string)
-                      (lambda (char)
-                        (let ((code (char-code char)))
-                          (cond ((< code 32) (code-char (+ #x2400 code)))
-                                ((= code 127) (code-char #x2421))
-                                ((<= 128 code 159) (code-char #xfffd))
-                                (t char))))
-                      description)))
+                 (nshell.infrastructure.terminal:terminal-visible-text
+                  description nil)))
           (values (%ai-panel-wrap-line visible (max 1 width)) level)))))
 
   (defun %assistant-proposal-level (text)

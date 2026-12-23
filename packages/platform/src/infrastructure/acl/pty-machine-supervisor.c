@@ -44,7 +44,7 @@ static void wait_for_group(void)
 
 int main(int argc, char **argv)
 {
-    int tty_fd, status, control_fd;
+    int tty_fd, status, control_fd, group_ready[2];
     pid_t child;
     char *end;
     long parsed;
@@ -84,26 +84,41 @@ int main(int argc, char **argv)
         if (written != 1)
             return 127;
     }
+    if (pipe(group_ready) < 0)
+        return 127;
     child = fork();
     if (child < 0)
         return 127;
     if (child == 0) {
+        char ready;
+        ssize_t count;
+        close(group_ready[1]);
+        do {
+            count = read(group_ready[0], &ready, 1);
+        } while (count < 0 && errno == EINTR);
+        if (count != 1)
+            _exit(127);
+        close(group_ready[0]);
         action.sa_handler = SIG_DFL;
         sigaction(SIGTERM, &action, NULL);
         sigaction(SIGPIPE, &action, NULL);
         sigprocmask(SIG_SETMASK, &previous, NULL);
         close(control_fd);
         close(tty_fd);
-        if (setpgid(0, 0) < 0)
-            _exit(127);
         execvp(argv[3], &argv[3]);
         _exit(errno == ENOENT ? 127 : 126);
     }
     child_group = child;
-    if (setpgid(child, child) < 0 && errno != EACCES && errno != ESRCH) {
+    close(group_ready[0]);
+    if (setpgid(child, child) < 0 && errno != ESRCH) {
         kill(child, SIGKILL);
         waitpid(child, NULL, 0);
         return 127;
+    }
+    {
+        const char ready = 'R';
+        while (write(group_ready[1], &ready, 1) < 0 && errno == EINTR) {}
+        close(group_ready[1]);
     }
     {
         char marker[32];

@@ -137,6 +137,24 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
                           (expect (stringp nshell.infrastructure.acl::*machine-supervisor-last-diagnostic*)
                                   :to-be-truthy)))
                    (setf nshell.infrastructure.acl::*machine-supervisor-last-diagnostic* saved))))))))))
+  (it "starts every supervised command"
+    (:tags '(:slow))
+    (if (host-kit:getenv "NSHELL_PTY_MACHINE_SUPERVISOR")
+        (skip-when-pty-unavailable "machine supervisor needs a PTY"
+          (with-noninteractive-test-state ()
+            (let ((saved nshell.infrastructure.acl::*machine-supervisor-last-diagnostic*))
+              (unwind-protect
+                   (progn
+                     (setf nshell.infrastructure.acl::*machine-supervisor-last-diagnostic* nil)
+                     (expect (loop repeat 500
+                                   for envelope = (json-command "sh -c :")
+                                   unless (eql 0 (json-at envelope "status"))
+                                     collect (json-at envelope "status"))
+                             :to-be-null)
+                     (expect nshell.infrastructure.acl::*machine-supervisor-last-diagnostic*
+                             :to-be-null))
+                (setf nshell.infrastructure.acl::*machine-supervisor-last-diagnostic* saved)))))
+        (skip "NSHELL_PTY_MACHINE_SUPERVISOR is not set")))
   (it "lets timed out children handle SIGTERM"
     (if (string= (or (host-kit:getenv "NSHELL_TEST_PTY") "") "1")
         (skip-when-pty-unavailable "machine supervisor needs a PTY"

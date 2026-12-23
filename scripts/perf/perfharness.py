@@ -11,6 +11,8 @@ Metrics (see README.org for definitions):
   key.*       B2 per-key latency, long-lived processes, 200 measured keys each
   tab.*       Tab completion latency
   prompt.*    prompt display time after Enter on an empty line
+              (prompt.new_command_* and prompt.repeat_command_*: after Enter on
+              an echo command, with a history file of the named size)
   rss.*       resident set size of the interactive processes
 """
 
@@ -77,6 +79,18 @@ KEY_SCENARIOS: list[tuple[str, str, str]] = [
 TAB_VARIANTS: list[tuple[str, str]] = [
     ("tab.path_small", "cat small/uniq"),
     ("tab.path_20k", "cat big/uniq"),
+]
+# (name, records in the history file, whether every command differs)
+HISTORY_COMMAND_VARIANTS: list[tuple[str, int, bool]] = [
+    ("prompt.new_command_h10k", 10_000, True),
+    ("prompt.new_command_h90k", 90_000, True),
+    ("prompt.new_command_h100k", 100_000, True),
+    ("prompt.repeat_command_h10k", 10_000, False),
+]
+# (name, directories in the working directory)
+CD_TAB_VARIANTS: list[tuple[str, int]] = [
+    ("tab.cd_1k", 1_000),
+    ("tab.cd_10k", 10_000),
 ]
 
 
@@ -206,6 +220,13 @@ class Session:
         def predicate(start: int) -> bool:
             index = self.data.find(marker, start)
             return index >= 0 and FRAME_END.search(self.data, index) is not None
+        return predicate
+
+    def command_prompt_after(self, output: bytes, marker: bytes) -> Callable[[int], bool]:
+        """True once a prompt frame follows a command's `output`; redraws of the input line do not count."""
+        def predicate(start: int) -> bool:
+            index = self.data.find(output, start)
+            return index >= 0 and self.prompt_frame_after(marker)(index)
         return predicate
 
     def drain(self, quiet: float) -> None:
@@ -419,6 +440,31 @@ def make_fixtures(root: Path) -> dict[str, Path]:
     return {"work": work, "history": history, "large_history": large_history}
 
 
+def cd_entry_name(index: int) -> str:
+    # The first letter varies so that the names share no prefix: with one, the
+    # first Tab only extends the line and lists nothing.
+    return f"{'abcdefgh'[index % 8]}{index:05d}"
+
+
+def make_history_command_fixtures(root: Path) -> dict[int, Path]:
+    histories = {}
+    for count in sorted({count for _, count, _ in HISTORY_COMMAND_VARIANTS}):
+        histories[count] = root / f"command-history-{count}"
+        write_history_fixture(histories[count], count, schema_header=True)
+    return histories
+
+
+def make_cd_fixtures(root: Path) -> dict[int, Path]:
+    directories = {}
+    for _, count in CD_TAB_VARIANTS:
+        directory = root / f"cd-{count}"
+        directory.mkdir()
+        for index in range(count):
+            (directory / cd_entry_name(index)).mkdir()
+        directories[count] = directory
+    return directories
+
+
 # --- measurement primitives ----------------------------------------------
 
 def new_marker() -> str:
@@ -614,6 +660,67 @@ def run_prompt_session(binary: Path, fixtures: dict[str, Path], root: Path, warm
         isolation.remove()
 
 
+def run_history_command_session(binary: Path, fixtures: dict[str, Path], root: Path, vary: bool,
+                                warmup: int, samples: int) -> dict[str, Any]:
+    session, isolation, marker, _ = start_session([str(binary)], fixtures, root, True)
+    try:
+        session.drain(0.1)
+        guard_failure = history_guard(session)
+        start, _ = session.send(CTRL_U)
+        session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
+        session.drain(0.1)
+        tag = f"NSP{uuid.uuid4().hex[:8]}"
+        values = []
+        for index in range(warmup + samples):
+            number = index if vary else 0
+            # Two spaces are typed and echo prints one, so only the output matches.
+            start, _ = session.send(PASTE_START + f"echo {tag}  {number}.".encode() + PASTE_END)
+            session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
+            session.drain(0.1)
+            start, t0 = session.send(b"\r")
+            t1 = session.wait_for(session.command_prompt_after(f"{tag} {number}.".encode(), marker),
+                                  start, COMMAND_TIMEOUT)
+            if index >= warmup:
+                values.append((t1 - t0) / 1e6)
+            session.drain(0.1)
+        if tag.encode() not in (isolation.home / "data" / "nshell" / "history").read_bytes():
+            guard_failure = "executed commands are missing from the history file"
+        return {"values": values, "guard_failure": guard_failure}
+    finally:
+        session.close()
+        isolation.remove()
+
+
+def run_cd_tab_session(binary: Path, directory: Path, root: Path, warmup: int, samples: int) -> dict[str, Any]:
+    session, isolation, _, _ = start_session([str(binary)], {"work": directory}, root)
+    # An inline suggestion can show one name; only the list shows both.
+    listed = (cd_entry_name(0), cd_entry_name(8))
+    try:
+        session.drain(0.1)
+        values = []
+        for index in range(warmup + samples):
+            start, _ = session.send(PASTE_START + b"cd " + PASTE_END)
+            session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
+            session.drain(0.3)
+            start, t0 = session.send(b"\t")
+
+            def completed(offset: int) -> bool:
+                shown = visible(bytes(session.data[offset:]))
+                return all(name in shown for name in listed) and session.frame_after(offset)
+
+            t1 = session.wait_for(completed, start, COMMAND_TIMEOUT)
+            if index >= warmup:
+                values.append((t1 - t0) / 1e6)
+            session.drain(0.1)
+            start, _ = session.send(CTRL_U)
+            session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
+            session.drain(0.1)
+        return {"values": values}
+    finally:
+        session.close()
+        isolation.remove()
+
+
 # --- orchestration --------------------------------------------------------
 
 class Metric:
@@ -790,6 +897,43 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     prompt.data["errors"].append(f"{arm} block {block}: {error}")
                     continue
                 prompt.add(arm, result["values"])
+
+        # These series run last, and their fixtures are built only now and
+        # outside work/, so the series above are measured as before.
+        histories = make_history_command_fixtures(root)
+        for name, count, vary in HISTORY_COMMAND_VARIANTS:
+            metric = Metric(name, "prompt_history", "ms", 2 * args.prompt_blocks)
+            metrics.append(metric)
+            for block in range(args.prompt_blocks):
+                log(f"{name} block {block + 1}/{args.prompt_blocks}")
+                metric.new_block()
+                for arm in ABBA:
+                    try:
+                        result = run_history_command_session(
+                            binaries[arm], {"work": fixtures["work"], "history": histories[count]}, root,
+                            vary, 3, args.prompt_samples)
+                    except (HarnessError, OSError) as error:
+                        metric.data["errors"].append(f"{arm} block {block}: {error}")
+                        continue
+                    if result["guard_failure"]:
+                        metric.data["guard_failures"].append(f"{arm}: {result['guard_failure']}")
+                    metric.add(arm, result["values"])
+
+        cd_directories = make_cd_fixtures(root)
+        for name, count in CD_TAB_VARIANTS:
+            metric = Metric(name, "tab", "ms", 2 * args.tab_blocks)
+            metrics.append(metric)
+            for block in range(args.tab_blocks):
+                log(f"{name} block {block + 1}/{args.tab_blocks}")
+                metric.new_block()
+                for arm in ABBA:
+                    try:
+                        result = run_cd_tab_session(binaries[arm], cd_directories[count], root, 2,
+                                                    args.tab_samples)
+                    except (HarnessError, OSError) as error:
+                        metric.data["errors"].append(f"{arm} block {block}: {error}")
+                        continue
+                    metric.add(arm, result["values"])
     except KeyboardInterrupt:
         raw["fatal_error"] = "interrupted"
     except (HarnessError, OSError) as error:

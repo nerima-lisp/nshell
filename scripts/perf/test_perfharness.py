@@ -192,6 +192,109 @@ class ColdAndJsonTests(unittest.TestCase):
         self.assertIn("JSON", json_row["reason"])
 
 
+# A line editor just big enough for the history-command and cd series: it
+# redraws the typed line, runs echo, records it and lists directories on Tab.
+FAKE_EDITOR = r"""#!%(python)s
+import os, sys, tty
+tty.setraw(0)
+prompt = os.environ["NSHELL_PROMPT"].encode()
+history = os.path.join(os.environ["XDG_DATA_HOME"], "nshell", "history")
+END = b"\x1b[0 q"
+def write(data):
+    os.write(1, data)
+line, pending = b"", b""
+write(prompt + END)
+while True:
+    chunk = os.read(0, 4096)
+    if not chunk:
+        sys.exit(0)
+    pending += chunk
+    while pending:
+        if pending.startswith(b"\x1b[200~"):
+            stop = pending.find(b"\x1b[201~")
+            if stop < 0:
+                break
+            line, pending = line + pending[6:stop], pending[stop + 6:]
+            ghost = b"NSHELL_P07_RECORD_" if line.startswith(b"echo NSHELL") else b""
+            write(prompt + line + ghost + END)
+            continue
+        key, pending = pending[:1], pending[1:]
+        if key == b"\x15":
+            line = b""
+            write(prompt + END)
+        elif key == b"\t":
+            write(b"  ".join(sorted(os.fsencode(name) for name in os.listdir("."))[:%(listed)d]) + END)
+        elif key == b"\r":
+            write(prompt + line + END + b"\r\n" + b" ".join(line.split()[1:]) + b"\r\n")
+            if %(save)s:
+                with open(history, "ab") as stream:
+                    stream.write(line + b"\n")
+            line = b""
+            write(prompt + END)
+"""
+
+
+def fake_editor(directory: Path, save: bool = True, listed: int = 4, name: str = "editor") -> Path:
+    path = directory / name
+    path.write_text(FAKE_EDITOR % {"python": sys.executable, "save": save, "listed": listed}, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+class HistoryAndCdSeriesTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.work = self.root / "work"
+        self.work.mkdir()
+        self.history = self.root / "history"
+        perfharness.write_history_fixture(self.history, 3, schema_header=True)
+
+    def test_series_are_added_after_the_existing_ones_and_stay_ungated(self):
+        history_variants = [(name, 3, vary) for name, _, vary in perfharness.HISTORY_COMMAND_VARIANTS]
+        cd_variants = [(name, count) for (name, _), count in zip(perfharness.CD_TAB_VARIANTS, (16, 24))]
+        args = harness_args(fake_editor(self.root))
+        args.startup_blocks, args.tab_blocks, args.prompt_blocks = 0, 1, 1
+        with patch.object(perfharness, "HISTORY_COMMAND_VARIANTS", history_variants), \
+             patch.object(perfharness, "CD_TAB_VARIANTS", cd_variants), \
+             patch.object(perfharness, "TAB_VARIANTS", []), \
+             patch.object(perfharness, "BIG_DIR_ENTRIES", 2), \
+             patch.object(perfharness, "json_support", return_value=None):
+            raw = perfharness.run(args)
+        self.assertNotIn("fatal_error", raw)
+        added = ["prompt.new_command_h10k", "prompt.new_command_h90k", "prompt.new_command_h100k",
+                 "prompt.repeat_command_h10k", "tab.cd_1k", "tab.cd_10k"]
+        metrics = raw["metrics"]
+        self.assertEqual([metric["name"] for metric in metrics][-7:], ["prompt.empty_enter", *added])
+        report = perfstats.build_report(raw, None, None, [], None)
+        rows = [row for row in report["rows"] if row["metric"] in added]
+        self.assertEqual({row["metric"] for row in rows}, set(added))
+        for row in rows:
+            self.assertFalse(row["gated"], row)
+            self.assertEqual(row["verdict"], "info", row)
+            self.assertEqual(row["groups"], {"A": 2, "B": 2}, row)
+        noise = perfstats.build_noise(raw, [])
+        for key in [*noise["metrics"], *noise["missing"]]:
+            self.assertNotIn(key.split("|")[0], added)
+
+    def test_unsaved_command_is_a_guard_failure(self):
+        fixtures = {"work": self.work, "history": self.history}
+        result = perfharness.run_history_command_session(
+            fake_editor(self.root, save=False), fixtures, self.root, True, 0, 1)
+        self.assertIn("history file", result["guard_failure"])
+
+    def test_cd_tab_finishes_only_when_the_list_shows_two_names(self):
+        with patch.object(perfharness, "CD_TAB_VARIANTS", [("tab.cd_1k", 16)]):
+            directory = perfharness.make_cd_fixtures(self.root)[16]
+        result = perfharness.run_cd_tab_session(fake_editor(self.root), directory, self.root, 0, 2)
+        self.assertEqual(len(result["values"]), 2)
+        # One name is what an inline suggestion or a lone insertion shows.
+        single = fake_editor(self.root, listed=1, name="single")
+        with patch.object(perfharness, "COMMAND_TIMEOUT", 1.0), self.assertRaises(perfharness.HarnessError):
+            perfharness.run_cd_tab_session(single, directory, self.root, 0, 1)
+
+
 class JsonProbeTests(unittest.TestCase):
     def probe(self, action: str, timeout: float = perfharness.COMMAND_TIMEOUT):
         with tempfile.TemporaryDirectory() as directory:

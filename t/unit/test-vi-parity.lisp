@@ -872,3 +872,98 @@ make xy" 13 :vi-command)))))
       (expect (list keys (%vi-parity-line
                           (%vi-parity-keys "a \"bc\" d" 0 keys)))
               :to-equal (list keys '("a \"bc\" d" 0 :vi-d))))))
+
+(defun %vi-parity-counted (count keys &key (buffer "foo bar baz") (cursor 4) before)
+  "Press BEFORE, COUNT and KEYS within a second; return the line and the kills."
+  (let ((state (sb-ext:with-timeout 1
+                 (%vi-parity-keys buffer cursor
+                                  (append before
+                                          (list (princ-to-string count))
+                                          keys)))))
+    (list (%vi-parity-line state)
+          (nshell.presentation::input-state-kill-ring state))))
+
+(defparameter +vi-parity-huge-counts+
+  (list 999999999 (1- (expt 10 25))))
+
+(defun %vi-parity-expect-huge-counts-match (count keys &rest options)
+  "Every huge count before KEYS does what COUNT does."
+  (let ((expected (apply #'%vi-parity-counted count keys options)))
+    (dolist (huge +vi-parity-huge-counts+)
+      (expect (list huge keys (apply #'%vi-parity-counted huge keys options))
+              :to-equal (list huge keys expected)))))
+
+(describe "vi counts far beyond the line"
+  (it "finishes a motion or an edit as a count of the line length does"
+    (dolist (keys '("x" "X" "l" "h" "w" "b" "e" "W" "B" "E" "ge" "gE" "s" "~"
+                    "S" "dw" "dW" "cw" "cW" "yw" "db" "de" "dge" "dl" "dh"))
+      (%vi-parity-expect-huge-counts-match 11 (list keys)))
+    (dolist (keys '("l" "h" "w" "b" "e" "ge"))
+      (%vi-parity-expect-huge-counts-match 11 (list keys) :before '("v"))))
+  (it "finishes at either end of the line and on an empty line"
+    (dolist (keys '("x" "X" "l" "h" "w" "b" "e" "ge" "s" "~" "S" "dw" "cw"))
+      (dolist (cursor '(0 10))
+        (%vi-parity-expect-huge-counts-match 11 (list keys) :cursor cursor))
+      (%vi-parity-expect-huge-counts-match 1 (list keys) :buffer "" :cursor 0)))
+  (it "finishes over several lines and on a blank"
+    (let ((lines (format nil "aa  bb~%~%cc dd~%ee")))
+      (dolist (keys '("x" "w" "b" "e" "ge" "S" "dw" "cw" "de" "dd" "gg"))
+        (dolist (cursor '(0 2 9))
+          (%vi-parity-expect-huge-counts-match
+           (length lines) (list keys) :buffer lines :cursor cursor)))))
+  (it "finishes with the count after the operator or on both sides"
+    (dolist (keys '("w" "b" "e" "l" "h" "iw" "aw"))
+      (dolist (operator '("d" "c" "y"))
+        (%vi-parity-expect-huge-counts-match 11 (list keys)
+                                             :before (list operator))))
+    (dolist (before '("2d" "11d" "999999999d"))
+      (%vi-parity-expect-huge-counts-match 11 '("w") :before (list before)))))
+
+(defparameter +vi-parity-repeat-limit+
+  nshell.presentation::+vi-repeat-change-limit+)
+
+(describe "vi . with a huge count"
+  (it "stops once the change no longer does anything"
+    (dolist (change '("x" "X" "dw" "db" "D"))
+      (dolist (cursor '(0 4 10))
+        (%vi-parity-expect-huge-counts-match
+         11 '(".") :cursor cursor :before (list change)))))
+  (it "repeats a change that keeps growing the line up to the limit"
+    (%vi-parity-expect-huge-counts-match
+     +vi-parity-repeat-limit+ '(".")
+     :buffer "" :cursor 0 :before '("iab" :escape))
+    (flet ((typed (count)
+             (length (first (first (%vi-parity-counted
+                                    count '(".") :buffer "" :cursor 0
+                                    :before '("iab" :escape)))))))
+      (expect (* 2 +vi-parity-repeat-limit+)
+              :to-equal (typed (1- +vi-parity-repeat-limit+)))
+      (expect (* 2 (1+ +vi-parity-repeat-limit+))
+              :to-equal (typed (1+ +vi-parity-repeat-limit+)))))
+  (it "keeps every kill of a change that leaves the line as it was"
+    (expect (mapcar (lambda (line) (format nil "~a~%" line))
+                    '("abc" "abc" "abc" "foo bar baz"))
+            :to-equal
+            (second (%vi-parity-counted 3 '(".") :before '("ccabc" :escape)))))
+  (it "undoes all the repeats in one step"
+    (expect '("oo bar baz" 0 :vi-command)
+            :to-equal (%vi-parity-line
+                       (%vi-parity-keys "foo bar baz" 0
+                                        '("x" "999999999." "u"))))))
+
+(describe "vi g in visual mode"
+  (it "keeps visual mode and its anchor, and moves only for bound keys"
+    (loop for (keys cursor) in '(("vgg" 9) ("vge" 3) ("vgE" 3) ("vg0" 0)
+                                 ("vg^" 0) ("vg$" 9) ("vgz" 9) ("vgp" 9)
+                                 ("v2ge" 0) ("v3gg" 9))
+          do (let ((state (%vi-parity-keys "echo hello" 9 (list keys))))
+               (expect (list keys (%vi-parity-line state))
+                       :to-equal (list keys (list "echo hello" cursor :vi-visual)))
+               (expect 9 :to-equal
+                       (nshell.presentation::input-state-vi-visual-anchor state)))))
+  (it "takes the next key as a new command"
+    (%vi-parity-table
+     '(("echo hello" 9 ("vged") "ech" 1 :vi-command)
+       ("echo hello" 9 ("vggh") "echo hello" 8 :vi-visual)
+       ("echo hello" 9 ("v3ggh") "echo hello" 8 :vi-visual)
+       ("echo hello" 4 ("vg$d") "echo" 2 :vi-command)))))

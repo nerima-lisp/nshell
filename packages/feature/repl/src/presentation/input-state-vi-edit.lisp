@@ -94,6 +94,9 @@ cursor at CURSOR, and switch to END-MODE (:vi-command for d, :insert for c)."
 (progn
   (defvar *vi-replaying-change-p* nil)
 
+  (defconstant +vi-repeat-change-limit+ 1000
+    "The most times one . repeats the last change, whatever its count.")
+
   (defun %vi-pending-kind (state)
     (getf (%vi-session-value state :pending) :kind))
 
@@ -693,18 +696,27 @@ even when the change did nothing, so digits never join across replays."
           finally (return (and (%vi-idle-p state)
                                (copy-input-state-with state :vi-count nil)))))
 
+  (defun %vi-same-line-and-kills-p (state other)
+    (and (= (input-state-cursor-pos state) (input-state-cursor-pos other))
+         (string= (input-state-buffer state) (input-state-buffer other))
+         (eq (input-state-kill-ring state) (input-state-kill-ring other))))
+
   (defun %vi-repeat-change (state count)
-    "Replay the last change COUNT times, stopping at the first replay that does
-not apply and dropping what that replay did."
+    "Replay the last change COUNT times, at most +VI-REPEAT-CHANGE-LIMIT+. Stop
+after a replay that changes nothing, and at the first replay that does not
+apply, dropping what that replay did."
     (let* ((events (%vi-session-value state :last-change))
            (replayed (when events
                        (let ((*vi-replaying-change-p* t)
                              (current nil))
-                         (dotimes (_ count current)
-                           (let ((next (%vi-replay-change (or current state) events)))
-                             (if next
-                                 (setf current next)
-                                 (return current))))))))
+                         (dotimes (_ (min count +vi-repeat-change-limit+) current)
+                           (let* ((previous (or current state))
+                                  (next (%vi-replay-change previous events)))
+                             (unless next
+                               (return current))
+                             (setf current next)
+                             (when (%vi-same-line-and-kills-p previous next)
+                               (return current))))))))
       (if (null replayed)
           (values (%vi-command-state state) :none)
           (values (copy-input-state-with
@@ -1033,6 +1045,24 @@ of the buffer its cursor steps back, so the text returns one character early."
                :cursor-pos cursor)
               :redraw)))
 
+  (defun %vi-visual-g-command (state ch)
+    "g then CH in visual mode. Only e, E, 0, ^ and $ move the cursor; every other
+key, g included, is unbound in fish. The selection stays either way."
+    (let* ((position (input-state-cursor-pos state))
+           (target (case ch
+                     ((#\e #\E)
+                      (%vi-counted-word-end-backward-position
+                       (input-state-buffer state) position (%vi-count state)
+                       (char= ch #\E)))
+                     ((#\0 #\^ #\$)
+                      (input-state-cursor-pos (%vi-common-motion state ch 1)))
+                     (otherwise position))))
+      (values (%vi-state-with-mode (%vi-session-with state :pending nil)
+                                   :vi-visual
+                                   :cursor-pos target
+                                   :anchor (input-state-vi-visual-anchor state))
+              :redraw)))
+
   (defun %vi-pending-command (state ch)
     (case (%vi-pending-kind state)
       (:g
@@ -1055,15 +1085,15 @@ of the buffer its cursor steps back, so the text returns one character early."
                    (%vi-commit-operator-range (%vi-session-with state :pending nil)
                                               start end start operator nil))
                  (values (%vi-start-operator state operator) :redraw)))))
+       (when (eq (input-state-mode state) :vi-visual)
+         (return-from %vi-pending-command (%vi-visual-g-command state ch)))
        (when (and (member ch '(#\^ #\$))
-                  (not (%vi-operator-mode-p state))
-                  (not (eq (input-state-mode state) :vi-visual)))
+                  (not (%vi-operator-mode-p state)))
          (return-from %vi-pending-command
            (%vi-common-motion (%vi-session-with state :pending nil)
                               ch (%vi-count state))))
        (when (and (member ch '(#\p #\P))
-                  (not (%vi-operator-mode-p state))
-                  (not (eq (input-state-mode state) :vi-visual)))
+                  (not (%vi-operator-mode-p state)))
          (return-from %vi-pending-command
            (if (char= ch #\p)
                (%vi-yank-pop (%vi-session-with state :pending nil))
@@ -1301,9 +1331,9 @@ leaves the cursor on a character."
          (let* ((buffer (input-state-buffer state))
                 (start (%vi-line-start buffer position))
                 (end (%vi-line-end buffer position)))
-           (dotimes (_ (1- count))
-             (when (< end (length buffer))
-               (setf end (%vi-line-end buffer (1+ end)))))
+           (loop repeat (1- count)
+                 while (< end (length buffer))
+                 do (setf end (%vi-line-end buffer (1+ end))))
            (%vi-commit-operator-range state start end start :c nil)))
         ((member ch '(#\o #\O))
          (let* ((buffer (input-state-buffer state))

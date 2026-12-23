@@ -525,10 +525,6 @@ session, or NIL when nothing could be saved."
                     :state (%state)
                     :session session :seq seq)))
 
-(defun %elapsed-ms (start)
-  (round (* 1000 (- (get-internal-real-time) start))
-         internal-time-units-per-second))
-
 (defun %valid-json-timeout-p (timeout)
   (and (nshell.infrastructure.acl::timeout-seconds-p timeout)
        (plusp timeout)))

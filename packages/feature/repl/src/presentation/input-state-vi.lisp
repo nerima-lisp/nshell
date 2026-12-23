@@ -269,29 +269,6 @@ POSITION on its line, or NIL."
    (move-cursor-to-clearing-suggestion state position)
    :redraw))
 
-(defun %vi-state-with-mode (state mode &key cursor-pos anchor clear-completion-p)
-  (let ((state (if clear-completion-p
-                   (clear-completion-session-state state)
-                   state)))
-    (copy-input-state-with state
-                           :mode mode
-                           :vi-count nil
-                           :vi-visual-anchor anchor
-                           :cursor-pos (or cursor-pos (input-state-cursor-pos state)))))
-
-(defun %vi-command-state (state &key cursor-pos clear-completion-p)
-  (%vi-state-with-mode state
-                       :vi-command
-                       :cursor-pos cursor-pos
-                       :anchor :clear
-                       :clear-completion-p clear-completion-p))
-
-(defun %vi-insert-state (state &key cursor-pos)
-  (%vi-state-with-mode state
-                       :insert
-                       :cursor-pos cursor-pos
-                       :anchor :clear))
-
 (defun %vi-visual-state (state &key anchor clear-completion-p)
   (%vi-state-with-mode state
                        :vi-visual
@@ -367,9 +344,3 @@ POSITION on its line, or NIL."
   (commit-vi-visual-anchor-swap-edit
    state
    (vi-visual-anchor-swap-edit-for-state state)))
-
-(defun vi-enter-command-mode (state)
-  "Switch STATE to vi normal mode, moving the cursor left one as vi does on ESC."
-  (%vi-command-state state
-                     :cursor-pos (max 0 (1- (input-state-cursor-pos state)))
-                     :clear-completion-p t))

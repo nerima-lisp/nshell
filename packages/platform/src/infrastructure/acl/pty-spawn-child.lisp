@@ -84,18 +84,6 @@
        (error "PTY child setup failed"))))
   t)
 
-(defun %set-pty-window-size (slave-fd rows cols)
-  (let ((winsize (sb-alien:make-alien sb-alien:unsigned-short 4)))
-    (unwind-protect
-         (progn
-           (setf (sb-alien:deref winsize 0) rows
-                 (sb-alien:deref winsize 1) cols
-                 (sb-alien:deref winsize 2) 0
-                 (sb-alien:deref winsize 3) 0)
-           (%check-errno (%ioctl slave-fd +tiocswinsz+ (sb-alien:alien-sap winsize))
-                         "ioctl(TIOCSWINSZ)"))
-      (sb-alien:free-alien winsize))))
-
 (defun %pty-child-exec (program argv envp master-fd slave-name ready-fd rows cols
                         new-session-p)
   (handler-case

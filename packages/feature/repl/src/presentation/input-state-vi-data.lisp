@@ -31,15 +31,6 @@
      (cursor 0 :type fixnum)
      (end-mode :vi-command :type (member :vi-command :insert))))
 
-(defun %vi-visual-range (state)
-  (let* ((buffer (input-state-buffer state))
-         (anchor (or (input-state-vi-visual-anchor state)
-                     (input-state-cursor-pos state)))
-         (cursor (input-state-cursor-pos state))
-         (start (min anchor cursor))
-         (end (min (length buffer) (1+ (max anchor cursor)))))
-    (values start end)))
-
 (defun vi-visual-selection-for-state (state)
   (multiple-value-bind (start end)
       (%vi-visual-range state)

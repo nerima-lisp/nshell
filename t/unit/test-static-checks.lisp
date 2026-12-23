@@ -157,6 +157,38 @@
             (static-check-top-level-forms-named child operator-name))
           (cdr form)))
         (t nil))))
+  (defun static-check-definition-name-key (name)
+    (with-standard-io-syntax
+      (let ((*package* (find-package "KEYWORD")))
+        (prin1-to-string name))))
+  (defun static-check-duplicate-definitions (sources)
+    "SOURCES lists (PATH . FORMS). Return (NAME PATH...) for each function or
+macro name that more than one top-level DEFUN or DEFMACRO defines."
+    (let ((sites (make-hash-table :test #'equal)))
+      (loop for (path . forms) in sources
+            do (dolist (form forms)
+                 (dolist (operator '("DEFUN" "DEFMACRO"))
+                   (dolist (definition
+                            (static-check-top-level-forms-named form operator))
+                     (push path
+                           (gethash (static-check-definition-name-key
+                                     (second definition))
+                                    sites))))))
+      (sort (loop for name being the hash-keys of sites using (hash-value paths)
+                  when (rest paths)
+                    collect (cons name (reverse paths)))
+            #'string<
+            :key #'first)))
+  (defun static-check-repository-duplicate-definitions
+      (&optional (root (static-check-project-root)))
+    (static-check-duplicate-definitions
+     (loop for directory in '("src/" "packages/")
+           append (mapcar
+                   (lambda (pathname)
+                     (cons (static-check-relative-path pathname root)
+                           (static-check-read-forms pathname)))
+                   (static-check-lisp-files-under
+                    (merge-pathnames directory root))))))
   (defun static-check-layer-from-package-name (package-name)
     (when package-name
       (let ((name (string-upcase package-name)))
@@ -734,6 +766,27 @@
                   :application)
                  :to-equal
                  '((:presentation "PACKAGE:NSHELL.PRESENTATION")))))
+          (it "defines each function and macro once per package"
+              (expect (static-check-repository-duplicate-definitions)
+                      :to-equal nil)
+              (expect
+               (static-check-duplicate-definitions
+                '(("first.lisp"
+                   (defun static-check-fixture-twice () 1)
+                   (defun static-check-fixture-once () 1)
+                   (defun cl-user::static-check-fixture-once () 1))
+                  ("second.lisp"
+                   (progn
+                     (progn (defun static-check-fixture-twice () 2))
+                     (defmacro static-check-fixture-mixed () 1)))
+                  ("third.lisp"
+                   (eval-when (:load-toplevel)
+                     (defun static-check-fixture-mixed () 1)))))
+               :to-equal
+               '(("NSHELL/TEST::STATIC-CHECK-FIXTURE-MIXED"
+                  "second.lisp" "third.lisp")
+                 ("NSHELL/TEST::STATIC-CHECK-FIXTURE-TWICE"
+                  "first.lisp" "second.lisp"))))
           (it "matches the builtin registry to the documented inventory"
               (let* ((source (static-check-builtin-source-names))
                      (documented (static-check-builtin-document-names))

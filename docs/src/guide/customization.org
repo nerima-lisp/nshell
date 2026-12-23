@@ -54,7 +54,7 @@ The =prompt left= command is required: with the environment variables alone, no 
 For a different custom prompt that includes the user and host, run:
 
 #+begin_src text
-prompt left '{user}@{host} {path}{git} $ '
+prompt left '{user}@{host} {path} {git} $ '
 #+end_src
 
 * Customizing key bindings

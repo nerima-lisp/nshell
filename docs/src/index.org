@@ -13,7 +13,7 @@ The command language implements a tested subset of shell behavior. Bare command 
 - *Completion knowledge base*: command and option facts describe candidates, including command names, flags, subcommands, and filesystem paths.
 - *History-based editing*: suggestions use command history, =Ctrl-R= opens reverse search, and history expansion is available on bare interactive command lines.
 - *Structural editing*: move through S-expressions and delete expressions with editor key bindings.
-- *Interactive controls*: themes, left and right prompts, key bindings, Emacs-style editing, and optional Vi mode.
+- *Interactive controls*: themes, left and right prompts, key bindings, and Vi editing, which is on by default (=set +o vi= switches to Emacs-style editing).
 - *Pipelines and control*: bare commands support byte pipelines, redirects, command sequencing, logical operators, and background jobs.
 - *Lisp functions and control forms*: define functions with =defun=, bind local values with =let=, and use forms such as =if=, =when=, =cond=, and =dotimes=.
 

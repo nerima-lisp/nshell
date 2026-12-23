@@ -33,9 +33,9 @@ Type =exit= to return to your existing shell.
 At the prompt, an input beginning with =(= is read as an S-expression. A form whose head names a Common Lisp form is evaluated as Lisp. Otherwise, the form is a shell command. Use =$NAME= to pass a shell variable's value and =,EXPR= to evaluate an expression for a command argument.
 
 #+begin_src text
-nshell> (echo ,(+ 2 3))
+[I] ~ (*´ω｀*) < (echo ,(+ 2 3))
 5
-nshell> echo hello
+[I] ~ (*´ω｀*) < echo hello
 hello
 #+end_src
 

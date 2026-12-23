@@ -1578,3 +1578,44 @@
                  (expect (texts "make ") :to-be-null)))
           (host-kit:chdir before)
           (nshell.domain.completion::%invalidate-git-dynamic-cache))))))
+
+(describe "fish-empty-line-completion"
+  (it "lists commands and directories on an empty line and keeps the line empty"
+    (with-test-file-filesystem
+        ((constantly (list "local-file"))
+         (constantly (list "adir/")))
+      (with-repl-test-state
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (with-seeded-completion-knowledge-base (kb)
+          (let ((nshell.presentation::*kb* kb))
+            (with-repl-input-state (:buffer "" :cursor-pos 0)
+              (multiple-value-bind (state candidates)
+                  (nshell.presentation::%refresh-completion-session-state
+                   nshell.presentation::*input-state*)
+                (assert-completion-texts-include candidates "adir/" "cd")
+                (expect "" :to-equal (nshell.presentation:input-state-buffer state))
+                (expect 0 :to-equal
+                        (nshell.presentation:input-state-cursor-pos state)))))))))
+
+  (it "opens the list with nothing selected and closes it on Escape and Ctrl-R"
+    (with-test-file-filesystem
+        ((constantly nil)
+         (constantly (list "adir/" "bdir/")))
+      (with-repl-test-state
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (with-fixed-terminal-size (24 80)
+          (dolist (key '(:escape :ctrl-r))
+            (with-repl-input-state (:buffer "" :cursor-pos 0)
+              (capture-process-output-event :complete)
+              (let ((listed nshell.presentation::*input-state*))
+                (expect "" :to-equal (nshell.presentation:input-state-buffer listed))
+                (expect -1 :to-equal
+                        (getf (nshell.presentation::input-state-completion-pager listed)
+                              :index))
+                (assert-completion-texts-include
+                    (nshell.presentation:input-state-last-candidates listed)
+                  "adir/" "bdir/")
+                (is-input-state (reduce-once-state listed key)
+                                :buffer ""
+                                :cursor-pos 0
+                                :last-candidates nil)))))))))

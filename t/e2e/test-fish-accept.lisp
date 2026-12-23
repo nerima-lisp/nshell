@@ -43,9 +43,17 @@ scrollback first. DRIVE receives SEND, RUN and AWAIT functions."
                                          (setf quiet 0
                                                output (concatenate 'string output chunk))
                                          (incf quiet)))))
-                        (send (text)
-                          (nshell.infrastructure.acl:pty-write fd text)
-                          (settle))
+                        (send (text &optional expected)
+                          (let ((start (length output)))
+                            (nshell.infrastructure.acl:pty-write fd text)
+                            (when expected
+                              (setf output
+                                    (concatenate
+                                     'string (subseq output 0 start)
+                                     (%e2e-pty-read-until
+                                      fd expected
+                                      :initial-output (subseq output start)))))
+                            (settle)))
                         (run (line)
                           (let ((start (length output)))
                             (nshell.infrastructure.acl:pty-write
@@ -110,4 +118,22 @@ scrollback first. DRIVE receives SEND, RUN and AWAIT functions."
                 :to-be-null)
         (expect (<= (count-if (lambda (row) (uiop:string-prefix-p "SCR>" row)) rows)
                     8)
-                :to-be-truthy)))))
+                :to-be-truthy))))
+
+  (%fish-accept-it "lists commands for Tab on an empty line and closes back to it"
+    (flet ((listed-p (rows)
+             (find-if (lambda (row) (search "abbr" row)) rows)))
+      (let ((rows (%fish-accept-screen
+                   (lambda (send run)
+                     (declare (ignore run))
+                     (funcall send (string #\Tab) "abbr")))))
+        (expect (listed-p rows) :to-be-truthy)
+        (expect (find "SCR>" rows :test #'string=) :to-be-truthy))
+      (dolist (finish (list (string #\Escape) (string (code-char 18))))
+        (let ((rows (%fish-accept-screen
+                     (lambda (send run)
+                       (funcall send (string #\Tab) "abbr")
+                       (funcall send finish)
+                       (funcall run "echo closed")))))
+          (expect (listed-p rows) :to-be-null)
+          (expect (find "SCR> echo closed" rows :test #'string=) :to-be-truthy))))))

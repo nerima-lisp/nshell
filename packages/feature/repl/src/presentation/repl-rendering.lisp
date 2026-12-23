@@ -441,6 +441,27 @@
                        absolute-start (1+ newline-pos))
                  (setf done t)))))
 
+(defun %reserve-rows-below-input (count)
+  "Scroll, when needed, until COUNT rows exist below the rendered input and keep
+the cursor on its input position. A transient panel drawn without this scrolls
+the screen under the saved cursor and leaves copies of the input behind."
+  (let ((offset (%transient-output-row-offset))
+        (column
+          (if *input-state*
+              (rendered-position-column
+               (%rendered-buffer-position
+                (input-state-buffer *input-state*)
+                (input-state-cursor-pos *input-state*)
+                *prompt-rendered-prompt-width*
+                :terminal-width *prompt-rendered-terminal-width*))
+              0)))
+    (when (plusp offset)
+      (nshell.infrastructure.terminal:ansi-cursor-down offset))
+    (format t "~c" #\Return)
+    (loop repeat count do (terpri))
+    (nshell.infrastructure.terminal:ansi-cursor-up (+ offset count))
+    (nshell.infrastructure.terminal:ansi-cursor-column (1+ column))))
+
 (progn
   (defun %render-human-danger-lines (lines level theme)
     (let* ((available
@@ -451,23 +472,7 @@
                    (:confirm :operator)
                    (:block :error))))
       (when visible
-        (let* ((offset (%transient-output-row-offset))
-               (column
-                 (if *input-state*
-                     (rendered-position-column
-                      (%rendered-buffer-position
-                       (input-state-buffer *input-state*)
-                       (input-state-cursor-pos *input-state*)
-                       *prompt-rendered-prompt-width*
-                       :terminal-width *prompt-rendered-terminal-width*))
-                     0)))
-          (when (plusp offset)
-            (nshell.infrastructure.terminal:ansi-cursor-down offset))
-          (format t "~c" #\Return)
-          (loop repeat (length visible) do (terpri))
-          (nshell.infrastructure.terminal:ansi-cursor-up
-           (+ offset (length visible)))
-          (nshell.infrastructure.terminal:ansi-cursor-column (1+ column)))
+        (%reserve-rows-below-input (length visible))
         (setf *transient-panel-rendered-lines*
               (%render-transient-output-below-prompt
                (lambda ()
@@ -480,7 +485,8 @@
                  (length visible)))))))
 
   (defun %reset-rendered-prompt-geometry ()
-    (setf *prompt-rendered-lines* 0
+    (setf *prompt-rendered-suggestion-start* nil
+        *prompt-rendered-lines* 0
         *prompt-rendered-cursor-row* 0
         *prompt-rendered-terminal-width* +default-terminal-width+
         *prompt-rendered-prompt-width* 0)))
@@ -494,10 +500,34 @@
     (nshell.infrastructure.acl:clear-git-status-cache))
   (%reset-rendered-prompt-geometry))
 
+(defun %erase-rendered-suggestion ()
+  "Erase the drawn autosuggestion, leaving the geometry at the end of the typed
+text."
+  (when *prompt-rendered-suggestion-start*
+    (destructuring-bind (row . column) *prompt-rendered-suggestion-start*
+      ;; Text ending in the last column leaves the suggestion on the next row.
+      (let* ((wrapped-p (>= column *prompt-rendered-terminal-width*))
+             (erase-row (if wrapped-p (1+ row) row))
+             (rows-down (- erase-row *prompt-rendered-cursor-row*)))
+        (cond ((plusp rows-down)
+               (nshell.infrastructure.terminal:ansi-cursor-down rows-down))
+              ((minusp rows-down)
+               (nshell.infrastructure.terminal:ansi-cursor-up (- rows-down))))
+        (nshell.infrastructure.terminal:ansi-cursor-column
+         (if wrapped-p 1 (1+ column)))
+        (format t "~C[J" #\Esc)
+        (when wrapped-p
+          (nshell.infrastructure.terminal:ansi-cursor-up 1))
+        (setf *prompt-rendered-cursor-row* row
+              *prompt-rendered-lines* (1+ row)
+              *prompt-rendered-suggestion-start* nil)))))
+
 (defun %commit-rendered-input ()
   "Start a new row below the whole drawn input, wherever the cursor is in it, so
-that what follows does not overwrite the input's later rows."
+that what follows does not overwrite the input's later rows. The committed rows
+hold the typed text only."
   (%clear-repl-status-line)
+  (%erase-rendered-suggestion)
   (let ((rows-below (max 0 (- (1- *prompt-rendered-lines*)
                               *prompt-rendered-cursor-row*))))
     (when (plusp rows-below)
@@ -656,7 +686,14 @@ is erased again."
         (setf *prompt-rendered-lines* (+ header-rows rendered-lines)
               *prompt-rendered-cursor-row* (+ header-rows (rendered-position-row rendered-cursor))
               *prompt-rendered-terminal-width* terminal-width
-              *prompt-rendered-prompt-width* prompt-width)))
+              *prompt-rendered-prompt-width* prompt-width
+              *prompt-rendered-suggestion-start*
+              (when (plusp (length suggestion))
+                (let ((end (%rendered-buffer-position
+                            text (length text) prompt-width
+                            :terminal-width terminal-width)))
+                  (cons (+ header-rows (rendered-position-row end))
+                        (rendered-position-column end)))))))
     (progn
       (%render-repl-status-line)
       (when transient-panel-content

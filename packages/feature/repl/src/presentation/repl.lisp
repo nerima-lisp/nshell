@@ -94,7 +94,10 @@ key is pending."
           (when (%suggestion-acceptance-key-event-p event)
             (%await-current-suggestion-before-acceptance))
           (multiple-value-bind (new-state output-event)
-              (reduce-input-state *input-state* event)
+              (let ((walk-output (%history-walk-arrow-output event)))
+                (if walk-output
+                    (values *input-state* walk-output)
+                    (reduce-input-state *input-state* event)))
             ;; fish suggests for the line a normal-mode edit leaves behind.
             (when (and (eq output-event :redraw)
                        (member (input-state-mode new-state)

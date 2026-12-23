@@ -4,7 +4,7 @@
                              with-cleared-rendered-completions-and-reset-prompt-cont
                              (host-kit:with-temporary-file (stream path :suffix ".txt")
                                (close stream)
-                               (format t "~%")
+                               (%commit-rendered-input)
                                (%write-editor-buffer path (input-state-buffer *input-state*))
                                (handler-case
                                    (let ((status (%run-external-editor (%editor-command-argv) path)))

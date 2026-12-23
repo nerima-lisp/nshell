@@ -1125,7 +1125,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                   :origin origin
                   :host host)
                (declare (ignore history))
-               (history-kit:history-reset-navigation *history*)
+               (setf *history-walk* nil)
                (let ((nshell.infrastructure.persistence:*history-record-to-append*
                       record))
                  (nshell.infrastructure.persistence:append-history-entry text)))
@@ -1173,7 +1173,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
     (%set-command-failure-state 2)))
 
 (defun %execute-incomplete-command (result &optional explicit-indent)
-  (format t "~%")
+  (%commit-rendered-input)
   (reset-rendered-prompt-state)
   (multiple-value-bind (continued-state output)
       (insert-newline-at-cursor
@@ -1418,7 +1418,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
 
 (define-output-event-handler %process-suggest-update-output-event
     with-cleared-rendered-completions-and-prompt-cont
-    (history-kit:history-reset-navigation *history*)
+    (setf *history-walk* nil)
     (%request-current-input-state-suggestion))
 
 (define-output-event-handler %process-history-search-output-event
@@ -1460,42 +1460,86 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
       (setf *input-state* (%vi-session-with *input-state* :history-steps nil)))
     (or steps 1)))
 
-(defun %walk-history (steps step)
-  "The entry STEPS calls of STEP away, stopping at the last one there is."
-  (loop with found = nil
-        repeat steps
-        for entry = (funcall step)
-        while entry
-        do (setf found entry)
-        finally (return found)))
+(defstruct (%history-walk (:constructor %make-history-walk (history typed matches)))
+  (history nil :read-only t)
+  (typed "" :type string :read-only t)
+  (matches #() :type simple-vector :read-only t)
+  ;; -1 is the typed line; larger indexes are older matches.
+  (index -1 :type fixnum))
+
+(defun %history-walk-line (walk)
+  (let ((index (%history-walk-index walk)))
+    (if (minusp index)
+        (%history-walk-typed walk)
+        (svref (%history-walk-matches walk) index))))
+
+(defun %current-history-walk ()
+  "The walk in progress, or NIL once the line is no longer the one it showed, so
+that an edited line starts a new search."
+  (let ((walk *history-walk*))
+    (and walk
+         (eq (%history-walk-history walk) *history*)
+         (string= (%history-walk-line walk) (input-state-buffer *input-state*))
+         walk)))
+
+(defun %start-history-walk (typed)
+  "Collect, newest first and once each, the history lines containing TYPED."
+  (let ((seen (make-hash-table :test #'equal))
+        (matches nil))
+    (setf (gethash typed seen) t)
+    (dolist (text (history-kit:history-entry-texts
+                   (history-kit:history-entries *history*)))
+      (when (and (not (gethash text seen))
+                 (history-search-match-start text typed))
+        (setf (gethash text seen) t)
+        (push text matches)))
+    (%make-history-walk *history* typed (coerce (nreverse matches) 'simple-vector))))
+
+(defun %history-walk-arrow-output (event)
+  "The history output for an arrow that continues a walk showing a multi-line
+entry, where it would otherwise only move between the entry's lines; else NIL."
+  (let ((type (nshell.domain.input:key-event-type event)))
+    (when (and (member type '(:up :down))
+               (eq :insert (input-state-mode *input-state*))
+               (null (input-state-completion-pager *input-state*))
+               (not (gethash type *input-dispatch-user-keys*))
+               (find #\Newline (input-state-buffer *input-state*)))
+      (let ((walk (%current-history-walk)))
+        (when (and walk (>= (%history-walk-index walk) 0))
+          (if (eq type :up) :history-prev :history-next))))))
 
 (define-output-event-handler %process-history-prev-output-event
     with-cleared-rendered-completions-and-prompt-cont
-    (unless (history-kit:history-navigating-p *history*)
-      (setf *history-navigation-proposal-origin*
-            (input-state-proposal-origin *input-state*)))
-    (let ((entry (%walk-history
-                  (%take-history-steps)
-                  (lambda ()
-                    (history-kit:history-previous
-                     *history*
-                     (input-state-buffer *input-state*))))))
-      (when entry
-        (%install-history-entry entry (%history-text-proposal-origin-p entry)))))
+    (let ((walk (%current-history-walk))
+          (steps (%take-history-steps)))
+      (unless walk
+        (setf walk (%start-history-walk (input-state-buffer *input-state*))
+              *history-walk* walk
+              *history-navigation-proposal-origin*
+              (input-state-proposal-origin *input-state*)))
+      (let ((index (min (+ (%history-walk-index walk) steps)
+                        (1- (length (%history-walk-matches walk))))))
+        (when (> index (%history-walk-index walk))
+          (setf (%history-walk-index walk) index)
+          (let ((entry (%history-walk-line walk)))
+            (%install-history-entry
+             entry (%history-text-proposal-origin-p entry)))))))
 
 (define-output-event-handler %process-history-next-output-event
     with-cleared-rendered-completions-and-prompt-cont
-    (let ((entry (%walk-history
-                  (%take-history-steps)
-                  (lambda () (history-kit:history-next *history*)))))
-      (when entry
+    (let ((walk (%current-history-walk))
+          (steps (%take-history-steps)))
+      (when (and walk (>= (%history-walk-index walk) 0))
+        (setf (%history-walk-index walk)
+              (max -1 (- (%history-walk-index walk) steps)))
         ;; Walking past the newest match returns the line the walk started
         ;; from, which keeps the origin it had then.
-        (%install-history-entry
-         entry
-         (if (history-kit:history-navigating-p *history*)
-             (%history-text-proposal-origin-p entry)
-             *history-navigation-proposal-origin*)))))
+        (let ((entry (%history-walk-line walk)))
+          (%install-history-entry
+           entry
+           (if (minusp (%history-walk-index walk))
+               *history-navigation-proposal-origin*
+               (%history-text-proposal-origin-p entry)))))))
 
   (define-output-event-handler %process-clear-screen-output-event
                                with-reset-rendered-prompt-state-and-prompt-cont

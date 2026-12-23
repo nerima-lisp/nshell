@@ -1310,7 +1310,11 @@
       (cond
         (body 0)
         (unfinished
-         (%depth-scan-column source (first (scan-token-span unfinished))))
+         ;; Blanks added inside a bare-line quote would become part of its value.
+         (if (and (eq (%depth-scan-state-mode state) :bare-line)
+                  (eq (scan-token-kind unfinished) :string))
+             0
+             (%depth-scan-column source (first (scan-token-span unfinished)))))
         ((eq (%depth-scan-state-mode state) :sexp)
          (or (%depth-scan-open-indent cursor indent-width) 0))
         (t

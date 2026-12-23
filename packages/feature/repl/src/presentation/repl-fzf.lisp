@@ -101,12 +101,19 @@
   (declare (ignore directory status))
   (setf *fzf-available-p* (not (null (%repl-external-command-available-p "fzf")))))
 
+(defun %restore-screen-after-selector ()
+  "Show the cursor and leave the alternate screen. Entering it first makes the
+leave harmless when the selector did not stay there: a bare ?1049l would move
+the cursor to a previously saved position on the normal screen."
+  (format t "~C[?1049h~C[?1049l~C[?25h" #\Esc #\Esc #\Esc)
+  (finish-output))
+
 (defun %fzf-selections (directory-p)
   (let ((program (%repl-external-command-available-p "fzf")))
     (unless program (return-from %fzf-selections nil))
     (host-kit:with-temporary-file (stream path :suffix ".fzf")
       (close stream)
-      (format t "~%")
+      (%commit-rendered-input)
       (finish-output)
       (sync-exported-environment)
       (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
@@ -124,6 +131,7 @@
                                 (if directory-p
                                     '("--walker=dir,follow,hidden")
                                     '("--walker=file,dir,follow,hidden" "--multi"))))))
+                (%restore-screen-after-selector)
                 (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t)
                 (nshell.infrastructure.terminal:enable-raw-mode)
                 (nshell.infrastructure.terminal:ansi-enable-bracketed-paste)
@@ -228,7 +236,9 @@
                          (let ((nshell.infrastructure.acl:*external-command-timeout* nil))
                            (nshell.infrastructure.acl:run-external-exec fzf (quote ("--read0" "--print0")))))))
                 (unwind-protect
-                     (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t)
+                     (progn
+                       (%restore-screen-after-selector)
+                       (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t))
                   (unwind-protect
                        (nshell.infrastructure.terminal:enable-raw-mode)
                     (unwind-protect

@@ -1014,10 +1014,10 @@ three"
         (expect :insert :to-be (nshell.presentation:input-state-mode next))))))
 
 (describe "vi normal-mode history keys and gp"
-  (it "k-on-a-single-line-walks-the-history-by-prefix-newest-first"
+  (it "k-on-a-single-line-walks-the-matching-history-newest-first"
     (let ((history (history-with-lines "ls one" "echo two" "ls three")))
-      (expect "ls three" :to-equal (history-kit:history-previous history "ls"))
-      (expect "ls one" :to-equal (history-kit:history-previous history "ls"))))
+      (expect (list "ls three" "ls one")
+              :to-equal (%fish-walk history "ls" :up :up))))
   (it "bracket-keys-ask-the-repl-for-the-word-search"
     (with-vi-command-state (state (input-state :buffer "ec" :cursor-pos 2))
       (expect :history-token-older :to-be (nth-value 1 (reduce-once state :char #\[)))

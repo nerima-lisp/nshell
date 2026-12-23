@@ -22,6 +22,13 @@
 (defvar *assistant-command-approval* nil
   "One-shot approval record (TEXT . LEVEL) for an AI-originated line, where
 LEVEL is :PENDING, :SAFE or :CONFIRM.")
+(defvar *prompt-rendered-suggestion-start* nil
+  "(ROW . COLUMN) where the drawn autosuggestion starts, counted from the first
+row of the rendered prompt, or NIL when no suggestion is on screen.")
+
+(defvar *history-walk* nil
+  "The Up/Down history search in progress, or NIL.")
+
 (defvar *history-navigation-proposal-origin* nil
   "Proposal origin of the input line a history walk started from.")
 (defvar *assistant-session-id* nil)

@@ -146,21 +146,34 @@
                   :test #'eq))
         scan-result))))
 
+(defun %command-word-at (tokens)
+  "The text of the command word starting at TOKENS, past blanks and leading
+assignments, or NIL when the command has none."
+  (dolist (token tokens nil)
+    (case (nshell.domain.parsing:scan-token-kind token)
+      (:whitespace)
+      ((:command-head :argument :string :escaped-symbol)
+       (let ((text (nshell.domain.parsing:scan-token-text token)))
+         (unless (nshell.domain.parsing:shell-assignment-word-p text)
+           (return text))))
+      (t (return nil)))))
+
 (defun %unknown-command-line-p (text resolvable-p)
-  "True when the command word of the line TEXT is a plain word RESOLVABLE-P
+  "True when any command word of the line TEXT is a plain word RESOLVABLE-P
 rejects. A word that needs expansion is never called unknown."
-  (let* ((scan-result (handler-case (nshell.domain.parsing:scan-input text)
-                        (error () nil)))
-         (words (and scan-result
-                     (member :command-head
-                             (nshell.domain.parsing:scan-result-tokens scan-result)
-                             :key #'nshell.domain.parsing:scan-token-kind)))
-         (head (find-if-not #'nshell.domain.parsing:shell-assignment-word-p
-                            (mapcar #'nshell.domain.parsing:scan-token-text words))))
-    (and head
-         (notany (lambda (character) (find character "$*?~(){}`'\"\\"))
-                 head)
-         (not (funcall resolvable-p head)))))
+  (let ((scan-result (handler-case (nshell.domain.parsing:scan-input text)
+                       (error () nil))))
+    (and scan-result
+         (loop for tail on (nshell.domain.parsing:scan-result-tokens scan-result)
+               thereis
+               (and (eq (nshell.domain.parsing:scan-token-kind (first tail))
+                        :command-head)
+                    (let ((word (%command-word-at tail)))
+                      (and word
+                           (notany (lambda (character)
+                                     (find character "$*?~(){}`'\"\\"))
+                                   word)
+                           (not (funcall resolvable-p word)))))))))
 
 (defun compute-history-suggestion (history input &key directory)
   "The history part of COMPUTE-SUGGESTION: an in-memory search with no I/O."

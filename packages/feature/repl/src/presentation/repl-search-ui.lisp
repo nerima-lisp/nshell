@@ -11,7 +11,7 @@
 
 (defun clear-rendered-search-results ()
   (when (> *search-rendered-lines* 0)
-    (%clear-rendered-transient-output *search-rendered-lines*)
+    (%clear-rendered-transient-output *search-rendered-lines* t)
     (reset-rendered-search-state)))
 
 (defun %history-search-smart-case-p (query)
@@ -146,12 +146,27 @@ lines written, for the caller to clear on the next redraw."
     (1+ rendered-match-lines)))
 
 (defun render-search-results-below-prompt (query matches selected-index)
-  (setf *search-rendered-lines*
-        (%render-transient-output-below-prompt
-         (lambda ()
-           (render-search-results
-            query matches selected-index
-            :theme (nshell.domain.configuration:config-theme *config*))))))
+  "Draw the picker in the rows below the input, cut to what the screen holds."
+  (let* ((panel
+           (with-output-to-string (*standard-output*)
+             (render-search-results
+              query matches selected-index
+              :theme (nshell.domain.configuration:config-theme *config*))))
+         ;; The panel starts and ends with a newline.
+         (lines (butlast (rest (uiop:split-string panel
+                                                  :separator '(#\Newline)))))
+         (available (max 0 (- (%transient-panel-terminal-rows)
+                              *prompt-rendered-lines*
+                              (if *status-line-rendered-p* 1 0))))
+         (visible (subseq lines 0 (min available (length lines)))))
+    (when visible
+      (%reserve-rows-below-input (length visible))
+      (%render-transient-output-below-prompt
+       (lambda ()
+         (dolist (line visible)
+           (terpri)
+           (format t "~C~A" #\Return line)))))
+    (setf *search-rendered-lines* (length visible))))
 
 (defun render-current-history-search-panel ()
   "Recompute the current query's matches from *HISTORY* and render the picker

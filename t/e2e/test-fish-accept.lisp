@@ -1,0 +1,104 @@
+(in-package #:nshell/test)
+
+(defconstant +fish-accept-rows+ 12)
+(defconstant +fish-accept-columns+ 80)
+
+(defun %fish-accept-screen (drive)
+  "Run DRIVE against a fresh shell and return every row the terminal showed,
+scrollback first. DRIVE receives SEND, RUN and AWAIT functions."
+  (host-kit:with-temporary-directory (home)
+    (let ((program (%absolute-sbcl-executable))
+          (pty nil)
+          (output ""))
+      (unless program (skip "requires an absolute SBCL runtime path"))
+      (unwind-protect
+           (progn
+             (setf pty
+                   (%e2e-pty-spawn
+                    program
+                    (append (list "--noinform" "--disable-debugger")
+                            (%asdf-bootstrap-forms
+                             (namestring (asdf:system-source-directory :nshell)))
+                            (list "--eval" "(asdf:load-system :nshell)"
+                                  "--eval" (%nshell-main-form '("--no-config"))))
+                    :environment
+                    (append (list (format nil "HOME=~A" (namestring home))
+                                  "NSHELL_PROMPT=SCR> ")
+                            (remove-if (lambda (entry)
+                                         (uiop:string-prefix-p "HOME=" entry))
+                                       (%e2e-child-environment)))
+                    :rows +fish-accept-rows+ :cols +fish-accept-columns+))
+             (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+               (setf output (%e2e-pty-await-startup
+                             fd (nshell.infrastructure.acl:pty-process-pid pty)))
+               (labels ((settle ()
+                          (loop repeat 8
+                                do (multiple-value-bind (chunk state)
+                                       (%e2e-pty-read-available fd :timeout-usec 100000)
+                                     (when (eq state :data)
+                                       (setf output (concatenate 'string output chunk))))))
+                        (send (text)
+                          (nshell.infrastructure.acl:pty-write fd text)
+                          (settle))
+                        (run (line)
+                          (let ((start (length output)))
+                            (nshell.infrastructure.acl:pty-write
+                             fd (format nil "~A~C" line #\Return))
+                            (setf output
+                                  (concatenate
+                                   'string (subseq output 0 start)
+                                   (%e2e-pty-read-until
+                                    fd (%shared-e2e-wire "⏎")
+                                    :initial-output (subseq output start))))
+                            (settle))))
+                 (funcall drive #'send #'run))))
+        (%terminate-pty-process pty))
+      (%screen-replay
+       (sb-ext:octets-to-string
+        (map '(vector (unsigned-byte 8)) #'char-code output)
+        :external-format '(:utf-8 :replacement #\?))
+       +fish-accept-columns+
+       +fish-accept-rows+))))
+
+(defmacro %fish-accept-it (name &body body)
+  `(it ,name
+     #-(or darwin linux)
+     (skip "PTY tests are only supported on Darwin and Linux")
+     #+(or darwin linux)
+     (skip-when-pty-unavailable ,name ,@body)))
+
+(describe "e2e-fish-accept"
+  (%fish-accept-it "leaves only the typed text on an accepted line"
+    (let ((rows (%fish-accept-screen
+                 (lambda (send run)
+                   (funcall run "echo hello world")
+                   (funcall send "echo he")
+                   (funcall send (string #\Return))))))
+      (expect (find "SCR> echo he" rows :test #'string=) :to-be-truthy)
+      (expect (count "SCR> echo hello world" rows :test #'string=) :to-be 1)))
+
+  (%fish-accept-it "recalls a line that only contains the typed text"
+    (let ((rows (%fish-accept-screen
+                 (lambda (send run)
+                   (funcall run "echo two banana")
+                   (funcall send "banana")
+                   (funcall send (format nil "~C[A" #\Escape))))))
+      (expect (count "SCR> echo two banana" rows :test #'string=) :to-be 2)))
+
+  (%fish-accept-it "leaves no search panel behind at the bottom of the screen"
+    (dolist (finish (list (string #\Escape)
+                          (string #\Return)
+                          (format nil "~C[C" #\Escape)))
+      (let ((rows (%fish-accept-screen
+                   (lambda (send run)
+                     (dotimes (index 6)
+                       (funcall run (format nil "echo item~D" index)))
+                     (funcall send (string (code-char 18)))
+                     (dolist (key '("i" "t" "e" "m"))
+                       (funcall send key))
+                     (funcall send finish)))))
+        (expect (find-if (lambda (row) (search "search:" row)) rows)
+                :to-be-null)
+        (expect (<= (count-if (lambda (row) (uiop:string-prefix-p "SCR>" row)) rows)
+                    8)
+                :to-be-truthy)))))

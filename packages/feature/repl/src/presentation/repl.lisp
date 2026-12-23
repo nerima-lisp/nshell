@@ -98,6 +98,14 @@ key is pending."
                 (if walk-output
                     (values *input-state* walk-output)
                     (reduce-input-state *input-state* event)))
+            ;; Moving or editing ends the history search, so the arrows move
+            ;; through the line again.
+            (when (and (not (member output-event '(:history-prev :history-next)))
+                       (or (string/= (input-state-buffer *input-state*)
+                                     (input-state-buffer new-state))
+                           (/= (input-state-cursor-pos *input-state*)
+                               (input-state-cursor-pos new-state))))
+              (setf *history-walk* nil))
             ;; fish suggests for the line a normal-mode edit leaves behind.
             (when (and (eq output-event :redraw)
                        (member (input-state-mode new-state)

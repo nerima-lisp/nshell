@@ -135,6 +135,7 @@
                *history-seen-command-texts*)
               t))
       (history-kit:history-reset-navigation history)
+      (setf *history-walk* nil)
       t)))
 
 (defvar *history-file-stamp* nil

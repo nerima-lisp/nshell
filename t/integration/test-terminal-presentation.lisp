@@ -2,8 +2,8 @@
 
 (describe "terminal-integration-tests"
   (it "terminal-enter-on-incomplete-input-continues-buffer"
-    "Decoded Enter can be promoted to an indented multiline continuation."
-    (dolist (case (list (cons "echo \"hi" 5)
+    "Decoded Enter continues the buffer: no indent inside a quoted string."
+    (dolist (case (list (cons "echo \"hi" 0)
                         (cons "echo \\" 2)))
       (let* ((line (car case))
              (indent (cdr case))

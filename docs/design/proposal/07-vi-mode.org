@@ -49,7 +49,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | W B E ge gE          | [追加] | 空白区切りの bigword と、後ろ向きの語末。確認: 表の W-basic W-count B-basic B-from-mid E-basic E-second ge-basic ge-count gE-basic dge-basic dgE-basic |
 | %                    | [追加] | 対応する括弧へ。S式でいちばん使う。確認: 表の percent-paren percent-inner percent-bracket percent-none v-percent |
 | _ g^ g$              | [追加] | 行頭・行末の別名。確認: 表の underscore g-caret g-dollar |
-| k / j                | [変更] | いまは単純な履歴の前後。fish と同じく、入力中の文字列を含む行を新しい順に出す。小文字だけの入力は大文字小文字を区別せず、同じ行は 1 回だけ出し、↓ で打ちかけの行へ戻る。確認: k と j は 1 行のとき履歴の前後 (:history-prev / :history-next) を出し、test-fish-accept.lisp の "fish-history-walk" が検索の規則を確かめる。表の n-j n-k multi-j multi-k は履歴が空のときの動き |
+| k / j                | [変更] | いまは単純な履歴の前後。fish と同じく、入力中の文字列を含む行を新しい順に出す。小文字だけの入力は大文字小文字を区別せず、同じ行は 1 回だけ出し、↓ で打ちかけの行へ戻る。fish は実測で、打った文字で提案している行を最初の ↑ が飛ばすが、nshell は飛ばさない。これは fish のバグとみなす。確認: k と j は 1 行のとき履歴の前後 (:history-prev / :history-next) を出し、test-fish-accept.lisp の "fish-history-walk" が検索の規則を確かめる。表の n-j n-k multi-j multi-k は履歴が空のときの動き |
 | [ / ]                | [追加] | カーソル位置のトークンで履歴を検索。確認: 表の bracket-token-search 系 (履歴つきで fish と照合) と bracket-history |
 
 ** 編集

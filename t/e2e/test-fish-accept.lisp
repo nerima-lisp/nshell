@@ -53,12 +53,16 @@ scrollback first. DRIVE receives SEND, RUN and AWAIT functions."
                             (settle))))
                  (funcall drive #'send #'run))))
         (%terminate-pty-process pty))
-      (%screen-replay
-       (sb-ext:octets-to-string
-        (map '(vector (unsigned-byte 8)) #'char-code output)
-        :external-format '(:utf-8 :replacement #\?))
-       +fish-accept-columns+
-       +fish-accept-rows+))))
+      (let ((rows (%screen-replay
+                   (sb-ext:octets-to-string
+                    (map '(vector (unsigned-byte 8)) #'char-code output)
+                    :external-format '(:utf-8 :replacement #\?))
+                   +fish-accept-columns+
+                   +fish-accept-rows+)))
+        ;; The assertions report one row at most, so keep the screen in the log.
+        (format sb-sys:*stderr* "~&=== screen~%~{|~A|~%~}" rows)
+        (finish-output sb-sys:*stderr*)
+        rows))))
 
 (defmacro %fish-accept-it (name &body body)
   `(it ,name

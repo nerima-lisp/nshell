@@ -145,6 +145,23 @@ lines written, for the caller to clear on the next redraw."
              (format t "~%"))
     (1+ rendered-match-lines)))
 
+(defun %search-panel-window (lines matches selected-index height)
+  "At most HEIGHT of the panel LINES: the header, then the part of the match
+rows that holds the whole selected match, or its start when it is taller."
+  (if (or (<= (length lines) height) (<= height 1))
+      (subseq lines 0 (max 0 (min height (length lines))))
+      (flet ((match-height (match)
+               (1+ (count #\Newline (getf (%search-result-metadata match) :text)))))
+        (let* ((body (rest lines))
+               (room (1- height))
+               (start (loop for match in matches
+                            repeat selected-index
+                            sum (match-height match)))
+               (end (+ start (match-height (nth selected-index matches))))
+               (offset (max 0 (min start (- end room)
+                                   (- (length body) room)))))
+          (cons (first lines) (subseq body offset (+ offset room)))))))
+
 (defun render-search-results-below-prompt (query matches selected-index)
   "Draw the picker in the rows below the input, cut to what the screen holds."
   (let* ((panel
@@ -158,7 +175,7 @@ lines written, for the caller to clear on the next redraw."
          (available (max 0 (- (%transient-panel-terminal-rows)
                               *prompt-rendered-lines*
                               (if *status-line-rendered-p* 1 0))))
-         (visible (subseq lines 0 (min available (length lines)))))
+         (visible (%search-panel-window lines matches selected-index available)))
     (when visible
       (%reserve-rows-below-input (length visible))
       (%render-transient-output-below-prompt

@@ -631,7 +631,8 @@ the latest insert-mode prompt row, which an executed line would have left behind
                    (expect (search "H09_REPLAY_READY_1" (%e2e-pty-read-until fd "H09_REPLAY_READY_1" :process-id pid)) :to-be-truthy)
                    (%e2e-pty-write-line fd "echo \"H09_DECOY_$((1+1)) echo H09_PREFIX_INTERNAL\"")
                    (expect (search "H09_DECOY_2" (%e2e-pty-read-until fd "H09_DECOY_2" :process-id pid)) :to-be-truthy)
-                   (nshell.infrastructure.acl:pty-write fd (format nil "echo H09_PREFIX_~c[A~c" #\Escape #\Return))
+                   (nshell.infrastructure.acl:pty-write fd (format nil "echo H09_PREFIX_~c[A~c[A~c"
+                                                                      #\Escape #\Escape #\Return))
                    (expect (search "H09_REPLAY_READY_2" (%e2e-pty-read-until fd "H09_REPLAY_READY_2" :process-id pid)) :to-be-truthy)
                    (%e2e-pty-write-line fd "sed -n '2p' prefix-results.txt; echo H09_REPLAY_READBACK_$((1+1))")
                    (expect (search "H09_REPLAY_READBACK_2" (%e2e-pty-read-until fd "H09_REPLAY_READBACK_2" :process-id pid)) :to-be-truthy)
@@ -1139,22 +1140,23 @@ git status"))
                           :buffer multiline
                           :cursor-pos (length multiline))))))
 
-  (it "e2e-history-up-prefers-continuation-line-prefix"
+  (it "e2e-history-up-walks-newest-first-through-continuation-line-matches"
     (with-repl-history-lines ("echo setup
 git status" "printf 'not a prefix git'")
       (let ((multiline "echo setup
 git status"))
         (with-repl-input-state (:buffer "git" :cursor-pos 3)
-          (multiple-value-bind (requested output)
-              (nshell.presentation:reduce-input-state
-               nshell.presentation::*input-state*
-               (input-key-event :up))
-            (expect :history-prev :to-be output)
-            (setf nshell.presentation::*input-state* requested)
-            (capture-process-output-event output))
-          (is-input-state nshell.presentation::*input-state*
-                          :buffer multiline
-                          :cursor-pos (length multiline))))))
+          (dolist (expected (list "printf 'not a prefix git'" multiline))
+            (multiple-value-bind (requested output)
+                (nshell.presentation:reduce-input-state
+                 nshell.presentation::*input-state*
+                 (input-key-event :up))
+              (expect :history-prev :to-be output)
+              (setf nshell.presentation::*input-state* requested)
+              (capture-process-output-event output))
+            (is-input-state nshell.presentation::*input-state*
+                            :buffer expected
+                            :cursor-pos (length expected)))))))
 
   (it "e2e-history-autosuggests-continuation-line-prefix"
     (with-repl-history-lines ("echo setup

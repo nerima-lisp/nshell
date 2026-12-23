@@ -54,7 +54,7 @@
         (expect '("echo one" 7 :vi-command)
                 :to-equal (%vi-parity-summary (%vi-parity-run start '(#\k #\k))))
         (expect '("cat two" 6 :vi-command)
-                :to-equal (%vi-parity-summary (%vi-parity-run start '(#\j)))))))
+                :to-equal (%vi-parity-summary (%vi-parity-run start '(#\k #\k #\j)))))))
   (it "arrow recall in insert mode stays in insert mode with the cursor at the end"
     (with-vi-parity-history ("echo one")
       (expect '("echo one" 8 :insert)

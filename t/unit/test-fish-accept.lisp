@@ -83,11 +83,15 @@
 
 (describe "fish-no-color-selection"
   (it "keeps a blank between a full-width selected candidate and the next one"
-    (let ((output (with-output-to-string (*standard-output*)
-                    (nshell.presentation::%write-selected-candidate
-                     "src/macros.lisp" "src/macros.lisp" 17
-                     (nshell.domain.configuration:make-theme) "" t))))
-      (expect (uiop:string-suffix-p output " ") :to-be-truthy))))
+    (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :none)
+           (output (with-output-to-string (*standard-output*)
+                     (nshell.presentation::%write-selected-candidate
+                      "src/macros.lisp" "src/macros.lisp" 17
+                      (nshell.domain.configuration:theme-set-color
+                       (nshell.domain.configuration:make-theme)
+                       :completion-selected "--background=44475a")
+                      "" t))))
+      (expect "►src/macros.lisp " :to-equal output))))
 
 (describe "fish-suggestion-unknown-command"
   (flet ((unknown-p (line)
@@ -103,3 +107,50 @@
       (expect (unknown-p "LANG=C make check") :to-be-falsy)
       (expect (unknown-p "LANG=C mkae check") :to-be-truthy)
       (expect (unknown-p "LANG=C") :to-be-falsy))))
+
+(describe "fish-history-walk after the cursor moves"
+  (it "moves between the lines on up, left, up"
+    (let ((multi (format nil "echo 'multi~%line'")))
+      (with-repl-test-state
+        (let ((nshell.presentation::*history*
+                (%fish-walk-history "echo older line" multi))
+              (nshell.presentation::*input-state*
+                (input-state :buffer "line" :cursor-pos 4)))
+          (with-temporary-function
+              ('nshell.presentation::%request-current-input-state-suggestion
+               (lambda () nil))
+            (dolist (key '(:up :left :up))
+              (nshell.presentation::%process-input-event
+               (nshell.domain.input:make-key-event key nil nil nil))))
+          (expect multi :to-equal (nshell.presentation:input-state-buffer
+                                   nshell.presentation::*input-state*))
+          (expect (< (nshell.presentation:input-state-cursor-pos
+                      nshell.presentation::*input-state*)
+                     (position #\Newline multi))
+                  :to-be-truthy))))))
+
+(describe "fish-search-panel window"
+  (it "keeps the header and the selected row when the screen is short"
+    (with-repl-test-state
+      (with-fixed-terminal-size (6 80)
+        (let ((nshell.presentation::*prompt-rendered-lines* 1)
+              (matches (loop for index below 8
+                             collect (format nil "item~D" index))))
+          (dolist (selected '(0 5 7))
+            (let ((output (with-output-to-string (*standard-output*)
+                            (nshell.presentation::render-search-results-below-prompt
+                             "item" matches selected))))
+              (expect (search "search: item" output) :to-be-truthy)
+              (expect (search (format nil "► item~D" selected) output)
+                      :to-be-truthy)))))))
+  (it "shows the whole selected multi-line match"
+    (with-repl-test-state
+      (with-fixed-terminal-size (6 80)
+        (let* ((nshell.presentation::*prompt-rendered-lines* 1)
+               (matches (loop for index below 4
+                              collect (format nil "a~D~%b~D~%c~D" index index index)))
+               (output (with-output-to-string (*standard-output*)
+                         (nshell.presentation::render-search-results-below-prompt
+                          "a" matches 2))))
+          (expect (search "► a2" output) :to-be-truthy)
+          (expect (search "c2" output) :to-be-truthy))))))

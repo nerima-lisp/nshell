@@ -153,4 +153,40 @@
                          (nshell.presentation::render-search-results-below-prompt
                           "a" matches 2))))
           (expect (search "► a2" output) :to-be-truthy)
-          (expect (search "c2" output) :to-be-truthy))))))
+          (expect (search "c2" output) :to-be-truthy)))))
+  (it "marks exactly the selected match for every count, selection and height"
+    (with-repl-test-state
+      (dolist (rows '(24 6))
+        (with-fixed-terminal-size (rows 80)
+          (dolist (count '(0 1 8 9 20))
+            (dolist (selected (remove-duplicates
+                               (remove-if-not (lambda (index) (< -1 index (max 1 count)))
+                                              (list 0 7 8 (1- count)))))
+              (let* ((nshell.presentation::*prompt-rendered-lines* 1)
+                     (matches (loop for index below count
+                                    collect (format nil "item~2,'0D" index)))
+                     (output (with-output-to-string (*standard-output*)
+                               (nshell.presentation::render-search-results-below-prompt
+                                "item" matches selected))))
+                (expect (list rows count selected (min count 1))
+                        :to-equal
+                        (list rows count selected (count #\► output)))
+                (when (plusp count)
+                  (expect (search (format nil "► item~2,'0D" selected) output)
+                          :to-be-truthy)))))))))
+  (it "shows the whole selected multi-line match beyond the first eight"
+    (with-repl-test-state
+      (with-fixed-terminal-size (6 80)
+        (dolist (case '((1 0) (20 8) (20 19)))
+          (destructuring-bind (count selected) case
+            (let* ((nshell.presentation::*prompt-rendered-lines* 1)
+                   (matches (loop for index below count
+                                  collect (format nil "a~2,'0D~%b~2,'0D~%c~2,'0D"
+                                                  index index index)))
+                   (output (with-output-to-string (*standard-output*)
+                             (nshell.presentation::render-search-results-below-prompt
+                              "a" matches selected))))
+              (expect 1 :to-equal (count #\► output))
+              (expect (search (format nil "► a~2,'0D" selected) output) :to-be-truthy)
+              (expect (search (format nil "c~2,'0D" selected) output)
+                      :to-be-truthy))))))))

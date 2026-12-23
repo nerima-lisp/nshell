@@ -531,9 +531,9 @@
                                         ((t-pending) :char #\T)
                                         ((t-found) :char #\a))
         (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos found))
-        (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos repeated))
-        (expect 0 :to-equal (nshell.presentation:input-state-cursor-pos reversed))
-        (expect 0 :to-equal (nshell.presentation:input-state-cursor-pos t-found))))
+        (expect 4 :to-equal (nshell.presentation:input-state-cursor-pos repeated))
+        (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos reversed))
+        (expect 1 :to-equal (nshell.presentation:input-state-cursor-pos t-found))))
     (let ((state (input-state :buffer "abacaba"
                               :cursor-pos 0
                               :mode :vi-command)))
@@ -545,15 +545,15 @@
         (expect 0 :to-equal (nshell.presentation:input-state-cursor-pos back-found)))))
 
   ;; Retained: needs :vi-command and newline; gen-input-state makes newlines only with multiline-p.
-  (it "keeps find motions on the current physical line"
+  (it "finds a target on a later line"
     (let ((state (input-state :buffer "abc
 def"
                               :cursor-pos 0
                               :mode :vi-command)))
       (with-reduced-input-states state (((pending) :char #\f)
-                                        ((not-found) :char #\d))
-        (expect 0 :to-equal (nshell.presentation:input-state-cursor-pos not-found))
-        (expect :vi-command :to-be (nshell.presentation:input-state-mode not-found)))))
+                                        ((found) :char #\d))
+        (expect 4 :to-equal (nshell.presentation:input-state-cursor-pos found))
+        (expect :vi-command :to-be (nshell.presentation:input-state-mode found)))))
 
   ;; Retained: 2gg and G on a 3-line buffer need :vi-count, :vi-command and multiline input.
   (it "moves to counted and default physical lines with gg and G"

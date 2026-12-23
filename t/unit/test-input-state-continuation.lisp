@@ -113,7 +113,7 @@
                       (nshell.presentation:input-state-cursor-pos last-line))))))))
 
   ;; Retained: Tab is absent from gen-prompt-text's alphabet; only CJK wide chars are generated.
-  (it "e03-vertical-motion-uses-terminal-cells-for-wide-graphemes-and-tabs"
+  (it "e03-vertical-motion-uses-terminal-cells-for-wide-graphemes-and-control-characters"
     (multiple-value-bind (wide-target wide-output)
         (reduce-once (input-state :buffer (format nil "あx~%1") :cursor-pos 4) :up)
       (expect :redraw :to-be wide-output)
@@ -122,8 +122,22 @@
     (multiple-value-bind (tab-target tab-output)
         (reduce-once (input-state :buffer (format nil "abc~Az~%1234" (string #\Tab)) :cursor-pos 10) :up)
       (expect :redraw :to-be tab-output)
-      (expect 3 :to-equal
-              (nshell.presentation:input-state-cursor-pos tab-target))))
+      (expect 4 :to-equal
+              (nshell.presentation:input-state-cursor-pos tab-target)))
+    (dolist (code '(#x09 #x1b #x9b #x202e))
+      (let ((control (code-char code)))
+        (expect (list code 2) :to-equal
+                (list code (nshell.presentation:input-state-cursor-pos
+                            (nth-value 0 (reduce-once
+                                          (input-state :buffer (format nil "a~Cbc~%12" control)
+                                                       :cursor-pos 7)
+                                          :up)))))
+        (expect (list code 7) :to-equal
+                (list code (nshell.presentation:input-state-cursor-pos
+                            (nth-value 0 (reduce-once
+                                          (input-state :buffer (format nil "a~Cbc~%123" control)
+                                                       :cursor-pos 2)
+                                          :down))))))))
 
   ;; Retained: :preferred-visual-column clears at both endpoints; gen-input-state resets it.
   (it "e03-vertical-motion-passes-history-at-multiline-endpoints"

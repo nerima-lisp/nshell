@@ -1128,7 +1128,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                (setf *history-walk* nil)
                (let ((nshell.infrastructure.persistence:*history-record-to-append*
                       record))
-                 (nshell.infrastructure.persistence:append-history-entry text)))
+                 (%append-own-history-entry text)))
              (setf (gethash text *history-seen-command-texts*) t))
            (setf *last-command-text* text
                  *assistant-pending-transcript*

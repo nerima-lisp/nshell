@@ -103,7 +103,7 @@ A value attached to a typed option, as in --file=NAME, is not one."
                             :end1 (1+ separator) :end2 (1+ separator)))))))
 
 (defun %completion-candidate-insertion-text
-    (text kind raw-token &key quote-context typed-tilde-p)
+    (text kind raw-token &key quote-context typed-tilde-p literal-dash-p)
   (if (eq kind :variable)
       text
       (let ((prefix-end
@@ -143,7 +143,8 @@ A value attached to a typed option, as in --file=NAME, is not one."
                           :quote-context quote-context))
             (let ((inserted (%completion-insertion-text text :quote-context quote-context)))
               (cond
-                ((%completion-option-like-name-p text kind raw-token)
+                ((and (not literal-dash-p)
+                      (%completion-option-like-name-p text kind raw-token))
                  (concatenate 'string "./" inserted))
                 (typed-tilde-p inserted)
                 (t (%completion-literal-tilde-text inserted quote-context))))))))

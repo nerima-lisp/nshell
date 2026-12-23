@@ -155,6 +155,9 @@ terminal without waiting out the real (30s) default."
 
 (defun %e2e-pty-read-until (fd needle &key (timeout 15.0) attempts (delay 0.05) process-id strip-sgr
                                         (initial-output ""))
+  "Return what FD printed once it contains NEEDLE. Signal an error that shows the
+end of the output when NEEDLE does not appear within TIMEOUT seconds, or within
+ATTEMPTS reads when that is given."
   (let ((output initial-output)
         (deadline (+ (get-internal-real-time)
                      (round (* timeout internal-time-units-per-second)))))
@@ -231,12 +234,9 @@ terminal without waiting out the real (30s) default."
           (loop repeat attempts
                 do (read-once)
                    (sleep delay))
-          (progn
-            (loop while (< (get-internal-real-time) deadline)
-                  do (read-once))
-            (when process-id
-              (fail "timed out" nil))))
-      output)))
+          (loop while (< (get-internal-real-time) deadline)
+                do (read-once)))
+      (fail "timed out" nil))))
 
 (defun %e2e-pty-read-search-result (fd query candidate process-id)
   (let* ((header (format nil "search: ~A" query))
@@ -397,6 +397,22 @@ child as running, so those reads must pause instead of counting as progress."
            (%assert-pty-child-exit pty))
       (%terminate-pty-process pty))))
 (describe "pty-read-until-tests"
+  (it "fails with the end of the output when the text never appears"
+    (dolist (limit '((:timeout 0.01) (:attempts 2 :delay 0)))
+      (with-temporary-function
+          ('%e2e-pty-read-available
+           (lambda (fd &rest arguments)
+             (declare (ignore fd arguments))
+             (values nil :timeout)))
+        (let ((message (handler-case
+                           (progn (apply #'%e2e-pty-read-until -1 "MISSING"
+                                         :initial-output "SCREEN_TAIL" limit)
+                                  "returned without the text")
+                         (error (condition) (princ-to-string condition)))))
+          (expect (search "PTY wait for \"MISSING\" failed: timed out" message)
+                  :to-be-truthy)
+          (expect (search "output tail: \"SCREEN_TAIL\"" message)
+                  :to-be-truthy)))))
   (it "keeps the child exit status while draining buffered output"
     #-(or darwin linux) (skip "requires waitid")
     #+(or darwin linux)
@@ -1803,7 +1819,7 @@ child as running, so those reads must pause instead of counting as progress."
              (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
                (%e2e-pty-await-ready fd (nshell.infrastructure.acl:pty-process-pid pty))
                (sleep 0.3)
-               (progn (nshell.infrastructure.acl:pty-write fd "(echo $G09_MESSAGE G09_SUB") (%e2e-pty-read-until fd "G09_SUB") (nshell.infrastructure.acl:pty-write fd (string #\Newline)) (expect (search (format nil "> ~c[0m" #\Esc) (%e2e-pty-read-until fd (format nil "> ~c[0m" #\Esc))) :to-be-truthy) (nshell.infrastructure.acl:pty-write fd ")") (sleep 0.2) (nshell.infrastructure.acl:pty-write fd (string #\Newline)))
+               (progn (nshell.infrastructure.acl:pty-write fd "(echo $G09_MESSAGE G09_SUB") (%e2e-pty-read-until fd "G09_SUB" :process-id (nshell.infrastructure.acl:pty-process-pid pty)) (nshell.infrastructure.acl:pty-write fd (string #\Newline)) (expect (search (format nil "> ~c[0m" #\Esc) (%e2e-pty-read-until fd (format nil "> ~c[0m" #\Esc))) :to-be-truthy) (nshell.infrastructure.acl:pty-write fd ")") (sleep 0.2) (nshell.infrastructure.acl:pty-write fd (string #\Newline)))
                (expect (search (format nil "G09_BALANCED G09_SUB~C~C" #\Return #\Newline)
                                (%e2e-pty-read-until fd (format nil "G09_BALANCED G09_SUB~C~C" #\Return #\Newline))) :to-be-truthy)
                (nshell.infrastructure.acl:pty-write fd (string (code-char 3))) (sleep 0.2)

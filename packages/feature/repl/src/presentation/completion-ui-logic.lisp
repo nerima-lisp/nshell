@@ -151,13 +151,54 @@ word the cursor is in."
             do (incf index))
     (= index (length word))))
 
-(defun %completion-insertion-for (input context text kind)
-  (%completion-candidate-insertion-text
-   text
-   kind
-   (completion-token-context-raw-token context)
-   :quote-context (completion-token-context-quote-context context)
-   :typed-tilde-p (%completion-typed-tilde-p input context)))
+(defparameter +completion-opaque-wrappers+
+  '("builtin" "chroot" "command" "doas" "exec" "ionice" "nice" "setsid" "stdbuf" "timeout")
+  "Commands that run another command and that completion does not look through.
+A -- after one of them may belong to it, so it does not protect a later word.")
+
+(defun %completion-innermost-command-context (text)
+  "The completion context of TEXT with every known wrapper command removed."
+  (loop for context = (nshell.domain.completion:completion-context-for text)
+          then inner
+        for inner = (nshell.domain.completion::%unwrap-completion-context context)
+        until (eq inner context)
+        finally (return context)))
+
+(defun %completion-after-option-terminator-p (input word-start)
+  "True when a -- before WORD-START ends the options of the command that the word
+starting there belongs to."
+  (let ((openings nil))
+    (dolist (position (%completion-parenthesis-positions input 0 word-start))
+      (if (char= (char input position) #\()
+          (push position openings)
+          (pop openings)))
+    (let* ((form-start (if openings (1+ (first openings)) 0))
+           (context (%completion-innermost-command-context
+                     (subseq input form-start word-start))))
+      (and (not (member (nshell.domain.completion:completion-context-command context)
+                        +completion-opaque-wrappers+ :test #'string=))
+           (member "--"
+                   (nshell.domain.completion:completion-context-argument-words context)
+                   :test #'string=)
+           t))))
+
+(defun %completion-insertion-for (input context text kind &key literal-dash-p)
+  "The text that inserts candidate TEXT. A name that would read as an option gets a
+leading ./ unless it follows -- or LITERAL-DASH-P is true."
+  (let ((raw-token (completion-token-context-raw-token context)))
+    (%completion-candidate-insertion-text
+     text
+     kind
+     raw-token
+     :quote-context (completion-token-context-quote-context context)
+     :typed-tilde-p (%completion-typed-tilde-p input context)
+     :literal-dash-p
+     (or literal-dash-p
+         (and (%completion-option-like-name-p text kind raw-token)
+              (%completion-after-option-terminator-p
+               input
+               (completion-token-slice-start
+                (completion-token-context-bounds context))))))))
 
 (defun %completion-keeps-word-p (context insertion)
   (%completion-subsequence-p
@@ -178,7 +219,8 @@ candidate that keeps all of its characters in order."
                    (%completion-unescape-token
                     (%completion-insertion-for input context
                                                (%candidate-text candidate)
-                                               (%candidate-kind candidate))
+                                               (%candidate-kind candidate)
+                                               :literal-dash-p t)
                     :quote-context (completion-token-context-quote-context context))))
                (extending
                  (remove-if-not
@@ -208,10 +250,17 @@ candidate that keeps all of its characters in order."
           (prefix (completion-common-prefix candidates)))
       (if (null prefix)
           (values state nil)
-          (let ((context (%completion-token-context buffer cursor))
-                (variable-p (every (lambda (candidate)
-                                     (eq (%candidate-kind candidate) :variable))
-                                   candidates)))
+          (let* ((context (%completion-token-context buffer cursor))
+                 (variable-p (every (lambda (candidate)
+                                      (eq (%candidate-kind candidate) :variable))
+                                    candidates))
+                 (option-like-names-p
+                   (every (lambda (candidate)
+                            (%completion-option-like-name-p
+                             (%candidate-text candidate)
+                             (%candidate-kind candidate)
+                             (completion-token-context-raw-token context)))
+                          candidates)))
             (if (or (%completion-prefix-extends-token-p prefix context)
                     (= (length candidates) 1))
                 (multiple-value-bind (new-buffer new-cursor)
@@ -221,7 +270,10 @@ candidate that keeps all of its characters in order."
                          buffer
                          context
                          (%completion-insertion-for buffer context prefix
-                                                    (if variable-p :variable :command))))
+                                                    (cond
+                                                      (variable-p :variable)
+                                                      (option-like-names-p :file)
+                                                      (t :command)))))
                   (if (and (string= new-buffer buffer) (= new-cursor cursor))
                       (values state nil)
                       (values (copy-input-state-clearing-completion

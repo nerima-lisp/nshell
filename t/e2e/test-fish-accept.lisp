@@ -32,11 +32,17 @@ scrollback first. DRIVE receives SEND, RUN and AWAIT functions."
                (setf output (%e2e-pty-await-startup
                              fd (nshell.infrastructure.acl:pty-process-pid pty)))
                (labels ((settle ()
-                          (loop repeat 8
+                          ;; Read until half a second passes with no output;
+                          ;; the read count bounds a shell that never stops.
+                          (loop with quiet = 0
+                                repeat 600
+                                while (< quiet 5)
                                 do (multiple-value-bind (chunk state)
                                        (%e2e-pty-read-available fd :timeout-usec 100000)
-                                     (when (eq state :data)
-                                       (setf output (concatenate 'string output chunk))))))
+                                     (if (eq state :data)
+                                         (setf quiet 0
+                                               output (concatenate 'string output chunk))
+                                         (incf quiet)))))
                         (send (text)
                           (nshell.infrastructure.acl:pty-write fd text)
                           (settle))
@@ -51,18 +57,17 @@ scrollback first. DRIVE receives SEND, RUN and AWAIT functions."
                                     fd (%shared-e2e-wire "⏎")
                                     :initial-output (subseq output start))))
                             (settle))))
+                 ;; Startup is detected before the first prompt is drawn, and
+                 ;; RUN must not take that prompt's marker for its own.
+                 (settle)
                  (funcall drive #'send #'run))))
         (%terminate-pty-process pty))
-      (let ((rows (%screen-replay
-                   (sb-ext:octets-to-string
-                    (map '(vector (unsigned-byte 8)) #'char-code output)
-                    :external-format '(:utf-8 :replacement #\?))
-                   +fish-accept-columns+
-                   +fish-accept-rows+)))
-        ;; The assertions report one row at most, so keep the screen in the log.
-        (format sb-sys:*stderr* "~&=== screen~%~{|~A|~%~}" rows)
-        (finish-output sb-sys:*stderr*)
-        rows))))
+      (%screen-replay
+       (sb-ext:octets-to-string
+        (map '(vector (unsigned-byte 8)) #'char-code output)
+        :external-format '(:utf-8 :replacement #\?))
+       +fish-accept-columns+
+       +fish-accept-rows+))))
 
 (defmacro %fish-accept-it (name &body body)
   `(it ,name

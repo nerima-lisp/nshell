@@ -681,7 +681,7 @@ would run as commands. That happens when a target is missing, which leaves the
 line as it was, or when Escape closed a completion list that a replay never
 opens, which leaves the typed text. A replay still waiting for keys after EVENTS
 would type the next repeat into the line.
-A recorded count replaces the pending one, and the result has no pending count
+A recorded leading count replaces the pending one. The result has no pending count
 even when the change did nothing, so digits never join across replays."
     (when (digit-char-p (nshell.domain.input:key-event-char (first events)))
       (setf state (copy-input-state-with state :vi-count nil)))

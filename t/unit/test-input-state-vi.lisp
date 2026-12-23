@@ -1230,6 +1230,21 @@ count above MAX-COUNT, is an error, so a repeat that never ends fails at once."
                               (expect (nshell.presentation::input-state-vi-count
                                        repeated)
                                       :to-be nil))))))))
+  (it "hands no pending count to the next replay when the change did nothing"
+    (let ((nshell.presentation::*vi-mode-enabled* t))
+      (dolist (keys '("x" "X" "D" "3x" "3X" "3D"))
+        (let* ((changed (%vi-type-keys
+                         (input-state :buffer "abcdef" :cursor-pos 3
+                                      :mode :vi-command)
+                         keys))
+               (events (nshell.presentation::%vi-session-value changed :last-change))
+               (counted (%vi-type-keys (nshell.presentation::copy-input-state-with
+                                        changed :buffer "" :cursor-pos 0)
+                                       "10"))
+               (replayed (nshell.presentation::%vi-replay-change counted events)))
+          (expect 10 :to-equal (nshell.presentation::input-state-vi-count counted))
+          (expect "" :to-equal (nshell.presentation:input-state-buffer replayed))
+          (expect (nshell.presentation::input-state-vi-count replayed) :to-be nil)))))
   (it "never joins the typed count to the recorded one"
     (expect '("jkl" 0 :vi-command)
             :to-equal (%vi-replay-summary "abcdefghijkl" #\3 #\x #\2 #\.))))

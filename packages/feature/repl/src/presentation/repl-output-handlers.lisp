@@ -1453,20 +1453,41 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                                       :proposal-origin proposal-origin))
   (%request-current-input-state-suggestion))
 
+(defun %take-history-steps ()
+  "How many entries this history request walks: the vi count, or one."
+  (let ((steps (%vi-session-value *input-state* :history-steps)))
+    (when steps
+      (setf *input-state* (%vi-session-with *input-state* :history-steps nil)))
+    (or steps 1)))
+
+(defun %walk-history (steps step)
+  "The entry STEPS calls of STEP away, stopping at the last one there is."
+  (loop with found = nil
+        repeat steps
+        for entry = (funcall step)
+        while entry
+        do (setf found entry)
+        finally (return found)))
+
 (define-output-event-handler %process-history-prev-output-event
     with-cleared-rendered-completions-and-prompt-cont
     (unless (history-kit:history-navigating-p *history*)
       (setf *history-navigation-proposal-origin*
             (input-state-proposal-origin *input-state*)))
-    (let ((entry (history-kit:history-previous
-                  *history*
-                  (input-state-buffer *input-state*))))
+    (let ((entry (%walk-history
+                  (%take-history-steps)
+                  (lambda ()
+                    (history-kit:history-previous
+                     *history*
+                     (input-state-buffer *input-state*))))))
       (when entry
         (%install-history-entry entry (%history-text-proposal-origin-p entry)))))
 
 (define-output-event-handler %process-history-next-output-event
     with-cleared-rendered-completions-and-prompt-cont
-    (let ((entry (history-kit:history-next *history*)))
+    (let ((entry (%walk-history
+                  (%take-history-steps)
+                  (lambda () (history-kit:history-next *history*)))))
       (when entry
         ;; Walking past the newest match returns the line the walk started
         ;; from, which keeps the origin it had then.

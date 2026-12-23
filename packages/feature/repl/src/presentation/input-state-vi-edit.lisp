@@ -1042,6 +1042,12 @@ of the buffer its cursor steps back, so the text returns one character early."
                      (values new-state output)))
                (values (%vi-command-state state) :redraw)))))))
 
+  (defun %vi-walk-history (state ch count)
+    "j and k past the line: ask the REPL for COUNT history steps."
+    (%vi-values-clearing-count
+     (%vi-session-with state :history-steps count)
+     (if (char= ch #\j) :history-next :history-prev)))
+
   (defun %vi-reduce-normal (state ch)
     (let* ((position (input-state-cursor-pos state))
            (length (%vi-buffer-length state))
@@ -1124,16 +1130,14 @@ of the buffer its cursor steps back, so the text returns one character early."
         ((char= ch #\p) (%vi-put state t))
         ((char= ch #\P) (%vi-put state nil))
         ((and (member ch '(#\j #\k)) (%vi-session-value state :recalled))
-         (%vi-values-clearing-count
-          state (if (char= ch #\j) :history-next :history-prev)))
+         (%vi-walk-history state ch count))
         ((member ch '(#\j #\k))
          (let ((target (%vi-counted-vertical-position
                         (input-state-buffer state) position count
                         (if (char= ch #\j) 1 -1))))
            (if target
                (%vi-move-to-and-clear-count state target)
-               (%vi-values-clearing-count
-                state (if (char= ch #\j) :history-next :history-prev)))))
+               (%vi-walk-history state ch count))))
         ((char= ch #\Y)
          (multiple-value-bind (start end) (%vi-linewise-operator-range state count)
            (%vi-commit-operator-range state start end position :y t)))

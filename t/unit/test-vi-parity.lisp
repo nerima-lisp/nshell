@@ -724,3 +724,18 @@ make xy" 13 :vi-command)))))
        ("echo abz" 7 ("Rq" :right "w" :escape "u") "echo ab" 6 :vi-command)
        ("echo abz" 7 ("Rq" :right "w" :escape "uu") "echo abz" 7 :vi-command)
        ("echo abcdef" 5 ("Rq" :up :escape "u") "echo qbcdef" 6 :vi-command)))))
+
+(describe "vi counted history recall"
+  (it "walks as many entries as the count before k and j"
+    (loop for (keys line) in '(((#\2 #\k) "echo b2")
+                               ((#\k #\2 #\k) "echo a1")
+                               ((#\9 #\k) "echo a1")
+                               ((#\k #\k #\2 #\j) ""))
+          do (with-vi-parity-history ("echo a1" "echo b2" "echo c3")
+               (expect (list keys line)
+                       :to-equal
+                       (list keys (nshell.presentation:input-state-buffer
+                                   (%vi-parity-run
+                                    (input-state :buffer "" :cursor-pos 0
+                                                 :mode :vi-command)
+                                    keys))))))))

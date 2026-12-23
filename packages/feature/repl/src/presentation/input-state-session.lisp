@@ -261,7 +261,9 @@ no I/O and mutates neither STATE nor KEY-EVENT."
                                    state undo-state key-event output)
                                   undo-state)))
                 (when (and (%vi-session-value recorded :recalled)
-                           (not (%vi-history-walk-key-p key-event)))
+                           (not (%vi-history-walk-key-p key-event))
+                           ;; A digit only counts the next k or j.
+                           (not (input-state-vi-count recorded)))
                   (setf recorded (%vi-session-with recorded :recalled nil)))
                 (if (and *vi-mode-enabled* (not (eq output :execute)))
                     (record-vi-undo-step

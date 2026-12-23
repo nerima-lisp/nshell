@@ -348,3 +348,82 @@ git status --short")
                  kb "cd " (nshell.domain.parsing:scan-input "cd ")
                  :filesystem *completion-test-filesystem* :path "")
                 :to-equal "\\~/")))))
+
+(defmacro with-dash-named-file (&body body)
+  "Run BODY where the only entry is a file named -rf."
+  `(with-test-file-filesystem
+       ((lambda (directory) (declare (ignore directory)) (list "-rf"))
+        (lambda (directory) (declare (ignore directory)) nil))
+     ,@body))
+
+(describe "completion-of-names-starting-with-a-dash"
+  (it "completes a file named -rf with Tab as ./-rf"
+    (with-dash-named-file
+      (with-repl-test-state
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (dolist (row '(("rm " "rm ./-rf ")
+                       ("rm -" "rm ./-rf ")
+                       ("rm \"" "rm \"./-rf\" ")
+                       ("rm '" "rm './-rf' ")))
+          (destructuring-bind (input expected) row
+            (with-repl-input-state (:buffer input :cursor-pos (length input))
+              (expect (list input
+                            (nshell.presentation::input-state-buffer
+                             (nshell.presentation::%refresh-completion-session-state
+                              nshell.presentation::*input-state*)))
+                      :to-equal (list input expected))))))))
+  (it "inserts ./ when a file named -rf is chosen from the list"
+    (let ((state (input-state
+                  :buffer "rm "
+                  :cursor-pos 3
+                  :completion-base-buffer "rm "
+                  :completion-base-cursor 3
+                  :last-candidates
+                  (list (nshell.domain.completion:make-candidate "-rf" :kind :file)
+                        (nshell.domain.completion:make-candidate "plain" :kind :file))
+                  :completion-pager (list :query "" :index 0))))
+      (expect (nshell.presentation:input-state-buffer
+               (nth-value 0 (nshell.presentation:reduce-input-state
+                             state (input-key-event :enter))))
+              :to-equal "rm ./-rf ")))
+  (it "leaves options and values attached to options as they are"
+    (dolist (row '(("ls -" "--all" :option "ls --all")
+                   ("tool --file=" "--file=notes" :file "tool --file=notes ")
+                   ("tool --dir=s" "--dir=src/" :directory "tool --dir=src/")
+                   ("cat " "a-b" :file "cat a-b ")
+                   ("cd " "-dir/" :directory "cd ./-dir/")))
+      (destructuring-bind (input text kind expected) row
+        (expect (list input
+                      (nth-value 0 (nshell.presentation:apply-completion
+                                    input
+                                    (nshell.domain.completion:make-candidate
+                                     text :kind kind))))
+                :to-equal (list input expected)))))
+  (it "suggests ./-rf and never the rest of an option-like name"
+    (with-dash-named-file
+      (with-empty-completion-knowledge-base (kb)
+        (dolist (row '(("source " "./-rf")
+                       ("source \"" "./-rf")
+                       ("source '" "./-rf")
+                       ("echo hi > " "./-rf")
+                       ("source -- " "-rf")
+                       ("rm -- -r" "f")
+                       ("rm " nil)
+                       ("rm -r" nil)
+                       ("sudo -- rm -r" nil)))
+          (destructuring-bind (input expected) row
+            (expect (list input
+                          (nshell.presentation:compute-suggestion
+                           (history-kit:make-history) input
+                           :knowledge-base kb :path ""
+                           :filesystem *completion-test-filesystem*))
+                    :to-equal (list input expected)))))))
+  (it "still suggests an option beside a file whose name starts with a dash"
+    (with-dash-named-file
+      (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
+        (nshell.domain.completion:kb-add-command kb "ls" :flags '("--all"))
+        (expect (nshell.presentation:compute-suggestion
+                 (history-kit:make-history) "ls -"
+                 :knowledge-base kb :path ""
+                 :filesystem *completion-test-filesystem*)
+                :to-equal "-all")))))

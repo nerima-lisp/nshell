@@ -3804,6 +3804,49 @@
       "buffer_after": "bar",
       "cursor_after": 2,
       "mode_after": "default"
+    },
+    {
+      "id": "v-g-d",
+      "mode": "normal",
+      "buffer": "echo hello",
+      "cursor": 9,
+      "keys": [
+        "v",
+        "g",
+        "d"
+      ],
+      "buffer_after": "echo hell",
+      "cursor_after": 7,
+      "mode_after": "default"
+    },
+    {
+      "id": "v-g-v",
+      "mode": "normal",
+      "buffer": "echo hello",
+      "cursor": 9,
+      "keys": [
+        "v",
+        "g",
+        "v"
+      ],
+      "buffer_after": "echo hello",
+      "cursor_after": 9,
+      "mode_after": "default"
+    },
+    {
+      "id": "v-gg-e",
+      "mode": "normal",
+      "buffer": "echo hello",
+      "cursor": 9,
+      "keys": [
+        "v",
+        "g",
+        "g",
+        "e"
+      ],
+      "buffer_after": "echo hello",
+      "cursor_after": 3,
+      "mode_after": "visual"
     }
   ]
 }

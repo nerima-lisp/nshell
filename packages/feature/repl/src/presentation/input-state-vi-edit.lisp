@@ -696,6 +696,19 @@ would type the next repeat into the line."
          (string= (input-state-buffer state) (input-state-buffer other))
          (eq (input-state-kill-ring state) (input-state-kill-ring other))))
 
+  (defun %vi-merge-replay-undo-steps (state origin)
+    "STATE with the undo steps replayed since ORIGIN merged into one. Each step
+holds a whole line, so keeping them all would take memory for every repeat."
+    (let ((steps (input-state-undo-stack origin)))
+      (copy-input-state-with
+       state
+       :undo-stack (if (> (length (input-state-undo-stack state)) (length steps))
+                       (cons (input-edit-snapshot origin) steps)
+                       (input-state-undo-stack state))
+       :vi-session (%vi-session-plist-with
+                    state
+                    :undo-stack (%vi-session-value origin :undo-stack)))))
+
   (defun %vi-repeat-change (state count)
     "Replay the last change COUNT times, at most +VI-REPEAT-CHANGE-LIMIT+. Stop
 after a replay that changes nothing, and at the first replay that does not
@@ -709,7 +722,7 @@ apply, dropping what that replay did."
                                   (next (%vi-replay-change previous events)))
                              (unless next
                                (return current))
-                             (setf current next)
+                             (setf current (%vi-merge-replay-undo-steps next state))
                              (when (%vi-same-line-and-kills-p previous next)
                                (return current))))))))
       (if (null replayed)
@@ -1041,22 +1054,25 @@ of the buffer its cursor steps back, so the text returns one character early."
               :redraw)))
 
   (defun %vi-visual-g-command (state ch)
-    "g then CH in visual mode. Only e, E, 0, ^ and $ move the cursor; every other
-key, g included, is unbound in fish. The selection stays either way."
-    (let* ((position (input-state-cursor-pos state))
-           (target (case ch
-                     ((#\e #\E)
-                      (%vi-counted-word-end-backward-position
-                       (input-state-buffer state) position (%vi-count state)
-                       (char= ch #\E)))
-                     ((#\0 #\^ #\$)
-                      (input-state-cursor-pos (%vi-common-motion state ch 1)))
-                     (otherwise position))))
-      (values (%vi-state-with-mode (%vi-session-with state :pending nil)
-                                   :vi-visual
-                                   :cursor-pos target
-                                   :anchor (input-state-vi-visual-anchor state))
-              :redraw)))
+    "The key after g in visual mode. As in fish, e, E, ^ and $ move once whatever
+the count and keep the selection. Any other key loses the g and the count and
+then acts as if typed alone, except 1 to 9, which are lost with them."
+    (let ((state (copy-input-state-with (%vi-session-with state :pending nil)
+                                        :vi-count nil)))
+      (case ch
+        ((#\e #\E)
+         (values (copy-input-state-with
+                  state
+                  :cursor-pos (%vi-word-end-backward-position
+                               (input-state-buffer state)
+                               (input-state-cursor-pos state)
+                               (char= ch #\E)))
+                 :redraw))
+        ((#\^ #\$) (%vi-reduce-visual state ch))
+        ((#\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9) (values state :redraw))
+        (otherwise
+         (reduce-vi-input-state
+          state (nshell.domain.input:make-key-event :char ch))))))
 
   (defun %vi-pending-command (state ch)
     (case (%vi-pending-kind state)

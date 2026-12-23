@@ -56,6 +56,21 @@
        (member (char input start) '(#\" #\') :test #'char=)
        (char= (char input start) (char input (1- end)))))
 
+(defun %autosuggest-option-like-candidate-p (candidate prefix)
+  (%completion-option-like-name-p
+   (nshell.domain.completion:candidate-text candidate)
+   (nshell.domain.completion:candidate-kind candidate)
+   prefix))
+
+(defun %autosuggest-after-option-terminator-p (input prefix)
+  "True when a -- before the word PREFIX ends the options of the command in INPUT."
+  (let ((words (nshell.domain.completion:completion-context-argument-words
+                (nshell.domain.completion::%unwrap-completion-context
+                 (nshell.domain.completion:completion-context-for input)))))
+    (and (member "--" (if (string= prefix "") words (butlast words))
+                 :test #'string=)
+         t)))
+
 (defun completion-suggestion
     (knowledge-base input scan-result &key path
                                         (filesystem (nshell.infrastructure.acl:make-host-filesystem))
@@ -71,6 +86,8 @@
           (let* ((paths-allowed-p
                    (or (string/= prefix "")
                        (nshell.domain.completion:completion-empty-word-suggests-path-p input)))
+                 (option-terminated-p
+                   (%autosuggest-after-option-terminator-p input prefix))
                  (candidates
                    (remove-if-not
                     (lambda (candidate)
@@ -79,7 +96,13 @@
                            (or paths-allowed-p
                                (not (member
                                      (nshell.domain.completion:candidate-kind candidate)
-                                     '(:file :directory))))))
+                                     '(:file :directory))))
+                           ;; A suggestion only appends, so it cannot put ./
+                           ;; before a dash that is already typed.
+                           (or option-terminated-p
+                               (string= prefix "")
+                               (not (%autosuggest-option-like-candidate-p
+                                     candidate prefix)))))
                     (%ui-completion-candidates
                      #'nshell.domain.completion:complete
                      knowledge-base
@@ -116,9 +139,15 @@
                       (%completion-insertion-text
                        text
                        :quote-context quote-context)))
-                (if (string= prefix "")
-                    (%completion-literal-tilde-text escaped-text quote-context)
-                    (subseq escaped-text (length escaped-prefix)))))))))))
+                (cond
+                  ((string/= prefix "")
+                   (subseq escaped-text (length escaped-prefix)))
+                  ((and (not option-terminated-p)
+                        (%autosuggest-option-like-candidate-p
+                         (first candidates) prefix))
+                   (concatenate 'string "./" escaped-text))
+                  (t
+                   (%completion-literal-tilde-text escaped-text quote-context)))))))))))
 
 
 (defun %file-redirect-pending-p (scan-result)

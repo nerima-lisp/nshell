@@ -7,6 +7,10 @@
 set -euo pipefail
 
 mode="${1:-check}"
+case "$mode" in
+  check | record) ;;
+  *) echo "unknown mode: $mode (use check or record)" >&2; exit 2 ;;
+esac
 root="$(cd "$(dirname "$0")/.." && pwd)"
 table="${2:-$root/t/unit/data/fish-vi-table.json}"
 init="$root/scripts/fish-vi/init.fish"
@@ -179,7 +183,7 @@ fi
 
 matches() {
   jq -e --slurpfile a "$work/case-$1/result.json" \
-    ".cases[$1] | .buffer_after == \$a[0].buffer_after and .cursor_after == \$a[0].cursor_after and .mode_after == \$a[0].mode_after" \
+    ".cases[$1] | .buffer_after != null and .buffer_after == \$a[0].buffer_after and .cursor_after == \$a[0].cursor_after and .mode_after == \$a[0].mode_after" \
     "$table" >/dev/null
 }
 

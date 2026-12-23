@@ -847,7 +847,9 @@ one on the line, and leaves the cursor on its closing bracket, as fish does."
 of the buffer its cursor steps back, so the text returns one character early."
     (let* ((buffer (input-state-buffer state))
            (position (input-state-cursor-pos state))
-           (target (or (%vi-vertical-position buffer position 1) position))
+           (target (or (%vi-counted-vertical-position
+                        buffer position (%vi-count state) 1)
+                       position))
            (end (%vi-next-position buffer target))
            (text (subseq buffer position end)))
       (if (zerop (length text))
@@ -1527,7 +1529,9 @@ With INSERT-P the editor stays in insert mode (M-#) instead of normal mode."
                stack))
         ((not (%vi-session-value state :replace-run))
          (push (%vi-snapshot state) stack)))
-      (%vi-session-with state :undo-stack stack :redo-stack nil
+      ;; A new list even when nothing was pushed, so record-vi-undo-step does
+      ;; not start a step of its own in the middle of a run.
+      (%vi-session-with state :undo-stack (copy-list stack) :redo-stack nil
                               :undo-origin nil :replace-run t)))
 
   (defun reduce-vi-replace-input-state (state key-event)

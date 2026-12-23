@@ -19,6 +19,8 @@ if [ "$version" != "$want_version" ]; then
 fi
 
 work="$(mktemp -d)"
+# Cases run in xargs subshells, so fix the socket prefix here.
+prefix="fv-$$"
 
 # fish can outlive its tmux server and spin on the closed pty, so stop it by PID.
 stop_case() {
@@ -36,7 +38,7 @@ stop_case() {
 cleanup() {
   local dir
   for dir in "$work"/case-*; do
-    [ ! -d "$dir" ] || stop_case "fv-$$-${dir##*/case-}" "$dir"
+    [ ! -d "$dir" ] || stop_case "$prefix-${dir##*/case-}" "$dir"
   done
   rm -rf "$work"
 }
@@ -58,7 +60,7 @@ send_key() {
 }
 
 run_case() {
-  local idx="$1" dir="$work/case-$1" sock="fv-$$-$1"
+  local idx="$1" dir="$work/case-$1" sock="$prefix-$1"
   mkdir -p "$dir"
   jq -j ".cases[$idx].buffer" "$table" >"$dir/buffer"
   jq -j ".cases[$idx].cursor" "$table" >"$dir/cursor"
@@ -97,7 +99,7 @@ run_case() {
   fi
 }
 export -f run_case send_key stop_case
-export work table init
+export work table init prefix
 
 count="$(jq '.cases | length' "$table")"
 # record fills in only the cases that have no expectation yet; FISH_VI_ALL=1 redoes them all.

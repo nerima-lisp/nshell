@@ -551,6 +551,11 @@ make test
 make xy" 12 :vi-command)
       (list "make all
 make test
+make xy" 3 '("2yj") "make all
+make test
+make xy" 22 :vi-command)
+      (list "make all
+make test
 make xy" 3 '("yjP") "make all
 make all
 makee test
@@ -614,8 +619,15 @@ make yx" 24 :vi-command))))
       (list "foo 41 baz" 4 '("Rx" :escape "u") "foo 1 baz" 4 :vi-command)
       (list "abcdef" 0 '("R123" :escape "u") "12def" 2 :vi-command)
       (list "abc" 2 '("R123" :escape "u") "ab" 1 :vi-command)
+      (list "" 0 '("Rabc" :escape "u") "" 0 :vi-command)
       (list "make all
 make test
 make xy" 12 '("Rxy" :escape "u") "make all
 makxtest
 make xy" 13 :vi-command)))))
+
+(describe "vi J on graphemes"
+  (it "rests on the start of the last grapheme of the joined line"
+    (expect 0 :to-equal
+            (nshell.presentation:input-state-cursor-pos
+             (%vi-parity-keys (format nil "e~Cx" (code-char #x301)) 0 '("J"))))))

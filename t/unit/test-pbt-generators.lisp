@@ -532,7 +532,13 @@ followed by a new empty one."
 
 (defun %line-editor-around-word (state)
   "Return the text before and after the word that completion replaces.  Without
-quotes and escapes that word cannot contain a blank, whatever the editor says."
+quotes and escapes that word cannot contain a blank, whatever the editor says.
+
+Completion keeps the text after the cursor, except the rest of the word when the
+cursor is inside the word or at its start.  fish 4.9.3 replaces the whole word
+there and moves to its end: with the candidate echo, Tab turns 'zz ech tail' into
+'zz echo tail' with the cursor at 3, 5 or 6, and 'zz eo tail' and 'zz ECH tail'
+also become 'zz echo tail'."
   (let* ((buffer (nshell.presentation:input-state-buffer state))
          (cursor (nshell.presentation:input-state-cursor-pos state))
          (bounds (nshell.presentation::%completion-token-bounds buffer cursor))
@@ -591,7 +597,15 @@ quotes and escapes that word cannot contain a blank, whatever the editor says."
                             (nshell.presentation:input-state-buffer after)))
              :accept-changed-the-shown-line)
             ((and (or accepted-p open-p) (not (%line-editor-keeps-p head tail after)))
-             :completion-lost-text)))))
+             :completion-lost-text)
+            ((and (not open-p)
+                  (member type '(:char :backspace :ctrl-w :ctrl-u))
+                  (eq :insert (nshell.presentation:input-state-mode before))
+                  (not (%line-editor-keeps-p
+                        "" (subseq (nshell.presentation:input-state-buffer before)
+                                   (nshell.presentation:input-state-cursor-pos before))
+                        after)))
+             :edit-lost-text)))))
 
 (defun %line-editor-broken-property (event before before-line next output)
   (let ((after nshell.presentation::*input-state*))
@@ -792,6 +806,28 @@ property breaks."
         (expect (search "COMPLETION-LOST-TEXT"
                         (or (line-editor-fuzz-failure-text 1 1) ""))
                 :to-be-truthy))))
+
+  (it "fails when a key that closes the list drops the text after the cursor"
+    (let* ((name 'nshell.presentation::clear-completion-session-state)
+           (original (symbol-function name)))
+      (dolist (key '(#\x :backspace :ctrl-w :ctrl-u))
+        (let ((*line-editor-fixed-sessions*
+                `(((:plain "alp tail" 3 (:tab :tab ,key)) nil))))
+          (expect (line-editor-fixed-failures) :to-equal nil)
+          (with-temporary-function
+              (name (lambda (state)
+                      (let ((cleared (funcall original state)))
+                        (if (nshell.presentation::input-state-completion-pager state)
+                            (nshell.presentation::copy-input-state-with
+                             cleared
+                             :buffer (subseq (nshell.presentation:input-state-buffer cleared)
+                                             0 (nshell.presentation:input-state-cursor-pos
+                                                cleared)))
+                            cleared))))
+            (expect (list key (and (search "EDIT-LOST-TEXT"
+                                           (or (line-editor-fuzz-failure-text 1 1) ""))
+                                   t))
+                    :to-equal (list key t)))))))
 
   (it "names the seed and a shrunk session when a random session fails"
     (let ((*line-editor-fixed-sessions* '())

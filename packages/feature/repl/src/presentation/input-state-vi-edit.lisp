@@ -752,7 +752,13 @@ fish does."
         (dolist (arrow arrows (values next output))
           (multiple-value-bind (moved moved-output)
               (reduce-vi-input-state next arrow)
-            (setf next moved)
+            ;; A queued arrow moves within a selection, as it does in fish.
+            (setf next (if (eq (input-state-mode next) :vi-visual)
+                           (copy-input-state-with
+                            moved
+                            :mode :vi-visual
+                            :vi-visual-anchor (input-state-vi-visual-anchor next))
+                           moved))
             (unless (eq moved-output :none)
               (setf output moved-output)))))))
 

@@ -1,6 +1,6 @@
 #+TITLE: Public Readiness
 * Positioning
-nshell targets interactive use. The 0.6 series is a development preview, not a POSIX/fish-compatible script interpreter.
+nshell targets interactive use. The 0.10 series is a development preview, not a POSIX/fish-compatible script interpreter.
 
 * Historical release evidence (v0.6.4)
 The published [[https://github.com/nerima-lisp/nshell/releases/tag/v0.6.4][v0.6.4 release]] contains the =x86_64-linux= bundle and SHA-256 checksum. The [[https://github.com/nerima-lisp/nshell/actions/runs/38136077742][main CI run]] and [[https://github.com/nerima-lisp/nshell/actions/runs/38136113875][v0.6.4 release run]] completed with success for commit =5969f455312025356905a0f8e2e104da317a0d6a=. These workflow results do not establish production readiness, complete dependency assertion coverage, or successful live AI provider requests.

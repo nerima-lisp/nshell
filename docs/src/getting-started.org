@@ -1,8 +1,8 @@
 #+TITLE: Getting started
-The current documentation describes the default branch. The =v0.6.6= release predates the S-expression command language described here.
+The current documentation describes the default branch and the =v0.10.0= release.
 
 * Run with Nix
-The flake targets Apple Silicon macOS (=aarch64-darwin=), x86-64 Linux (=x86_64-linux=), and ARM64 Linux (=aarch64-linux=). On =aarch64-linux=, it provides only the =nshell=, =default=, =spec-bin=, and =q03= packages. The =docs= and =q08-fault-injected= packages depend on orgsite and paredit-cli, which do not provide =aarch64-linux= packages; =releaseBundle= uses the x86-64-specific =ld-linux-x86-64.so.2= loader. It does not declare an Intel macOS target. The latest published =v0.6.6= bundle is for x86-64 Linux and predates the S-expression language described here; use the Nix commands below to build the current default branch.
+The flake targets Apple Silicon macOS (=aarch64-darwin=), x86-64 Linux (=x86_64-linux=), and ARM64 Linux (=aarch64-linux=). On =aarch64-linux=, it provides only the =nshell=, =default=, =spec-bin=, and =q03= packages. The =docs= and =q08-fault-injected= packages depend on orgsite and paredit-cli, which do not provide =aarch64-linux= packages; =releaseBundle= uses the x86-64-specific =ld-linux-x86-64.so.2= loader. It does not declare an Intel macOS target. The =v0.10.0= release bundle is for x86-64 Linux; use the Nix commands below to build the current default branch.
 
 Install [[https://nixos.org/download][Nix]] with the =nix-command= and =flakes= features enabled, then run the default branch:
 

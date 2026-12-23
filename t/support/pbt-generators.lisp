@@ -512,6 +512,112 @@ shrinks keep that guarantee."
      :name :input-state)))
 
 ;;; ------------------------------------------------------------------
+;;; Line-editor sessions
+;;; ------------------------------------------------------------------
+
+(defparameter *pbt-line-editor-vi-keys*
+  "hjklwbeWBE0^$fFtTrRvxXdDcCyYpPsSiaIAoOuJ.;,~%gG#/"
+  "Characters that are commands in vi normal or visual mode.")
+
+(defparameter *pbt-line-editor-text-keys*
+  "abcelprst -./_$~'\"\\()|;&#あ"
+  "Characters typed as text, with the ones that open quotes, forms and comments.")
+
+(defparameter *pbt-line-editor-named-keys*
+  '(:escape :enter :tab :shift-tab :ctrl-r :ctrl-c :ctrl-s :ctrl-g
+    :backspace :delete :home :end :ctrl-a :ctrl-b :ctrl-e :ctrl-f :ctrl-k
+    :ctrl-u :ctrl-w :ctrl-y :ctrl-underscore :alt-hash :alt-y :alt-t :alt-u
+    :alt-l :alt-c :alt-s :alt-r)
+  "Named keys other than the arrows.")
+
+(defparameter *pbt-line-editor-huge-counts*
+  (list "999999999" (make-string 25 :initial-element #\9))
+  "Vi counts that a loop over the count cannot finish.")
+
+(defparameter *pbt-line-editor-words*
+  '("echo" "a" "al" "alp" "s" "src/" "src/m" "--a" "foo" "12" "'a b'" "\"a b\""
+    "a\\ b" "(echo" "al)" "|" ";" "$HO" "#x" "漢字")
+  "Words that generated start lines are made of.")
+
+(defun %pbt-line-editor-cursor-limit (mode buffer)
+  (if (eq mode :vi-command)
+      (max 0 (1- (length buffer)))
+      (length buffer)))
+
+(defun pbt-line-editor-session-valid-p (session)
+  "True when SESSION is a list (MODE BUFFER CURSOR KEYS) as GEN-LINE-EDITOR-SESSION
+describes it."
+  (and (listp session)
+       (= 4 (length session))
+       (destructuring-bind (mode buffer cursor keys) session
+         (and (member mode '(:plain :insert :vi-command))
+              (stringp buffer)
+              (integerp cursor)
+              (<= 0 cursor (%pbt-line-editor-cursor-limit mode buffer))
+              (consp keys)
+              (every (lambda (key)
+                       (or (characterp key) (keywordp key)
+                           (and (stringp key) (plusp (length key)))))
+                     keys)))))
+
+(defun %pbt-produce-line-editor-key (rng)
+  (flet ((character-of (characters)
+           (char characters (pbt-random-below rng (length characters)))))
+    (let ((roll (pbt-random-below rng 100)))
+      (cond ((< roll 38) (character-of *pbt-line-editor-vi-keys*))
+            ((< roll 46) (character-of "0123456789"))
+            ((< roll 58) (%pbt-choose rng '(:up :down :left :right)))
+            ((< roll 66) (%pbt-choose rng '(:tab :escape :ctrl-r :ctrl-c :enter)))
+            ((< roll 80) (%pbt-choose rng *pbt-line-editor-named-keys*))
+            ((< roll 82) (%pbt-choose rng *pbt-line-editor-huge-counts*))
+            (t (character-of *pbt-line-editor-text-keys*))))))
+
+(defun %pbt-produce-line-editor-line (rng)
+  (with-output-to-string (out)
+    (loop for index below (pbt-random-below rng 6)
+          do (when (plusp index)
+               (write-char (if (zerop (pbt-random-below rng 10)) #\Newline #\Space)
+                           out))
+             (write-string (%pbt-choose rng *pbt-line-editor-words*) out))))
+
+(defun gen-line-editor-session (&key (max-keys 40))
+  "Return a generator for a line-editing session (MODE BUFFER CURSOR KEYS).
+MODE is :PLAIN (vi keys off), :INSERT or :VI-COMMAND (vi keys on).  KEYS holds
+1..MAX-KEYS items: a character, a keyword naming a key, or a string of digits
+typed one by one as a huge count.  Shrinks by dropping keys and shortening the
+line; every candidate has fewer keys or a shorter line."
+  (let ((keys-generator
+          (pbt-weave-generator
+           (%pbt-list-of (cl-weave::make-property-generator
+                          :name :line-editor-key
+                          :produce #'%pbt-produce-line-editor-key
+                          :shrink (constantly nil))
+                         :min-length 1 :max-length max-keys
+                         :name :line-editor-keys))))
+    (make-pbt-generator
+     (lambda (rng)
+       (let* ((mode (%pbt-choose rng '(:plain :insert :vi-command :vi-command)))
+              (buffer (%pbt-produce-line-editor-line rng))
+              (cursor (pbt-random-below
+                       rng (1+ (%pbt-line-editor-cursor-limit mode buffer)))))
+         (list mode buffer cursor
+               (funcall (cl-weave::property-generator-produce keys-generator) rng))))
+     :shrink (lambda (session)
+               (when (pbt-line-editor-session-valid-p session)
+                 (destructuring-bind (mode buffer cursor keys) session
+                   (append
+                    (loop for fewer in (cl-weave::property-shrink-candidates
+                                        keys-generator keys)
+                          when (< (length fewer) (length keys))
+                            collect (list mode buffer cursor fewer))
+                    (loop for shorter in (%pbt-string-shrinks buffer 0)
+                          collect (list mode shorter
+                                        (min cursor
+                                             (%pbt-line-editor-cursor-limit mode shorter))
+                                        keys))))))
+     :name :line-editor-session)))
+
+;;; ------------------------------------------------------------------
 ;;; Machine output text
 ;;; ------------------------------------------------------------------
 

@@ -28,9 +28,13 @@
                                       (digit-char-p digit))))
 
 (defun %vi-counted-position (position count step)
+  "POSITION after COUNT calls of STEP, or where STEP first stops moving."
   (let ((current position))
     (dotimes (_ count current)
-      (setf current (funcall step current)))))
+      (let ((next (funcall step current)))
+        (when (= next current)
+          (return current))
+        (setf current next)))))
 
 (defun %vi-char-class (character)
   "Classify CHARACTER for vi word motions as fish does: letters and digits form
@@ -149,6 +153,8 @@ the line when a step would cross a newline."
   (let ((current position))
     (dotimes (_ count current)
       (let ((next (%vi-word-forward-position buffer current big)))
+        (when (= next current)
+          (return current))
         (when (find #\Newline buffer :start current :end next)
           (return (max current (%vi-line-end buffer current))))
         (setf current next)))))
@@ -161,10 +167,12 @@ as the whole word, and on a blank it changes COUNT blanks, as in vim."
     ((eq (%vi-class-at buffer position big) :space)
      (min (%vi-line-end buffer position)
           (%vi-counted-next-position buffer position count)))
-    (t (let ((last (%vi-word-run-end-position buffer position big)))
-         (dotimes (_ (1- count))
-           (setf last (%vi-word-end-position buffer last big)))
-         (%vi-next-position buffer last)))))
+    (t (%vi-next-position
+        buffer
+        (%vi-counted-position
+         (%vi-word-run-end-position buffer position big) (1- count)
+         (lambda (current)
+           (%vi-word-end-position buffer current big)))))))
 
 (defun %vi-matching-bracket-position (buffer position)
   "The position of the bracket that pairs with the first bracket at or after

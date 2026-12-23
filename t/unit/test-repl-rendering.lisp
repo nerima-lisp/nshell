@@ -173,16 +173,16 @@
   (it "repl-complete-with-no-candidates-clears-stale-completion-session"
     "A failed completion attempt should not keep an old candidate list alive."
     (with-repl-test-state
-      (with-repl-input-state (:buffer ""
-                              :cursor-pos 0
+      (with-repl-input-state (:buffer "zz-no-such-command"
+                              :cursor-pos 18
                               :completion-index 0
                               :completion-base-buffer "g"
                               :completion-base-cursor 1
                               :last-candidates '("git" "grep"))
         (capture-process-output-event :complete)
         (is-input-state nshell.presentation::*input-state*
-                        :buffer ""
-                        :cursor-pos 0
+                        :buffer "zz-no-such-command"
+                        :cursor-pos 18
                         :completion-index -1
                         :completion-base-buffer nil
                         :completion-base-cursor nil

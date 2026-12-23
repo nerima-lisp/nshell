@@ -90,6 +90,16 @@
 (defparameter +name-first-argument-commands+ '("ssh" "history" "string")
   "Commands whose first positional argument is not a path.")
 
+(defparameter +argument-name-kinds+
+  '(("type" . :command) ("which" . :command) ("command" . :command)
+    ("builtin" . :builtin)
+    ("functions" . :function) ("function" . :function)
+    ("help" . :none) ("wait" . :none) ("exit" . :none))
+  "Commands whose arguments are names, with the kind of name to offer.")
+
+(defparameter +name-then-arguments-commands+ '("command" "builtin")
+  "Commands that take one name, followed by the arguments of what it names.")
+
 (defparameter +subcommand-only-commands+
   '("git" "jj" "jj bookmark" "jj git" "nix" "nix flake" "docker" "kubectl" "cargo" "gh" "go"
     "npm" "pip" "ai")
@@ -150,6 +160,37 @@ command with subcommands offers files beside them.")
               (not (and (equal (first words) "checkout") (rest positionals))))
          t)
         (t (%subcommand-position-p kb command all-words prefix positionals))))))
+
+(defun %argument-name-kind (query)
+  "The kind of name the word being completed takes, or NIL where paths are allowed."
+  (let* ((command (completion-query-command query))
+         (prefix (completion-query-arg-prefix query))
+         (entry (assoc command +argument-name-kinds+ :test #'string=)))
+    (when (and entry
+               (not (%command-prefix-has-directory-p prefix))
+               (not (and (member command +name-then-arguments-commands+ :test #'string=)
+                         (%scan-argument-words
+                          command
+                          (%argument-words-without-value-prefix
+                           (completion-query-argument-words query) prefix)))))
+      (cdr entry))))
+
+(defun %candidates-of-name-kind (kind query path alias-table function-table)
+  "The names of KIND for the word being completed. Command names come with
+directories, as in fish."
+  (let ((prefix (completion-query-arg-prefix query)))
+    (unless (%starts-with-p "-" prefix)
+      (ecase kind
+        (:command
+         (%merge-candidates
+          (%runtime-command-candidates alias-table function-table prefix)
+          (%command-candidates-from-path path prefix (completion-query-filesystem query))
+          (builtin-command-candidates prefix)
+          (remove-if-not (lambda (candidate) (eq (candidate-kind candidate) :directory))
+                         (completion-query-filesystem-candidates query))))
+        (:builtin (builtin-command-candidates prefix))
+        (:function (%runtime-name-candidates function-table prefix "function"))
+        (:none nil)))))
 
 (defun %merge-filesystem-argument-candidates (kb query filesystem-candidates candidates)
   "A name position takes files only for an explicit path, or for a typed word no name matches."
@@ -248,13 +289,21 @@ command with subcommands offers files beside them.")
                   (%specific-kb-option-value-p kb command (completion-query-argument-words query) arg-prefix))
              candidates)
             (t
-             (%merge-filesystem-argument-candidates
-              kb query (completion-query-filesystem-candidates query)
-              (%merge-candidates candidates
-                                 (%git-dynamic-candidates command
-                                                          (completion-query-argument-words query)
-                                                          arg-prefix directory)
-                                 (%ssh-host-candidates command arg-prefix home-directory)
-                                 (%make-target-candidates command arg-prefix directory)
-                                 (%kill-dynamic-candidates command arg-prefix process-ids)
-                                 (%username-completion-candidates active-word variable-names)))))))))
+             (let ((name-kind (%argument-name-kind query))
+                   (candidates
+                     (%merge-candidates
+                      candidates
+                      (%git-dynamic-candidates command
+                                               (completion-query-argument-words query)
+                                               arg-prefix directory)
+                      (%ssh-host-candidates command arg-prefix home-directory)
+                      (%make-target-candidates command arg-prefix directory)
+                      (%kill-dynamic-candidates command arg-prefix process-ids)
+                      (%username-completion-candidates active-word variable-names))))
+               (if name-kind
+                   (%merge-candidates candidates
+                                      (%candidates-of-name-kind name-kind query path
+                                                                alias-table function-table))
+                   (%merge-filesystem-argument-candidates
+                    kb query (completion-query-filesystem-candidates query)
+                    candidates)))))))))

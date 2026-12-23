@@ -407,7 +407,8 @@
                                        (not (eql matching-p candidate-matching-p)))
                                 do (return candidate))
                         line-length))
-                  (segment (subseq line local-start local-end)))
+                  (segment (nshell.infrastructure.terminal:terminal-visible-text
+                            (subseq line local-start local-end))))
              (cond
                (selected-p
                 (%write-styled segment :selection theme))
@@ -677,7 +678,8 @@ is erased again."
          :scan-result highlight-scan-result
          :cursor-position cursor-position))
       (when (and suggestion (> (length suggestion) 0))
-        (%write-styled suggestion :autosuggestion theme))
+        (%write-styled (nshell.infrastructure.terminal:terminal-visible-text suggestion)
+                       :autosuggestion theme))
       (multiple-value-bind (rendered-lines rendered-cursor)
           (%move-cursor-to-rendered-position text
                                              cursor-position

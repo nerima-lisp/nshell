@@ -38,3 +38,31 @@ as two-column glyphs even when GRAPHEME-WIDTH returns one."
       (length text)
       (loop for grapheme in (cl-tty-kit:string-graphemes text)
             sum (grapheme-display-width grapheme))))
+
+(defun terminal-control-char-p (char)
+  "True when CHAR is a C0, DEL, C1 or bidirectional control character, which a
+terminal acts on instead of drawing."
+  (let ((code (char-code char)))
+    (or (< code #x20)
+        (<= #x7f code #x9f)
+        (member code '(#x061c #x200e #x200f #x2028 #x2029))
+        (<= #x202a code #x202e)
+        (<= #x2066 code #x2069))))
+
+(defun terminal-visible-text (text &optional (kept '(#\Newline)))
+  "TEXT with each control character not in KEPT replaced by one visible
+character, so that offsets into TEXT stay valid for the result. C0 and DEL become
+their control pictures; the others become U+FFFD."
+  (flet ((replaced-p (char)
+           (and (terminal-control-char-p char)
+                (not (member char kept)))))
+    (if (notany #'replaced-p text)
+        text
+        (map '(simple-array character (*))
+             (lambda (char)
+               (let ((code (char-code char)))
+                 (cond ((not (replaced-p char)) char)
+                       ((< code #x20) (code-char (+ #x2400 code)))
+                       ((= code #x7f) (code-char #x2421))
+                       (t (code-char #xfffd)))))
+             text))))

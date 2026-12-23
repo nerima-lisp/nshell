@@ -1617,8 +1617,24 @@ the cursor, Backspace moves left without restoring text, and Escape returns to n
           (:backspace (if (<= position start)
                           (values state :none)
                           (moved (%vi-previous-position buffer position))))
-          (:left (moved (%vi-previous-position buffer position)))
-          (:right (moved (%vi-next-position buffer position)))
+          ;; fish binds every other key of replace mode to delete-char followed
+          ;; by self-insert, which inserts nothing for a named key.
+          ((:left :right :up :down :home :end :delete)
+           (if (< position (length buffer))
+               (values (copy-input-state-clearing-completion
+                        (%vi-session-with
+                         state
+                         :undo-stack (cons (%vi-snapshot state)
+                                           (%vi-session-value state :undo-stack))
+                         :redo-stack nil
+                         :undo-origin nil
+                         :replace-run nil)
+                        :buffer (concatenate
+                                 'string (subseq buffer 0 position)
+                                 (subseq buffer (%vi-next-position buffer position)))
+                        :cursor-pos position)
+                       :redraw)
+               (values state :none)))
           (:escape (values (%vi-command-state state :cursor-pos (%vi-clamp-to-last-character buffer position)) :redraw))
           (:enter (%enter-input-state (%vi-insert-state state)))
           (:ctrl-c (%vi-delete-under-interrupt state))

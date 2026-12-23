@@ -711,3 +711,16 @@ make xy" 13 :vi-command)))))
     (%vi-parity-table
      '(("ab.cd.ef.gh" 0 ("f.d;u") "ab.cd.ef.gh" 5 :vi-command)
        ("ab.cd.ef.gh" 10 ("F.d;u") "ab.cd.ef.gh" 5 :vi-command)))))
+
+(describe "vi arrows in replace mode delete as fish does"
+  (it "removes the character under the cursor without moving"
+    (dolist (key '(:left :right :up :down :home :end :delete))
+      (expect (list key '("echo bcdef" 5 :vi-replace))
+              :to-equal (list key (%vi-parity-line
+                                   (%vi-parity-keys "echo abcdef" 5 (list "R" key)))))))
+  (it "keeps u on one deletion or one run of insertions"
+    (%vi-parity-table
+     '(("echo abz" 7 ("Rqw" :left :left "z" :escape "uu") "echo abz" 7 :vi-command)
+       ("echo abz" 7 ("Rq" :right "w" :escape "u") "echo ab" 6 :vi-command)
+       ("echo abz" 7 ("Rq" :right "w" :escape "uu") "echo abz" 7 :vi-command)
+       ("echo abcdef" 5 ("Rq" :up :escape "u") "echo qbcdef" 6 :vi-command)))))

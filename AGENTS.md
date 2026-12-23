@@ -56,6 +56,13 @@ nix flake check --print-build-logs # CI gate: all configured flake checks
 
 Run the complete test suite locally with the isolated full-suite command shown below; it runs `sbcl --script run-tests.lisp` through `nix develop -c env`.
 CI uses `nix flake check --print-build-logs` as its full gate; its generated `checks.default` includes `run-tests.lisp` and it runs the other configured flake checks.
+The PTY scenarios in `t/scenarios/` run in a separate workflow, `scenarios.yml`, which starts only for pull requests and pushes to `main`.
+For a branch without a PR, start both workflows and wait for both to succeed before the change reaches `main`:
+
+```sh
+gh workflow run ci.yml -R <owner>/<repo> --ref <branch>
+gh workflow run scenarios.yml -R <owner>/<repo> --ref <branch>
+```
 
 Run long commands in the background, keep their output, and wait for them to finish.
 Do not stop a build after a fixed time limit.

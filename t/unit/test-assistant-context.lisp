@@ -111,6 +111,104 @@
                                   (cdr (assoc "message" request-payload :test #'string=))
                                   :test #'string=))))))))))
 
+(defun %submit-audited-question (question audit-path request-fn
+                                 &key (error-output (make-string-output-stream)))
+  "Send QUESTION with AUDIT-PATH as the audit log and return the stderr text.
+REQUEST-FN receives the payload that reaches the model."
+  (with-repl-input-state (:mode :ask-waiting
+                          :buffer question :cursor-pos (length question))
+    (let ((nshell.feature.assistant:*assistant-audit-file-path-override* audit-path)
+          (nshell.presentation::*prompt-hook-pending-p* nil)
+          (nshell.feature.assistant:*assistant-boundaries*
+            (nshell.feature.assistant:make-assistant-boundary-context
+             (nshell.feature.assistant:make-assistant-model-boundary
+              :start-fn (lambda () t)
+              :request-fn (lambda (generation payload)
+                            (declare (ignore generation))
+                            (funcall request-fn payload)
+                            t)))))
+      (with-temporary-functions
+          (('nshell.presentation::%assistant-context (lambda () nil))
+           ('nshell.presentation::render-prompt-cont (lambda () nil))
+           ('nshell.presentation::render-assistant-progress-panel
+            (lambda (started-at) (declare (ignore started-at)) nil)))
+        (let ((*error-output* error-output))
+          (capture-standard-output
+            (nshell.presentation::process-output-event :ask-submit))))
+      (when (output-stream-p error-output)
+        (get-output-stream-string error-output)))))
+
+(describe "assistant-audit-failure-notice"
+  ;; Retained: a regular file in place of the log directory makes the real write fail, even for root.
+  (it "reports only the first unrecorded request and still sends every request"
+    (cl-weave:expect-assertions 8)
+    (with-repl-test-state
+      (setf nshell.presentation::*assistant-session-id* "test-session")
+      (host-kit:with-temporary-directory (directory)
+        (let* ((blocker (merge-pathnames "blocker" directory))
+               (writable (merge-pathnames "ai-audit.jsonl" directory))
+               (unwritable (merge-pathnames "blocker/ai-audit.jsonl" directory))
+               (sent nil))
+          (host-kit:write-file-string "not a directory" blocker)
+          (flet ((submit (question path)
+                   (%submit-audited-question
+                    question path
+                    (lambda (payload)
+                      (push (cdr (assoc "content"
+                                        (cdr (assoc "message" payload :test #'string=))
+                                        :test #'string=))
+                            sent)))))
+            (expect "" :to-equal (submit "recorded question" writable))
+            (setf nshell.presentation::*prompt-rendered-lines* 1)
+            (let ((notice (submit "first question" unwritable)))
+              (expect 1 :to-be (count #\Newline notice))
+              (expect (search "audit log" notice) :to-be-truthy)
+              (expect nil :to-be (search "first question" notice))
+              (expect 0 :to-be nshell.presentation::*prompt-rendered-lines*))
+            (expect "" :to-equal (submit "second question" unwritable))
+            (expect '("recorded question" "first question" "second question")
+                    :to-equal (reverse sent))
+            (expect "not a directory" :to-equal
+                    (host-kit:read-file-string blocker)))))))
+
+  (it "sends the request when the notice itself cannot be written"
+    (cl-weave:expect-assertions 2)
+    (with-repl-test-state
+      (setf nshell.presentation::*assistant-session-id* "test-session")
+      (let ((sent 0))
+        (with-temporary-functions
+            (('nshell.feature.assistant:append-assistant-audit-entry
+              (lambda (&rest arguments) (declare (ignore arguments)) nil)))
+          (%submit-audited-question
+           "question" nil
+           (lambda (payload) (declare (ignore payload)) (incf sent))
+           :error-output (make-string-input-stream "")))
+        (expect 1 :to-be sent)
+        (expect t :to-be
+                nshell.presentation::*assistant-audit-failure-reported-p*))))
+
+  (it "keeps command output that has no final newline"
+    (with-repl-test-state
+      (let ((nshell.presentation::*prompt-hook-pending-p* t)
+            (calls nil))
+        (with-temporary-functions
+            (('nshell.presentation::%fresh-line-supported-p (lambda () t))
+             ('nshell.presentation::%ensure-fresh-line
+              (lambda () (push :fresh-line calls)))
+             ('nshell.presentation::clear-rendered-prompt
+              (lambda () (push :clear-prompt calls))))
+          (let ((*error-output* (make-string-output-stream)))
+            (nshell.presentation::%report-assistant-audit-failure)))
+        (expect '(:fresh-line) :to-equal calls))))
+
+  (it "reports again in a new session"
+    (with-repl-test-state
+      (setf nshell.presentation::*assistant-audit-failure-reported-p* t)
+      (nshell.presentation::initialize-repl-state
+       :load-config-p nil :history-p nil :private-p t)
+      (expect nil :to-be
+              nshell.presentation::*assistant-audit-failure-reported-p*))))
+
 (describe "assistant-context-contracts"
   ;; Retained: exact field values and token redaction pin this context output contract.
   ;; Property: the output bound is a maximal UTF-8 suffix within the budget.

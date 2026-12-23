@@ -36,6 +36,7 @@
          (nshell.presentation::*history-walk* nil)
          (nshell.presentation::*prompt-rendered-suggestion-start* nil)
          (nshell.presentation::*assistant-session-id* nil)
+         (nshell.presentation::*assistant-audit-failure-reported-p* nil)
          (nshell.presentation::*assistant-pending-transcript* nil)
          (nshell.presentation::*agent-session* nil)
          (nshell.application:*agent-start-handler* nil)

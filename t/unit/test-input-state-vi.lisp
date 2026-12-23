@@ -1143,3 +1143,93 @@ three"
   (it "still repeats a find that applies"
     (expect '("..c" 1 :vi-command)
             :to-equal (%vi-replay-summary "axbxc" #\c #\f #\x #\. :escape #\l #\.))))
+
+(defparameter +vi-repeatable-buffer+
+  (format nil "ab (cd) ef xxc cc xx gh~%ij \"kl\" xy mn~%op qr"))
+
+(defparameter +vi-repeatable-changes+
+  '((0 "dfx" "cfxZ!" "dtx" "ctxZ!")
+    (3 "d%" "c%Z!")
+    (22 "dFc" "cFcZ!" "dTc" "cTcZ!")
+    (5 "ci(Z!" "ca(Z!")
+    (28 "di\"" "ci\"Z!" "da\"" "ca\"Z!")
+    (33 "x" "X" "D" "CZ!" "sZ!" "rZ" "p" "P" "iZ!" "aZ!" "IZ!" "AZ!"
+     "dd" "ccZ!" "dh" "chZ!" "dl" "clZ!" "dw" "cwZ!" "db" "cbZ!" "de" "ceZ!"
+     "dW" "cWZ!" "dB" "cBZ!" "dE" "cEZ!" "d0" "c0Z!" "d^" "c^Z!" "d$" "c$Z!"
+     "dj" "cjZ!" "dk" "ckZ!" "d;" "c;Z!" "d," "c,Z!" "diw" "ciwZ!" "daw" "cawZ!"
+     "dge" "cgeZ!" "dgE" "cgEZ!" "d2w" "c2wZ!" "d2$" "d20"))
+  "Rows of a cursor in +VI-REPEATABLE-BUFFER+ and the changes . records there.
+! stands for Escape.")
+
+(defparameter +vi-repeat-targets+
+  (list '("" 0 ("K")) '("(" 0 ("K")) '("abc" 0 ("K")) '("abc" 2 ("K"))
+        '("abc" 1 nil) (list (format nil "a~%~%b") 2 '("K")))
+  "Buffer, cursor and kill ring of the places where a change is repeated. Most
+changes find nothing to do in at least one of them.")
+
+(defun %vi-type-keys (state keys)
+  (reduce (lambda (state key)
+            (cond ((keywordp key) (reduce-once-state state key))
+                  ((char= key #\!) (reduce-once-state state :escape))
+                  (t (reduce-once-state state :char key))))
+          keys :initial-value state))
+
+(defun %vi-type-within (state keys max-steps max-count)
+  "Type KEYS and return the state. More than MAX-STEPS reductions, or a pending
+count above MAX-COUNT, is an error, so a repeat that never ends fails at once."
+  (let ((steps 0)
+        (reduce-input-state #'nshell.presentation:reduce-input-state))
+    (with-temporary-function
+        ('nshell.presentation:reduce-input-state
+         (lambda (state key-event)
+           (when (> (incf steps) max-steps)
+             (error "~s took more than ~d steps." keys max-steps))
+           (multiple-value-bind (next output)
+               (funcall reduce-input-state state key-event)
+             (let ((count (nshell.presentation::input-state-vi-count next)))
+               (when (and count (> count max-count))
+                 (error "~s built up the count ~d." keys count)))
+             (values next output))))
+      (%vi-type-keys state keys))))
+
+(describe "vi dot repeats a change a bounded number of times"
+  (it "ends when a counted X finds nothing before the cursor"
+    (let* ((nshell.presentation::*vi-mode-enabled* t)
+           (state (input-state :buffer "(" :cursor-pos 1 :mode :vi-command))
+           (repeated (%vi-type-within
+                      state '(#\3 #\X :ctrl-k :escape #\1 #\0 #\.) 27 10)))
+      (expect "" :to-equal (nshell.presentation:input-state-buffer repeated))
+      (expect :vi-command
+              :to-be (nshell.presentation:input-state-mode repeated))))
+  (it "keeps every recorded change within the typed count times its length"
+    (let ((nshell.presentation::*vi-mode-enabled* t))
+      (loop for (cursor . changes) in +vi-repeatable-changes+
+            do (dolist (change changes)
+                 (dolist (count '("" "3"))
+                   (let* ((keys (concatenate 'string count change))
+                          (changed (%vi-type-keys
+                                    (input-state :buffer +vi-repeatable-buffer+
+                                                 :cursor-pos cursor
+                                                 :mode :vi-command
+                                                 :kill-ring (list "K"))
+                                    keys)))
+                     (expect (length keys)
+                             :to-equal (length (nshell.presentation::%vi-session-value
+                                                changed :last-change)))
+                     (loop for (buffer position kill-ring) in +vi-repeat-targets+
+                           for state = (nshell.presentation::copy-input-state-with
+                                        changed
+                                        :buffer buffer
+                                        :cursor-pos position
+                                        :kill-ring kill-ring)
+                           for repeated = (%vi-type-within
+                                           state "10." (+ 3 (* 10 (length keys))) 10)
+                           do (expect :vi-command
+                                      :to-be (nshell.presentation:input-state-mode
+                                              repeated))
+                              (expect (nshell.presentation::input-state-vi-count
+                                       repeated)
+                                      :to-be nil))))))))
+  (it "never joins the typed count to the recorded one"
+    (expect '("jkl" 0 :vi-command)
+            :to-equal (%vi-replay-summary "abcdefghijkl" #\3 #\x #\2 #\.))))

@@ -748,7 +748,7 @@
          (nshell.domain.completion:completion-context-argument-words context)
          (nshell.domain.completion:completion-context-argument-prefix context)))
       (let ((candidates
-              (when (and completion-role-p (plusp (length text)))
+              (when completion-role-p
                 (apply #'%ui-completion-candidates
                        #'nshell.domain.completion:complete-in-context
                        *kb* text context

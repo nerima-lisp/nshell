@@ -207,9 +207,40 @@ assignments, or NIL when the command has none."
            (return text))))
       (t (return nil)))))
 
+(defun %fragment-needs-expansion-p (fragment)
+  "True when an unescaped character of FRAGMENT may expand when the word runs."
+  (let ((special (case (nshell.domain.parsing:command-fragment-quote-style fragment)
+                   (:single "")
+                   (:double "$`")
+                   (t "$*?~(){}`")))
+        (escaped (nshell.domain.parsing:command-fragment-escaped-positions fragment)))
+    (loop for character across (nshell.domain.parsing:command-fragment-value fragment)
+          for position from 0
+          thereis (or (char= character #\Newline)
+                      (and (find character special)
+                           (not (member position escaped)))))))
+
+(defun %literal-command-name (word)
+  "The command name the source text WORD spells once its quotes and escapes are
+removed, or NIL when WORD is incomplete, empty, or needs expansion."
+  (let* ((result (nshell.domain.parsing:tokenize word))
+         (tokens (nshell.domain.parsing:tokenization-result-tokens result))
+         (fragments (loop for token in tokens
+                          append (nshell.domain.parsing:token-fragments token))))
+    (when (and (not (nshell.domain.parsing:tokenization-result-incomplete-p result))
+               (every (lambda (token)
+                        (and (eq (nshell.domain.parsing:token-type token) :word)
+                             (nshell.domain.parsing:token-fragments token)))
+                      tokens)
+               (notany #'%fragment-needs-expansion-p fragments))
+      (let ((name (apply #'concatenate 'string
+                         (mapcar #'nshell.domain.parsing:command-fragment-value
+                                 fragments))))
+        (and (plusp (length name)) name)))))
+
 (defun %unknown-command-line-p (text resolvable-p)
-  "True when any command word of the line TEXT is a plain word RESOLVABLE-P
-rejects. A word that needs expansion is never called unknown."
+  "True when RESOLVABLE-P rejects the name any command word of the line TEXT
+spells. A word that needs expansion is never called unknown."
   (let ((scan-result (handler-case (nshell.domain.parsing:scan-input text)
                        (error () nil))))
     (and scan-result
@@ -217,12 +248,10 @@ rejects. A word that needs expansion is never called unknown."
                thereis
                (and (eq (nshell.domain.parsing:scan-token-kind (first tail))
                         :command-head)
-                    (let ((word (%command-word-at tail)))
-                      (and word
-                           (notany (lambda (character)
-                                     (find character "$*?~(){}`'\"\\"))
-                                   word)
-                           (not (funcall resolvable-p word)))))))))
+                    (let* ((word (%command-word-at tail))
+                           (name (and word (%literal-command-name word))))
+                      (and name
+                           (not (funcall resolvable-p name)))))))))
 
 (defun compute-history-suggestion (history input &key directory)
   "The history part of COMPUTE-SUGGESTION: an in-memory search with no I/O."

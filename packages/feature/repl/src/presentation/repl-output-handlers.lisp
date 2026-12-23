@@ -663,6 +663,24 @@ wrapped line's other rows on screen as stale duplicates."
           (when *assistant-turn-started-at*
             (render-assistant-progress-panel *assistant-turn-started-at*))))))))
 
+(defun %report-assistant-audit-failure ()
+  "Report this session's first unrecorded AI request on stderr.
+
+A rendered prompt is erased first, so the caller must render it again. After a
+command, when no prompt is on screen yet, the command's output is kept. A
+failure to write the report is ignored: it must not stop the request."
+  (unless *assistant-audit-failure-reported-p*
+    (setf *assistant-audit-failure-reported-p* t)
+    (clear-rendered-transient-panel)
+    (if (and *prompt-hook-pending-p* (%fresh-line-supported-p))
+        (%ensure-fresh-line)
+        (clear-rendered-prompt))
+    (finish-output *standard-output*)
+    (ignore-errors
+      (format *error-output*
+              "nshell: could not record this AI request in the audit log, so `ai log` will not show it; later failures in this session are not reported~%")
+      (finish-output *error-output*))))
+
 (defun %process-ask-submit-output-event ()
   (clear-rendered-completions)
   (let* ((text (if (member *assistant-request-kind* (quote (:explain :why)))
@@ -696,11 +714,12 @@ wrapped line's other rows on screen as stale duplicates."
                  (%assistant-boundary-failure-message
                   start-result "assistant model boundary is unavailable")))))
     (when *assistant-session-id*
-      (nshell.feature.assistant:append-assistant-audit-entry
-       payload nil
-       :denylist-values
-       (%assistant-environment-denylist-values
-        (nshell.domain.environment:env-bindings (ensure-environment)))))
+      (unless (nshell.feature.assistant:append-assistant-audit-entry
+               payload nil
+               :denylist-values
+               (%assistant-environment-denylist-values
+                (nshell.domain.environment:env-bindings (ensure-environment))))
+        (%report-assistant-audit-failure)))
     (let ((request-result
             (nshell.feature.assistant:assistant-model-request
              generation payload)))

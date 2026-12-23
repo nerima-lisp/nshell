@@ -224,6 +224,7 @@ skipped, while history still follows HISTORY-P."
         *assistant-request-kind* nil
         *agent-session* nil
         *assistant-session-id* (unless private-p (%new-assistant-session-id))
+        *assistant-audit-failure-reported-p* nil
         *assistant-pending-transcript* nil
         nshell.application:*agent-start-handler* #'start-agent-session
         nshell.application:*ai-reset-handler* #'reset-ai-session

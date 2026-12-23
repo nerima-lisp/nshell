@@ -2,7 +2,7 @@
 
 (describe "history-corruption-tests"
   (it "history-invalid-utf8-inside-frame-is-skipped-and-backed-up"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-corruption-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-history-corruption"))
            (path (format nil "~a/history" directory))
            (backup (format nil "~a.corrupt-1" path))
            (lock (format nil "~a.lock" path))
@@ -44,7 +44,7 @@
 
 (describe "history-valid-utf8-tests"
   (it "history-preserves-valid-replacement-character"
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-valid-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-history-valid"))
            (path (format nil "~a/history" directory))
            (lock (format nil "~a.lock" path))
            (backup (format nil "~a.corrupt-1" path))

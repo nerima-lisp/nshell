@@ -12,7 +12,7 @@
 (describe "history-rotation-tests"
   (it "history-rotates-over-limit-without-overwriting-archives"
     (:tags '(:slow))
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-rotation-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-history-rotation"))
            (path (format nil "~a/history" directory))
            (first-archive (format nil "~a.1" path))
            (second-archive (format nil "~a.2" path))
@@ -48,7 +48,7 @@
 (describe "history-append-limit-tests"
   (it "history-append-rotates-at-limit"
     (:tags (quote (:slow)))
-    (let* ((directory (sb-posix:mkdtemp "/tmp/nshell-history-append-limit-XXXXXX"))
+    (let* ((directory (make-temporary-history-directory "nshell-history-append-limit"))
            (path (format nil "~a/history" directory))
            (archive (format nil "~a.1" path))
            (lock (format nil "~a.lock" path))

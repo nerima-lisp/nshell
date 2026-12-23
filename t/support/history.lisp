@@ -29,3 +29,12 @@
      (with-history (history ,@lines)
        (setf nshell.presentation::*history* history)
        ,@body)))
+
+(defmacro with-temporary-history-file ((path) &body body)
+  "Bind PATH to a history file name in a fresh directory and select it as the store."
+  (let ((directory (gensym "DIRECTORY")))
+    `(host-kit:with-temporary-directory (,directory)
+       (let* ((,path (namestring (merge-pathnames "history" ,directory)))
+              (nshell.infrastructure.persistence:*history-file-path-override*
+                (pathname ,path)))
+         ,@body))))

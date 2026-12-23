@@ -855,6 +855,31 @@ and moving LEFT-COUNT characters left."
                  (capture-standard-output
                    (apply #'nshell.presentation::render-edit-buffer
                           text (nshell.domain.configuration:default-theme) arguments)))))))
+  (it "draws them as visible characters in the safety row of a recalled line"
+    (dolist (code '(#x202e #x2066 #x2028))
+      (let ((line (format nil "ls --x~Cy" (code-char code))))
+        (with-repl-test-state
+          (with-stable-repl-prompt ()
+            (with-fixed-terminal-size (24 80)
+              (with-repl-render-state (:buffer "" :cursor-pos 0)
+                (let ((nshell.presentation::*history* (history-with-lines line)))
+                  (with-temporary-function
+                      ('nshell.presentation::%request-current-input-state-suggestion
+                       (lambda () nil))
+                    (capture-standard-output
+                      (nshell.presentation::%process-input-event (input-key-event :up)))
+                    (let ((output (%strip-sgr-sequences
+                                   (capture-standard-output
+                                     (nshell.presentation::render-prompt-cont)))))
+                      (expect line :to-equal
+                              (nshell.presentation:input-state-buffer
+                               nshell.presentation::*input-state*))
+                      (expect (search "● confirm" output) :to-be-truthy)
+                      (expect (search (format nil "allowed form: --x~Cy" (code-char #xfffd))
+                                      output)
+                              :to-be-truthy)
+                      (expect (list code nil) :to-equal
+                              (list code (find (code-char code) output)))))))))))))
   (it "draws them as visible characters in the suggestion"
     (flet ((draw (suggestion)
              (with-repl-test-state

@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -61,6 +62,9 @@ def history_count(text):
         if end < 0:
             raise ValueError("incomplete history header")
         header = text[position:end]
+        if re.fullmatch(r"#nshell-history schema_version=[0-9]+", header):
+            position = end + 1
+            continue
         prefixes = ("# nshell-history-v2 ", "# nshell-history-v3 ")
         prefix = next((item for item in prefixes if header.startswith(item)), None)
         length = header[len(prefix):] if prefix else ""

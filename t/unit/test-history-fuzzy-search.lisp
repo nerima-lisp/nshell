@@ -76,7 +76,7 @@
     (expect ":fail make test" :to-equal
             (nshell.presentation::history-search-query-with-next-filter "make :here test")))
   (it "starts from :here on an empty query"
-    (expect ":here" :to-equal
+    (expect ":here " :to-equal
             (nshell.presentation::history-search-query-with-next-filter "")))
   (it "Tab in search mode rewrites the query and restarts at the newest match"
     (let ((state (input-state :mode :search :search-query "git" :search-index 3)))
@@ -103,7 +103,7 @@
       (expect (history-kit:history-entry-texts
                (nshell.application:interactive-history-search-use-case
                 history "git  cm" :literal-length 5))
-              :to-equal '("git  checkout main"))
+              :to-equal '("git checkout main" "git  checkout main"))
       (expect (history-kit:history-entry-texts
                (nshell.application:interactive-history-search-use-case
                 history "git  gm" :literal-length 5))
@@ -111,10 +111,27 @@
 
   (it "Tab puts the filter after the literal start and removes it again"
     (let ((query "a :fail"))
-      (dolist (expected '("a :fail :here" "a :fail :fail" "a :fail :ai" "a :fail"))
+      (dolist (expected '("a :fail :here " "a :fail :fail " "a :fail :ai " "a :fail"))
         (setf query (nshell.presentation::history-search-query-with-next-filter
                      query 7))
         (expect expected :to-equal query))))
+
+  (it "matches a draft fuzzily, as typed characters are matched"
+    (let ((history (history-kit:make-history)))
+      (add-history-record history "echo git commit -m x")
+      (loop for (query literal) in '(("gcm" 3) ("gitcom" 3))
+            do (expect (history-kit:history-entry-texts
+                        (nshell.application:interactive-history-search-use-case
+                         history query :literal-length literal))
+                       :to-equal '("echo git commit -m x")))))
+
+  (it "keeps characters typed after Tab apart from the filter"
+    (let ((state (reduce-once (input-state :buffer "git" :cursor-pos 3) :ctrl-r)))
+      (setf state (reduce-once state :tab))
+      (loop for character across "commit"
+            do (setf state (reduce-once state :char character)))
+      (expect "git :here commit"
+              :to-equal (nshell.presentation:input-state-search-query state))))
 
   (it "backspace into the draft shortens the literal start"
     (let ((state (reduce-once (input-state :buffer "ls" :cursor-pos 2) :ctrl-r)))

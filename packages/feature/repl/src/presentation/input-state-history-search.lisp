@@ -124,8 +124,10 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
                                  0))
                          (length +history-search-filter-cycle+))
                     +history-search-filter-cycle+)))
-    (let ((tail (format nil "~{~a~^ ~}"
-                        (if next (cons next rest-parts) rest-parts))))
+    ;; A filter left last gets a blank so typing starts a new word.
+    (let ((tail (format nil "~{~a~^ ~}~:[~; ~]"
+                        (if next (cons next rest-parts) rest-parts)
+                        (and next (null rest-parts)))))
       (if (or (zerop head-length)
               (zerop (length tail))
               (member (char head (1- head-length)) '(#\Space #\Tab #\Newline)))

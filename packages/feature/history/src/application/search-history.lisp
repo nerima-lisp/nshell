@@ -36,14 +36,9 @@ LITERAL-LENGTH characters and any non-blank characters glued to them."
           (or (position-if #'blank-p query :start literal)
               (length query))))))
 
-(defun %interactive-history-fuzzy-match-p (text head query case-sensitive)
-  "True when TEXT contains HEAD and, after it, the non-blank characters of
-QUERY in order."
-  (let* ((found-head (search head text :test (if case-sensitive
-                                                  #'char=
-                                                  #'char-equal)))
-         (position (and found-head (+ found-head (length head)))))
-    (unless position (return-from %interactive-history-fuzzy-match-p nil))
+(defun %interactive-history-fuzzy-match-p (text query case-sensitive)
+  "True when TEXT contains the non-blank characters of QUERY in order."
+  (let ((position 0))
     (loop for character across query
           unless (member character '(#\Space #\Tab #\Newline))
             do (let ((found (position character text :start position
@@ -147,7 +142,7 @@ QUERY in order."
                                         (%interactive-history-entry-filter-p
                                          history entry filter)
                                         (%interactive-history-fuzzy-match-p
-                                         text head terms case-sensitive))
+                                         text search-query case-sensitive))
                                 do (setf (gethash text seen) t)
                                 and collect entry)))))
               (append prefix-matches (nreverse unique-contains) fuzzy-matches))))))))
@@ -220,7 +215,7 @@ those it accepts are not suggested."
                                             &key cwd (literal-length 0))
   "The first LITERAL-LENGTH characters of QUERY, and any non-blank characters
   glued to them, are searched verbatim: quotes, runs of blanks and words that
-  name a filter stay text, and fuzzy matching applies only to what follows.
+  name a filter stay text. Fuzzy matching covers them like the rest.
   The rest of QUERY is read as follows.
 
   After recognized metadata tokens are removed, entries with any line starting

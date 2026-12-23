@@ -10,9 +10,10 @@ spec.loader.exec_module(daily)
 
 class DailyFuzzTests(unittest.TestCase):
     def test_counts_and_process_status_are_required(self):
-        good = "NFR08_COUNTS reader=13 scanner=13 input_state=0 seed=42\n"
+        good = "NFR08_COUNTS reader=13 scanner=13 input_state=13 seed=42\n"
         for status, output, expected in [(0, good, True), (1, good, False),
                                          (0, good.replace("scanner=13", "scanner=0"), False),
+                                         (0, good.replace("input_state=13", "input_state=0"), False),
                                          (0, "", False)]:
             with self.subTest(status=status, output=output):
                 self.assertEqual(daily.success(status, output, 42, 13), expected)
@@ -23,11 +24,12 @@ class DailyFuzzTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     daily.source(seed, count)
 
-    def test_source_selects_both_targets(self):
+    def test_source_selects_every_target(self):
         text = daily.source(42, 13)
-        self.assertIn("(:reader :scanner)", text)
+        self.assertIn("(:input-state :reader :scanner)", text)
         self.assertIn("(nfr-fuzz-reader 13 42)", text)
         self.assertIn("(nfr-fuzz-scanner 13 42)", text)
+        self.assertIn("(nfr-fuzz-input-state 13 42)", text)
 
 
 if __name__ == "__main__":

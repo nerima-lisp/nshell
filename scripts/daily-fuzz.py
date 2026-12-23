@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the parser and reader fuzz loops in the configured development shell."""
+"""Run the parser, reader and line-editor fuzz loops in the configured development shell."""
 
 import argparse
 import datetime
@@ -20,12 +20,12 @@ spec.loader.exec_module(nfr)
 def source(seed, count):
     if not 0 < seed < 2**32 or count <= 0:
         raise ValueError("seed must be a nonzero 32-bit integer and count positive")
-    return nfr.lisp_fuzz_source(seed, count, {"reader", "scanner"})
+    return nfr.lisp_fuzz_source(seed, count, {"reader", "scanner", "input-state"})
 
 
 def success(status, output, seed, count):
     markers = re.findall(r"^NFR08_COUNTS reader=(\d+) scanner=(\d+) input_state=(\d+) seed=(\d+)$", output, re.MULTILINE)
-    return status == 0 and markers == [(str(count), str(count), "0", str(seed))]
+    return status == 0 and markers == [(str(count), str(count), str(count), str(seed))]
 
 
 def main():

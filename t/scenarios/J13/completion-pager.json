@@ -161,6 +161,11 @@
           "key": "Right"
         },
         {
+          "type": "wait",
+          "contains": "search: J13_SEARCH_",
+          "timeout_seconds": 10
+        },
+        {
           "type": "wait_screen",
           "contains": "J13_SEARCH> echo J13_SEARCH_BETA",
           "excludes": [

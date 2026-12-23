@@ -783,7 +783,7 @@ ARROW, when given, is kept until the target arrives."
                   :cursor-pos (or target (input-state-cursor-pos state)))
                  :redraw))
         ((null target)
-         (values (%vi-command-state state) :none))
+         (values (%vi-command-state remembered) :none))
         ((%vi-operator-mode-p state)
          (let* ((operator (%vi-operator state))
                 (edit (%vi-find-operator-edit remembered motion target))

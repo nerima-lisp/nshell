@@ -679,6 +679,10 @@ make xy" 13 :vi-command)))))
              (%vi-parity-keys (format nil "e~Cx" (code-char #x301)) 0 '("J"))))))
 
 (describe "vi ; and , repeat the last f, F, t or T"
+  (it "repeats a find that found nothing"
+    (%vi-parity-table
+     '(("ab.cd.ef.gh" 0 ("f.fz;") "ab.cd.ef.gh" 2 :vi-command)
+       ("ab.cd.ef.gh" 10 ("f.v,d") "ab.cd.ef" 6 :vi-command))))
   (it "moves to the next match and stops at the last one"
     (%vi-parity-table
      '(("ab.cd.ef.gh" 0 ("f.;") "ab.cd.ef.gh" 5 :vi-command)

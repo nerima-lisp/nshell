@@ -948,22 +948,41 @@ make xy" 13 :vi-command)))))
   (it "undoes all the repeats in one step"
     (expect '("oo bar baz" 0 :vi-command)
             :to-equal (%vi-parity-line
-                       (%vi-parity-keys "foo bar baz" 0
-                                        '("x" "999999999." "u"))))))
+                       (sb-ext:with-timeout 1
+                         (%vi-parity-keys "foo bar baz" 0
+                                          '("x" "999999999." "u"))))))
+  (it "keeps one undo step however many times it repeats"
+    (let ((typed (list (format nil "i~a" (make-string 70 :initial-element #\a))
+                       :escape)))
+      (flet ((steps (keys)
+               (length (nshell.presentation::input-state-undo-stack
+                        (%vi-parity-keys "" 0 (append typed keys))))))
+        (expect (1+ (steps '())) :to-equal (steps '("1.")))
+        (expect (1+ (steps '())) :to-equal (steps '("50.")))))))
 
 (describe "vi g in visual mode"
-  (it "keeps visual mode and its anchor, and moves only for bound keys"
+  (it "keeps visual mode and its anchor for motions"
     (loop for (keys cursor) in '(("vgg" 9) ("vge" 3) ("vgE" 3) ("vg0" 0)
-                                 ("vg^" 0) ("vg$" 9) ("vgz" 9) ("vgp" 9)
-                                 ("v2ge" 0) ("v3gg" 9))
+                                 ("vg^" 0) ("vg$" 9) ("vgz" 9) ("vgh" 8)
+                                 ("vgb" 5) ("vggh" 8) ("vgge" 3))
           do (let ((state (%vi-parity-keys "echo hello" 9 (list keys))))
                (expect (list keys (%vi-parity-line state))
                        :to-equal (list keys (list "echo hello" cursor :vi-visual)))
                (expect 9 :to-equal
                        (nshell.presentation::input-state-vi-visual-anchor state)))))
-  (it "takes the next key as a new command"
+  (it "runs a key that has no g binding on its own"
     (%vi-parity-table
-     '(("echo hello" 9 ("vged") "ech" 1 :vi-command)
-       ("echo hello" 9 ("vggh") "echo hello" 8 :vi-visual)
+     '(("echo hello" 9 ("vgd") "echo hell" 7 :vi-command)
+       ("echo hello" 9 ("vgx") "echo hell" 8 :vi-command)
+       ("echo hello" 9 ("vgy") "echo hello" 9 :vi-command)
+       ("echo hello" 9 ("vgv") "echo hello" 9 :vi-command)
+       ("echo hello" 9 ("vgged") "ech" 1 :vi-command)
+       ("echo hello" 5 ("vgfl") "echo hello" 7 :vi-visual)
+       ("echo hello" 4 ("vg$d") "echo" 2 :vi-command))))
+  (it "drops a count typed before or after g"
+    (%vi-parity-table
+     '(("foo bar baz" 10 ("v2ge") "foo bar baz" 6 :vi-visual)
+       ("foo bar baz" 10 ("v2gE") "foo bar baz" 6 :vi-visual)
+       ("echo hello" 9 ("v3gh") "echo hello" 8 :vi-visual)
        ("echo hello" 9 ("v3ggh") "echo hello" 8 :vi-visual)
-       ("echo hello" 4 ("vg$d") "echo" 2 :vi-command)))))
+       ("echo hello" 9 ("vg2h") "echo hello" 8 :vi-visual)))))

@@ -22,6 +22,51 @@ because subprocess bootstrap does not inherit the parent's registry.")
                                         (uiop:ensure-directory-pathname root)))
               :ignore-inherited-configuration))))")
 
+(defun %nshell-child-load-arguments ()
+  "Return SBCL arguments that load nshell in a fresh child and then exit."
+  (append (list "--noinform" "--non-interactive"
+                "--eval" "(require :asdf)"
+                "--eval" (%asdf-output-translation-bootstrap-form))
+          (loop for system in (cons :nshell +nshell-runtime-dependencies+)
+                collect "--eval"
+                collect (format nil "(pushnew (truename ~S) asdf:*central-registry* :test #'equal)"
+                                (namestring (asdf:system-source-directory system))))
+          (list "--eval" "(asdf:load-system :nshell)")))
+
+(defun %report-compiled-artifacts (stream)
+  "List the size and name of every fasl shared with child processes on STREAM."
+  (let ((root (host-kit:getenv "NSHELL_ASDF_OUTPUT_DIR")))
+    (when (and root (string/= root ""))
+      (let ((directory (host-kit:ensure-directory-pathname root)))
+        (dolist (path (directory (merge-pathnames "**/*.fasl" directory)
+                                 :resolve-symlinks nil))
+          (format stream "~&FASL ~D ~A~%"
+                  (sb-posix:stat-size (sb-posix:stat path))
+                  (enough-namestring path directory)))))))
+
+(defun ensure-nshell-child-loads ()
+  "Signal one error with the child's stderr unless a fresh SBCL can load nshell.
+The child is started once and inherits this process's environment."
+  (let ((result
+          (handler-case
+              (host-kit:run-program (current-sbcl-executable)
+                                    (%nshell-child-load-arguments)
+                                    :directory (asdf:system-source-directory :nshell)
+                                    :timeout 120)
+            (host-kit:process-timeout (condition)
+              (host-kit:process-timeout-result condition)))))
+    (unless (and (eql (host-kit:process-result-exit-code result) 0)
+                 (not (host-kit:process-result-timed-out-p result)))
+      (when (host-kit:getenv "CI")
+        (%report-compiled-artifacts *error-output*))
+      (error "A child SBCL could not load nshell, so no test was run.~@
+              exit code: ~A, signal: ~A, timed out: ~A~@
+              stderr:~%~A"
+             (host-kit:process-result-exit-code result)
+             (host-kit:process-result-signal result)
+             (host-kit:process-result-timed-out-p result)
+             (host-kit:process-result-stderr result)))))
+
 (defparameter +e2e-child-environment-names+
   '("HOME" "LANG" "LC_ALL" "LC_CTYPE" "LC_MESSAGES" "LC_MONETARY"
     "LC_NUMERIC" "LC_TIME" "LOGNAME" "PATH" "SHELL" "TMPDIR"

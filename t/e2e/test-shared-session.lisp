@@ -131,30 +131,36 @@
                                              (%e2e-child-environment)))
                           :rows 24 :cols 100))
                    (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
-                         (path nil))
-                     (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
+                         (pid (nshell.infrastructure.acl:pty-process-pid pty))
+                         (path nil)
+                         (ready (merge-pathnames "ai-run-ready" home)))
+                     (%e2e-pty-await-startup fd pid)
                      (loop repeat 100
                            until (setf path (first (nshell.feature.machine:session-socket-discover
                                                     :runtime-dir runtime-dir)))
                            do (sleep 0.1))
                      (setf client (nshell.feature.machine:session-socket-connect path))
-                     ;; sleep is not known to be safe, so the person approves it first.
-                     (let* ((first (gethash "result" (%shared-e2e-send client 1 "sleep 60")))
+                     ;; sh is not known to be safe, so the person approves it first.
+                     (let* ((input (format nil "sh -c 'echo ready > ~A; exec sleep 60'"
+                                           (sb-ext:native-namestring ready)))
+                            (first (gethash "result" (%shared-e2e-send client 1 input)))
                             (approval (gethash "id" (gethash "approval" first)))
                             (needle (%shared-e2e-wire "AI からの承認依頼")))
-                       (%e2e-pty-read-until fd needle)
+                       (%e2e-pty-read-until fd needle :process-id pid)
                        (nshell.infrastructure.acl:pty-write fd (string #\Return))
-                       (%e2e-pty-read-until fd (%shared-e2e-wire "承認しました"))
+                       (%e2e-pty-read-until fd (%shared-e2e-wire "承認しました")
+                                            :process-id pid)
                        (write-line (json-kit:stringify
                                     (json-kit:make-json-object
                                      (list (cons "id" 2) (cons "method" "run")
                                            (cons "params"
                                                  (json-kit:make-json-object
-                                                  (list (cons "input" "sleep 60")
+                                                  (list (cons "input" input)
                                                         (cons "approval" approval)))))))
                                    client)
                        (finish-output client))
-                     (sleep 1.5)
+                     (expect (wait-for-file-content ready (format nil "ready~%") :attempts 750)
+                             :to-be-truthy)
                      (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
                      (let* ((started (get-internal-real-time))
                             (response (%shared-e2e-read-response client 20)))

@@ -78,6 +78,13 @@ key is pending."
        (not (string= (input-state-buffer state-after)
                      (input-state-search-original-buffer state-before)))))
 
+(defun %redraw-keeps-pending-suggestion-p (before after output-event)
+  (and (member output-event '(:redraw :clear-screen))
+       (string= (input-state-buffer before) (input-state-buffer after))
+       (eq (input-state-suggestion before) (input-state-suggestion after))
+       (or (= (input-state-cursor-pos before) (input-state-cursor-pos after))
+           (member (input-state-mode after) '(:vi-command :vi-visual)))))
+
 (defun %process-input-event (event)
   (let ((input-state-before *input-state*))
     (unless (eq (nshell.domain.input:key-event-type event) :enter)
@@ -97,7 +104,11 @@ key is pending."
               (setf output-event :suggest-update))
             ;; A pending result answers the old buffer, cursor and
             ;; suggestion; :SUGGEST-UPDATE schedules a new request instead.
+            ;; A redraw that only enters or moves in normal mode keeps it,
+            ;; because nothing would schedule it again.
             (when (and (not (eq output-event :suggest-update))
+                       (not (%redraw-keeps-pending-suggestion-p
+                             *input-state* new-state output-event))
                        (or output-event
                            (not (string= (input-state-buffer *input-state*)
                                          (input-state-buffer new-state)))

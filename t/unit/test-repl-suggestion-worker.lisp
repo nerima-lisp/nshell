@@ -110,6 +110,41 @@
             (sb-thread:signal-semaphore new-release)
             (nshell.presentation::%stop-suggestion-worker))))))
 
+  (it "keeps a pending suggestion across a redraw that leaves the line unchanged"
+    (dolist (keys '((:escape) (:escape #\h)))
+      (with-repl-test-state
+        (with-isolated-suggestion-worker
+          (let ((nshell.presentation::*vi-mode-enabled* t)
+                (release (sb-thread:make-semaphore :count 0)))
+            (unwind-protect
+                 (with-temporary-functions
+                     (('nshell.presentation:compute-suggestion
+                       (lambda (&rest arguments)
+                         (declare (ignore arguments))
+                         (sb-thread:wait-on-semaphore release :timeout 5)
+                         " tail"))
+                      ('nshell.presentation::process-output-event
+                       (lambda (event) event)))
+                   (setf nshell.presentation::*input-state*
+                         (nshell.presentation:make-input-state
+                          :buffer "old" :cursor-pos 3))
+                   (nshell.presentation::%schedule-current-input-state-suggestion)
+                   (dolist (key keys)
+                     (nshell.presentation::%process-input-event
+                      (if (characterp key)
+                          (input-key-event :char key)
+                          (input-key-event key))))
+                   (sb-thread:signal-semaphore release)
+                   (let ((result (%wait-for-suggestion-worker-result)))
+                     (expect result :to-be-truthy)
+                     (when result
+                       (nshell.presentation::%apply-suggestion-worker-result result)))
+                   (expect " tail" :to-equal
+                           (nshell.presentation:input-state-suggestion
+                            nshell.presentation::*input-state*)))
+              (sb-thread:signal-semaphore release)
+              (nshell.presentation::%stop-suggestion-worker)))))))
+
   (it "draws a history suggestion with the key that typed it"
     ;; Typed-ahead keys never reach the idle poll, so a history match must be
     ;; on the input state when the key handler returns, without the worker.

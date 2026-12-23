@@ -106,7 +106,46 @@
     (it "takes the word after leading assignments as the command"
       (expect (unknown-p "LANG=C make check") :to-be-falsy)
       (expect (unknown-p "LANG=C mkae check") :to-be-truthy)
-      (expect (unknown-p "LANG=C") :to-be-falsy))))
+      (expect (unknown-p "LANG=C") :to-be-falsy))
+    (it "looks up the name a quoted or escaped command word spells"
+      (dolist (line '("\"nosuch\" x" "'nosuch' x" "no\\ such x" "no\"such\" x"
+                      "\\make-no x" "\"no*such\" x" "'$CMD' x" "\"\\$CMD\" x"
+                      "\\$CMD x" "LANG=C \"nosuch\" x"))
+        (expect (list line t) :to-equal (list line (and (unknown-p line) t))))
+      (dolist (line '("\"make\" x" "'make' x" "\\make x" "ma\"ke\" x"))
+        (expect (list line nil) :to-equal (list line (unknown-p line)))))
+    (it "never calls a word that needs expansion unknown"
+      (dolist (line '("$CMD x" "\"$CMD\" x" "no\"$CMD\" x" "~/nosuch x"
+                      "nosuch* x" "nosuch? x" "{no,such} x" "no$(nosuch) x"
+                      "\"$(nosuch)\" x" "\"`nosuch`\" x" "\"\" x"))
+        (expect (list line nil) :to-equal (list line (unknown-p line))))))
+  (it "hides a quoted unknown command until the name resolves"
+    (host-kit:with-temporary-directory (root)
+      (flet ((suggest (line typed &rest arguments)
+               (apply #'nshell.presentation:compute-suggestion
+                      (add-history-record (history-with-lines) line :exit-code 127)
+                      typed arguments))
+             (table (name)
+               (let ((table (make-hash-table :test #'equal)))
+                 (setf (gethash name table) "true")
+                 table)))
+        (loop for (line typed rest name)
+                in '(("\"nosuch\" x" "\"nosuch\"" " x" "nosuch")
+                     ("'nosuch' x" "'nosuch'" " x" "nosuch")
+                     ("no\\ such x" "no\\ such" " x" "no such"))
+              do (expect (list line nil) :to-equal (list line (suggest line typed)))
+                 (expect (list line rest) :to-equal
+                         (list line (suggest line typed :alias-table (table name))))
+                 (let ((program (concatenate 'string (namestring root) name)))
+                   (with-open-file (out program :direction :output
+                                                :if-exists :supersede)
+                     (format out "#!/bin/sh~%"))
+                   (sb-posix:chmod program #o700)
+                   (expect (list line rest) :to-equal
+                           (list line (suggest line typed
+                                               :path (namestring root))))
+                   (sb-posix:unlink program)))
+        (expect " x" :to-equal (suggest "$CMD x" "$CMD"))))))
 
 (describe "fish-history-walk after another key"
   (it "moves between the lines on up, KEY, up, even when KEY changes nothing"

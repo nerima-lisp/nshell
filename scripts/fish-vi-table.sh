@@ -2,6 +2,7 @@
 # Drive a real fish in tmux over the key sequences in t/unit/data/fish-vi-table.json.
 #   scripts/fish-vi-table.sh check   [TABLE]  compare fish with the recorded expectations
 #   scripts/fish-vi-table.sh record  [TABLE]  rewrite the expectations from fish
+# Both first check that every key in TABLE reaches a terminal program as the expected bytes.
 # Requires fish 4.9.3, tmux and jq.
 set -euo pipefail
 
@@ -58,6 +59,71 @@ send_key() {
   sleep 0.12
 }
 
+# Print the bytes a terminal program must read for a key token, in hex.
+key_bytes() {
+  local tok="$1"
+  case "$tok" in
+    Escape) printf 1b ;;
+    Enter) printf 0d ;;
+    BSpace) printf 7f ;;
+    DC) printf 1b5b337e ;;
+    Home) printf 1b5b317e ;;
+    End) printf 1b5b347e ;;
+    Up) printf 1b5b41 ;;
+    Down) printf 1b5b42 ;;
+    Right) printf 1b5b43 ;;
+    Left) printf 1b5b44 ;;
+    M-Up) printf 1b5b313b3341 ;;
+    M-Down) printf 1b5b313b3342 ;;
+    M-Right) printf 1b5b313b3343 ;;
+    M-Left) printf 1b5b313b3344 ;;
+    C-Right) printf 1b5b313b3543 ;;
+    C-Left) printf 1b5b313b3544 ;;
+    f11) printf 1b5b32337e ;;
+    f12) printf 1b5b32347e ;;
+    C-?) printf '%02x' "$(($(printf '%d' "'${tok#C-}") & 31))" ;;
+    M-?) printf '1b%02x' "'${tok#M-}" ;;
+    [A-Za-z]?*) return 1 ;;
+    *) printf %s "$tok" | od -An -tx1 | tr -d ' \n' ;;
+  esac
+}
+
+# Send every key the cases use to a program that saves its raw input, and compare the bytes.
+check_keys() {
+  local dir="$work/case-keys" sock="$prefix-keys" toks tok want got tries=0 size=0 seen=0 bad=0
+  toks="$(jq -r '[.cases[].keys[], "Escape", "f11", "f12"] | unique[]' "$table")" || return 1
+  mkdir "$dir"
+  tmux -L "$sock" new-session -d -x 120 -y 30 -s t \
+    "exec sh -c 'stty raw -iexten -echo && : >$dir/keys && exec cat >>$dir/keys'" || return 1
+  until [ -e "$dir/keys" ]; do
+    [ "$tries" -lt 100 ] || { echo "key check: the receiving program did not start" >&2; return 1; }
+    sleep 0.1; tries=$((tries + 1))
+  done
+  while IFS= read -r tok; do
+    seen=$((seen + 1))
+    if ! want="$(key_bytes "$tok")"; then
+      echo "KEY $tok: no expected bytes, add it to key_bytes" >&2
+      bad=1
+      continue
+    fi
+    send_key "$sock" "$tok"
+    tries=0
+    while :; do
+      got="$(tail -c "+$((size + 1))" "$dir/keys" | od -An -tx1 | tr -d ' \n')"
+      [ "${#got}" -lt "${#want}" ] && [ "$tries" -lt 100 ] || break
+      sleep 0.1; tries=$((tries + 1))
+    done
+    size=$((size + ${#got} / 2))
+    if [ "$got" != "$want" ]; then
+      echo "KEY $tok: expected bytes $want, got ${got:-none}" >&2
+      bad=1
+    fi
+  done <<<"$toks"
+  stop_case "$sock" "$dir"
+  [ "$bad" -eq 0 ] || return 1
+  echo "all $seen kinds of key arrived as expected" >&2
+}
+
 run_case() {
   local idx="$1" dir="$work/case-$1" sock="$prefix-$1"
   mkdir -p "$dir"
@@ -100,6 +166,8 @@ run_case() {
 export -f run_case send_key stop_case
 export work table init prefix
 
+check_keys || { echo "key check failed, no case was run" >&2; exit 1; }
+
 count="$(jq '.cases | length' "$table")"
 # record fills in only the cases that have no expectation yet; FISH_VI_ALL=1 redoes them all.
 if [ "$mode" = record ] && [ -z "${FISH_VI_ALL:-}" ]; then
@@ -133,6 +201,13 @@ if [ "$mode" = check ]; then
 fi
 
 if [ "$mode" = record ]; then
+  for idx in $todo; do
+    if ! jq -e 'has("buffer_after")' "$work/case-$idx/result.json" >/dev/null; then
+      echo "NO RESULT $(jq -r ".cases[$idx].id" "$table"): $(cat "$work/case-$idx/result.json")" >&2
+      fail=1
+    fi
+  done
+  [ "$fail" -eq 0 ] || { echo "table left unchanged" >&2; exit 1; }
   cp "$table" "$work/new.json"
   for idx in $todo; do
     jq --slurpfile a "$work/case-$idx/result.json" \

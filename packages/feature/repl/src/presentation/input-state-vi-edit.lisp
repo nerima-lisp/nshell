@@ -815,7 +815,9 @@ operator with nowhere to go takes the character under the cursor."
         ;; fish reads the key after an arrow as a delimiter, never as a word.
         ((and (%vi-pending-value state :after-arrow)
               (alphanumericp object-character))
-         (values (%vi-command-state state) :none))
+         (if (eq (%vi-operator state) :c)
+             (values (%vi-insert-state state) :redraw)
+             (values (%vi-command-state state) :none)))
         ((and (eq (%vi-operator state) :y)
               (eql object-character #\b)
               (not (%vi-pending-value state :around)))

@@ -315,3 +315,74 @@
   (it "history-search-match-start-returns-nil-when-query-does-not-occur"
     (expect (nshell.presentation::history-search-match-start "git status" "nope")
             :to-be-null)))
+
+(defun %hostile-history-text ()
+  "A command holding ESC, BEL, CR, CSI (0x9B), TAB, DEL and U+202E."
+  (format nil "echo a~C]0;t~Cb~Cc~C2Jd~Ce~Cf~Cg"
+          #\Esc (code-char 7) (code-char 13) (code-char #x9b)
+          (code-char 9) (code-char 127) (code-char #x202e)))
+
+(defun %hostile-history-visible-text ()
+  "The characters the screen shows for %HOSTILE-HISTORY-TEXT."
+  (format nil "echo a~C]0;t~Cb~Cc~C2Jd~Ce~Cf~Cg"
+          (code-char #x241b) (code-char #x2407) (code-char #x240d) (code-char #xfffd)
+          (code-char #x2409) (code-char #x2421) (code-char #xfffd)))
+
+(describe "terminal-visible-text"
+  (it "replaces every control character one for one and nothing else"
+    (loop for code in '(#x00 #x07 #x09 #x0d #x1b #x1f #x7f #x80 #x9b #x9f #x061c
+                        #x200e #x200f #x2028 #x2029 #x202a #x202e #x2066 #x2069)
+          for char = (code-char code)
+          for shown = (nshell.infrastructure.terminal:terminal-visible-text (string char))
+          do (expect (list code t) :to-equal
+                     (list code (and (nshell.infrastructure.terminal:terminal-control-char-p
+                                      char)
+                                     t)))
+             (expect (list code 1 1) :to-equal
+                     (list code (length shown)
+                           (nshell.infrastructure.terminal:string-display-width shown)))
+             (expect (some #'nshell.infrastructure.terminal:terminal-control-char-p shown)
+                     :to-be-falsy))
+    (dolist (code '(#x20 #x7e #xa0 #x061b #x061d #x200d #x2010 #x202f #x2065 #x206a
+                    #x3042 #x1f600))
+      (let ((text (string (code-char code))))
+        (expect text :to-equal
+                (nshell.infrastructure.terminal:terminal-visible-text text)))))
+  (it "keeps newlines"
+    (let ((text (format nil "a~%b")))
+      (expect text :to-equal
+              (nshell.infrastructure.terminal:terminal-visible-text text)))))
+
+(describe "Ctrl-R panel with control characters in history"
+  (flet ((panel (query matches selected)
+           (with-repl-test-state
+             (with-fixed-terminal-size (24 80)
+               (let ((nshell.presentation::*prompt-rendered-lines* 1))
+                 (capture-standard-output
+                   (nshell.presentation::render-search-results-below-prompt
+                    query matches selected)))))))
+    (it "draws them as visible characters, selected or not"
+      (dolist (selected '(0 1))
+        (let ((output (panel "echo" (list (%hostile-history-text) "echo x") selected)))
+          (expect (search (%hostile-history-visible-text)
+                          (%strip-sgr-sequences output))
+                  :to-be-truthy)
+          (expect (panel "echo" (list (%hostile-history-visible-text) "echo x") selected)
+                  :to-equal output))))
+    (it "draws them as visible characters in the query"
+      (expect (panel (%hostile-history-visible-text) nil 0)
+              :to-equal (panel (%hostile-history-text) nil 0)))
+    (it "still highlights a query that matches after a control character"
+      (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+            (theme (nshell.domain.configuration:default-theme)))
+        (expect (search (concatenate 'string
+                                     (nshell.presentation::theme-color->ansi
+                                      theme :search-match)
+                                     (string (code-char #x241b)) "]0"
+                                     (esc-sequence "[0m"))
+                        (capture-standard-output
+                          (nshell.presentation::render-search-results
+                           (format nil "~C]0" #\Esc)
+                           (list "echo x" (%hostile-history-text)) 0
+                           :terminal-width 80 :theme theme)))
+                :to-be-truthy)))))

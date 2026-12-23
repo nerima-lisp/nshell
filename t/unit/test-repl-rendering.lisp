@@ -801,3 +801,76 @@
                      (expect 0 :to-equal nshell.presentation::*completion-rendered-lines*)
                      (expect (search (esc-sequence "[2K") output) :to-be-truthy))))))
         (uiop:chdir saved))))))
+
+(describe "input line with control characters"
+  (flet ((recall (entry left-count)
+           "The drawn screen and the line after recalling ENTRY with the up arrow
+and moving LEFT-COUNT characters left."
+           (with-repl-test-state
+             (with-displayed-safety-level (:allow)
+               (with-stable-repl-prompt ()
+                 (with-fixed-terminal-size (24 80)
+                   (with-repl-render-state (:buffer "" :cursor-pos 0)
+                     (let ((nshell.presentation::*history* (history-with-lines entry)))
+                       (with-temporary-function
+                           ('nshell.presentation::%request-current-input-state-suggestion
+                            (lambda () nil))
+                         (capture-standard-output
+                           (dolist (key (cons :up (loop repeat left-count collect :left)))
+                             (nshell.presentation::%process-input-event
+                              (input-key-event key))))
+                         (list (%strip-sgr-sequences
+                                (capture-standard-output
+                                  (nshell.presentation::render-prompt-cont)))
+                               (nshell.presentation:input-state-buffer
+                                nshell.presentation::*input-state*)))))))))))
+    (it "draws a recalled line and its cursor as if it held the visible characters"
+      (dolist (left-count '(0 3 12))
+        (destructuring-bind (hostile-output hostile-line)
+            (recall (%hostile-history-text) left-count)
+          (destructuring-bind (visible-output visible-line)
+              (recall (%hostile-history-visible-text) left-count)
+            (declare (ignore visible-line))
+            (expect visible-output :to-equal hostile-output)
+            (expect (search (%hostile-history-visible-text) hostile-output)
+                    :to-be-truthy)
+            (expect (%hostile-history-text) :to-equal hostile-line)))))
+    (it "counts one column for each control character"
+      (let ((text (%hostile-history-text)))
+        (loop for cursor from 0 to (length text)
+              for position = (nshell.presentation::%rendered-buffer-position text cursor 4)
+              do (expect (list cursor 0 (+ 4 cursor))
+                         :to-equal
+                         (list cursor
+                               (nshell.presentation::rendered-position-row position)
+                               (nshell.presentation::rendered-position-column position)))))))
+  (it "draws them as visible characters in selections, matches and plain text"
+    (let ((text (%hostile-history-text)))
+      (dolist (arguments (list nil
+                               (list :selection-start 0 :selection-end (length text))
+                               (list :matching-spans (list (list 6 7)))))
+        (expect (%hostile-history-visible-text)
+                :to-equal
+                (%strip-sgr-sequences
+                 (capture-standard-output
+                   (apply #'nshell.presentation::render-edit-buffer
+                          text (nshell.domain.configuration:default-theme) arguments)))))))
+  (it "draws them as visible characters in the suggestion"
+    (flet ((draw (suggestion)
+             (with-repl-test-state
+               (with-displayed-safety-level (:allow)
+                 (with-stable-repl-prompt ()
+                   (with-fixed-terminal-size (24 80)
+                     (with-repl-render-state (:buffer "e" :cursor-pos 1
+                                              :suggestion suggestion)
+                       (capture-standard-output
+                         (nshell.presentation::render-prompt-cont)))))))))
+      (let ((output (draw (subseq (%hostile-history-text) 1))))
+        (expect (search (subseq (%hostile-history-visible-text) 1) output) :to-be-truthy)
+        (expect (draw (subseq (%hostile-history-visible-text) 1)) :to-equal output))))
+  (it "keeps tabs in highlighted text that is not the input line"
+    (expect (format nil "a~Cb~C" #\Tab (code-char #x241b))
+            :to-equal
+            (nshell.presentation:highlight->ansi
+             nil (format nil "a~Cb~C" #\Tab #\Esc)
+             (nshell.domain.configuration:default-theme)))))

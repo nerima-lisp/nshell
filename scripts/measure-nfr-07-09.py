@@ -222,58 +222,20 @@ def lisp_fuzz_source(seed: int, input_count: int, targets: set[str]) -> str:
   count)
 
 (defun nfr-fuzz-input-state (count seed)
-  (let* ((state-seed (list seed))
-         (current (nshell.presentation:make-input-state))
-         (event-types #(:left :right :home :end :backspace :delete :ctrl-a :ctrl-b
-                        :ctrl-e :ctrl-f :ctrl-k :ctrl-u :ctrl-w :ctrl-y :alt-y
-                        :alt-t :alt-u :alt-l :alt-c :alt-s :alt-r :escape
-                        :enter :tab :shift-tab :ctrl-underscore))
-         (characters "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _./-[]|;&<>"))
-    (dotimes (case-index count)
-      (when (zerop (mod case-index 64))
-        (let* ((length (mod (nfr-next-byte state-seed) 25))
-               (buffer (make-string length)))
-          (dotimes (position length)
-            (setf (char buffer position)
-                  (char characters (mod (nfr-next-byte state-seed) (length characters)))))
-          (setf current
-                (nshell.presentation:make-input-state
-                 :buffer buffer
-                 :cursor-pos (mod (nfr-next-byte state-seed) (1+ length))))))
-      (let* ((old-buffer (copy-seq (nshell.presentation:input-state-buffer current)))
-             (old-cursor (nshell.presentation:input-state-cursor-pos current))
-             (type (if (zerop (mod (nfr-next-byte state-seed) 3))
-                       :char
-                       (aref event-types
-                             (mod (nfr-next-byte state-seed) (length event-types)))))
-             (event (if (eq type :char)
-                        (nshell.domain.input:make-key-event
-                         :char
-                         (char characters (mod (nfr-next-byte state-seed) (length characters))))
-                        (nshell.domain.input:make-key-event type)))
-             (next (nshell.presentation:reduce-input-state current event))
-             (buffer (nshell.presentation:input-state-buffer next))
-             (cursor (nshell.presentation:input-state-cursor-pos next)))
-        (unless (and (nshell.presentation:input-state-p next)
-                     (stringp buffer)
-                     (integerp cursor)
-                     (<= 0 cursor (length buffer))
-                     (string= old-buffer (nshell.presentation:input-state-buffer current))
-                     (= old-cursor (nshell.presentation:input-state-cursor-pos current)))
-          (error "Input-state fuzz case ~D broke a state invariant: event=~S state=~S"
-                 case-index event next))
-        (setf current next))
-      (when (and (plusp count) (zerop (mod (1+ case-index) (max 1 (min 10000 count)))))
-        (format *error-output* "input-state-fuzz-case=~D~%" (1+ case-index))
-        (finish-output *error-output*)))
-  count))
+  (let ((asdf:*compile-file-warnings-behaviour* :warn)
+        (asdf:*compile-file-failure-behaviour* :warn))
+    (asdf:load-system "nshell/test-unit"))
+  (multiple-value-bind (pressed digest)
+      (uiop:symbol-call "NSHELL/TEST" "LINE-EDITOR-FUZZ" count seed)
+    (format t "~&NFR08_INPUT_STATE_DIGEST ~8,'0X~%" digest)
+    pressed))
 
 (let* ((selected '{selected})
        (reader-count (if (member :reader selected) (nfr-fuzz-reader {input_count} {seed}) 0))
        (scanner-count (if (member :scanner selected) (nfr-fuzz-scanner {input_count} {seed}) 0))
        (input-state-count (if (member :input-state selected)
                               (nfr-fuzz-input-state {input_count} {seed}) 0)))
-  (format t "NFR08_COUNTS reader=~D scanner=~D input_state=~D seed=~D~%"
+  (format t "~&NFR08_COUNTS reader=~D scanner=~D input_state=~D seed=~D~%"
           reader-count scanner-count input-state-count {seed})
   (finish-output)
   (sb-ext:exit :code 0))

@@ -152,9 +152,21 @@ word the cursor is in."
     (= index (length word))))
 
 (defparameter +completion-opaque-wrappers+
-  '("builtin" "chroot" "command" "doas" "exec" "ionice" "nice" "setsid" "stdbuf" "timeout")
+  '("builtin" "caffeinate" "chroot" "command" "doas" "exec" "gtimeout" "ionice" "nice"
+    "setsid" "stdbuf" "timeout" "watch")
   "Commands that run another command and that completion does not look through.
 A -- after one of them may belong to it, so it does not protect a later word.")
+
+(defun %completion-owns-option-terminator-p (command)
+  "True when a -- among the arguments of COMMAND ends the options of COMMAND itself.
+A COMMAND that starts with a dash is a wrapper option that unwrapping did not know."
+  (let ((name (subseq command
+                      (1+ (or (position #\/ command :from-end t) -1)))))
+    (not (or (and (plusp (length command))
+                  (char= (char command 0) #\-))
+             (member name +completion-opaque-wrappers+ :test #'string=)
+             (member name nshell.domain.completion::+completion-wrappers+
+                     :test #'string=)))))
 
 (defun %completion-innermost-command-context (text)
   "The completion context of TEXT with every known wrapper command removed."
@@ -175,8 +187,8 @@ starting there belongs to."
     (let* ((form-start (if openings (1+ (first openings)) 0))
            (context (%completion-innermost-command-context
                      (subseq input form-start word-start))))
-      (and (not (member (nshell.domain.completion:completion-context-command context)
-                        +completion-opaque-wrappers+ :test #'string=))
+      (and (%completion-owns-option-terminator-p
+            (nshell.domain.completion:completion-context-command context))
            (member "--"
                    (nshell.domain.completion:completion-context-argument-words context)
                    :test #'string=)
@@ -243,7 +255,8 @@ candidate that keeps all of its characters in order."
          (string= word (subseq prefix 0 (length word))))))
 
 (defun maybe-extend-completion-common-prefix (state candidates)
-  "Apply an unambiguous candidate or a common prefix when it advances the token."
+  "Apply an unambiguous candidate or a common prefix when it advances the token.
+Options and names that need a leading ./ have no common prefix to insert."
   (with-normalized-input-state (state state)
     (let ((buffer (input-state-buffer state))
           (cursor (input-state-cursor-pos state))
@@ -254,15 +267,24 @@ candidate that keeps all of its characters in order."
                  (variable-p (every (lambda (candidate)
                                       (eq (%candidate-kind candidate) :variable))
                                     candidates))
-                 (option-like-names-p
-                   (every (lambda (candidate)
-                            (%completion-option-like-name-p
-                             (%candidate-text candidate)
-                             (%candidate-kind candidate)
-                             (completion-token-context-raw-token context)))
-                          candidates)))
-            (if (or (%completion-prefix-extends-token-p prefix context)
-                    (= (length candidates) 1))
+                 (option-like-name-count
+                   (count-if (lambda (candidate)
+                               (%completion-option-like-name-p
+                                (%candidate-text candidate)
+                                (%candidate-kind candidate)
+                                (completion-token-context-raw-token context)))
+                             candidates))
+                 (option-like-names-p (= option-like-name-count (length candidates)))
+                 (mixed-p
+                   (and (plusp option-like-name-count)
+                        (not option-like-names-p)
+                        (not (%completion-after-option-terminator-p
+                              buffer
+                              (completion-token-slice-start
+                               (completion-token-context-bounds context)))))))
+            (if (and (not mixed-p)
+                     (or (%completion-prefix-extends-token-p prefix context)
+                         (= (length candidates) 1)))
                 (multiple-value-bind (new-buffer new-cursor)
                     (if (= (length candidates) 1)
                         (apply-completion buffer (first candidates) :cursor cursor)

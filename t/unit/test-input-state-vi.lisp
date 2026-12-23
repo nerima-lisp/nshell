@@ -1092,8 +1092,7 @@ three"
                     ("axbcd" () (#\c #\t #\x) (#\$))
                     ("abxcd" (#\$) (#\c #\F #\x) (#\0))
                     ("abxcd" (#\$) (#\c #\T #\x) (#\0))
-                    ("axbxcd" () (#\2 #\c #\f #\x) (#\$))
-                    ("(a)bcd" () (#\c #\a #\() (#\$))))
+                    ("axbxcd" () (#\2 #\c #\f #\x) (#\$))))
       (destructuring-bind (buffer before change away) case
         (dolist (text '((#\.) (#\x) (#\D) (#\d #\d) (#\i #\Z) (#\u) (#\p)))
           (let* ((keys (append before change text '(:escape) away))
@@ -1107,6 +1106,18 @@ three"
             (expect (nshell.presentation:input-state-cursor-pos reached)
                     :to-equal (nshell.presentation:input-state-cursor-pos again))
             (expect :vi-command :to-be (nshell.presentation:input-state-mode again)))))))
+  (it "types the text again when the repeated c a ( only enters insert"
+    (dolist (text '((#\.) (#\x) (#\D) (#\d #\d) (#\i #\Z) (#\u) (#\p)))
+      (let ((typed (coerce text 'string))
+            (keys (append '(#\c #\a #\() text '(:escape #\$))))
+        (expect (concatenate 'string typed "(a)bcd")
+                :to-equal (nshell.presentation:input-state-buffer
+                           (%vi-replay-keys "(a)bcd" keys)))
+        (let ((again (%vi-replay-keys "(a)bcd" (append keys '(#\.)))))
+          (expect (concatenate 'string typed typed "(a)bcd")
+                  :to-equal (nshell.presentation:input-state-buffer again))
+          (expect :vi-command
+                  :to-be (nshell.presentation:input-state-mode again))))))
   (it "changes nothing when a counted repeat falls short of its target"
     (expect '(".bxc" 1 :vi-command)
             :to-equal (%vi-replay-summary "axbxc" #\c #\f #\x #\. :escape #\l #\5 #\.)))

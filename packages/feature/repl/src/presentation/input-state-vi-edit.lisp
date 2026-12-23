@@ -674,34 +674,49 @@ touching the kill ring or the unnamed register's yank type."
                                            :vi-visual-anchor :clear)
                     :redraw)))))
 
+  (defun %vi-replay-change (state events)
+    "STATE after EVENTS, or NIL when the recorded change no longer applies.
+A replay ends at its first return to normal mode, because the rest of EVENTS
+would run as commands. That happens when a target is missing, which leaves the
+line as it was, or when Escape closed a completion list that a replay never
+opens, which leaves the typed text. A replay still waiting for keys after EVENTS
+would type the next repeat into the line."
+    (loop with buffer = (input-state-buffer state)
+          for (event . rest) on events
+          do (setf state (nth-value 0 (reduce-input-state state event)))
+          when (and rest (%vi-idle-p state) (null (input-state-vi-count state)))
+            do (return (and (string/= buffer (input-state-buffer state)) state))
+          finally (return (and (%vi-idle-p state) state))))
+
   (defun %vi-repeat-change (state count)
-    (let ((events (%vi-session-value state :last-change)))
-      (if (null events)
+    "Replay the last change COUNT times, stopping at the first replay that does
+not apply and dropping what that replay did."
+    (let* ((events (%vi-session-value state :last-change))
+           (replayed (when events
+                       (let ((*vi-replaying-change-p* t)
+                             (current nil))
+                         (dotimes (_ count current)
+                           (let ((next (%vi-replay-change (or current state) events)))
+                             (if next
+                                 (setf current next)
+                                 (return current))))))))
+      (if (null replayed)
           (values (%vi-command-state state) :none)
-          (let ((origin (%vi-snapshot state))
-                (new-state state)
-                (*vi-replaying-change-p* t))
-            (dotimes (_ count)
-              (dolist (event events)
-                (multiple-value-bind (next-state output)
-                    (reduce-input-state new-state event)
-                  (declare (ignore output))
-                  (setf new-state next-state))))
-            (let ((session (%vi-session-plist-with
-                   new-state
-                   :undo-stack (cons origin
-                                     (%vi-session-value state :undo-stack))
-                   :redo-stack nil
-                   :pending nil
-                   :operator nil
-                   :recording-change nil
-                   :change-origin nil)))
-              (values (copy-input-state-with new-state
-                                             :mode :vi-command
-                                             :vi-count nil
-                                             :vi-visual-anchor :clear
-                                             :vi-session session)
-                      :redraw))))))
+          (values (copy-input-state-with
+                   replayed
+                   :mode :vi-command
+                   :vi-count nil
+                   :vi-visual-anchor :clear
+                   :vi-session (%vi-session-plist-with
+                                replayed
+                                :undo-stack (cons (%vi-snapshot state)
+                                                  (%vi-session-value state :undo-stack))
+                                :redo-stack nil
+                                :pending nil
+                                :operator nil
+                                :recording-change nil
+                                :change-origin nil))
+                  :redraw))))
 
   (defun %vi-common-motion (state ch count)
     (let* ((buffer (input-state-buffer state))

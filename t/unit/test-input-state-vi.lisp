@@ -1058,3 +1058,77 @@ three"
         (multiple-value-setq (state output) (reduce-once state :char ch)))
       (expect :vi-command :to-be (nshell.presentation:input-state-mode state))
       (expect :redraw :to-be output))))
+
+(defun %vi-replay-keys (buffer keys)
+  "Type KEYS from the start of BUFFER in normal mode and return the final state.
+:ESCAPE leaves insert mode. A replay that never ends fails after ten seconds."
+  (let ((nshell.presentation::*vi-mode-enabled* t)
+        (state (input-state :buffer buffer :cursor-pos 0 :mode :vi-command)))
+    (handler-case
+        (sb-ext:with-timeout 10
+          (dolist (key keys state)
+            (setf state (if (characterp key)
+                            (reduce-once-state state :char key)
+                            (reduce-once-state state key)))))
+      (sb-ext:timeout () (error "Typing ~s in ~s did not finish." keys buffer))
+      (storage-condition () (error "Typing ~s in ~s recursed without end." keys buffer)))))
+
+(defun %vi-replay-summary (buffer &rest keys)
+  (let ((state (%vi-replay-keys buffer keys)))
+    (list (nshell.presentation:input-state-buffer state)
+          (nshell.presentation:input-state-cursor-pos state)
+          (nshell.presentation:input-state-mode state))))
+
+(describe "vi dot when the recorded change no longer applies"
+  (it "does nothing when the find target is gone and the inserted text is a dot"
+    (expect '(".b" 0 :vi-command)
+            :to-equal (%vi-replay-summary "axb" #\c #\f #\x #\. :escape #\.))
+    (expect '(".b" 0 :vi-command)
+            :to-equal (%vi-replay-summary "axb" #\c #\f #\x #\. :escape #\. #\.)))
+  (it "never runs the inserted text as commands"
+    ;; Each row: buffer, keys before the change, the change, keys to a place
+    ;; where its target is out of reach.
+    (dolist (case '(("axbcd" () (#\c #\f #\x) (#\$))
+                    ("axbcd" () (#\c #\t #\x) (#\$))
+                    ("abxcd" (#\$) (#\c #\F #\x) (#\0))
+                    ("abxcd" (#\$) (#\c #\T #\x) (#\0))
+                    ("axbxcd" () (#\2 #\c #\f #\x) (#\$))
+                    ("(a)bcd" () (#\c #\a #\() (#\$))))
+      (destructuring-bind (buffer before change away) case
+        (dolist (text '((#\.) (#\x) (#\D) (#\d #\d) (#\i #\Z) (#\u) (#\p)))
+          (let* ((keys (append before change text '(:escape) away))
+                 (reached (%vi-replay-keys buffer keys))
+                 (again (%vi-replay-keys buffer (append keys '(#\.)))))
+            (expect (search (coerce text 'string)
+                            (nshell.presentation:input-state-buffer reached))
+                    :to-be-truthy)
+            (expect (nshell.presentation:input-state-buffer reached)
+                    :to-equal (nshell.presentation:input-state-buffer again))
+            (expect (nshell.presentation:input-state-cursor-pos reached)
+                    :to-equal (nshell.presentation:input-state-cursor-pos again))
+            (expect :vi-command :to-be (nshell.presentation:input-state-mode again)))))))
+  (it "changes nothing when a counted repeat falls short of its target"
+    (expect '(".bxc" 1 :vi-command)
+            :to-equal (%vi-replay-summary "axbxc" #\c #\f #\x #\. :escape #\l #\5 #\.)))
+  (it "leaves undo pointing at the change before the failed repeat"
+    (expect '("axb" 0 :vi-command)
+            :to-equal (%vi-replay-summary "axb" #\c #\f #\x #\. :escape #\. #\u)))
+  (it "repeats typed text when Escape first closed a completion list"
+    (let* ((nshell.presentation::*vi-mode-enabled* t)
+           (typed (%vi-replay-keys "b" '(#\i #\a :tab)))
+           (listed (nshell.presentation::copy-input-state-with
+                    typed
+                    :completion-base-buffer (nshell.presentation:input-state-buffer typed)
+                    :completion-base-cursor (nshell.presentation:input-state-cursor-pos typed)
+                    :last-candidates (list "aa1" "ab2")
+                    :completion-pager (list :fish t :phase :list :query "" :index -1)))
+           (closed (reduce-once-state listed :escape))
+           (normal (reduce-once-state closed :escape))
+           (repeated (reduce-once-state normal :char #\.)))
+      (expect :insert :to-be (nshell.presentation:input-state-mode closed))
+      (expect "ab" :to-equal (nshell.presentation:input-state-buffer normal))
+      (expect "aab" :to-equal (nshell.presentation:input-state-buffer repeated))
+      (expect :vi-command :to-be (nshell.presentation:input-state-mode repeated))))
+  (it "still repeats a find that applies"
+    (expect '("..c" 1 :vi-command)
+            :to-equal (%vi-replay-summary "axbxc" #\c #\f #\x #\. :escape #\l #\.))))

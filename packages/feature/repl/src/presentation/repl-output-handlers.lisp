@@ -1151,7 +1151,7 @@ except one that a backslash escapes."
                  (setf *history-walk* nil)
                  (let ((nshell.infrastructure.persistence:*history-record-to-append*
                         record))
-                   (nshell.infrastructure.persistence:append-history-entry history-text)))
+                   (%append-own-history-entry history-text)))
                (setf (gethash history-text *history-seen-command-texts*) t)))
            (setf *last-command-text* text
                  *assistant-pending-transcript*

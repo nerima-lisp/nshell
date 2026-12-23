@@ -82,7 +82,16 @@
         },
         {
           "type": "wait_screen",
-          "contains": "J13_VIEWPORT> echo J13_ITEM_099",
+          "contains": "J13_VIEWPORT> echo J13_\nJ13_ITEM_001",
+          "timeout_seconds": 10
+        },
+        {
+          "type": "key",
+          "key": "Up"
+        },
+        {
+          "type": "wait_screen",
+          "contains": "J13_VIEWPORT> echo J13_ITEM_100",
           "excludes": [
             "J13_ITEM_001",
             "J13_ITEM_050"

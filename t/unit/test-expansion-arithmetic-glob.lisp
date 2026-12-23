@@ -1,5 +1,74 @@
 (in-package #:nshell/test)
 
+(defun reference-glob-match-p (pattern text)
+  "The backtracking matcher GLOB-MATCH-P replaced, kept as the test oracle.
+Its running time is exponential in the number of stars, so keep inputs short."
+  (let ((pattern-length (length pattern)) (text-length (length text)))
+    (labels ((decode (ch)
+               (nshell.domain.expansion::%decode-fragment-character ch))
+             (bracket-match (pattern-index ch)
+               (let ((end (position #\] pattern :start (1+ pattern-index))))
+                 (if end
+                     (let* ((content-start (1+ pattern-index))
+                            (negated-p (nshell.domain.expansion::bracket-negation-p
+                                        pattern content-start end))
+                            (match-start (if negated-p
+                                             (1+ content-start)
+                                             content-start))
+                            (matched-p (nshell.domain.expansion::bracket-range-member-p
+                                        pattern match-start end ch)))
+                       (values (if negated-p (not matched-p) matched-p)
+                               (1+ end)
+                               t))
+                     (values nil (1+ pattern-index) nil))))
+             (match (pidx tidx)
+               (cond
+                 ((= pidx pattern-length) (= tidx text-length))
+                 ((and (< (1+ pidx) pattern-length)
+                       (char= (char pattern pidx) #\*)
+                       (char= (char pattern (1+ pidx)) #\*))
+                  (or (match (+ pidx 2) tidx)
+                      (and (< tidx text-length) (match pidx (1+ tidx)))))
+                 ((char= (char pattern pidx) #\*)
+                  (or (match (1+ pidx) tidx)
+                      (and (< tidx text-length)
+                           (char/= (char text tidx) #\/)
+                           (match pidx (1+ tidx)))))
+                 ((char= (char pattern pidx) #\?)
+                  (and (< tidx text-length)
+                       (char/= (char text tidx) #\/)
+                       (match (1+ pidx) (1+ tidx))))
+                 ((char= (char pattern pidx) #\[)
+                  (and (< tidx text-length)
+                       (multiple-value-bind (ok next-pidx parsed-p)
+                           (bracket-match pidx (char text tidx))
+                         (if parsed-p
+                             (and ok (match next-pidx (1+ tidx)))
+                             (and (char= (char text tidx) #\[)
+                                  (match (1+ pidx) (1+ tidx)))))))
+                 (t (and (< tidx text-length)
+                         (char= (decode (char pattern pidx))
+                                (decode (char text tidx)))
+                         (match (1+ pidx) (1+ tidx)))))))
+      (match 0 0))))
+
+(defun glob-match-agrees-with-reference-p (pattern text)
+  (eq (not (nshell.domain.expansion:glob-match-p pattern text))
+      (not (reference-glob-match-p pattern text))))
+
+(defun map-short-strings (function characters max-length)
+  "Call FUNCTION on every string over CHARACTERS of at most MAX-LENGTH characters."
+  (labels ((visit (prefix)
+             (funcall function prefix)
+             (when (< (length prefix) max-length)
+               (loop for ch across characters
+                     do (visit (concatenate 'string prefix (string ch)))))))
+    (visit "")))
+
+(defun escaped-fragment-characters (characters)
+  "CHARACTERS as the expander encodes them when they are escaped or quoted."
+  (map 'string (lambda (ch) (code-char (+ #xe100 (char-code ch)))) characters))
+
 (describe "expansion-tests"
   ;; Pure "expression -> value" cases read as one table each, asserted through
   ;; the :TO-EVALUATE-TO domain matcher (standard ARITH-ENV: X=10, Y=3).
@@ -433,6 +502,85 @@ survives the fix and is not accidentally stripped too."
     "An unclosed bracket is treated as a literal character."
     (expect "file[1" :to-glob-match "file[1")
     (expect "file[1" :not-to-glob-match "file11"))
+
+  (it-each (("**b*c" "b/bc" t)
+            ("**b*c" "b/b/c" nil)
+            ("*b*c" "b/bc" nil)
+            ("**/*b" "a/b/ab" t)
+            ("*/**b" "a/b/ab" t)
+            ("***b" "a/ab" t)
+            ("***" "a/" t)
+            ("a**" "a" t)
+            ("**" "" t)
+            ("" "a" nil)
+            ("?" "/" nil)
+            ("[!a]" "/" t)
+            ("[]" "a" nil)
+            ("[!]" "a" t)
+            ("[a][b" "a[b" t)
+            ("*[*" "a[b" t))
+      "glob-backtracking-cases: ~S against ~S is ~A"
+      (pattern text expected)
+    (expect (and (nshell.domain.expansion:glob-match-p pattern text) t)
+            :to-equal expected)
+    (expect (and (reference-glob-match-p pattern text) t) :to-equal expected))
+
+  (it "glob-match-agrees-with-reference-on-every-short-input"
+    "Every pattern up to 4 characters gives the old result on every text up to 3."
+    (let ((texts nil) (mismatches nil) (matched 0) (unmatched 0))
+      (map-short-strings (lambda (text) (push text texts)) "a/[" 3)
+      (map-short-strings
+       (lambda (pattern)
+         (dolist (text texts)
+           (if (reference-glob-match-p pattern text)
+               (incf matched)
+               (incf unmatched))
+           (unless (glob-match-agrees-with-reference-p pattern text)
+             (push (list pattern text) mismatches))))
+       "*?[]!a/" 4)
+      (expect mismatches :to-be-null)
+      (expect (plusp matched) :to-be-truthy)
+      (expect (plusp unmatched) :to-be-truthy)))
+
+  (it "pbt-glob-match-agrees-with-reference"
+    "Generated patterns with stars, brackets and ranges keep the old result."
+    (check-property (:trials 2000)
+        ((pattern (gen-string :max-length 9 :characters "****??[[]]!^-abc//"))
+         (text (gen-string :max-length 9 :characters "aaabbbc//[]-")))
+      (glob-match-agrees-with-reference-p pattern text)))
+
+  (it "pbt-glob-match-agrees-with-reference-on-escaped-characters"
+    "Escaped metacharacters keep the old result inside an expansion."
+    (let ((escaped (escaped-fragment-characters "*?[]/a")))
+      (check-property (:trials 2000)
+          ((pattern (gen-string :max-length 8
+                                :characters (concatenate 'string "***?[]!-a/" escaped)))
+           (text (gen-string :max-length 8
+                             :characters (concatenate 'string "aa/*?[]" escaped))))
+        (let ((nshell.domain.expansion::*fragment-escape-context*
+                (nshell.domain.expansion::%make-fragment-escape-context)))
+          (glob-match-agrees-with-reference-p pattern text)))))
+
+  (it "glob-escaped-star-matches-only-a-star"
+    "An escaped * inside an expansion is a literal character."
+    (let ((nshell.domain.expansion::*fragment-escape-context*
+            (nshell.domain.expansion::%make-fragment-escape-context))
+          (pattern (escaped-fragment-characters "*")))
+      (expect pattern :to-glob-match "*")
+      (expect pattern :not-to-glob-match "a")))
+
+  (it "glob-many-stars-finish-within-a-second"
+    "Ten stars against 1,000 characters take less than a second, match or not."
+    (let* ((pattern "*a*a*a*a*a*a*a*a*a*b")
+           (unmatched (make-string 1000 :initial-element #\a))
+           (matched (concatenate 'string (subseq unmatched 1) "b"))
+           (start (get-internal-real-time)))
+      (expect (sb-ext:with-timeout 5
+                (list (and (nshell.domain.expansion:glob-match-p pattern matched) t)
+                      (and (nshell.domain.expansion:glob-match-p pattern unmatched) t)))
+              :to-equal '(t nil))
+      (expect (< (- (get-internal-real-time) start) internal-time-units-per-second)
+              :to-be-truthy)))
 
   (it "pbt-glob-ranges-match-generated-members"
     "Generated characters inside a bracket range always match that range."

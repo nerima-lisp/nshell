@@ -90,6 +90,18 @@
         (:single inserted))
       inserted))
 
+(defun %completion-option-like-name-p (text kind raw-token)
+  "True when TEXT names a file or directory that a command would read as an option.
+A value attached to a typed option, as in --file=NAME, is not one."
+  (let ((separator (position #\= raw-token)))
+    (and (member kind '(:file :directory) :test #'eq)
+         (plusp (length text))
+         (char= (char text 0) #\-)
+         (not (and separator
+                   (<= (1+ separator) (length text))
+                   (string= raw-token text
+                            :end1 (1+ separator) :end2 (1+ separator)))))))
+
 (defun %completion-candidate-insertion-text
     (text kind raw-token &key quote-context typed-tilde-p)
   (if (eq kind :variable)
@@ -130,9 +142,11 @@
                           (subseq text prefix-end)
                           :quote-context quote-context))
             (let ((inserted (%completion-insertion-text text :quote-context quote-context)))
-              (if typed-tilde-p
-                  inserted
-                  (%completion-literal-tilde-text inserted quote-context)))))))
+              (cond
+                ((%completion-option-like-name-p text kind raw-token)
+                 (concatenate 'string "./" inserted))
+                (typed-tilde-p inserted)
+                (t (%completion-literal-tilde-text inserted quote-context))))))))
 
 (defun %completion-unescape-token (text &key quote-context)
   (with-output-to-string (out)

@@ -108,26 +108,29 @@
       (expect (unknown-p "LANG=C mkae check") :to-be-truthy)
       (expect (unknown-p "LANG=C") :to-be-falsy))))
 
-(describe "fish-history-walk after the cursor moves"
-  (it "moves between the lines on up, left, up"
-    (let ((multi (format nil "echo 'multi~%line'")))
-      (with-repl-test-state
-        (let ((nshell.presentation::*history*
-                (%fish-walk-history "echo older line" multi))
-              (nshell.presentation::*input-state*
-                (input-state :buffer "line" :cursor-pos 4)))
-          (with-temporary-function
-              ('nshell.presentation::%request-current-input-state-suggestion
-               (lambda () nil))
-            (dolist (key '(:up :left :up))
-              (nshell.presentation::%process-input-event
-               (nshell.domain.input:make-key-event key nil nil nil))))
-          (expect multi :to-equal (nshell.presentation:input-state-buffer
-                                   nshell.presentation::*input-state*))
-          (expect (< (nshell.presentation:input-state-cursor-pos
-                      nshell.presentation::*input-state*)
-                     (position #\Newline multi))
-                  :to-be-truthy))))))
+(describe "fish-history-walk after another key"
+  (it "moves between the lines on up, KEY, up, even when KEY changes nothing"
+    (dolist (middle '(:left :end :right :ctrl-e :ctrl-f :ctrl-k))
+      (let ((multi (format nil "echo 'multi~%line'")))
+        (with-repl-test-state
+          (let ((nshell.presentation::*history*
+                  (%fish-walk-history "echo older line" multi))
+                (nshell.presentation::*input-state*
+                  (input-state :buffer "line" :cursor-pos 4)))
+            (with-temporary-function
+                ('nshell.presentation::%request-current-input-state-suggestion
+                 (lambda () nil))
+              (dolist (key (list :up middle :up))
+                (nshell.presentation::%process-input-event
+                 (nshell.domain.input:make-key-event key nil nil nil))))
+            (expect (list middle multi)
+                    :to-equal
+                    (list middle (nshell.presentation:input-state-buffer
+                                  nshell.presentation::*input-state*)))
+            (expect (< (nshell.presentation:input-state-cursor-pos
+                        nshell.presentation::*input-state*)
+                       (position #\Newline multi))
+                    :to-be-truthy)))))))
 
 (describe "fish-search-panel window"
   (it "keeps the header and the selected row when the screen is short"

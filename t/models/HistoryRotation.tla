@@ -64,8 +64,8 @@ Done == /\ phase = "done" /\ UNCHANGED vars
 Next == Prepare \/ Publish \/ Shift2 \/ Shift1 \/ Install \/ Trim \/ Commit \/ Cleanup \/ Crash \/ Done
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 NoLoss == {"old", "new", "first", "second"} \subseteq
-          (active \cup UNION {archives[n] : n \in 1..Slots} \cup
-           IF ready /\ ~committed THEN UNION {snapshot[n] : n \in 1..Slots} \cup {"old", "new"} ELSE {})
+          (active \cup (UNION {archives[n] : n \in 1..Slots}) \cup
+           IF ready /\ ~committed THEN (UNION {snapshot[n] : n \in 1..Slots}) \cup {"old", "new"} ELSE {})
 Idempotent == phase = "done" => /\ active = {"new"}
                                    /\ archives[1] = {"old"}
                                    /\ archives[2] = {"first"}

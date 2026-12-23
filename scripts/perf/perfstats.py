@@ -52,6 +52,7 @@ INFO_STATS: dict[str, list[str]] = {
     "key": ["median"],
     "tab": ["median", "p95"],
     "prompt": ["median"],
+    "prompt_history": ["median", "p95"],
     "rss": ["median"],
     "consing": [],
 }

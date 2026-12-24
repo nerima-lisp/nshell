@@ -41,7 +41,7 @@
                        (nshell.domain.completion:candidate-text candidate)
                        directory home)
                       table)))
-      (let* ((scored (stable-sort (remove-if-not #'score-of directories)
+      (let* ((scored (stable-sort (copy-list (remove-if-not #'score-of directories))
                                   #'> :key #'score-of))
              (ranked (append scored (remove-if #'score-of directories))))
         (mapcar (lambda (candidate)
@@ -93,6 +93,13 @@
                (nshell.presentation::rank-directory-candidates-by-frecency
                 candidates scores "/w" "/home/u"))
               :to-equal '("a.txt" "b/"))))
+
+  (it "keeps every directory when the last one is scored"
+    (let ((scores '(("/w/a" . 1) ("/w/c" . 2))))
+      (expect (frecency-texts
+               (nshell.presentation::rank-directory-candidates-by-frecency
+                (directory-candidates "a/" "b/" "c/") scores "/w" "/home/u"))
+              :to-equal '("c/" "a/" "b/"))))
 
   (it "pbt-orders-like-the-list-membership-reference"
     (check-property (:trials 200)

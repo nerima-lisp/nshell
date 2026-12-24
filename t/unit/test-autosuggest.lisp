@@ -541,3 +541,15 @@ git status --short")
                  :knowledge-base kb :path ""
                  :filesystem *completion-test-filesystem*)
                 :to-equal "-all")))))
+
+(describe "autosuggest-literal-mark-name"
+  (it "quotes a leading comma or caret that nshell would read as a mark"
+    (loop for (name ghost) in '((",c/" "\\,c/") ("^c/" "\\^c/"))
+          do (with-test-file-filesystem
+                 ((lambda (directory) (declare (ignore directory)) nil)
+                  (lambda (directory) (declare (ignore directory)) (list name)))
+               (with-seeded-completion-knowledge-base (kb)
+                 (expect ghost :to-equal
+                         (nshell.presentation::completion-suggestion
+                          kb "cd " (nshell.domain.parsing:scan-input "cd ")
+                          :filesystem *completion-test-filesystem* :path "")))))))

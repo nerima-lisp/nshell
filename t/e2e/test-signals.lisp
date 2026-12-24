@@ -1098,7 +1098,7 @@ background job running."
 
 (defun %e2e-interrupt-hangup-signal-counts ()
   "Close the terminal with a disowned, a background and a foreground child that
-record each SIGHUP, and expect none, one and one."
+record each SIGHUP, and expect nshell to send none, one and one."
   (%call-with-e2e-pid-files
    '("disowned" "background" "foreground")
    (lambda (directory &rest pid-files)
@@ -1123,12 +1123,17 @@ record each SIGHUP, and expect none, one and one."
           (%e2e-interrupt-close-terminal)
           (expect '(:exited 129) :to-equal (%e2e-interrupt-exit-status pid nil))
           (sleep 1)
-          (expect '(0 1 1) :to-equal
-                  (loop for pid-file in pid-files
-                        for record = (probe-file (format nil "~a.hup" pid-file))
-                        collect (if record
-                                    (length (uiop:read-file-lines record))
-                                    0)))))))))
+          (destructuring-bind (disowned background foreground)
+              (loop for pid-file in pid-files
+                    for record = (probe-file (format nil "~a.hup" pid-file))
+                    collect (if record
+                                (length (uiop:read-file-lines record))
+                                0))
+            (expect '(0 1) :to-equal (list disowned background))
+            ;; Linux sends its own SIGHUP to the foreground group when the
+            ;; session leader exits, so that child may count two.
+            (expect (member foreground #+linux '(1 2) #-linux '(1))
+                    :to-be-truthy))))))))
 
 (defun %e2e-interrupt-hangup-under-sh (prefix definitions line)
   "Start nshell from an sh that runs PREFIX first and stays its parent, type

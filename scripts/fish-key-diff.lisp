@@ -74,6 +74,22 @@
           (when (minusp (decf roll (first class)))
             (return (key-diff-pick random (rest class))))))))
 
+(defun key-diff-finish-wait (random keys)
+  "KEYS, with one more character when the last character may leave fish waiting
+for another: a find key, or i or a right after an operator.  fish keeps waiting
+through any other key, the one that reads the result included, so a sequence
+that ends in that wait cannot be observed."
+  (flet ((key-in-p (index names)
+           (member (nth index keys) names :test #'string=)))
+    (let ((last (position 1 keys :key #'length :from-end t)))
+      (if (and last
+               (or (key-in-p last '("f" "t" "F" "T"))
+                   (and (plusp last)
+                        (key-in-p last '("i" "a"))
+                        (key-in-p (1- last) '("d" "c" "y")))))
+          (append keys (list (key-diff-pick random '("a" "b" "o" "e" " "))))
+          keys))))
+
 (defun key-diff-case (random)
   (let* ((mode (if (zerop (funcall random 3)) "insert" "normal"))
          (buffer (key-diff-pick random *key-diff-buffers*))
@@ -81,9 +97,11 @@
                     (1+ (length buffer))
                     (max 1 (length buffer))))
          (cursor (funcall random limit))
-         (keys (loop with previous = nil
-                     repeat (+ 2 (funcall random 5))
-                     collect (setf previous (key-diff-key random previous)))))
+         (keys (key-diff-finish-wait
+                random
+                (loop with previous = nil
+                      repeat (+ 2 (funcall random 5))
+                      collect (setf previous (key-diff-key random previous))))))
     ;; The cursor of normal mode never rests on a newline.
     (when (and (string= mode "normal") (< cursor (length buffer))
                (char= #\Newline (char buffer cursor)))

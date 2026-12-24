@@ -1304,3 +1304,35 @@ call order and the termination record."
         (expect nil :to-be
                 (nshell.presentation::report-terminal-failure
                  "cannot restore the terminal mode" "lost"))))))
+
+(describe "repl evaluation scope around preexec"
+  (flet ((run-with-requesting-hook (interactive-p)
+           "Run a command whose preexec hook makes a Ctrl-C request and checks
+nothing. Return whether the command ran past its first check, and its status."
+           (let ((nshell.infrastructure.acl::*interrupt-requests* (list 0))
+                 (nshell.infrastructure.acl::*interrupt-requests-seen-by-repl* 0)
+                 (ran nil)
+                 (hook (lambda (text)
+                         (declare (ignore text))
+                         (nshell.infrastructure.acl:request-evaluation-interrupt))))
+             (with-repl-test-state
+               (unwind-protect
+                    (let ((nshell.presentation::*interactive-terminal-installed-p*
+                            interactive-p))
+                      (nshell.application:register-shell-hook :preexec hook)
+                      (nshell.presentation::%execute-complete-command
+                       nil "(body)"
+                       (lambda ()
+                         (nth-value
+                          1 (nshell.presentation::%execute-with-repl-shell-context
+                             (lambda (context)
+                               (declare (ignore context))
+                               (nshell.infrastructure.acl:check-evaluation-interrupt)
+                               (setf ran t)
+                               (values nil 0))))))
+                      (list ran nshell.presentation::*last-exit-code*))
+                 (nshell.application:remove-shell-hook :preexec hook))))))
+    (it "keeps a request the hook left for the command itself"
+      (expect '(nil 130) :to-equal (run-with-requesting-hook t)))
+    (it "makes no scope outside an interactive session"
+      (expect '(t 0) :to-equal (run-with-requesting-hook nil)))))

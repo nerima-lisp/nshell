@@ -756,7 +756,7 @@ ENVIRONMENT entries are added to the child's environment."
     (skip-when-pty-unavailable "launches real nshell under a PTY"
       (dolist (form '("(waiter)" "(spin)" "(forever)"))
         (%e2e-interrupt-end-and-expect-cleanup :hangup form))
-        (%e2e-interrupt-end-and-expect-cleanup :hangup "(spin)" :lisp-mark t)))
+      (%e2e-interrupt-end-and-expect-cleanup :hangup "(spin)" :lisp-mark t)))
 
   (it "SIGTERM runs the cleanup forms of a wait and of a loop"
     #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
@@ -764,7 +764,7 @@ ENVIRONMENT entries are added to the child's environment."
     (skip-when-pty-unavailable "launches real nshell under a PTY"
       (dolist (form '("(waiter)" "(spin)" "(forever)"))
         (%e2e-interrupt-end-and-expect-cleanup :sigterm form))
-        (%e2e-interrupt-end-and-expect-cleanup :sigterm "(spin)" :lisp-mark t)))
+      (%e2e-interrupt-end-and-expect-cleanup :sigterm "(spin)" :lisp-mark t)))
 
   (define-interrupt-pty-test "closing the terminal while a line is redrawn exits 129" (fd pid)
     (nshell.infrastructure.acl:pty-write

@@ -528,6 +528,41 @@
           (expect nil :to-be nshell.presentation::*assistant-command-approval*)
           (expect nil :to-be nshell.presentation::*agent-session*)))))
 
+  (it "cancels-an-agent-session-on-control-c-during-its-command"
+    (with-repl-test-state
+      (let ((session (nshell.application:make-agent-session "list files"
+                                                             :max-steps 3))
+            (nshell.infrastructure.acl::*interrupt-requests* (list 0))
+            (nshell.infrastructure.acl::*interrupt-requests-seen-by-repl* 0)
+            (next-requests 0))
+        (nshell.application:agent-session-propose-step session "ls")
+        (setf nshell.presentation::*agent-session* session)
+        (with-repl-input-state (:mode :insert :buffer "ls" :cursor-pos 2)
+          (with-temporary-functions
+              (('nshell.application::execute-command-node-in-context
+                (lambda (context node)
+                  (declare (ignore context node))
+                  (nshell.infrastructure.acl:request-evaluation-interrupt)
+                  (nshell.infrastructure.acl:check-evaluation-interrupt)
+                  (values "ran-past-ctrl-c" 0)))
+               ('nshell.presentation::%agent-start-next-request
+                (lambda () (incf next-requests)))
+               ('nshell.presentation::render-prompt-cont
+                (lambda () nil))
+               ('nshell.presentation::render-transient-panel
+                (lambda (content &rest arguments)
+                  (declare (ignore content arguments))
+                  nil)))
+            (let ((nshell.presentation::*interactive-terminal-installed-p* t))
+              (nshell.presentation::%agent-approve-step
+               (nshell.application:agent-session-current-step session))
+              (nshell.presentation::%agent-execute-current-step)))
+          (expect "canceled" :to-equal
+                  (nshell.application:agent-session-stop-reason session))
+          (expect 0 :to-equal next-requests)
+          (expect 130 :to-equal nshell.presentation::*last-exit-code*)
+          (expect nil :to-be nshell.presentation::*agent-session*)))))
+
   (it "rejects-agent-in-a-noninteractive-session-without-starting-the-sidecar"
     (with-builtins-context (context)
       (let ((started-p nil))

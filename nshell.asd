@@ -639,6 +639,8 @@
    (:file "unit/test-input-state-completion-rendering")
    (:file "unit/test-completion-insertion-suffix")
    (:file "unit/test-input-state-completion-session")
+   (:file "unit/completion-screen-record-data")
+   (:file "unit/test-completion-screen-record")
    (:file "unit/test-input-state-suggestion")
    (:file "unit/test-input-state-vi")
    (:file "unit/test-vi-fish-table")

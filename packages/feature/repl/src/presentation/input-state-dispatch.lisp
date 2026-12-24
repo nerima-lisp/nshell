@@ -343,11 +343,20 @@ default binding in place, or NIL."
   (or (%vi-insert-override-action key-event)
       (input-dispatch-action-for-key-event key-event)))
 
-(defun %unassigned-insert-key-p (state key-event)
-  "True when KEY-EVENT does nothing on the insert-mode line, open list or not."
-  (and (eq (input-state-mode state) :insert)
-       (eq :none (input-dispatch-action-kind
-                  (%insert-key-event-action key-event)))))
+(defun %completion-list-ignores-key-p (state key-event)
+  "True when fish keeps an open completion list, unchanged, on KEY-EVENT."
+  (let ((type (nshell.domain.input:key-event-type key-event)))
+    (case (input-state-mode state)
+      (:insert
+       (or (eq type :alt-backspace)
+           (let ((action (%insert-key-event-action key-event)))
+             (or (member (input-dispatch-action-kind action) '(:none :redraw))
+                 (member (input-dispatch-action-output action)
+                         '(:history-prev :history-next :file-picker))))))
+      (:vi-visual
+       (member type '(:ctrl-f :ctrl-n :ctrl-p :page-up :page-down :delete)))
+      (otherwise
+       (member type '(:ctrl-f :ctrl-n :ctrl-p :page-up :page-down))))))
 
 (defun %reduce-insert-input-state-editing (state key-event)
   (reduce-insert-input-state-action state (%insert-key-event-action key-event)))

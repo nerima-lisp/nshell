@@ -48,58 +48,108 @@ CURSOR is an offset in SOURCE and becomes the offset of the same place in the te
     (nshell.domain.expansion:glob-pattern-p
      (subseq pattern (if start (1+ start) 0) end))))
 
-(defun %wildcard-insertion-text (paths typed-tilde-p)
-  "PATHS quoted as separate words, each followed by a space."
+(defun %wildcard-quoted-path (path)
+  "PATH as one unquoted word, with fish's quoting of # and % and nshell's of the rest."
+  (with-output-to-string (out)
+    (loop for character across path
+          for first-p = t then nil
+          do (when (case character
+                     ((#\# #\%) first-p)
+                     (otherwise (%completion-escape-character-p character)))
+               (write-char #\\ out))
+             (write-char character out))))
+
+(defun %wildcard-insertion-text (paths home-p)
+  "PATHS quoted as separate words, each followed by a space. HOME-P keeps their
+leading ~ as the one that names HOME."
   (format nil "~{~a ~}"
           (mapcar (lambda (path)
-                    (let ((quoted (%completion-unquoted-insertion-text path)))
-                      (if typed-tilde-p
-                          quoted
-                          (%completion-literal-tilde-text quoted nil))))
+                    (let ((quoted (%wildcard-quoted-path path)))
+                      (if home-p quoted (%completion-literal-tilde-text quoted nil))))
                   paths)))
 
+(defun %starts-with-tilde-p (pattern)
+  (and (plusp (length pattern)) (char= (char pattern 0) #\~)))
+
 (defun %wildcard-word-paths (word filesystem home-directory)
-  "The paths WORD names. The second value is true when they cannot be shown."
+  "The paths WORD names. The second value is true when they cannot be shown.
+There are none when a brace holds a ~, which may name HOME in that word alone."
   (let* ((nshell.domain.expansion::*fragment-escape-context*
            (nshell.domain.expansion::%make-fragment-escape-context))
          (pattern (nshell.domain.completion:wildcard-pattern
                    (wildcard-word-text word)
                    (wildcard-word-quoted-positions word)))
+         (limit nshell.domain.completion:+wildcard-path-limit+)
+         (visits-left nshell.domain.completion:+wildcard-visit-limit+)
          (paths nil))
     (when (%wildcard-at-cursor-p pattern (wildcard-word-cursor word))
+      (when (> (nshell.domain.expansion:brace-expansion-count pattern) limit)
+        (return-from %wildcard-word-paths (values nil t)))
       (dolist (alternative (nshell.domain.expansion:expand-braces pattern))
-        (multiple-value-bind (found too-many-p)
-            (nshell.domain.completion:wildcard-paths
-             alternative filesystem :home-directory home-directory)
-          (when too-many-p
-            (return-from %wildcard-word-paths (values nil t)))
-          (setf paths (append paths found)))))
-    (if (or (> (length paths) nshell.domain.completion:+wildcard-path-limit+)
-            (notevery #'%terminal-safe-text-p paths))
-        (values nil t)
-        (values paths nil))))
+        (when (and (%starts-with-tilde-p alternative)
+                   (not (%starts-with-tilde-p pattern)))
+          (return-from %wildcard-word-paths (values nil nil)))
+        (if (nshell.domain.expansion:glob-pattern-p alternative)
+            (multiple-value-bind (found too-many-p visited)
+                (nshell.domain.completion:wildcard-paths
+                 alternative filesystem
+                 :home-directory home-directory :visit-limit visits-left)
+              (when too-many-p
+                (return-from %wildcard-word-paths (values nil t)))
+              (decf visits-left visited)
+              (setf paths (revappend found paths)))
+            (push (nshell.domain.expansion::%decode-fragment-data alternative) paths))))
+    (cond
+      ((or (> (length paths) limit) (notevery #'%terminal-safe-text-p paths))
+       (values nil t))
+      (t (values (nreverse paths) nil)))))
 
-(defun expand-wildcard-at-cursor (state filesystem &key home-directory)
+(defun %opens-s-expression-p (buffer start)
+  (let ((before (position-if-not (lambda (character)
+                                   (find character '(#\Space #\Tab #\Newline)))
+                                 buffer :end start :from-end t)))
+    (and before (char= (char buffer before) #\())))
+
+(defun %names-home-p (source)
+  "True when SOURCE starts with an unquoted ~/."
+  (eql 0 (search "~/" source)))
+
+(defun %names-user-home-p (source)
+  "True when SOURCE starts with an unquoted ~USER/."
+  (and (%starts-with-tilde-p source)
+       (find #\/ source)
+       (not (%names-home-p source))))
+
+(defun expand-wildcard-at-cursor (state filesystem &key home-directory command-head-p)
   "STATE with the wildcard word at the cursor replaced by the paths it matches.
 NIL when there is none or nothing matches, so that Tab completes the word. When
-the paths cannot be shown, STATE keeps its line and Tab does nothing."
+the paths cannot be shown, STATE keeps its line and Tab does nothing. The head
+of an S-expression, COMMAND-HEAD-P after a parenthesis, names a function such as
+LET* and stays as it is."
   (let* ((buffer (input-state-buffer state))
          (cursor (input-state-cursor-pos state))
          (bounds (%completion-token-bounds buffer cursor))
          (start (completion-token-slice-start bounds))
          (end (completion-token-slice-end bounds))
-         (word (%read-wildcard-word (subseq buffer start end) (- cursor start))))
+         (source (subseq buffer start end))
+         (home-p (%names-home-p source))
+         (word (unless (or (and command-head-p (%opens-s-expression-p buffer start))
+                           (%names-user-home-p source)
+                           (and home-p (zerop (length home-directory))))
+                 (%read-wildcard-word source (- cursor start)))))
     (when word
       (multiple-value-bind (paths refused-p)
-          (%wildcard-word-paths word filesystem home-directory)
+          (%wildcard-word-paths word filesystem (and home-p home-directory))
         (cond
           (refused-p state)
           (paths
-           (let ((inserted (%wildcard-insertion-text
-                            paths (and (< start end) (char= (char buffer start) #\~)))))
+           (let* ((inserted (%wildcard-insertion-text paths home-p))
+                  (expanded (concatenate 'string (subseq buffer 0 start) inserted
+                                         (subseq buffer end)))
+                  (anchor (input-state-vi-visual-anchor state)))
              (copy-input-state-with
               state
-              :buffer (concatenate 'string (subseq buffer 0 start) inserted
-                                   (subseq buffer end))
+              :buffer expanded
               :cursor-pos (+ start (length inserted))
+              :vi-visual-anchor (if anchor (min anchor (1- (length expanded))) :clear)
               :suggestion :clear))))))))

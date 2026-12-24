@@ -44,9 +44,6 @@
 (defun %make-rule-from-spec (spec)
   (make-rule :head (first spec) :body (rest spec)))
 
-(defun make-empty-rule-knowledge-base ()
-  (%make-rule-knowledge-base))
-
 (defun assert-fact! (kb fact)
   (push fact (rule-knowledge-base-facts kb))
   (setf (rule-knowledge-base-%rulebase-cache kb) nil)

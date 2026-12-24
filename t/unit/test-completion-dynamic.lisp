@@ -72,7 +72,7 @@
   (it "generated-branches-complete-from-the-lister"
     (check-property (:trials 50)
         ((stem (gen-command-prefix :min-length 1 :max-length 8)))
-      (nshell.domain.completion::%invalidate-git-dynamic-cache)
+      (clear-git-dynamic-cache)
       (let* ((prefix (concatenate 'string "zz" stem))
              (branch (concatenate 'string prefix "-branch"))
              (nshell.domain.completion::*git-branch-lister*
@@ -130,7 +130,7 @@
 ;; Property: git add projects modified paths matching the argument prefix.
 (progn
 (defun %git-add-path-property (prefix file)
-  (nshell.domain.completion::%invalidate-git-dynamic-cache)
+  (clear-git-dynamic-cache)
   (let* ((path (concatenate 'string prefix "/" file ".lisp"))
          (nshell.domain.completion::*git-modified-path-lister*
            (lambda (directory)
@@ -292,7 +292,7 @@ expanded rather than listed literally."
 
   ;; Retained: the fixed branch pair also checks the description and directory.
   (it "git-checkout-completes-branch-names-from-the-branch-lister-hook"
-    (nshell.domain.completion::%invalidate-git-dynamic-cache)
+    (clear-git-dynamic-cache)
     (let ((nshell.domain.completion::*git-branch-lister*
             (lambda (directory)
               (expect "/repo" :to-equal directory)
@@ -307,7 +307,7 @@ expanded rather than listed literally."
 
   ;; Retained: puts the matching branch-lister row "old-feature" behind the non-matching "main" for the "old" prefix under "git branch -d"; the generated branch property lists its matching zz-stem row first, so it never exercises a match that follows a non-matching row.
   (it "git-branch-completes-for-branch-dash-d"
-    (nshell.domain.completion::%invalidate-git-dynamic-cache)
+    (clear-git-dynamic-cache)
     (let ((nshell.domain.completion::*git-branch-lister*
             (lambda (directory) (declare (ignore directory)) (list "main" "old-feature"))))
       (let ((candidates (nshell.domain.completion:complete
@@ -318,7 +318,7 @@ expanded rather than listed literally."
 
   ;; Retained: pins the nil-directory guard of %git-dynamic-candidates: a bound branch lister would supply "main", yet "git checkout m" without :directory must produce no candidates; every generated git property passes :directory "/repo".
   (it "git-dynamic-candidates-do-nothing-without-a-directory"
-    (nshell.domain.completion::%invalidate-git-dynamic-cache)
+    (clear-git-dynamic-cache)
     (let ((nshell.domain.completion::*git-branch-lister*
             (lambda (directory) (declare (ignore directory)) (list "main"))))
       (let ((candidates (nshell.domain.completion:complete
@@ -328,7 +328,7 @@ expanded rather than listed literally."
 
   ;; Retained: the exact lister calls and cache timing are the observable contract.
   (it "git-branch-lister-is-cached-per-directory-within-the-ttl"
-    (nshell.domain.completion::%invalidate-git-dynamic-cache)
+    (clear-git-dynamic-cache)
     (let ((call-count 0)
           (now 0))
       (let ((nshell.domain.completion::*git-branch-lister*

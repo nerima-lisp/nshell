@@ -1,7 +1,11 @@
 (in-package #:nshell/test)
 
 (defun make-empty-rule-kb ()
-  (nshell.domain.completion::make-empty-rule-knowledge-base))
+  (nshell.domain.completion::%make-rule-knowledge-base))
+
+(defun clear-git-dynamic-cache ()
+  "Forget every cached git branch and modified-path listing."
+  (clrhash nshell.domain.completion::*git-dynamic-cache*))
 
 (defun solution-binding (variable solution)
   (cdr (assoc variable solution)))

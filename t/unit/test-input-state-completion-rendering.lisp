@@ -351,13 +351,12 @@
             (expect (search "later-command" output) :to-be-truthy)
             (expect (plusp nshell.presentation::*completion-rendered-lines*) :to-be-truthy))))))
 
-  (it "completion-rendering-budgets-pager-without-preview"
+  (it "completion-rendering-budgets-list-without-preview"
     (host-kit:with-temporary-directory (directory)
       (let ((path (merge-pathnames "preview.txt" directory))
             (long-text (make-string 72 :initial-element #\x)))
         (host-kit:write-file-string (format nil "preview-one~%preview-two") path)
         (loop for extra-count in (quote (5 6))
-              for expect-pager = (= extra-count 6)
               for candidates = (cons (nshell.domain.completion:make-candidate
                                       (namestring path) :kind :file)
                                      (loop for index from 1 to extra-count
@@ -375,12 +374,12 @@
                                     (setf row-budget (nshell.presentation::%completion-pager-row-budget))
                                     (capture-standard-output
                                       (nshell.presentation::%render-current-completion-results)))))
-                     (expect (not (null (nshell.presentation::input-state-completion-pager
-                                         nshell.presentation::*input-state*)))
-                             :to-equal expect-pager)
+                     (expect (nshell.presentation::input-state-completion-pager
+                              nshell.presentation::*input-state*)
+                             :to-be-null)
                      (expect (search "preview-one" output) :to-be-falsy)
                      (expect (search "preview-two" output) :to-be-falsy)
-                     (expect (not (null (search "arrows move" output))) :to-equal expect-pager)
+                     (expect (search "arrows move" output) :to-be-falsy)
                      (expect (<= nshell.presentation::*completion-rendered-lines* row-budget)
                              :to-be-truthy)))))))
   ;; Retained: max-lines 2 and max-width 4 are literals; the UTF-8 byte input is fixed.

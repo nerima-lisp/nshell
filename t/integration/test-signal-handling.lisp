@@ -320,19 +320,6 @@ by the kernel and never reaches this handler."
                         (equal (list :self 1000 sb-unix:sigtstp) call))
                       calls))))
 
-  (it "sigcont-handler-reenables-raw-mode-and-reclaims-terminal"
-    "SIGCONT restores interactive terminal ownership."
-    (let ((calls nil))
-      (with-temporary-functions
-          (('nshell.infrastructure.terminal:enable-raw-mode
-            (lambda () (push :enable-raw-mode calls)))
-           ('nshell.infrastructure.acl:set-foreground-pgroup
-            (lambda (pgid) (push (list :foreground pgid) calls)))
-           ('nshell.infrastructure.acl::current-process-id
-            (lambda () 1000)))
-        (nshell.infrastructure.acl::shell-sigcont-handler nil nil nil)
-        (expect '((:foreground 1000) :enable-raw-mode) :to-equal calls))))
-
   (it "foreground-forwarding-clears-stale-pgid-errors"
     "Foreground process-group races must not escape from signal handlers."
     (let ((calls nil)

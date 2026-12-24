@@ -132,13 +132,24 @@
 
   (it "stays near the plain completion cost on a long single word"
     (with-empty-completion-knowledge-base (kb)
-      (let* ((word (make-string 100000 :initial-element #\a))
-             (start (get-internal-real-time)))
-        (nshell.domain.completion:value-pipeline-complete kb word)
-        (expect (< (/ (- (get-internal-real-time) start)
-                      internal-time-units-per-second)
-                   0.05)
-                :to-be-truthy)))))
+      (let ((small-word (make-string 10000 :initial-element #\a))
+            (large-word (make-string 100000 :initial-element #\a))
+            (small-times '())
+            (large-times '()))
+        (flet ((elapsed (word)
+                 (let ((start (get-internal-real-time)))
+                   (loop repeat 20
+                         do (nshell.domain.completion:value-pipeline-complete kb word))
+                   (- (get-internal-real-time) start))))
+          (loop repeat 5
+                do (push (elapsed small-word) small-times)
+                   (push (elapsed large-word) large-times)))
+        (let ((small (reduce #'min small-times))
+              (large (reduce #'min large-times)))
+          ;; Ten times the input: linear work stays near 10, quadratic near 100.
+          (expect (<= large (* 20 (max 1 small))) :to-be-truthy)
+          ;; 20 calls a sample, so this still bounds one call by 0.05 seconds.
+          (expect (< large internal-time-units-per-second) :to-be-truthy))))))
 
 (describe "completion-value-pipeline-conformance"
   (it "offers a stage exactly when the stage runs on a value of that type"

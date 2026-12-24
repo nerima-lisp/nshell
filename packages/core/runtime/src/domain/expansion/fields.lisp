@@ -84,13 +84,16 @@ values stay literal."
         results
         (list (expand-variables input env)))))
 
-(defun expand-all (input env &optional filesystem (glob-p t))
+(defun expand-all (input env &optional filesystem (glob-p t)
+                                       (check #'no-interrupt-check))
   "Apply brace, tilde, arithmetic, variable, and glob expansion to INPUT,
 returning the (possibly multiple) resulting fields."
-  (loop for braced in (expand-braces input)
+  (loop for braced in (expand-braces input check)
+        do (funcall check)
         append (loop for argv-expanded in
                      (%expand-list-references
-                      (expand-arithmetic (expand-tilde braced env) env) env)
+                      (expand-arithmetic (expand-tilde braced env) env check)
+                      env)
                      append (if glob-p
                                 (%expand-glob-with-prefix argv-expanded filesystem)
                                 (list argv-expanded)))))
@@ -105,12 +108,12 @@ returning the (possibly multiple) resulting fields."
          (:double ,double-form)
          (t (error "Invalid quote style ~S" ,style-var))))))
 
-(defun expand-double-quoted (input env)
+(defun expand-double-quoted (input env &optional (check #'no-interrupt-check))
   "Expand INPUT as the contents of a double-quoted string.
 Arithmetic ($((...))) and variables are expanded, but tilde, globbing, and
 word-splitting are suppressed (POSIX semantics), so the result is always a
 single string. Command substitution is applied by the caller before this."
-  (expand-variables (expand-arithmetic input env) env))
+  (expand-variables (expand-arithmetic input env check) env))
 
 (define-value-struct whitespace-field-boundary
     ((start 0 :type integer)
@@ -178,21 +181,24 @@ single string. Command substitution is applied by the caller before this."
 (defun %command-name-field-splitting-required-p (text)
   (find #\$ text :test #'char=))
 
-(defun %command-name-unquoted-fields (text env filesystem &optional (glob-p t))
-  (let ((fields (expand-all text env filesystem glob-p)))
+(defun %command-name-unquoted-fields
+    (text env filesystem &optional (glob-p t) (check #'no-interrupt-check))
+  (let ((fields (expand-all text env filesystem glob-p check)))
     (if (%command-name-field-splitting-required-p text)
         (loop for field in fields
+              do (funcall check)
               append (%split-whitespace-fields field))
         fields)))
 
 (defun expand-command-name-fields-by-quote-style
-    (text style env &optional filesystem (glob-p t))
+    (text style env &optional filesystem (glob-p t)
+                              (check #'no-interrupt-check))
   "Expand a command name according to STYLE and shell field-splitting rules."
   (expand-by-quote-style
    style
-   (%command-name-unquoted-fields text env filesystem glob-p)
+   (%command-name-unquoted-fields text env filesystem glob-p check)
    (list text)
-   (list (expand-double-quoted text env))))
+   (list (expand-double-quoted text env check))))
 
 (define-value-struct command-name-candidate
     ((text "" :type string)

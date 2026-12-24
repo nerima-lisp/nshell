@@ -177,6 +177,19 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
                            (expect (probe-file file) :to-be-truthy)
                            (expect (uiop:read-file-string file) :to-equal (format nil "cleaned~%"))))))))))))
         (skip "NSHELL_TEST_PTY is not enabled")))
+  #+darwin
+  (it "the supervisor resumes a command that keeps stopping itself"
+    (:tags '(:slow))
+    (if (host-kit:getenv "NSHELL_PTY_MACHINE_SUPERVISOR")
+        (skip-when-pty-unavailable "machine supervisor needs a PTY"
+          (with-noninteractive-test-state ()
+            (let ((envelope
+                    (json-command
+                     "sh -c 'i=0; while [ $i -lt 5000 ]; do kill -STOP $$; i=$((i+1)); done; printf $i'"
+                     :timeout 100)))
+              (expect (json-at envelope "error" "code") :to-be-null)
+              (expect (json-at envelope "stdout" "text") :to-equal "5000"))))
+        (skip "NSHELL_PTY_MACHINE_SUPERVISOR is not set")))
   (it "does not supervise command substitutions or sidecars"
     (with-noninteractive-test-state ()
       (let ((envelope (json-command "echo $(sh -c 'read x </dev/tty')" :timeout 20)))

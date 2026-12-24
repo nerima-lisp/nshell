@@ -196,6 +196,14 @@ without consuming PID's wait notifications."
                     pid 3 0 (sb-alien:cast info (* sb-alien:unsigned-long-long)) 136)))
     (= 4 (ldb (byte 32 32) (sb-alien:deref info 0)))))
 
+#+darwin
+(defun %job-control-await-stop (pid)
+  "Wait up to 5 seconds, without sleeping, until PID is stopped, and return true
+if it is. A SIGCONT sent as soon as this returns is the earliest one possible."
+  (loop with deadline = (+ (get-internal-real-time) (* 5 internal-time-units-per-second))
+        thereis (%job-control-stopped-itself-p pid)
+        while (< (get-internal-real-time) deadline)))
+
 (defun %job-control-await-own-stop (pid)
   "Wait up to 5 seconds until PID, past its start barrier, has stopped itself."
   (loop repeat 500
@@ -223,6 +231,41 @@ for %NATIVE-PROCESS-KILL, and return the status recorded afterwards."
       (nshell.infrastructure.acl:process-wait process)
       (nshell.infrastructure.acl:process-close process))))
 
+#+darwin
+(defun %job-control-continues-before-loss (cycles member-p continue)
+  "Call CONTINUE with a process that keeps stopping itself, CYCLES times, each
+time as soon as it is stopped, and return how many calls resumed it. With
+MEMBER-P the process that stops is not the leader of the group."
+  (with-temporary-output-file (pid-file :prefix "nshell-continue")
+    (let ((process (nshell.infrastructure.acl:%spawn-terminal-command
+                    "/bin/sh"
+                    (list "-c"
+                          (if member-p
+                              "/bin/sh -c 'echo $$ >\"$1\"; while :; do kill -STOP $$; done' member \"$1\" & wait"
+                              "echo $$ >\"$1\"; while :; do kill -STOP $$; done")
+                          "nshell-test" pid-file))))
+      (unwind-protect
+           (progn
+             (nshell.infrastructure.acl:process-continue process)
+             (let ((pid (loop repeat 500
+                              for text = (ignore-errors (uiop:read-file-string pid-file))
+                              when (and text (find #\Newline text))
+                                return (parse-integer text :junk-allowed t)
+                              do (sleep 0.01)
+                              finally (error "the child did not report its pid"))))
+               (assert (%job-control-await-stop pid))
+               (loop for resumed from 0 below cycles
+                     do (nshell.infrastructure.acl:process-status process)
+                        (funcall continue process)
+                     unless (%job-control-await-stop pid)
+                       return resumed
+                     finally (return cycles))))
+        (ignore-errors
+         (nshell.infrastructure.acl:kill-process
+          (- (nshell.infrastructure.acl:process-pid process)) :sigkill))
+        (nshell.infrastructure.acl:process-wait process)
+        (nshell.infrastructure.acl:process-close process)))))
+
 (describe "job-control-continue-tests"
   (it "keeps a stop reported right after SIGCONT"
     (let ((kill (symbol-function 'nshell.infrastructure.acl::%native-process-kill)))
@@ -246,6 +289,41 @@ for %NATIVE-PROCESS-KILL, and return the status recorded afterwards."
              (lambda (process signal)
                (declare (ignore process signal))
                (values nil sb-posix:esrch))))))
+
+#+darwin
+(describe "job-control-immediate-continue-tests"
+  (it "process-continue resumes a child that has just stopped"
+    (:tags '(:slow))
+    (expect 3000 :to-equal
+            (%job-control-continues-before-loss
+             3000 nil #'nshell.infrastructure.acl:process-continue)))
+
+  (it "process-continue-group resumes a leader that has just stopped"
+    (:tags '(:slow))
+    (expect 3000 :to-equal
+            (%job-control-continues-before-loss
+             3000 nil
+             (lambda (process)
+               (nshell.infrastructure.acl:process-continue-group
+                (nshell.infrastructure.acl:process-pid process) (list process))))))
+
+  (it "process-continue-group resumes an unregistered member that has just stopped"
+    (:tags '(:slow))
+    (expect 2000 :to-equal
+            (%job-control-continues-before-loss
+             2000 t
+             (lambda (process)
+               (nshell.infrastructure.acl:process-continue-group
+                (nshell.infrastructure.acl:process-pid process) (list process))))))
+
+  (it "a foreground wait resumes a group that has just stopped"
+    (:tags '(:slow))
+    (expect 2000 :to-equal
+            (%job-control-continues-before-loss
+             2000 t
+             (lambda (process)
+               (nshell.application::%continue-stopped-external-process
+                (nshell.infrastructure.acl:process-pid process)))))))
 
 (describe "job-control-integration-tests"
   (it "job-creation-assigns-unique-ids"

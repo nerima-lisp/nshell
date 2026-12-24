@@ -155,6 +155,33 @@
       (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
       (finish-output))))
 
+(defvar *last-command-interrupted-p* nil
+  "True when the last command was left by a Ctrl-C, or ended with one that no
+check had acted on. The end of its scope forgets the request itself.")
+
+(defun %call-interruptibly (thunk interrupted &rest options)
+  "Call THUNK in an evaluation scope when the shell is interactive, so Ctrl-C
+can leave it. INTERRUPTED and OPTIONS are as in CALL-WITH-EVALUATION-SCOPE.
+
+A request no check acted on stays pending while an agent session is live: the
+terminal is still cooked then, so a Ctrl-C meant for the key reader arrives as
+a signal."
+  (if *interactive-terminal-installed-p*
+      (apply #'nshell.infrastructure.acl:call-with-evaluation-scope
+             thunk interrupted
+             (append options (list :keep-pending (lambda () *agent-session*))))
+      (funcall thunk)))
+
+(defun %run-repl-hooks-interruptibly (name &rest arguments)
+  "Run NAME's hooks and return NIL. A Ctrl-C skips the hooks that remain."
+  (%call-interruptibly
+   (lambda ()
+     (apply #'nshell.application:run-shell-hooks name arguments)
+     nil)
+   (lambda (signal)
+     (declare (ignore signal))
+     nil)))
+
 (defun %execute-with-repl-shell-context (thunk)
   (let ((context (%make-repl-shell-context))
         (nshell.application:*foreground-terminal-runner*
@@ -186,7 +213,22 @@
               (*error-output* (or error-stream *error-output*)))
          (unwind-protect
               (multiple-value-bind (output code)
-                  (funcall thunk context)
+                  (%call-interruptibly
+                   (lambda () (funcall thunk context))
+                   (lambda (signal)
+                     ;; The evaluator records $status as it goes, so a command
+                     ;; it was thrown out of has not recorded one.
+                     (let ((code (+ 128 signal)))
+                       (nshell.application::%record-last-exit-code context code)
+                       (values nil code)))
+                   :before-unwind
+                   (lambda ()
+                     (ignore-errors
+                       (nshell.application:flush-pending-captured-output)))
+                   :on-end
+                   (lambda (interrupted-p)
+                     (when interrupted-p
+                       (setf *last-command-interrupted-p* t))))
                 (%sync-repl-shell-context context (or code 0))
                 (when output
                   (nshell.infrastructure.acl:write-string-with-raw-bytes output *standard-output*))

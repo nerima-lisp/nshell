@@ -73,14 +73,15 @@ unless a request is already pending. Does nothing outside a scope."
       (%check-evaluation-scope scope))))
 
 (defun call-with-evaluation-scope (thunk interrupted
-                                   &key keep-pending-p before-unwind on-end)
+                                   &key keep-pending before-unwind on-end)
   "Call THUNK, on the REPL thread, inside a new scope and return its values.
 When a check leaves the scope, return instead the values of INTERRUPTED, a
 function of the signal number. Inside an existing scope, just call THUNK.
 
 At the end of the scope the REPL forgets every request made so far, so none
-stops a later command; KEEP-PENDING-P leaves them for the next scope when
-THUNK returns normally. ON-END is called with true when the scope was left or
+stops a later command. When THUNK returns normally and KEEP-PENDING, a
+function of no arguments, returns true, pending requests stay for the next
+reader instead. ON-END is called with true when the scope was left or
 a request was still pending. BEFORE-UNWIND runs where a check decides to
 leave, while the dynamic bindings of that place still hold."
   (if *evaluation-scope*
@@ -101,6 +102,6 @@ leave, while the dynamic bindings of that place still hold."
                      (or (evaluation-scope-unwinding-p scope)
                          (/= (interrupt-request-count)
                              (evaluation-scope-seen scope)))))
-          (unless (and keep-pending-p completed-p)
+          (unless (and completed-p keep-pending (funcall keep-pending))
             (setf *interrupt-requests-seen-by-repl*
                   (interrupt-request-count)))))))

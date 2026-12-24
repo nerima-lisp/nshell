@@ -141,7 +141,7 @@ Return the exit status, the error output, and the crash log count."
   ;; The script has one line; the diagnostic must name the function file
   ;; and point to the opening parenthesis at line 1, column 1.
   (it "an-incomplete-autoloaded-function-file-is-located-in-that-file"
-    (host-kit:with-temporary-directory (config-home)
+    (with-short-temporary-directory (config-home)
       (let ((function-file
               (merge-pathnames "nshell/functions/bug1_incomplete_fn.nsh"
                                (uiop:ensure-directory-pathname config-home))))

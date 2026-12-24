@@ -52,16 +52,16 @@
 
   (it "e2e-main-script-stops-after-parse-error"
     "Script execution must not run later forms after a parse error."
-    (with-temporary-output-file (path :prefix "nshell-script-parse-error")
-      (with-open-file (out path :direction :output :if-exists :supersede
-                                :if-does-not-exist :create)
-        (write-string (format nil "(echo bad~%(echo should-not-run)~%") out))
-      (multiple-value-bind (stdout stderr exit-code)
-          (%run-nshell-main (list path))
-        (expect 2 :to-equal exit-code)
-        (expect "" :to-equal stdout)
-        (expect (format nil "✗ Unterminated list.  E_PARSE~%  ~a:1:1~%  (echo bad~%  ^^^^^^^^^~%" path)
-                :to-equal stderr))))
+    (with-short-temporary-directory (directory)
+      (let ((path (format nil "~as.txt" directory)))
+        (with-open-file (out path :direction :output :if-does-not-exist :create)
+          (write-string (format nil "(echo bad~%(echo should-not-run)~%") out))
+        (multiple-value-bind (stdout stderr exit-code)
+            (%run-nshell-main (list path))
+          (expect 2 :to-equal exit-code)
+          (expect "" :to-equal stdout)
+          (expect (format nil "✗ Unterminated list.  E_PARSE~%  ~a:1:1~%  (echo bad~%  ^^^^^^^^^~%" path)
+                  :to-equal stderr)))))
 
   (it "e2e-main-shell-command-delegates-with-argv-and-login-config"
     "The entry point delegates -c to /bin/sh and -ilc hands off config exports."
@@ -1038,14 +1038,15 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
         (expect exit-code :to-equal 2))))
 
   (it "exits 2 with E_PARSE for a package-qualified defcmd name and runs nothing after it"
-    (with-temporary-output-file (path :prefix "nshell-k08-qualified")
-      (%write-script-file
-       path (format nil "(defcmd cl:k08-qualified () (echo x))~%(echo after)~%"))
-      (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
-        (expect "" :to-equal stdout)
-        (expect 2 :to-equal exit-code)
-        (expect (format nil "✗ A shell-function name must be unqualified.  E_PARSE~%  ~a:1:1~%  (defcmd cl:k08-qualified () (echo x))~%  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^~%" path)
-                :to-equal stderr))))
+    (with-short-temporary-directory (directory)
+      (let ((path (format nil "~as.txt" directory)))
+        (%write-script-file
+         path (format nil "(defcmd cl:k08-qualified () (echo x))~%(echo after)~%"))
+        (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
+          (expect "" :to-equal stdout)
+          (expect 2 :to-equal exit-code)
+          (expect (format nil "✗ A shell-function name must be unqualified.  E_PARSE~%  ~a:1:1~%  (defcmd cl:k08-qualified () (echo x))~%  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^~%" path)
+                  :to-equal stderr)))))
 
   (it "reports a reserved-name defcmd of --command with its location and exits 2"
     (multiple-value-bind (stdout stderr exit-code)

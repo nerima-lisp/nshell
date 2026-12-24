@@ -185,6 +185,16 @@
          (when (probe-file ,name)
            (delete-file ,name))))))
 
+(defmacro with-short-temporary-directory ((name) &body body)
+  "Bind NAME to the namestring of a new directory under /tmp for BODY.
+Without a terminal, diagnostics wrap at 80 columns, so a path they print has to
+stay short whatever TMPDIR is."
+  `(let ((,name (format nil "~a/" (sb-posix:mkdtemp (copy-seq "/tmp/nsd-XXXXXX")))))
+     (unwind-protect
+          (progn ,@body)
+       (uiop:delete-directory-tree (uiop:ensure-directory-pathname ,name)
+                                   :validate t))))
+
 (defun wait-for-file-content (path expected &key (attempts 50) (delay 0.02))
   "Wait for PATH to exist and contain EXPECTED."
   (loop repeat attempts

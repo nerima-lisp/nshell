@@ -178,29 +178,29 @@ exit status, no job registered, and above all no hang: pre-fix, the plain
                (%job-control-pty-wait-child-exit pty))
           (pty-test-close-process pty))))))
 
-(defun %job-control-state-and-command (pid)
-  "Return PID's scheduler state character and command line without consuming
-its wait notifications."
+(defun %job-control-stopped-itself-p (pid)
+  "True when PID, past its start barrier, has stopped itself. Reads the state
+without consuming PID's wait notifications."
   #+linux
-  (let ((stat (uiop:read-file-string (format nil "/proc/~d/stat" pid))))
-    (values (char stat (+ 2 (position #\) stat :from-end t)))
-            (uiop:read-file-string (format nil "/proc/~d/cmdline" pid))))
-  #-linux
-  (let ((line (string-trim
-               '(#\Space #\Newline)
-               (uiop:run-program (list "/bin/ps" "-o" "stat=,command=" "-p"
-                                       (princ-to-string pid))
-                                 :output :string))))
-    (values (char line 0) line)))
+  (let ((stat (uiop:read-file-string (format nil "/proc/~d/stat" pid)))
+        (command (uiop:read-file-string (format nil "/proc/~d/cmdline" pid))))
+    (and (char= #\T (char stat (+ 2 (position #\) stat :from-end t))))
+         (search "kill -STOP" command)
+         (not (search "nshell-pipeline" command))))
+  #+darwin
+  ;; The start barrier is a suspended spawn here, so a stop seen after SIGCONT is
+  ;; PID's own. pbi_status is the second 32-bit word of the 136-byte struct
+  ;; proc_bsdinfo (flavor 3), and SSTOP is 4.
+  (sb-alien:with-alien ((info (array sb-alien:unsigned-long-long 17)))
+    (assert (= 136 (%process-test-proc-pidinfo
+                    pid 3 0 (sb-alien:cast info (* sb-alien:unsigned-long-long)) 136)))
+    (= 4 (ldb (byte 32 32) (sb-alien:deref info 0)))))
 
 (defun %job-control-await-own-stop (pid)
   "Wait up to 5 seconds until PID, past its start barrier, has stopped itself."
   (loop repeat 500
-        do (multiple-value-bind (state command) (%job-control-state-and-command pid)
-             (when (and (char= state #\T)
-                        (search "kill -STOP" command)
-                        (not (search "nshell-pipeline" command)))
-               (return t)))
+        do (when (%job-control-stopped-itself-p pid)
+             (return t))
            (sleep 0.01)
         finally (error "pid ~d did not stop itself" pid)))
 

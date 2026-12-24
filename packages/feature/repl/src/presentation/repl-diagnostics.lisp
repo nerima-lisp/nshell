@@ -95,6 +95,7 @@
          (values (nshell.application:command-macro-expansion-error-source-path condition)
                  (nshell.application:command-macro-expansion-error-source-span condition)
                  (nshell.application:command-macro-expansion-error-cause condition) nil)))
+    (declare (ignore path))
     (let* ((mapped (nshell.domain.parsing:source-map-span source-map span))
            (start (first mapped))
            (end (second mapped))

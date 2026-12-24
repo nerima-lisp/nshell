@@ -1,6 +1,6 @@
 (in-package #:nshell.domain.completion)
 
-(defun completion-query-for (partial-input &optional filesystem &key home-directory)
+(defun completion-query-for (partial-input filesystem &key home-directory)
   (let* ((context (%unwrap-completion-context
                    (completion-context-for partial-input)))
          (arg-prefix (completion-context-argument-prefix context))

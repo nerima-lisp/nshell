@@ -588,6 +588,7 @@ macro, as the symbol INTERN would create does not."
 (defun %resolve-form-operator (context form reader-result &key (intern t))
   "Return the operator FORM's head names.  INTERN NIL (explain) interns no
 name: an unknown name resolves to an uninterned symbol instead."
+  (declare (ignore context))
   (let ((head (first form)))
     (if (or (not (%source-backed-form-p form reader-result))
             (not (symbolp head))

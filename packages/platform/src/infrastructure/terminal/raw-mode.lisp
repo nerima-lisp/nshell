@@ -208,7 +208,7 @@ TERMINAL-MODE-OPERATION-FAILED if the terminal cannot be queried or reconfigured
       (error 'terminal-mode-operation-failed
              :operation :enable :fd fd :reason condition))))
 
-(defun restore-terminal-mode (&optional (fd 0) &key preserve-snapshot-p)
+(defun restore-terminal-mode (fd &key preserve-snapshot-p)
   "Restore the settings ENABLE-RAW-MODE saved for FD.
 When PRESERVE-SNAPSHOT-P is true, keep that snapshot across a cooked interval so
 later raw-mode enables cannot replace it with settings left by a child. Without

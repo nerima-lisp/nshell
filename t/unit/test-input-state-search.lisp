@@ -374,12 +374,31 @@
                  older matches)))
           (expect "git log" :to-equal (nshell.presentation:input-state-buffer clamped))
           (expect 1 :to-equal (nshell.presentation:input-state-search-index clamped))))
-      (with-reduced-input-state (older older-output) (reduce-once applied :ctrl-p)
+      (with-reduced-input-state (older older-output) (reduce-once applied :ctrl-n)
         (expect 2 :to-equal (nshell.presentation:input-state-search-index older))
         (expect :search-update :to-be older-output))
-      (with-reduced-input-state (newer newer-output) (reduce-once applied :ctrl-n)
+      (with-reduced-input-state (newer newer-output) (reduce-once applied :ctrl-p)
         (expect 0 :to-equal (nshell.presentation:input-state-search-index newer))
         (expect :search-update :to-be newer-output))))
+
+  (it "input-state-history-search-arrows-follow-the-list-order"
+    "The list shows the newest match at the top, so Down moves to an older match and Up to a newer one."
+    (let ((matches '("echo n1" "echo n2" "echo n3")))
+      (dolist (row '(((:down) "echo n2")
+                     ((:down :down) "echo n3")
+                     ((:down :down :up) "echo n2")
+                     ((:ctrl-n) "echo n2")
+                     ((:ctrl-n :ctrl-n :ctrl-p) "echo n2")))
+        (destructuring-bind (keys expected) row
+          (let ((state (nshell.presentation:apply-history-search-results-to-input-state
+                        (history-search-state :query "echo" :original-buffer "" :index 0)
+                        matches)))
+            (dolist (key keys)
+              (setf state (nshell.presentation:apply-history-search-results-to-input-state
+                           (nth-value 0 (reduce-once state key))
+                           matches)))
+            (expect (list keys (nshell.presentation:input-state-buffer state))
+                    :to-equal (list keys expected)))))))
 
   ;; Retained: the fixed matches list pins ctrl-s clamping at -1 without wrapping to oldest.
   (it "input-state-history-search-selection-clamps-at-newest-match"

@@ -37,6 +37,15 @@
     (merge-pathnames (format nil "~a-XXXXXX" prefix)
                      (host-kit:temporary-directory)))))
 
+(defmacro with-temporary-history-directory ((directory prefix) &body body)
+  "Bind DIRECTORY to a fresh directory name without a trailing slash and delete the tree after BODY."
+  `(let ((,directory (make-temporary-history-directory ,prefix)))
+     (unwind-protect
+          (progn ,@body)
+       (host-kit:delete-directory-tree
+        (host-kit:ensure-directory-pathname ,directory)
+        :validate t))))
+
 (defmacro with-temporary-history-file ((path) &body body)
   "Bind PATH to a history file name in a fresh directory and select it as the store."
   (let ((directory (gensym "DIRECTORY")))

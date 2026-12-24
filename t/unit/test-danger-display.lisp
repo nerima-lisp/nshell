@@ -351,7 +351,8 @@
               (with-repl-input-state (:buffer "echo panel-test"
                                       :cursor-pos 15
                                       :completion-index 0
-                                      :last-candidates (list "panel-test" "panel-two"))
+                                      :last-candidates (list "panel-test" "panel-two")
+                                      :completion-pager (nshell.presentation::make-completion-pager :tab :index 0))
                 (let ((output
                         (%strip-sgr-sequences
                          (capture-standard-output

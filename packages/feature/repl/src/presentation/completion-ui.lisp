@@ -129,31 +129,6 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
         (subseq preview-lines
                 0
                 (min (length preview-lines) preview-limit)))))
-(defun %completion-render-line-count (columns candidates &key max-rows footer-p preview-lines)
-  (let* ((candidate-count (length candidates))
-         (visible-preview-lines
-           (%completion-preview-visible-lines
-            preview-lines candidate-count footer-p max-rows))
-         (candidate-max-rows
-           (and max-rows
-                (max 0 (- max-rows (length visible-preview-lines)))))
-         (total-rows
-           (if (plusp candidate-count)
-               (ceiling candidate-count columns)
-               0))
-         (footer-lines
-           (if (%completion-footer-visible-p
-                candidate-count footer-p candidate-max-rows)
-               1
-               0))
-         (content-limit
-           (if candidate-max-rows
-               (max 0 (- candidate-max-rows footer-lines))
-               total-rows)))
-    (+ (min total-rows content-limit)
-       footer-lines
-       (length visible-preview-lines))))
-
 (progn
   (defun %completion-side-preview-p (candidates preview-lines terminal-width)
     (and candidates preview-lines (>= terminal-width 40)))
@@ -199,24 +174,6 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
         (when footer-p
           (format t "~a~%" (%truncate-string-to-width footer terminal-width))))
       line-count)))
-(defun completion-render-line-count (candidates
-                                      &key
-                                        (terminal-width (terminal-width))
-                                        max-rows
-                                        footer-p
-                                        preview-lines)
-  (progn
-  (when (%completion-side-preview-p candidates preview-lines terminal-width)
-    (return-from completion-render-line-count
-      (%completion-side-preview-count candidates preview-lines max-rows footer-p)))
-  (multiple-value-bind (columns)
-      (%compute-columns candidates :terminal-width terminal-width)
-    (%completion-render-line-count columns
-                                   candidates
-                                   :max-rows max-rows
-                                   :footer-p footer-p
-                                   :preview-lines preview-lines))))
-
 (defun render-completions (candidates &key selected-index (terminal-width (terminal-width))
                            (theme (nshell.domain.configuration:default-theme))
                            max-rows footer empty-message preview-lines selection-marker-p scroll-row

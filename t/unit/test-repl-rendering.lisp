@@ -268,6 +268,7 @@
                               :completion-base-buffer "git"
                               :completion-base-cursor 3
                               :last-candidates '("git" "grep")
+                              :completion-pager (nshell.presentation::make-completion-pager :tab :index 0)
                               :suggestion " status")
           (let ((output
                 (capture-process-output-event :clear-screen)))
@@ -459,7 +460,8 @@
                                   :completion-index 0
                                   :completion-base-buffer "g"
                                   :completion-base-cursor 1
-                                  :last-candidates '("git" "grep"))
+                                  :last-candidates '("git" "grep")
+                                  :completion-pager (nshell.presentation::make-completion-pager :tab :index 0))
             (let ((output (capture-process-output-event :complete)))
               (expect (search "git" output) :to-be-truthy)
               (expect nshell.presentation::*completion-rendered-lines*

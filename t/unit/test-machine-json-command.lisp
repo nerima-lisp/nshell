@@ -815,12 +815,17 @@ identity for positive rationals, so the model needs no clamping."
       (unwind-protect
            (progn
              (sb-thread:wait-on-semaphore held :timeout 5)
-             (let ((start (get-internal-real-time)))
-               (expect (listp (nshell.infrastructure.acl:registered-processes))
-                       :to-be-truthy)
-               (expect (/ (- (get-internal-real-time) start)
-                          internal-time-units-per-second)
-                       :to-be-less-than 1/10)))
+             (expect (loop repeat 5
+                           minimize (let ((start (get-internal-real-time)))
+                                      (nshell.infrastructure.acl:registered-processes)
+                                      (- (get-internal-real-time) start)))
+                     :to-be-less-than (/ internal-time-units-per-second 10))
+             ;; A call that waited for the lock returns only after HOLDER let go.
+             (expect (eq holder (sb-thread:mutex-owner
+                                 nshell.infrastructure.acl::*native-process-registry-lock*))
+                     :to-be-truthy)
+             (expect (listp (nshell.infrastructure.acl:registered-processes))
+                     :to-be-truthy))
         (sb-thread:signal-semaphore done)
         (sb-thread:join-thread holder :default nil :timeout 5))))
 

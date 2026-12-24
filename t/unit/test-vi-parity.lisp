@@ -366,14 +366,29 @@ A string is typed as characters, a keyword is a named key."
         (expect (member :history-prev outputs) :to-be nil)))))
 
 (describe "vi arrows while a target character is awaited"
-  (it "keeps f, F, t and T waiting"
-    (loop for (keys cursor . expected) in '((("f" :up "b") 0 "echo abc xbz" 6 :vi-command)
-                                            (("t" :down "b") 0 "echo abc xbz" 5 :vi-command)
-                                            (("F" :up "e") 11 "echo abc xbz" 0 :vi-command)
-                                            (("v" "f" :up "c") 0 "echo abc xbz" 1 :vi-visual))
+  (it "keeps f, F, t and T waiting and runs the arrow after the find"
+    (loop for (keys cursor history . expected)
+            in '((("f" :up "b") 0 :history-prev "echo abc xbz" 6 :vi-command)
+                 (("t" :down "b") 0 :history-next "echo abc xbz" 5 :vi-command)
+                 (("F" :up "e") 11 :history-prev "echo abc xbz" 0 :vi-command)
+                 (("T" :up "k") 11 :history-prev "echo abc xbz" 11 :vi-command)
+                 (("v" "f" :up "c") 0 nil "echo abc xbz" 1 :vi-visual))
           do (multiple-value-bind (state outputs)
                  (%vi-parity-keys "echo abc xbz" cursor keys)
                (expect (list keys (%vi-parity-line state))
+                       :to-equal (list keys expected))
+               (expect (list keys (find-if (lambda (output)
+                                             (member output '(:history-prev
+                                                              :history-next)))
+                                           outputs))
+                       :to-equal (list keys history)))))
+  (it "moves between the lines of a buffer with Up and Down in normal mode"
+    (loop for (keys cursor expected) in '(((:up) 16 7)
+                                          ((:up :down) 16 15)
+                                          ((:down) 6 14))
+          do (multiple-value-bind (state outputs)
+                 (%vi-parity-keys (format nil "one two~%three four") cursor keys)
+               (expect (list keys (nshell.presentation:input-state-cursor-pos state))
                        :to-equal (list keys expected))
                (expect (member :history-prev outputs) :to-be nil))))
   (it "deletes nothing for a word object named after an arrow"

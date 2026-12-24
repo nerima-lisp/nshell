@@ -204,7 +204,7 @@
                   :completion-base-buffer "echo original "
                   :completion-base-cursor 15
                   :last-candidates (quote ("alpha" "beta"))
-                  :completion-pager (list :query "b" :index 1))))
+                  :completion-pager (nshell.presentation::make-completion-pager :file-picker :query "b" :index 1))))
       (multiple-value-bind (new-state output)
           (nshell.presentation:reduce-input-state
            state
@@ -225,7 +225,7 @@
                   :completion-base-buffer "unknown-tool "
                   :completion-base-cursor 13
                   :last-candidates (list "tool")
-                  :completion-pager (list :query "" :index 0))))
+                  :completion-pager (nshell.presentation::make-completion-pager :file-picker :query "" :index 0))))
       (multiple-value-bind (cleared-state clear-output)
           (nshell.presentation:reduce-input-state
            state
@@ -258,14 +258,13 @@
                   :completion-base-buffer "echo "
                   :completion-base-cursor 5
                   :last-candidates '("alpha" "beta")
-                  :completion-pager (list :query "" :index 0))))
+                  :completion-pager (nshell.presentation::make-completion-pager :file-picker :query "" :index 0))))
       (multiple-value-bind (new-state output)
           (nshell.presentation:reduce-input-state
            state
            (input-key-event :down))
         (expect 1 :to-equal
-                (getf (nshell.presentation::input-state-completion-pager new-state)
-                      :index))
+                (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager new-state)))
         (expect "echo " :to-equal
                 (nshell.presentation:input-state-buffer new-state))
         (expect :redraw :to-be output))))
@@ -282,23 +281,21 @@
                      (nshell.domain.completion:make-candidate "b" :kind :file)
                      (nshell.domain.completion:make-candidate "c" :kind :file)
                      (nshell.domain.completion:make-candidate "d" :kind :file))
-                  :completion-pager (list :query "" :index 0))))
+                  :completion-pager (nshell.presentation::make-completion-pager :file-picker :query "" :index 0))))
       (with-fixed-terminal-size (24 10)
         (multiple-value-bind (down-state down-output)
             (nshell.presentation:reduce-input-state
              state
              (input-key-event :down))
           (expect 3 :to-equal
-                  (getf (nshell.presentation::input-state-completion-pager down-state)
-                        :index))
+                  (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager down-state)))
           (expect :redraw :to-be down-output)
           (multiple-value-bind (up-state up-output)
               (nshell.presentation:reduce-input-state
                down-state
                (input-key-event :up))
             (expect 0 :to-equal
-                    (getf (nshell.presentation::input-state-completion-pager up-state)
-                          :index))
+                    (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager up-state)))
             (expect :redraw :to-be up-output))))
       (with-fixed-terminal-size (24 10)
         (let ((partial-row-state
@@ -314,14 +311,13 @@
                     (nshell.domain.completion:make-candidate "c" :kind :file)
                     (nshell.domain.completion:make-candidate "d" :kind :file)
                     (nshell.domain.completion:make-candidate "e" :kind :file))
-                 :completion-pager (list :query "" :index 4))))
+                 :completion-pager (nshell.presentation::make-completion-pager :file-picker :query "" :index 4))))
           (multiple-value-bind (new-state output)
               (nshell.presentation:reduce-input-state
                partial-row-state
                (input-key-event :down))
             (expect 4 :to-equal
-                    (getf (nshell.presentation::input-state-completion-pager new-state)
-                          :index))
+                    (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager new-state)))
             (expect :redraw :to-be output))))))
   ;; Property: A graphic character extends the pager query without editing the input.
   (it "pbt-completion-pager-character-extends-query"
@@ -335,14 +331,14 @@
                                  :completion-base-buffer buffer
                                  :completion-base-cursor cursor
                                  :last-candidates (list "alpha" "beta")
-                                 :completion-pager (list :query query :index 1))))
+                                 :completion-pager (nshell.presentation::make-completion-pager :file-picker :query query :index 1))))
         (multiple-value-bind (next output) (reduce-once state :char character)
           (and (eq output :redraw)
                (string= buffer (nshell.presentation:input-state-buffer next))
                (= cursor (nshell.presentation:input-state-cursor-pos next))
                (string= (concatenate (quote string) query (string character))
-                        (getf (nshell.presentation::input-state-completion-pager next) :query))
-               (= 0 (getf (nshell.presentation::input-state-completion-pager next) :index)))))))
+                        (nshell.presentation::completion-pager-query (nshell.presentation::input-state-completion-pager next)))
+               (= 0 (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager next))))))))
 
   ;; Retained: query "" is outside gen-shell-word (min-length 1); the pager's first char.
   (it "completion-pager-reducer-character-filters-without-editing-input"
@@ -352,17 +348,24 @@
                   :completion-base-buffer "echo "
                   :completion-base-cursor 5
                   :last-candidates '("alpha" "beta")
-                  :completion-pager (list :query "" :index 0))))
+                  :completion-pager (nshell.presentation::make-completion-pager :file-picker :query "" :index 0))))
       (multiple-value-bind (new-state output)
           (nshell.presentation:reduce-input-state
            state
            (input-key-event :char #\b))
         (expect "b" :to-equal
-                (getf (nshell.presentation::input-state-completion-pager new-state)
-                      :query))
+                (nshell.presentation::completion-pager-query (nshell.presentation::input-state-completion-pager new-state)))
         (expect "echo " :to-equal
                 (nshell.presentation:input-state-buffer new-state))
         (expect :redraw :to-be output)))))
+
+(describe "completion-pager-type"
+  (it "rejects an unknown kind or phase when the pager is built"
+    (expect (lambda () (nshell.presentation::make-completion-pager :grid))
+            :to-throw 'type-error)
+    (expect (lambda ()
+              (nshell.presentation::make-completion-pager :tab :phase :filter))
+            :to-throw 'type-error)))
 
 (describe "fish-completion-search"
   (it "opens the same unselected list for two candidates"
@@ -378,21 +381,21 @@
           (nshell.presentation::%process-complete-output-event)
           (let ((pager (nshell.presentation::input-state-completion-pager nshell.presentation::*input-state*)))
             (expect pager :to-be-truthy)
-            (expect -1 :to-equal (getf pager :index)))))))
+            (expect -1 :to-equal (nshell.presentation::completion-pager-index pager)))))))
   (it "searches a list and Ctrl-R restores the saved list then the base line"
     (:tags (quote (:fish-completion-search)))
     (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
                               :completion-base-buffer "echo " :completion-base-cursor 5
                               :last-candidates (list "alpha" "beta")
-                              :completion-pager (list :fish t :phase :list :query "" :index -1))))
+                              :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1))))
       (multiple-value-bind (search output) (reduce-once base :ctrl-s)
         (expect :redraw :to-be output)
-        (expect :search :to-be (getf (nshell.presentation::input-state-completion-pager search) :phase))
+        (expect :search :to-be (nshell.presentation::completion-pager-phase (nshell.presentation::input-state-completion-pager search)))
         (expect (search "alpha" (nshell.presentation:input-state-buffer search)) :to-be-truthy)
         (multiple-value-bind (listing back-output) (reduce-once search :ctrl-r)
           (expect :redraw :to-be back-output)
-          (expect :list :to-be (getf (nshell.presentation::input-state-completion-pager listing) :phase))
-          (expect -1 :to-equal (getf (nshell.presentation::input-state-completion-pager listing) :index))
+          (expect :list :to-be (nshell.presentation::completion-pager-phase (nshell.presentation::input-state-completion-pager listing)))
+          (expect -1 :to-equal (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager listing)))
           (expect "echo " :to-equal (nshell.presentation:input-state-buffer listing))
           (multiple-value-bind (restored close-output) (reduce-once listing :ctrl-r)
             (expect :redraw :to-be close-output)
@@ -403,7 +406,7 @@
     (let ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
                              :completion-base-buffer "echo " :completion-base-cursor 5
                              :last-candidates (list "alpha" "beta")
-                             :completion-pager (list :fish t :phase :list :query "" :index -1))))
+                             :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1))))
       (let* ((search (nth-value 0 (reduce-once base :ctrl-s)))
              (z (nth-value 0 (reduce-once search :char #\z)))
              (zz (nth-value 0 (reduce-once z :char #\z))))
@@ -415,7 +418,7 @@
     (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
                               :completion-base-buffer "echo " :completion-base-cursor 5
                               :last-candidates (list "alpha" "beta")
-                              :completion-pager (list :fish t :phase :list :query "" :index -1)))
+                              :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1)))
            (selected (nth-value 0 (reduce-once base :tab)))
            (search (nth-value 0 (reduce-once base :ctrl-s))))
       (dolist (state (list selected search))
@@ -430,7 +433,7 @@
     (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
                               :completion-base-buffer "echo " :completion-base-cursor 5
                               :last-candidates (list "alpha" "beta")
-                              :completion-pager (list :fish t :phase :list :query "" :index -1)))
+                              :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1)))
            (first (nth-value 0 (reduce-once base :tab)))
            (second (nth-value 0 (reduce-once first :tab)))
            (search (nth-value 0 (reduce-once second :ctrl-s)))
@@ -439,14 +442,14 @@
       (expect (search "alpha" (nshell.presentation:input-state-buffer first)) :to-be-truthy)
       (expect (search "beta" (nshell.presentation:input-state-buffer second)) :to-be-truthy)
       (expect (nshell.presentation:input-state-buffer second) :to-equal (nshell.presentation:input-state-buffer back))
-      (expect 1 :to-equal (getf (nshell.presentation::input-state-completion-pager back) :index))))
+      (expect 1 :to-equal (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager back)))))
   (it "retains normal and visual mode on cancel"
     (:tags (quote (:fish-completion-search)))
     (dolist (mode (quote (:vi-command :vi-visual)))
       (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode mode :vi-visual-anchor 2
                                 :completion-base-buffer "echo " :completion-base-cursor 5
                                 :last-candidates (list "alpha" "beta")
-                                :completion-pager (list :fish t :phase :list :query "" :index -1 :base-anchor 2)))
+                                :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1 :base-anchor 2)))
              (selected (nth-value 0 (reduce-once base :tab)))
              (restored (nth-value 0 (reduce-once selected :escape))))
         (expect mode :to-be (nshell.presentation:input-state-mode restored))
@@ -471,7 +474,7 @@
             (base (input-state :buffer "echo " :cursor-pos 5
                                :completion-base-buffer "echo " :completion-base-cursor 5
                                :last-candidates (list "alpha" "beta")
-                               :completion-pager (list :fish t :phase :list :query "" :index -1))))
+                               :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1))))
         (setf (gethash :ctrl-r nshell.presentation::*input-dispatch-user-keys*) t
               (gethash :ctrl-r nshell.presentation::*input-dispatch-bindings*) :redraw)
         (expect :redraw :to-be (nth-value 1 (reduce-once base :ctrl-r)))))))
@@ -500,12 +503,12 @@
       (let* ((base (input-state :buffer "echo " :cursor-pos 5
                                 :completion-base-buffer "echo " :completion-base-cursor 5
                                 :last-candidates (list "alpha" "beta")
-                                :completion-pager (list :fish t :phase :list :query "" :index -1)))
+                                :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1)))
              (search (nth-value 0 (reduce-once base :ctrl-s)))
              (empty (nth-value 0 (reduce-once search :char #\z)))
              (list-state (nth-value 0 (reduce-once empty :ctrl-r)))
              (edit-state (nth-value 0 (reduce-once list-state :ctrl-r))))
-        (expect :list :to-be (getf (nshell.presentation::input-state-completion-pager list-state) :phase))
+        (expect :list :to-be (nshell.presentation::completion-pager-phase (nshell.presentation::input-state-completion-pager list-state)))
         (expect "echo " :to-equal (nshell.presentation:input-state-buffer list-state))
         (expect nil :to-be (nshell.presentation::input-state-completion-pager edit-state))
         (expect :search-start :to-be (nth-value 1 (reduce-once edit-state :ctrl-r)))))))
@@ -518,13 +521,13 @@
            (base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
                               :completion-base-buffer "echo " :completion-base-cursor 5
                               :last-candidates (list first second)
-                              :completion-pager (list :fish t :phase :list :query "" :index -1)))
+                              :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1)))
            (search (nth-value 0 (reduce-once base :ctrl-s)))
            (filtered (nth-value 0 (reduce-once search :paste nil nil (list :text "PIN"))))
            (remaining (nshell.presentation::completion-pager-filtered-candidates filtered))
            (shortened (nth-value 0 (reduce-once filtered :backspace))))
       (expect (list first) :to-equal remaining)
-      (expect "PIN" :to-equal (getf (nshell.presentation::input-state-completion-pager filtered) :query))
+      (expect "PIN" :to-equal (nshell.presentation::completion-pager-query (nshell.presentation::input-state-completion-pager filtered)))
       (expect (list first second) :to-equal (nshell.presentation::completion-pager-filtered-candidates shortened))))
   (it "restores selection, scroll, line, cursor and visual direction after a search"
     (:tags (quote (:fish-completion-search)))
@@ -533,15 +536,14 @@
                                 :vi-visual-anchor (and (eq mode :vi-visual) 0)
                                 :completion-base-buffer "cat " :completion-base-cursor 4
                                 :last-candidates (loop for i below 30 collect (format nil "file~2,'0d" i))
-                                :completion-pager (list :fish t :phase :list :query "" :index -1
-                                                        :scroll 3 :base-anchor (and (eq mode :vi-visual) 0))))
+                                :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1 :scroll 3 :base-anchor (and (eq mode :vi-visual) 0))))
              (selected (nth-value 0 (reduce-once base :shift-tab)))
              (search (nth-value 0 (reduce-once selected :ctrl-s)))
              (filtered (nth-value 0 (reduce-once search :char #\0)))
              (back (nth-value 0 (reduce-once filtered :ctrl-r)))
              (closed (nth-value 0 (reduce-once back :ctrl-r))))
-        (expect 29 :to-equal (getf (nshell.presentation::input-state-completion-pager back) :index))
-        (expect 3 :to-equal (getf (nshell.presentation::input-state-completion-pager back) :scroll))
+        (expect 29 :to-equal (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager back)))
+        (expect 3 :to-equal (nshell.presentation::completion-pager-scroll (nshell.presentation::input-state-completion-pager back)))
         (expect (nshell.presentation:input-state-buffer selected) :to-equal (nshell.presentation:input-state-buffer back))
         (expect (nshell.presentation:input-state-cursor-pos selected) :to-equal (nshell.presentation:input-state-cursor-pos back))
         (expect (nshell.presentation::input-state-vi-visual-anchor selected) :to-equal (nshell.presentation::input-state-vi-visual-anchor back))
@@ -566,9 +568,9 @@
           (let* ((search nshell.presentation::*input-state*)
                  (listing (nth-value 0 (reduce-once search :ctrl-r)))
                  (closed (nth-value 0 (reduce-once listing :ctrl-r))))
-            (expect :search :to-be (getf (nshell.presentation::input-state-completion-pager search) :phase))
-            (expect :list :to-be (getf (nshell.presentation::input-state-completion-pager listing) :phase))
-            (expect -1 :to-equal (getf (nshell.presentation::input-state-completion-pager listing) :index))
+            (expect :search :to-be (nshell.presentation::completion-pager-phase (nshell.presentation::input-state-completion-pager search)))
+            (expect :list :to-be (nshell.presentation::completion-pager-phase (nshell.presentation::input-state-completion-pager listing)))
+            (expect -1 :to-equal (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager listing)))
             (expect "cat a" :to-equal (nshell.presentation:input-state-buffer closed))
             (expect 1 :to-equal calls)))))))
 
@@ -578,7 +580,7 @@
     (let ((base (input-state :buffer "cat a" :cursor-pos 4 :mode :vi-visual :vi-visual-anchor 0
                              :completion-base-buffer "cat a" :completion-base-cursor 4
                              :last-candidates (list "alpha")
-                             :completion-pager (list :fish t :phase :list :query "" :index -1 :base-anchor 0))))
+                             :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1 :base-anchor 0))))
       (with-temporary-function ((quote nshell.presentation::apply-completion)
                                 (lambda (&rest args) (declare (ignore args)) (values "cat alpha " 10)))
         (let ((selected (nth-value 0 (reduce-once base :tab))))
@@ -592,9 +594,9 @@
            (base (input-state :buffer "" :cursor-pos 0 :mode :insert
                               :completion-base-buffer "" :completion-base-cursor 0
                               :last-candidates nil
-                              :completion-pager (list :fish t :phase :search :query query :index -1)))
+                              :completion-pager (nshell.presentation::make-completion-pager :tab :phase :search :query query :index -1)))
            (pasted (nth-value 0 (reduce-once base :paste nil nil (list :text (format nil "~cZ" (code-char 1))))))
-           (result (getf (nshell.presentation::input-state-completion-pager pasted) :query)))
+           (result (nshell.presentation::completion-pager-query (nshell.presentation::input-state-completion-pager pasted))))
       (expect limit :to-equal (length result))
       (expect #\Z :to-be (char result (1- limit))))))
 (describe "fish-completion-search forward visual prefix"
@@ -644,7 +646,7 @@
     (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
                               :completion-base-buffer "echo " :completion-base-cursor 5
                               :last-candidates (list "alpha" "beta")
-                              :completion-pager (list :fish t :phase :list :query "" :index -1)))
+                              :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1)))
            (selected (nth-value 0 (reduce-once (nth-value 0 (reduce-once base :tab)) :tab)))
            (before (nshell.presentation:input-state-buffer selected))
            (typed (nth-value 0 (reduce-once selected :char #\x)))
@@ -655,7 +657,7 @@
     (let* ((base (input-state :buffer "echo " :cursor-pos 5 :mode :insert
                               :completion-base-buffer "echo " :completion-base-cursor 5
                               :last-candidates (list "alpha" "beta")
-                              :completion-pager (list :fish t :phase :list :query "" :index -1)))
+                              :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1)))
            (selected (nth-value 0 (reduce-once (nth-value 0 (reduce-once base :tab)) :tab)))
            (before (nshell.presentation:input-state-buffer selected))
            (deleted (nth-value 0 (reduce-once selected :backspace)))
@@ -670,8 +672,7 @@
   (input-state :buffer buffer :cursor-pos cursor :mode mode :vi-visual-anchor anchor
                :completion-base-buffer buffer :completion-base-cursor cursor
                :last-candidates names
-               :completion-pager (list :fish t :phase :list :query "" :index -1
-                                       :base-anchor anchor)))
+               :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1 :base-anchor anchor)))
 
 (defun %fish-arrow-names (count &optional (suffix ""))
   (loop for index below count
@@ -686,7 +687,7 @@
                       (reduce-once-state state key))))))
 
 (defun %fish-arrow-index (state)
-  (getf (nshell.presentation::input-state-completion-pager state) :index))
+  (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager state)))
 
 (defun %fish-arrow-walk (names key presses)
   "The selected index after each of PRESSES presses of KEY."

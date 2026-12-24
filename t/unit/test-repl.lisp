@@ -277,7 +277,7 @@
            :completion-base-buffer "unknown-tool "
            :completion-base-cursor (length "unknown-tool ")
            :last-candidates (list "tool")
-           :completion-pager (list :query "" :index 0))
+           :completion-pager (nshell.presentation::make-completion-pager :file-picker :query "" :index 0))
         (let ((interrupt-polls 0)
               (buffer-after-interrupt :not-seen)
               (executed-input nil))

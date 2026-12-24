@@ -227,12 +227,21 @@ left at that call."
                  (error (condition) (princ-to-string condition))))))
       (dolist (exponent (list (1+ most-positive-fixnum)
                               99999999999999999999))
-        (dolist (base '(9 2 4 -2))
-          (expect (format nil "Exponent too large to fit into memory: ~d" exponent)
-                  :to-equal (outcome base exponent)))
-        (expect 1 :to-equal (outcome 1 exponent))
-        (expect (if (evenp exponent) 1 -1) :to-equal (outcome -1 exponent))
-        (expect 0 :to-equal (outcome 0 exponent)))))
+        (dolist (base '(9 4 -2))
+          (expect (outcome base exponent)
+                  :to-equal
+                  (format nil "Exponent too large to fit into memory: ~d" exponent)))
+        ;; SBCL 2.6.7 reports base 2 as "can't represent result of left shift",
+        ;; and SBCL 2.6.9 reports it like the other bases. NOTINLINE keeps the
+        ;; compiler from turning this call into a shift.
+        (expect (outcome 2 exponent)
+                :to-equal
+                (handler-case (locally (declare (notinline expt))
+                                (expt 2 exponent))
+                  (error (condition) (princ-to-string condition))))
+        (expect (outcome 1 exponent) :to-equal 1)
+        (expect (outcome -1 exponent) :to-equal (if (evenp exponent) 1 -1))
+        (expect (outcome 0 exponent) :to-equal 0))))
 
   (it "the decimal text keeps the zeros inside a long number"
     (dolist (number (list (expt 10 20000) (1- (expt 10 20000)) (- (expt 10 20001))))

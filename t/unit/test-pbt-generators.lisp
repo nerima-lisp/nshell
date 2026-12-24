@@ -576,6 +576,19 @@ also become 'zz echo tail'."
             ((not (%line-editor-keeps-p head tail after))
              :completion-lost-text)))))
 
+(defun %line-editor-removed-empty-pair-p (type before after)
+  "True when Backspace removed an empty pair around the cursor and nothing else."
+  (let ((buffer (nshell.presentation:input-state-buffer before))
+        (cursor (nshell.presentation:input-state-cursor-pos before)))
+    (and (eq type :backspace)
+         (< 0 cursor (length buffer))
+         (eql (nshell.presentation::%auto-pair-closer (char buffer (1- cursor)))
+              (char buffer cursor))
+         (string= (nshell.presentation:input-state-buffer after)
+                  (concatenate 'string (subseq buffer 0 (1- cursor))
+                               (subseq buffer (1+ cursor))))
+         (= (nshell.presentation:input-state-cursor-pos after) (1- cursor)))))
+
 (defun %line-editor-broken-list (event before after)
   "The property EVENT broke while a completion list was open, or NIL."
   (destructuring-bind (head tail base-buffer base-cursor) *line-editor-open-list*
@@ -606,7 +619,8 @@ also become 'zz echo tail'."
                   (not (%line-editor-keeps-p
                         "" (subseq (nshell.presentation:input-state-buffer before)
                                    (nshell.presentation:input-state-cursor-pos before))
-                        after)))
+                        after))
+                  (not (%line-editor-removed-empty-pair-p type before after)))
              :edit-lost-text)))))
 
 (defun %line-editor-broken-property (event before before-line next output)
@@ -830,6 +844,20 @@ property breaks."
                                            (or (line-editor-fuzz-failure-text 1 1) ""))
                                    t))
                     :to-equal (list key t)))))))
+
+  (it "accepts losing the closer only when Backspace removes an empty pair"
+    (loop for (type buffer cursor after-buffer after-cursor expected)
+            in '((:backspace "a''b" 2 "ab" 1 t)
+                 (:backspace "a''b" 2 "a" 1 nil)
+                 (:backspace "ab" 1 "" 0 nil)
+                 (:ctrl-w "a''b" 2 "ab" 1 nil))
+          do (expect (list type buffer after-buffer
+                           (%line-editor-removed-empty-pair-p
+                            type
+                            (input-state :buffer buffer :cursor-pos cursor)
+                            (input-state :buffer after-buffer
+                                         :cursor-pos after-cursor)))
+                     :to-equal (list type buffer after-buffer expected))))
 
   (it "names the seed and a shrunk session when a random session fails"
     (let ((*line-editor-fixed-sessions* '())

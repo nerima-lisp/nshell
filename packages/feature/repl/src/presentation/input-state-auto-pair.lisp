@@ -1,11 +1,20 @@
-;;; Auto-pairing of parentheses for the pure input reducer (ux/U8).
-;;; Active only in an s-expression line: never in a bare-line, a string, a
-;;; comment or after a character prefix.
+;;; Auto-pairing for the pure input reducer (ux/U8).
+;;; Parentheses pair only in an s-expression line, outside strings, comments and
+;;; character literals.  Brackets, braces and quotes follow fish's autopair
+;;; plugin; an s-expression line keeps ' as the reader's quote.
 
 (in-package #:nshell.presentation)
 
 (defvar *auto-pair-enabled* t
-  "When true, typing ( in an s-expression line also inserts the closing ).")
+  "When true, an opening delimiter also inserts its closer, and Backspace between
+the two removes both.")
+
+(defun %auto-pair-closer (character)
+  (case character
+    (#\( #\))
+    (#\[ #\])
+    (#\{ #\})
+    ((#\" #\') character)))
 
 (defun %auto-pair-sexp-text-p (text)
   "True when the first non-blank character of TEXT is an opening parenthesis."
@@ -76,24 +85,80 @@
          (and (not (%auto-pair-literal-context-p prefix))
               (%auto-pair-open-delimiter-p prefix)))))
 
+(defun %auto-pair-before-boundary-p (buffer cursor)
+  "True when nothing, a blank or a closer follows CURSOR."
+  (or (= cursor (length buffer))
+      (find (char buffer cursor) '(#\Space #\Newline #\) #\] #\} #\" #\'))))
+
+(defun %auto-pair-after-boundary-p (buffer cursor)
+  "True when nothing, a blank or an opener precedes CURSOR."
+  (or (zerop cursor)
+      (find (char buffer (1- cursor))
+            '(#\Space #\Newline #\( #\[ #\{ #\" #\'))))
+
+(defun %auto-pair-literal-in-sexp-p (buffer cursor)
+  (and (%auto-pair-sexp-text-p buffer)
+       (%auto-pair-literal-context-p (subseq buffer 0 cursor))))
+
+(defun %auto-pair-quote-action (buffer cursor ch)
+  "How typing the quote CH acts: :STEP over it, :PAIR it or only :INSERT it."
+  (cond ((and (char= ch #\') (%auto-pair-sexp-text-p buffer)) :insert)
+        ((oddp (count ch buffer)) :insert)
+        ((and (< cursor (length buffer)) (char= (char buffer cursor) ch)) :step)
+        ((%auto-pair-literal-in-sexp-p buffer cursor) :insert)
+        ((and (%auto-pair-after-boundary-p buffer cursor)
+              (%auto-pair-before-boundary-p buffer cursor))
+         :pair)
+        (t :insert)))
+
+(defun %auto-pair-action (buffer cursor ch)
+  (case ch
+    (#\( (if (%auto-pair-open-allowed-p buffer cursor) :pair :insert))
+    (#\) (if (%auto-pair-skip-allowed-p buffer cursor) :step :insert))
+    ((#\[ #\{)
+     ;; Completion reads ${NAME up to the cursor, so its brace stays single.
+     (if (and (not (and (char= ch #\{)
+                        (plusp cursor)
+                        (char= (char buffer (1- cursor)) #\$))) (%auto-pair-before-boundary-p buffer cursor)
+              (not (%auto-pair-literal-in-sexp-p buffer cursor)))
+         :pair
+         :insert))
+    ((#\] #\})
+     (if (and (< cursor (length buffer)) (char= (char buffer cursor) ch))
+         :step
+         :insert))
+    ((#\" #\') (%auto-pair-quote-action buffer cursor ch))
+    (otherwise :insert)))
+
 (defun insert-char-with-auto-pair (state ch)
-  "Insert CH at the cursor, adding a closing parenthesis after an opening one
-and stepping over a closing one that is already there."
+  "Insert CH at the cursor, adding a closer after an opener and stepping over a
+closer that is already there."
   (let ((buffer (input-state-buffer state))
         (cursor (input-state-cursor-pos state)))
-    (cond
-      ((not *auto-pair-enabled*)
-       (insert-char-with-abbreviation-expansion state ch))
-      ((and (char= ch #\() (%auto-pair-open-allowed-p buffer cursor))
+    (ecase (if *auto-pair-enabled*
+               (%auto-pair-action buffer cursor ch)
+               :insert)
+      (:insert (insert-char-with-abbreviation-expansion state ch))
+      (:step (move-cursor-clearing-suggestion state 1))
+      (:pair
        (multiple-value-bind (opened output)
            (insert-char-with-abbreviation-expansion state ch)
          (multiple-value-bind (closed closed-output)
-             (insert-char-at-cursor opened #\))
+             (insert-char-at-cursor opened (%auto-pair-closer ch))
            (values (move-cursor-clearing-suggestion closed -1)
-                   (or closed-output output)))))
-      ((and (char= ch #\)) (%auto-pair-skip-allowed-p buffer cursor))
-       (move-cursor-clearing-suggestion state 1))
-      (t (insert-char-with-abbreviation-expansion state ch)))))
+                   (or closed-output output))))))))
+
+(defun backspace-with-auto-pair (state)
+  "Delete the character before the cursor, and between the two halves of a pair
+also the closer, as fish's autopair does."
+  (let ((buffer (input-state-buffer state))
+        (cursor (input-state-cursor-pos state)))
+    (if (and *auto-pair-enabled*
+             (< 0 cursor (length buffer))
+             (eql (char buffer cursor)
+                  (%auto-pair-closer (char buffer (1- cursor)))))
+        (backspace-before-cursor (nth-value 0 (delete-char-at-cursor state)))
+        (backspace-before-cursor state))))
 
 (defun auto-pair-enter-splits-form-p (buffer cursor)
   "True when Enter at CURSOR should open a new line inside the form instead of

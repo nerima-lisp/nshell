@@ -168,9 +168,11 @@ when given, is called between polls and may leave the wait by a non-local exit."
 
 (defun note-child-interrupt-death (process)
   "Count PROCESS's death by SIGINT as a Ctrl-C. PROCESS is the last stage of a
-wait during which the children held the terminal, and it has been waited for."
-  (when (and (eq (process-status process) :signaled)
-             (= (process-exit-status-code process) (+ 128 sb-unix:sigint)))
+wait during which the children held the terminal, and it has been waited for.
+PROCESS is NIL when that stage never started."
+  (when (and process
+             (= (process-exit-status-code process) (+ 128 sb-unix:sigint))
+             (eq (process-status process) :signaled))
     (note-child-interrupt)))
 
 (defun %wait-process-exit-with-timeout (proc timeout-seconds)

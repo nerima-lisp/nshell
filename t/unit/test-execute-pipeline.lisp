@@ -34,8 +34,8 @@
                     (when (eq phase :wait-error) (error failure))
                     nil))
                  ('nshell.infrastructure.acl::%wait-sbcl-process
-                  (lambda (process &optional check-for-stopped)
-                    (declare (ignore process check-for-stopped))))
+                  (lambda (process &optional check-for-stopped on-poll)
+                    (declare (ignore process check-for-stopped on-poll))))
                  ('nshell.infrastructure.acl::%join-stream-copier
                   (lambda (thread)
                     (expect copier :to-equal thread)

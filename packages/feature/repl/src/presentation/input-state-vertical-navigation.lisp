@@ -69,7 +69,8 @@
           (copy-input-state-with
            state
            :cursor-pos target-position
-           :preferred-visual-column preferred-column)
+           :preferred-visual-column preferred-column
+           :suggestion :clear)
           :redraw))))))
 
 (defun move-input-state-to-physical-line-end (state)

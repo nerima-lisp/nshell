@@ -78,15 +78,25 @@ key is pending."
        (not (string= (input-state-buffer state-after)
                      (input-state-search-original-buffer state-before)))))
 
-(defun %only-deletes-text-p (before after)
-  "True when the line of AFTER is the line of BEFORE with one part taken out."
-  (let* ((old (input-state-buffer before))
-         (new (input-state-buffer after))
-         (kept (length new)))
-    (and (< kept (length old))
-         (>= (+ (or (mismatch old new) kept)
-                (- (length old) (or (mismatch old new :from-end t) 0)))
-             kept))))
+(defun %suggestion-suppressing-key-p (event before after)
+  "True for the deletions after which fish suggests nothing: Backspace, Delete,
+Ctrl-D and Ctrl-W in insert mode, and s in normal mode."
+  (let ((type (nshell.domain.input:key-event-type event)))
+    (case (input-state-mode before)
+      (:insert (member type '(:backspace :delete :ctrl-d :ctrl-w)))
+      (:vi-command (and (eq type :char)
+                        (eql #\s (nshell.domain.input:key-event-char event))
+                        (eq :insert (input-state-mode after)))))))
+
+(defun %note-suggestion-suppression (event before after)
+  "Remember the line a suppressing deletion leaves; another edit forgets it.
+A history search edits its own field, so it leaves the note alone."
+  (unless (or (eq :search (input-state-mode before))
+              (eq :search (input-state-mode after))
+              (string= (input-state-buffer before) (input-state-buffer after)))
+    (setf *suggestion-suppressed-line*
+          (and (%suggestion-suppressing-key-p event before after)
+               (input-state-buffer after)))))
 
 (defun %redraw-keeps-pending-suggestion-p (before after output-event)
   (and (member output-event '(:redraw :clear-screen :none))
@@ -124,10 +134,10 @@ key is pending."
                        (not (string= (input-state-buffer *input-state*)
                                      (input-state-buffer new-state))))
               (setf output-event :suggest-update))
-            ;; After a deletion fish suggests nothing until text is typed.
+            (%note-suggestion-suppression event *input-state* new-state)
             (when (and (eq output-event :suggest-update)
-                       (not (eq :search (input-state-mode *input-state*)))
-                       (%only-deletes-text-p *input-state* new-state))
+                       (equal *suggestion-suppressed-line*
+                              (input-state-buffer new-state)))
               (setf output-event :redraw))
             ;; A pending result answers the old buffer, cursor and
             ;; suggestion; :SUGGEST-UPDATE schedules a new request instead.

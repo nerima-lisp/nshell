@@ -34,6 +34,7 @@
          (nshell.presentation::*assistant-command-approval* nil)
          (nshell.presentation::*history-navigation-proposal-origin* nil)
          (nshell.presentation::*history-walk* nil)
+         (nshell.presentation::*suggestion-suppressed-line* nil)
          (nshell.presentation::*prompt-rendered-suggestion-start* nil)
          (nshell.presentation::*assistant-session-id* nil)
          (nshell.presentation::*assistant-pending-transcript* nil)

@@ -160,4 +160,25 @@
               (nshell.domain.completion:make-candidate
                "$MYDIRVAR" :kind :variable :directory-p t)
               :cursor 9))
-            :to-equal (list "echo $MYDIRVAR/;x" 15))))
+            :to-equal (list "echo $MYDIRVAR/;x" 15)))
+
+  (it "completes the word before an operator and keeps the rest of the line"
+    (host-kit:with-temporary-directory (root)
+      (with-repl-test-state
+        (with-temporary-function
+            ('nshell.presentation::repl-completion-environment-arguments
+             (lambda ()
+               (list :variable-names (list (cons "MYPLAIN" "hello"))
+                     :directory (namestring root))))
+          (dolist (operator '(";" "|" "&" ">" "<" "&&" "||"))
+            (with-repl-input-state ()
+              (%suffix-press "echo $MYPL" operator "x")
+              (dotimes (index (1+ (length operator)))
+                (%suffix-press :left))
+              (%suffix-press :tab)
+              (expect (list (nshell.presentation:input-state-buffer
+                             nshell.presentation::*input-state*)
+                            (nshell.presentation:input-state-cursor-pos
+                             nshell.presentation::*input-state*))
+                      :to-equal (list (format nil "echo $MYPLAIN ~Ax" operator)
+                                      14)))))))))

@@ -143,4 +143,21 @@
                 (apply #'%suffix-press keys)
                 (expect (list keys (nshell.presentation:input-state-buffer
                                     nshell.presentation::*input-state*))
-                        :to-equal (list keys expected))))))))))
+                        :to-equal (list keys expected)))))
+          ;; fish 4.9.3 adds no slash when a space already follows the word.
+          (with-repl-input-state ()
+            (%suffix-press "echo $MYD tail" :left :left :left :left :left :tab)
+            (expect (list (nshell.presentation:input-state-buffer
+                           nshell.presentation::*input-state*)
+                          (nshell.presentation:input-state-cursor-pos
+                           nshell.presentation::*input-state*))
+                    :to-equal (list "echo $MYDIRVAR tail" 15)))))))
+
+  (it "keeps the slash of a directory variable before an operator"
+    (expect (multiple-value-list
+             (nshell.presentation:apply-completion
+              "echo $MYD;x"
+              (nshell.domain.completion:make-candidate
+               "$MYDIRVAR" :kind :variable :directory-p t)
+              :cursor 9))
+            :to-equal (list "echo $MYDIRVAR/;x" 15))))

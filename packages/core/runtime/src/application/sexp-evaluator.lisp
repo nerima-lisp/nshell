@@ -1656,6 +1656,7 @@ name: an unknown name resolves to an uninterned symbol instead."
                              'cl:declare))
               do (pop body))
         (dotimes (index count)
+          (nshell.infrastructure.acl:check-evaluation-interrupt)
           (setf (gethash variable
                          (%sexp-lexical-environment-table environment))
                 index)
@@ -1690,6 +1691,7 @@ name: an unknown name resolves to an uninterned symbol instead."
                              'cl:declare))
               do (pop body))
         (dolist (item items)
+          (nshell.infrastructure.acl:check-evaluation-interrupt)
           (setf (gethash variable
                          (%sexp-lexical-environment-table environment))
                 item)
@@ -2336,6 +2338,7 @@ reports what evaluation would do."
 (defun %eval-form
     (context form reader-result lexical-environment position
      &optional (supplied-classification nil classification-supplied-p))
+  (nshell.infrastructure.acl:check-evaluation-interrupt)
   (flet ((evaluate ()
            (if classification-supplied-p
                (%eval-form-impl context form reader-result lexical-environment

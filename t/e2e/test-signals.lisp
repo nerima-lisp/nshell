@@ -400,3 +400,97 @@
             (when git-pid
               (loop repeat 2100 while (ignore-errors (sb-posix:kill git-pid 0) t) do (sleep 0.01)))
             (uiop:chdir saved)))))))
+
+(defun %e2e-interrupt-read (fd pid needle &key (timeout 5.0))
+  (%e2e-pty-read-until fd needle :timeout timeout :process-id pid :strip-sgr t))
+
+(defun %e2e-interrupt-run (fd pid line)
+  "Type LINE and wait until nshell reports that the command has started."
+  (%e2e-pty-write-line fd line)
+  (%e2e-interrupt-read fd pid (format nil "~c]133;C" #\Escape) :timeout 15.0))
+
+(defun %e2e-interrupt-and-expect (fd pid line status)
+  "Run LINE, send Ctrl-C while it runs, and expect the prompt and STATUS."
+  (%e2e-interrupt-run fd pid line)
+  (sleep 0.5)
+  (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+  (%e2e-interrupt-read fd pid "interrupt-ready>")
+  (%e2e-pty-write-line fd "echo status=$status")
+  (%e2e-interrupt-read fd pid (format nil "status=~d" status)))
+
+(defun %call-with-interrupt-session (function)
+  "Call FUNCTION with the master fd and PID of a real nshell under a PTY."
+  (let ((program (%absolute-sbcl-executable))
+        (pty nil))
+    (unless program
+      (skip "requires an absolute SBCL runtime path"))
+    (unwind-protect
+         (progn
+           (setf pty (%e2e-pty-spawn
+                      program (%nshell-main-pty-arguments)
+                      :environment (cons "NSHELL_PROMPT=interrupt-ready>"
+                                         (%e2e-child-environment))
+                      :rows 24 :cols 200))
+           (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                 (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+             (%e2e-pty-await-ready fd pid)
+             (funcall function fd pid)))
+      (%terminate-pty-process pty))))
+
+(defmacro define-interrupt-pty-test (name (fd pid) &body body)
+  `(it ,name
+     #-(or darwin linux)
+     (skip "PTY tests are only supported on Darwin and Linux")
+     #+(or darwin linux)
+     (skip-when-pty-unavailable "launches real nshell under a PTY"
+       (%call-with-interrupt-session
+        (lambda (,fd ,pid)
+          ,@body
+          (expect t :to-be t))))))
+
+(describe "e2e-interrupt-tests"
+  (define-interrupt-pty-test "Ctrl-C leaves a dotimes, with and without a body" (fd pid)
+    (%e2e-interrupt-and-expect fd pid "(dotimes (i 1000000000000) nil)" 130)
+    (%e2e-interrupt-and-expect fd pid "(dotimes (i 1000000000000))" 130)
+    ;; The request does not stop the next command.
+    (%e2e-pty-write-line fd "(dotimes (i 1000) nil)")
+    (%e2e-pty-write-line fd "echo after=$status")
+    (%e2e-interrupt-read fd pid "after=0"))
+
+  (define-interrupt-pty-test "Ctrl-C leaves a command loop" (fd pid)
+    (%e2e-interrupt-and-expect fd pid "(loop (true))" 130))
+
+  (define-interrupt-pty-test "ignore-errors does not swallow Ctrl-C" (fd pid)
+    (%e2e-interrupt-and-expect
+     fd pid "(dotimes (i 1000000000000) (ignore-errors (error \"x\")))" 130))
+
+  (define-interrupt-pty-test "a second Ctrl-C leaves a long cleanup form" (fd pid)
+    ;; A command typed directly inside UNWIND-PROTECT is compiled as a Lisp
+    ;; call, so the loop and the cleanup are user functions.
+    (%e2e-pty-write-line fd "(defun spin () (dotimes (i 1000000000000)))")
+    (%e2e-pty-write-line
+     fd "(defun marks () (dotimes (i 3) (printf \"mark-%s;\" \"x\")))")
+    (%e2e-pty-write-line fd "echo defined-$status")
+    (%e2e-interrupt-read fd pid "defined-0" :timeout 15.0)
+    (%e2e-interrupt-run fd pid "(unwind-protect (spin) (marks))")
+    (sleep 0.5)
+    (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+    (%e2e-interrupt-read fd pid "mark-x;mark-x;mark-x;")
+    (%e2e-pty-write-line fd "echo status=$status")
+    (%e2e-interrupt-read fd pid "status=130")
+    (%e2e-interrupt-run fd pid "(unwind-protect (spin) (spin))")
+    (sleep 0.5)
+    (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+    (sleep 0.5)
+    (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+    (%e2e-interrupt-read fd pid "interrupt-ready>")
+    (%e2e-pty-write-line fd "echo again=$status")
+    (%e2e-interrupt-read fd pid "again=130"))
+
+  (define-interrupt-pty-test "variables changed before Ctrl-C stay" (fd pid)
+    (%e2e-interrupt-run fd pid "(dotimes (i 1000000000000) (set x changed))")
+    (sleep 0.5)
+    (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+    (%e2e-interrupt-read fd pid "interrupt-ready>")
+    (%e2e-pty-write-line fd "echo x=$x")
+    (%e2e-interrupt-read fd pid "x=changed")))

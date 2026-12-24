@@ -49,6 +49,10 @@
     },
     {
       "type": "key",
+      "key": "Delete"
+    },
+    {
+      "type": "key",
       "key": "Enter"
     },
     {

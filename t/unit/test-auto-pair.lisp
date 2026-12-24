@@ -46,7 +46,7 @@
 
   (it "does not pair inside a string"
     (expect (auto-pair-result (auto-pair-type "(echo \"a("))
-            :to-equal '("(echo \"a()" 9))
+            :to-equal '("(echo \"a(\")" 9))
     (expect (auto-pair-result (auto-pair-type ")" :buffer "(echo \"a()\")" :cursor 9))
             :to-equal '("(echo \"a())\")" 10)))
 
@@ -70,6 +70,46 @@
     (expect (auto-pair-result
              (auto-pair-type "(x" :buffer (format nil "(a~%  ")))
             :to-equal (list (format nil "(a~%  (x)") 7)))
+
+  (it "pairs brackets, braces and quotes in a bare-line, as fish's autopair does"
+    (dolist (row '(("[" "[]") ("{" "{}") ("\"" "\"\"") ("'" "''")))
+      (expect (auto-pair-result (auto-pair-type (first row) :buffer "echo "))
+              :to-equal (list (format nil "echo ~A" (second row)) 6))))
+
+  (it "keeps the brace of a braced variable single"
+    (expect (auto-pair-result (auto-pair-type "{" :buffer "echo $"))
+            :to-equal '("echo ${" 7)))
+
+  (it "pairs only where fish's autopair does"
+    (expect (auto-pair-result (auto-pair-type "[" :buffer "ab" :cursor 1))
+            :to-equal '("a[b" 2))
+    (expect (auto-pair-result (auto-pair-type "\"" :buffer "a"))
+            :to-equal '("a\"" 2))
+    (expect (auto-pair-result (auto-pair-type "\"" :buffer "echo \" x" :cursor 7))
+            :to-equal '("echo \" \"x" 8)))
+
+  (it "steps over a closing bracket or quote"
+    (expect (auto-pair-result (auto-pair-type "echo \"a b\" [c] {d} 'e'"))
+            :to-equal '("echo \"a b\" [c] {d} 'e'" 22)))
+
+  (it "keeps the quote of an s-expression single"
+    (expect (auto-pair-result (auto-pair-type "(list 'a)"))
+            :to-equal '("(list 'a)" 9)))
+
+  (it "removes both halves of an empty pair on Backspace"
+    (dolist (pair '("()" "[]" "{}" "\"\"" "''"))
+      (expect (auto-pair-result
+               (reduce-once-state (input-state :buffer pair :cursor-pos 1)
+                                  :backspace))
+              :to-equal '("" 0))))
+
+  (it "removes one character on Backspace outside an empty pair"
+    (expect (auto-pair-result
+             (reduce-once-state (input-state :buffer "()" :cursor-pos 2) :backspace))
+            :to-equal '("(" 1))
+    (expect (auto-pair-result
+             (reduce-once-state (input-state :buffer "(x)" :cursor-pos 2) :backspace))
+            :to-equal '("()" 1)))
 
   (it "can be switched off"
     (let ((nshell.presentation::*auto-pair-enabled* nil))

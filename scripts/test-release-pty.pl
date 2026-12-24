@@ -182,10 +182,13 @@ class Session:
                 raise RuntimeError('expected output deadline exceeded')
             self.read()
 
-    def marker(self, name, value):
+    def marker(self, name, value, paste=False):
         label = name + '-' + nonce
         command = ("printf 'rel-%s:<%s>\\n' '%s' '%s'\n" % ('%s', '%s', label, value)).encode()
         expected = ('rel-%s:<%s>' % (label, value)).encode()
+        if paste:
+            # Typing would close the quotes of VALUE as it goes; a paste does not.
+            command = b'\x1b[200~' + command[:-1] + b'\x1b[201~\n'
         start = len(self.output)
         self.send(command)
         match, end = self.expect(re.escape(expected).replace(re.escape(b'\n'), rb'\r?\n'), start, command)
@@ -410,7 +413,7 @@ try:
     writer = Session(history=True)
     writer.expect(re.escape(prompt), 0)
     writer.marker('history-older', 'older')
-    writer.marker('history-newest', quoted)
+    writer.marker('history-newest', quoted, paste=True)
     writer.finish()
     reader = Session(history=True)
     reader.expect(re.escape(prompt), 0)

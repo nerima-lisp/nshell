@@ -210,15 +210,6 @@
      (common-prefix nil))
   :keyword-constructor t)
 
-(defun %unpaged-completion-view (state candidates)
-  (let ((index (input-state-completion-index state))
-        (count (length candidates)))
-    (%make-completion-view
-     :candidates candidates
-     :common-prefix (completion-common-prefix candidates)
-     :selected-index (cond ((< -1 index count) index)
-                           ((plusp count) 0)))))
-
 (defun %tab-completion-view (state pager)
   (let* ((visible (completion-pager-filtered-candidates state))
          (index (completion-pager-index pager)))
@@ -260,13 +251,12 @@
 
 (defun %current-completion-view (state terminal-width)
   "What there is to draw below the line, or NIL for nothing."
-  (let ((pager (input-state-completion-pager state))
-        (candidates (input-state-last-candidates state)))
-    (if (null pager)
-        (and candidates (%unpaged-completion-view state candidates))
-        (ecase (completion-pager-kind pager)
-          (:tab (and candidates (%tab-completion-view state pager)))
-          (:file-picker (%file-picker-completion-view state pager terminal-width))))))
+  (let ((pager (input-state-completion-pager state)))
+    (when pager
+      (ecase (completion-pager-kind pager)
+        (:tab (and (input-state-last-candidates state)
+                   (%tab-completion-view state pager)))
+        (:file-picker (%file-picker-completion-view state pager terminal-width))))))
 
 (defun %write-completion-danger-lines (state row-budget terminal-width)
   "Write the warning rows for the line and return how many there are."

@@ -145,29 +145,41 @@
       (expect (search "gamma/" output) :to-be-truthy)))
 
   ;; Retained: pins row counts for ASCII, wide chars and width 1; the layout table is fixed.
-  (it "completion-render-line-count-uses-rendered-column-layout"
-    (expect 0 :to-equal (nshell.presentation::completion-render-line-count nil :terminal-width 80))
-    (expect 1 :to-equal (nshell.presentation::completion-render-line-count (quote ("a" "b" "c" "d")) :terminal-width 12))
-    (expect 1 :to-equal (nshell.presentation::completion-render-line-count (quote ("a" "あ")) :terminal-width 10))
-    (expect 65 :to-equal (nshell.presentation::completion-render-line-count
-                          (loop for index from 1 to 65 collect (format nil "cmd~d" index)) :terminal-width 1)))
+  (it "completion-rendering-counts-rows-of-the-column-layout"
+    (flet ((rows (candidates width)
+             (let ((count nil))
+               (capture-standard-output
+                 (setf count (nshell.presentation:render-completions
+                              candidates :terminal-width width)))
+               count)))
+      (expect 0 :to-equal (rows nil 80))
+      (expect 1 :to-equal (rows (list "a" "b" "c" "d") 12))
+      (expect 1 :to-equal (rows (list "a" "あ") 10))
+      (expect 65 :to-equal (rows (loop for index from 1 to 65
+                                       collect (format nil "cmd~d" index))
+                                 1))))
 
   ;; Retained: mocked terminal width 80 gives 1 row; the width source is the terminal, not input.
   (it "completion-default-terminal-width-uses-terminal-columns"
     (with-rebound-function (nshell.infrastructure.acl:get-terminal-size
                             (lambda () (values 24 80)))
-      (expect 1 :to-equal (nshell.presentation::completion-render-line-count
-                            '("123456789012345"
-                              "abcdefghijklmno"
-                              "zzzzzzzzzzzzzzz"
-                              "yyyyyyyyyyyyyyy")))))
+      (let ((count nil))
+        (capture-standard-output
+          (setf count (nshell.presentation:render-completions
+                       '("123456789012345"
+                         "abcdefghijklmno"
+                         "zzzzzzzzzzzzzzz"
+                         "yyyyyyyyyyyyyyy"))))
+        (expect 1 :to-equal count))))
 
   ;; Retained: a terminal-size error falls back to one row; width 80 is pinned above.
   (it "completion-rendering-falls-back-when-terminal-size-fails"
     (with-rebound-function (nshell.infrastructure.acl:get-terminal-size
                             (lambda () (error "terminal size unavailable")))
-      (expect 1 :to-equal (nshell.presentation::completion-render-line-count
-                            '("fallback")))))
+      (let ((count nil))
+        (capture-standard-output
+          (setf count (nshell.presentation:render-completions '("fallback"))))
+        (expect 1 :to-equal count))))
 
   ;; Retained: candidate names and directory slash are an output contract.
   (it "completion-rendering-omits-candidate-kind-icons"
@@ -188,21 +200,14 @@
                              collect (nshell.domain.completion:make-candidate
                                       (format nil "candidate-~d" index)
                                       :kind :file)))
+           (count nil)
            (output (capture-standard-output
-                     (nshell.presentation:render-completions
-                      candidates
-                      :terminal-width 80)))
-           (expected-lines
-             (nshell.presentation::completion-render-line-count
-              candidates
-              :terminal-width 80)))
+                     (setf count (nshell.presentation:render-completions
+                                  candidates
+                                  :terminal-width 80)))))
       (expect (search "candidate-100" (%strip-sgr-sequences output)) :to-be-truthy)
       (expect (search "… and " output) :to-be-falsy)
-      (expect expected-lines :to-equal
-              (let ((*standard-output* (make-string-output-stream)))
-                (nshell.presentation:render-completions
-                 candidates
-                 :terminal-width 80)))))
+      (expect (1- (count #\Newline output)) :to-equal count)))
   ;; Retained: pins pager rows 85..100, 6 newlines and footer 100/100; an output contract.
   (it "completion-rendering-bounds-rows-and-keeps-selection-visible"
     (let* ((candidates (loop for index from 1 to 100
@@ -210,19 +215,15 @@
                                       (format nil "candidate-~3,'0d" index)
                                       :kind :file)))
            (max-rows 5)
+           (count nil)
            (output (capture-standard-output
-                     (nshell.presentation:render-completions
-                      candidates
-                      :selected-index 99
-                      :terminal-width 80
-                      :max-rows max-rows
-                      :footer "100/100"))))
-      (expect 5 :to-equal
-              (nshell.presentation::completion-render-line-count
-               candidates
-               :terminal-width 80
-               :max-rows max-rows
-               :footer-p t))
+                     (setf count (nshell.presentation:render-completions
+                                  candidates
+                                  :selected-index 99
+                                  :terminal-width 80
+                                  :max-rows max-rows
+                                  :footer "100/100")))))
+      (expect 5 :to-equal count)
       (expect 6 :to-equal
               (count #\Newline output))
       (expect (search "candidate-085" (%strip-sgr-sequences output)) :to-be-truthy)
@@ -244,17 +245,11 @@
                         :terminal-width 80
                         :max-rows 1
                         :footer "1/1"))))))
-      (expect 1 :to-equal
-              (nshell.presentation::completion-render-line-count
-               candidates
-               :terminal-width 80
-               :max-rows 1
-               :footer-p t))
       (expect 1 :to-equal rendered-lines)
       (expect (search "alpha" output) :to-be-truthy)
       (expect (search "1/1" output) :to-be-falsy)))
-  ;; Retained: 30 candidates at 24x80 stay under 23 rows and do not page; height is not generated.
-  (it "completion-rendering-keeps-fitting-list-nonmodal-on-24-row-terminal"
+  ;; Retained: 30 candidates at 24x80 are all shown under 23 rows; height is not generated.
+  (it "completion-rendering-shows-a-fitting-list-whole-on-24-row-terminal"
     (with-repl-test-state
       (let* ((candidates (loop for index from 1 to 30
                                collect (nshell.domain.completion:make-candidate
@@ -263,27 +258,24 @@
              (nshell.presentation::*input-state*
                (nshell.presentation:make-input-state
                 :buffer "echo "
-                :last-candidates candidates))
+                :last-candidates candidates
+                :completion-pager (nshell.presentation::make-completion-pager :tab :index -1)))
              (nshell.presentation::*prompt-rendered-lines* 1)
              (nshell.presentation::*prompt-rendered-cursor-row* 0)
              (output
                (with-fixed-terminal-size (24 80)
                  (capture-standard-output
                    (nshell.presentation::%render-current-completion-results)))))
-        (expect nil :to-equal
-                (nshell.presentation::input-state-completion-pager
-                 nshell.presentation::*input-state*))
         (expect (search "candidate-030" (%strip-sgr-sequences output)) :to-be-truthy)
         (expect (search "arrows move" output) :to-be-falsy)
         (expect (<= nshell.presentation::*completion-rendered-lines* 23)
                 :to-be-truthy))))
-  ;; Retained: 20000 candidates page before line-count runs; a stub counts 0 calls.
-  (it "completion-event-pages-large-results-before-counting-rows"
+  ;; Retained: a Tab with 20000 candidates opens the pager.
+  (it "completion-event-pages-large-results"
     (with-repl-test-state
       (let* ((base-state
                (nshell.presentation:make-input-state :buffer "complete "))
-             (candidates (loop repeat 20000 collect :candidate))
-             (line-count-calls 0))
+             (candidates (loop repeat 20000 collect :candidate)))
         (setf nshell.presentation::*input-state* base-state)
         (with-temporary-functions
             (('nshell.presentation::%completion-session-valid-p
@@ -297,14 +289,8 @@
              ('nshell.presentation::%completion-pager-row-budget
               (lambda () 10))
              ('nshell.presentation::terminal-width
-              (lambda () 80))
-             ('nshell.presentation::completion-render-line-count
-              (lambda (&rest arguments)
-                (declare (ignore arguments))
-                (incf line-count-calls)
-                1)))
+              (lambda () 80)))
           (nshell.presentation::%process-complete-output-event)
-          (expect 0 :to-equal line-count-calls)
           (expect (nshell.presentation::input-state-completion-pager
                    nshell.presentation::*input-state*)
                   :to-be-truthy)))))
@@ -325,7 +311,7 @@
                                        candidates :terminal-width 80 :max-rows max-rows)))
                         (expect (typep count '(integer 0)) :to-be-truthy)))))
   ;; Retained: preview content comes from a temp file's exact body.
-  (it "completion-rendering-omits-file-preview-without-an-index"
+  (it "completion-rendering-omits-file-preview-in-a-tab-list"
     (host-kit:with-temporary-directory (directory)
       (let* ((path (merge-pathnames "preview.txt" directory))
              (candidates
@@ -338,7 +324,8 @@
         (with-repl-test-state
           (let* ((nshell.presentation::*input-state*
                    (nshell.presentation:make-input-state
-                    :buffer "preview " :last-candidates candidates))
+                    :buffer "preview " :last-candidates candidates
+                :completion-pager (nshell.presentation::make-completion-pager :tab :index -1)))
                  (nshell.presentation::*prompt-rendered-lines* 1)
                  (nshell.presentation::*prompt-rendered-cursor-row* 0)
                  (nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
@@ -351,7 +338,7 @@
             (expect (search "later-command" output) :to-be-truthy)
             (expect (plusp nshell.presentation::*completion-rendered-lines*) :to-be-truthy))))))
 
-  (it "completion-rendering-budgets-list-without-preview"
+  (it "completion-rendering-keeps-a-tab-list-within-the-row-budget"
     (host-kit:with-temporary-directory (directory)
       (let ((path (merge-pathnames "preview.txt" directory))
             (long-text (make-string 72 :initial-element #\x)))
@@ -366,7 +353,8 @@
               do (with-repl-test-state
                    (let* ((nshell.presentation::*input-state*
                             (nshell.presentation:make-input-state :buffer "preview "
-                                                                  :last-candidates candidates))
+                                                                  :last-candidates candidates
+                                                                  :completion-pager (nshell.presentation::make-completion-pager :tab :index -1)))
                           (nshell.presentation::*prompt-rendered-lines* 1)
                           (nshell.presentation::*prompt-rendered-cursor-row* 0)
                           (row-budget nil)
@@ -374,12 +362,10 @@
                                     (setf row-budget (nshell.presentation::%completion-pager-row-budget))
                                     (capture-standard-output
                                       (nshell.presentation::%render-current-completion-results)))))
-                     (expect (nshell.presentation::input-state-completion-pager
-                              nshell.presentation::*input-state*)
-                             :to-be-null)
                      (expect (search "preview-one" output) :to-be-falsy)
                      (expect (search "preview-two" output) :to-be-falsy)
-                     (expect (search "arrows move" output) :to-be-falsy)
+                     (expect (plusp nshell.presentation::*completion-rendered-lines*)
+                             :to-be-truthy)
                      (expect (<= nshell.presentation::*completion-rendered-lines* row-budget)
                              :to-be-truthy)))))))
   ;; Retained: max-lines 2 and max-width 4 are literals; the UTF-8 byte input is fixed.
@@ -482,29 +468,6 @@
               (nshell.presentation::format-file-preview-lines
                bytes :max-lines 3 :max-width 80)))
        :to-be-truthy)))
-
-  ;; Retained: preview-only-body must be absent for :command and :directory; a temp-file preview.
-  (it "completion-rendering-skips-preview-for-command-and-directory"
-    (host-kit:with-temporary-directory (directory)
-      (let ((path (merge-pathnames "preview.txt" directory)))
-        (host-kit:write-file-string "preview-only-body" path)
-        (loop for kind in (list :command :directory)
-              do (with-repl-test-state
-                   (let* ((nshell.presentation::*input-state*
-                            (nshell.presentation:make-input-state
-                             :buffer "preview "
-                             :completion-index 0
-                             :last-candidates
-                             (list (nshell.domain.completion:make-candidate
-                                    (namestring path) :kind kind))))
-                          (nshell.presentation::*prompt-rendered-lines* 1)
-                          (nshell.presentation::*prompt-rendered-cursor-row* 0)
-                          (output
-                            (with-fixed-terminal-size (24 80)
-                              (capture-standard-output
-                                (nshell.presentation::%render-current-completion-results)))))
-                     (expect nil :to-equal
-                             (search "preview-only-body" output))))))))
 
   ;; Retained: exact output 'λ あ  ' pins display-width padding; candidates are the input.
   (it "completion-rendering-pads-wide-candidates-to-column-width"

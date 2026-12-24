@@ -804,14 +804,17 @@ fish does."
   (defun %vi-arrow-during-find (state arrow)
     "An operator waiting for its target is cancelled by any arrow. Otherwise
 ARROW is kept until the target arrives."
-    (cond
-      ((%vi-operator-mode-p state) (values (%vi-command-state state) :redraw))
-      (t (values (%vi-set-pending
-                      state :find
-                      :motion (%vi-pending-value state :motion)
-                      :arrows (append (%vi-pending-value state :arrows)
-                                      (list arrow)))
-                     :none))))
+    (if (%vi-operator-mode-p state)
+        (values (%vi-command-state state) :redraw)
+        (%vi-queue-during-find state arrow)))
+
+  (defun %vi-queue-during-find (state key-event)
+    (values (%vi-set-pending
+             state :find
+             :motion (%vi-pending-value state :motion)
+             :arrows (append (%vi-pending-value state :arrows)
+                             (list key-event)))
+            :none))
 
   (defun %vi-farthest-find-target (state motion target-character count
                                    &optional skip-adjacent)
@@ -1705,9 +1708,29 @@ insert mode. The mode and the count stay."
              (%vi-shared-edit ready key-event))))
       (otherwise (values state :none))))
 
+  (defun %vi-paste (state key-event)
+    "fish inserts a paste in normal, visual and operator mode and keeps the mode,
+the count and whatever is waiting.  A find takes its target first."
+    (if (eq (%vi-pending-kind state) :find)
+        (%vi-queue-during-find state key-event)
+        (multiple-value-bind (pasted output)
+            (insert-paste-at-cursor state key-event)
+          (values (if (eq (input-state-mode pasted) :vi-command)
+                      (copy-input-state-with
+                       pasted
+                       :cursor-pos (%vi-clamp-to-last-character
+                                    (input-state-buffer pasted)
+                                    (input-state-cursor-pos pasted)))
+                      pasted)
+                  output))))
+
   (defun reduce-vi-input-state (state key-event)
     (let ((type (nshell.domain.input:key-event-type key-event))
           (mode (input-state-mode state)))
+      (when (eq type :paste)
+        (return-from reduce-vi-input-state (%vi-paste state key-event)))
+      (when (and (eq type :tab) (eq (%vi-pending-kind state) :replace))
+        (return-from reduce-vi-input-state (%vi-pending-command state #\Tab)))
       (when (and (%vi-operator-mode-p state)
                  (null (%vi-pending-kind state))
                  (not (member type '(:char :escape :enter :ctrl-c :ctrl-right-bracket)))
@@ -1927,8 +1950,10 @@ the cursor, Backspace moves left without restoring text, and Escape returns to n
                        :redraw)))
         (case (nshell.domain.input:key-event-type key-event)
           (:ctrl-right-bracket (%start-ask-input-state state))
-          (:char
-           (let ((ch (nshell.domain.input:key-event-char key-event)))
+          ((:char :tab)
+           (let ((ch (if (eq (nshell.domain.input:key-event-type key-event) :tab)
+                         #\Tab
+                         (nshell.domain.input:key-event-char key-event))))
              (if (null ch)
                  (values state :none)
                  (let* ((end (if (< position (length buffer))
@@ -1945,7 +1970,20 @@ the cursor, Backspace moves left without restoring text, and Escape returns to n
           (:escape (values (%vi-command-state state :cursor-pos (%vi-clamp-to-last-character buffer position)) :redraw))
           (:enter (%enter-input-state (%vi-insert-state state)))
           (:ctrl-c (%vi-delete-under-interrupt state))
-          (:paste (values state :none))
+          ;; A paste is inserted, not typed over the text, and is one undo step.
+          (:paste
+           (multiple-value-bind (pasted output)
+               (insert-paste-at-cursor state key-event)
+             (values (if (string= buffer (input-state-buffer pasted))
+                         pasted
+                         (%vi-session-with
+                          pasted
+                          :undo-stack (cons (%vi-snapshot state)
+                                            (%vi-session-value state :undo-stack))
+                          :redo-stack nil
+                          :undo-origin nil
+                          :replace-run nil))
+                     output)))
           (otherwise
            (if (< position (length buffer))
                (values (copy-input-state-clearing-completion

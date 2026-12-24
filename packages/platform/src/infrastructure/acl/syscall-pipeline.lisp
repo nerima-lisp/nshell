@@ -80,7 +80,7 @@
                (return-from %run-pipeline-command
                  (values proc input-source-transferred-p)))
           (unless complete
-            (when proc
+            (when (and proc (not (hangup-recorded-p)))
               (ignore-errors (kill-process (process-pid proc) sb-unix:sigkill))
               (ignore-errors (process-wait proc))
               (ignore-errors (process-close proc))))))

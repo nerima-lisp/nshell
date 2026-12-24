@@ -175,8 +175,13 @@
       (nshell.domain.job-control:background-job job-monitor job-id)
       job)))
 
-(defun disown (job-id &optional (job-monitor *job-monitor*))
-  "Remove JOB-ID from the job monitor."
+(defun disown (job-id &optional (job-monitor *job-monitor*) process-registry)
+  "Remove JOB-ID from the job monitor and keep its processes in
+PROCESS-REGISTRY from the SIGHUP of a lost terminal."
+  (when process-registry
+    (mapc #'nshell.infrastructure.acl:mark-process-disowned
+          (nshell.infrastructure.acl:pipeline-stage-processes
+           (gethash job-id process-registry))))
   (nshell.domain.job-control:monitor-remove-job job-monitor job-id))
 
 (defun %shell-process-group-id ()

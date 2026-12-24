@@ -13,6 +13,8 @@
            (nshell.presentation::*last-exit-code* 0)
            (nshell.infrastructure.acl::*pending-shell-termination-signal* nil)
            (nshell.infrastructure.acl::*foreground-pgid* 0)
+           (nshell.infrastructure.acl:*termination-monitor*
+             (nshell.infrastructure.acl:make-termination-monitor))
            (processes nil) (failure nil) (result nil))
       (with-output-to-string (*error-output*)
         (unwind-protect
@@ -153,38 +155,55 @@
         (expect (list (list 4321 sb-unix:sigterm)) :to-equal calls)
         (expect 143 :to-equal
                 (nshell.infrastructure.acl:consume-shell-termination-status)))))
-  (it "sighup-main-loop-signals-live-background-groups-before-exit"
-    "Pending SIGHUP signals live jobs and stops the REPL with status 129."
-    (let* ((monitor (nshell.domain.job-control:make-job-monitor))
-           (active-job (nshell.domain.job-control:monitor-add-background-job
-                        monitor (list 4321) "active"))
-           (finished-job (nshell.domain.job-control:monitor-add-background-job
-                          monitor (list 5432) "finished"))
-           (registry (make-hash-table))
-           (calls nil)
+  (it "SIGHUP reaches background children but not disowned ones, and ends the REPL"
+    (let* ((context (make-test-shell-context))
+           (monitor (nshell.application:shell-context-job-monitor context))
+           (registry (nshell.application::shell-context-process-registry context))
            (nshell.application:*job-monitor* monitor)
-           (nshell.application:*shell-pgid* 1000)
+           (nshell.application:*shell-pgid* (nshell.infrastructure.acl:current-process-id))
            (nshell.presentation::*proc-registry* registry)
            (nshell.presentation::*running* t)
            (nshell.presentation::*last-exit-code* 0)
            (nshell.infrastructure.acl::*pending-shell-termination-signal* nil)
-           (nshell.infrastructure.acl::*foreground-pgid* 0))
-      (setf (gethash active-job registry) :alive
-            (gethash finished-job registry) :finished)
-      (with-temporary-functions
-          (((quote nshell.infrastructure.acl:process-alive-p)
-            (lambda (process) (eq process :alive)))
-           ((quote nshell.infrastructure.acl:kill-process)
-            (lambda (pid signal) (push (list pid signal) calls))))
-        (nshell.infrastructure.acl::shell-sighup-handler nil nil nil)
-        (expect nshell.presentation::+repl-exit+ :to-equal
-                (nshell.presentation::%handle-pending-shell-termination))
-        (expect 129 :to-equal nshell.presentation::*last-exit-code*)
-        (expect nil :to-be nshell.presentation::*running*)
-        (expect (list (list -4321 :sighup)) :to-equal calls)
-        (expect nil :to-be
-                (nshell.presentation::%handle-pending-shell-termination))
-        (expect (list (list -4321 :sighup)) :to-equal calls))))
+           (nshell.infrastructure.acl::*foreground-pgid* 0)
+           (nshell.infrastructure.acl:*termination-monitor*
+             (nshell.infrastructure.acl:make-termination-monitor))
+           (processes nil))
+      (unwind-protect
+           (flet ((spawn ()
+                    (nshell.application::%spawn-background-command-in-context
+                     context (nshell.domain.parsing:make-command-node
+                              "sleep" '("100")))
+                    (let ((new (loop for entry being the hash-values of registry
+                                     append (nshell.infrastructure.acl:pipeline-stage-processes
+                                             entry))))
+                      (first (set-difference new processes)))))
+             (with-output-to-string (*error-output*)
+               (push (spawn) processes)
+               (push (spawn) processes))
+             (destructuring-bind (disowned kept) processes
+               (nshell.application:disown
+                (loop for job-id being the hash-keys of registry using (hash-value entry)
+                      when (member disowned
+                                   (nshell.infrastructure.acl:pipeline-stage-processes entry))
+                        return job-id)
+                monitor registry)
+               (nshell.infrastructure.acl::shell-sighup-handler nil nil nil)
+               (expect nshell.presentation::+repl-exit+ :to-equal
+                       (nshell.presentation::%handle-pending-shell-termination))
+               (expect 129 :to-equal nshell.presentation::*last-exit-code*)
+               (expect nil :to-be nshell.presentation::*running*)
+               (nshell.infrastructure.acl:process-wait kept)
+               (expect 129 :to-equal
+                       (nshell.infrastructure.acl:process-exit-status-code kept))
+               (expect t :to-be
+                       (not (null (nshell.infrastructure.acl:process-alive-p disowned))))))
+        (dolist (process processes)
+          (when (nshell.infrastructure.acl:process-alive-p process)
+            (nshell.infrastructure.acl:kill-process
+             (nshell.infrastructure.acl:process-pid process) :sigkill))
+          (nshell.infrastructure.acl:process-wait process)
+          (nshell.infrastructure.acl:process-close process)))))
 
   (it "sigwinch-notification-is-consumed-once"
     "Terminal resize notifications are delivered to the main loop once."
@@ -452,4 +471,72 @@ by the kernel and never reaches this handler."
         (nshell.infrastructure.acl::%decode-wait-status 321 15)
       (expect 321 :to-equal pid)
       (expect :signaled :to-be state)
-      (expect 15 :to-equal detail))))
+      (expect 15 :to-equal detail)))
+  (it "SIGHUP goes once to each child however many threads send it"
+    (let ((calls nil)
+          (lock (sb-thread:make-mutex))
+          (nshell.infrastructure.acl::*shell-pgid* 1000)
+          (nshell.infrastructure.acl::*foreground-pgid* 4321)
+          (nshell.infrastructure.acl:*termination-monitor*
+            (nshell.infrastructure.acl:make-termination-monitor)))
+      (sb-ext:without-package-locks
+        (with-temporary-functions
+            (('nshell.infrastructure.acl::registered-processes
+              (lambda () nil))
+             ('nshell.infrastructure.acl::%send-process-group-signal
+              (lambda (pgid signal)
+                (sleep 0.001)
+                (sb-thread:with-mutex (lock)
+                  (push (list pgid signal) calls)))))
+          (let ((monitor nshell.infrastructure.acl:*termination-monitor*)
+                (go-p nil))
+            (mapc #'sb-thread:join-thread
+                  (prog1 (loop repeat 8
+                               collect (sb-thread:make-thread
+                                        (lambda ()
+                                          (let ((nshell.infrastructure.acl:*termination-monitor*
+                                                  monitor)
+                                                (nshell.infrastructure.acl::*shell-pgid* 1000)
+                                                (nshell.infrastructure.acl::*foreground-pgid* 4321))
+                                            (loop until go-p do (sb-thread:thread-yield))
+                                            (nshell.infrastructure.acl:send-hangup-to-children)))))
+                    (setf go-p t))))))
+      (expect (list (list 4321 sb-unix:sigcont) (list 4321 sb-unix:sighup))
+              :to-equal calls)))
+
+  (it "a hung-up session leaves a half-started pipeline stage to SIGHUP"
+    (dolist (signal (list sb-unix:sighup sb-unix:sigterm nil))
+      (let ((nshell.infrastructure.acl:*termination-monitor*
+              (nshell.infrastructure.acl:make-termination-monitor))
+            (nshell.infrastructure.acl::*foreground-pgid* 0)
+            (child nil))
+        (when signal
+          (nshell.infrastructure.acl:record-termination signal))
+        (catch 'left
+          (multiple-value-bind (resolved environment)
+              (nshell.infrastructure.acl::%prepare-external-command "sleep")
+            (sb-ext:without-package-locks
+              (with-temporary-function
+                  ;; Only the wait for the start barrier leaves; the cleanup's
+                  ;; wait must still reap.
+                  ('nshell.infrastructure.acl:process-wait
+                   (let ((wait (fdefinition 'nshell.infrastructure.acl:process-wait)))
+                     (lambda (process &rest arguments)
+                       (if child
+                           (apply wait process arguments)
+                           (progn (setf child process)
+                                  (throw 'left nil))))))
+                (nshell.infrastructure.acl::%run-pipeline-command
+                 "sleep" '("30") nil nil *error-output* environment resolved)))))
+        (expect (eql signal sb-unix:sighup)
+                :to-be
+                (not (null (nshell.infrastructure.acl:process-alive-p child))))
+        (when (eql signal sb-unix:sighup)
+          (nshell.infrastructure.acl:send-hangup-to-children))
+        (nshell.infrastructure.acl:process-wait child)
+        (expect (+ 128 (if (eql signal sb-unix:sighup)
+                           sb-unix:sighup
+                           sb-unix:sigkill))
+                :to-equal
+                (nshell.infrastructure.acl:process-exit-status-code child))
+        (nshell.infrastructure.acl:process-close child)))))

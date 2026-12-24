@@ -12,6 +12,44 @@
              text :kind :directory :description "directory"))
           texts))
 
+(defun gen-frecency-candidate-spec ()
+  (make-pbt-generator
+   (lambda (rng)
+     (list (%pbt-choose rng '("" "a/" "A/" "b/" "a" "./a/" "../" "~/a/" "~" "/w/a/" "/w/b"))
+           (%pbt-choose rng '(:directory :directory :directory :file))))
+   :name :frecency-candidate-spec))
+
+(defun gen-frecency-score ()
+  (make-pbt-generator
+   (lambda (rng)
+     (cons (%pbt-choose rng '("/w/a" "/w/a/" "/w/A" "/w/b" "/w" "/" "/home/u" "/home/u/a"))
+           (1+ (pbt-random-below rng 3))))
+   :name :frecency-score))
+
+(defun reference-frecency-order (candidates scores directory home)
+  (let* ((table (make-hash-table :test #'equal))
+         (directories
+           (remove-if-not (lambda (candidate)
+                            (eq :directory
+                                (nshell.domain.completion:candidate-kind candidate)))
+                          candidates)))
+    (loop for (path . score) in scores
+          do (setf (gethash (nshell.presentation::%frecency-normalize-path path) table)
+                   score))
+    (flet ((score-of (candidate)
+             (gethash (nshell.presentation::%frecency-candidate-path
+                       (nshell.domain.completion:candidate-text candidate)
+                       directory home)
+                      table)))
+      (let* ((scored (stable-sort (remove-if-not #'score-of directories)
+                                  #'> :key #'score-of))
+             (ranked (append scored (remove-if #'score-of directories))))
+        (mapcar (lambda (candidate)
+                  (if (member candidate directories :test #'eq)
+                      (pop ranked)
+                      candidate))
+                candidates)))))
+
 (describe "directory-frecency"
   (it "ranks directories by visit count and recency"
     (let ((history (history-kit:make-history)) (now 1000000))
@@ -54,4 +92,37 @@
       (expect (frecency-texts
                (nshell.presentation::rank-directory-candidates-by-frecency
                 candidates scores "/w" "/home/u"))
-              :to-equal '("a.txt" "b/")))))
+              :to-equal '("a.txt" "b/"))))
+
+  (it "pbt-orders-like-the-list-membership-reference"
+    (check-property (:trials 200)
+        ((specs (%pbt-list-of (pbt-weave-generator (gen-frecency-candidate-spec))
+                              :max-length 24))
+         (scores (%pbt-list-of (pbt-weave-generator (gen-frecency-score))
+                               :max-length 6)))
+      (let ((candidates
+              (loop for (text kind) in specs
+                    collect (nshell.domain.completion:make-candidate
+                             text :kind kind))))
+        (equal (nshell.presentation::rank-directory-candidates-by-frecency
+                candidates scores "/w" "/home/u")
+               (reference-frecency-order candidates scores "/w" "/home/u")))))
+
+  (it "takes time close to linear in the number of directories"
+    (let ((scores (loop for index below 50
+                        collect (cons (format nil "/w/dir~6,'0d" (* index 7))
+                                      (1+ index)))))
+      (flet ((best-time (count)
+               (let ((candidates
+                       (apply #'directory-candidates
+                              (loop for index below count
+                                    collect (format nil "dir~6,'0d/" index)))))
+                 (loop repeat 5
+                       minimize (let ((start (get-internal-real-time)))
+                                  (nshell.presentation::rank-directory-candidates-by-frecency
+                                   candidates scores "/w" "/home/u")
+                                  (- (get-internal-real-time) start))))))
+        (let ((small (best-time 2000))
+              (large (best-time 20000)))
+          (expect (<= large (* 15 (max 1 small))) :to-be-truthy))))))
+

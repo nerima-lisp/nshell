@@ -54,7 +54,7 @@ tests rebind these boundary functions when they need deterministic behavior.")
            #:restore-redirects #:domain-signal->os
             #:install-signal-handlers #:consume-children-changed-p #:consume-sigint-received-p
             #:*evaluation-scope* #:check-evaluation-interrupt
-            #:call-with-evaluation-scope #:note-child-interrupt
+            #:call-with-evaluation-scope #:note-child-interrupt #:note-child-interrupt-death #:forward-pending-interrupt
             #:request-evaluation-interrupt #:interrupt-request-count
             #:consume-terminal-resize-p
             #:consume-shell-termination-status

@@ -88,7 +88,8 @@ MAX-OUTPUT-CHARS is supplied, excess stdout is drained and discarded."
                 (unwind-protect
                      (progn
                        (when (and (integerp pid) (plusp pid))
-                         (setf *foreground-pgid* pid))
+                         (setf *foreground-pgid* pid)
+                         (forward-pending-interrupt pid))
                        (multiple-value-bind (exit timed-out-p)
                            (%wait-process-with-output
                             process output timeout

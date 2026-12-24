@@ -70,30 +70,28 @@ it wrote, as WITH-OUTPUT-TO-STRING does, keeping the stream on
            process stdout-buffer stderr-buffer))
         (timeout
           (nshell.infrastructure.acl:%foreground-external-command-timeout)))
-    (flet ((collect-output (status)
-             (%finish-external-process-output
-              stdout-buffer stderr-buffer redirect-plan status))
-           (continue-stopped-process ()
-             (%continue-stopped-external-process pgid))
-           (report-timeout ()
-             (format *error-output*
-                     "nshell: ~a: timed out after ~a seconds~%"
-                     command timeout)))
+    (labels ((collect-output (status)
+               (%finish-external-process-output
+                stdout-buffer stderr-buffer redirect-plan status))
+             (collect-exit-status ()
+               (nshell.infrastructure.acl:note-child-interrupt-death process)
+               (collect-output
+                (nshell.infrastructure.acl:process-exit-status-code process)))
+             (continue-stopped-process ()
+               (%continue-stopped-external-process pgid))
+             (report-timeout ()
+               (format *error-output*
+                       "nshell: ~a: timed out after ~a seconds~%"
+                       command timeout)))
       (unwind-protect
            (if (null timeout)
                (nshell.infrastructure.acl:%wait-process-with-copiers-or-stop
                 process copiers
-                (lambda ()
-                  (collect-output
-                   (nshell.infrastructure.acl:process-exit-status-code
-                    process)))
+                #'collect-exit-status
                 #'continue-stopped-process)
                (nshell.infrastructure.acl:%wait-process-with-copiers
                 process copiers timeout
-                (lambda ()
-                  (collect-output
-                   (nshell.infrastructure.acl:process-exit-status-code
-                    process)))
+                #'collect-exit-status
                 (lambda ()
                   (report-timeout)
                   (collect-output 124))))

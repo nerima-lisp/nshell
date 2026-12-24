@@ -20,6 +20,9 @@
 (defun call-with-command-failure-policy (context command-ast thunk)
   (multiple-value-bind (value status pipeline-result)
       (funcall thunk)
+    ;; A Ctrl-C ends the evaluation here, before a failure it caused is
+    ;; reported.
+    (nshell.infrastructure.acl:check-evaluation-interrupt)
     (check-type status integer)
     (unless (pipeline-execution-result-p pipeline-result)
       (error "Command evaluation returned no pipeline execution result."))

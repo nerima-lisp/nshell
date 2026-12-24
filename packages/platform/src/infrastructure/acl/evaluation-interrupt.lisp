@@ -22,6 +22,9 @@ REQUEST-EVALUATION-INTERRUPT writes it.")
   ;; forms can still run commands.
   (termination-seen-p nil :type boolean)
   (unwinding-p nil :type boolean)
+  ;; Ctrl-C belongs to the reader after the scope; see
+  ;; DEFER-EVALUATION-INTERRUPT.
+  (interrupt-deferred-p nil :type boolean)
   (before-unwind nil :type (or null function)))
 
 (defvar *evaluation-scope* nil
@@ -171,11 +174,20 @@ terminal acts on a caught SIGINT only once it is continued."
 (defun %check-evaluation-scope (scope)
   (%check-evaluation-scope-termination scope)
   (let ((count (interrupt-request-count)))
-    (when (/= count (evaluation-scope-seen scope))
+    (when (and (/= count (evaluation-scope-seen scope))
+               (not (evaluation-scope-interrupt-deferred-p scope)))
       ;; Seen before the THROW, so a check in a cleanup form that the THROW
       ;; runs does not leave for the same request.
       (setf (evaluation-scope-seen scope) count)
       (%unwind-evaluation-scope scope sb-unix:sigint))))
+
+(defun defer-evaluation-interrupt ()
+  "Leave the current scope's Ctrl-C to the reader that follows it: checks in the
+scope stop acting on it. A request to end the session still leaves the scope.
+Does nothing outside a scope."
+  (let ((scope *evaluation-scope*))
+    (when scope
+      (setf (evaluation-scope-interrupt-deferred-p scope) t))))
 
 (defun check-evaluation-termination ()
   "Leave the current scope when the session has been asked to end and this scope
@@ -221,8 +233,9 @@ leave, while the dynamic bindings of that place still hold."
           (when on-end
             (funcall on-end
                      (or (evaluation-scope-unwinding-p scope)
-                         (/= (interrupt-request-count)
-                             (evaluation-scope-seen scope)))))
+                         (and (not (evaluation-scope-interrupt-deferred-p scope))
+                              (/= (interrupt-request-count)
+                                  (evaluation-scope-seen scope))))))
           (unless (and completed-p keep-pending (funcall keep-pending))
             (setf *interrupt-requests-seen-by-repl*
                   (interrupt-request-count)))))))

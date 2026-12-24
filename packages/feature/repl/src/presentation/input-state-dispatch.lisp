@@ -260,7 +260,7 @@ presentation package."
       (:cycle-completion (from (cycle-completion-state
                                 state
                                 (input-dispatch-action-value action))))
-      (:backspace (from (backspace-before-cursor state)))
+      (:backspace (from (backspace-with-auto-pair state)))
       (:delete (from (delete-char-at-cursor state)))
       (:clear-input (from (clear-input-state state)))
       (:delete-or-quit (from (%delete-or-quit-input-state state)))

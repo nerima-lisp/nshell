@@ -50,7 +50,7 @@
     (:undo-without-change
      "u with nothing to undo moves only fish's cursor; the line is put there by commandline -r")
     (:auto-pair
-     "nshell closes a parenthesis as it is typed (docs/design/ux/U8-next-level.org)"))
+     "the user's fish does the same through the autopair plugin; the fish in CI has no plugin"))
   "Differences that are not defects of the line editor, as (NAME REASON).")
 
 (defun key-diff-generator (seed)
@@ -242,20 +242,13 @@ or an empty line, so the rounds end."
           (return cases))
         (setf cases next)))))
 
-(defun %key-diff-closed (line)
-  "LINE with a ) after its first (, as typing the ( leaves it in nshell."
-  (let ((open (and line (position #\( line))))
-    (when open
-      (concatenate 'string (subseq line 0 (1+ open)) ")" (subseq line (1+ open))))))
-
 (defun key-diff-known-reason (case)
   (let* ((keys (fourth case))
          (fish (gethash case *key-diff-fish-cache*))
          (nshell (key-diff-nshell case))
          (name (cond ((member "C-f" keys :test #'string=) :forward-binding)
-                     ((and (member "(" keys :test #'string=)
-                           (equal (first nshell)
-                                  (%key-diff-closed (first fish))))
+                     ((let ((nshell.presentation::*auto-pair-enabled* nil))
+                        (not (key-diff-differs-p case)))
                       :auto-pair)
                      ((and (member "u" keys :test #'string=)
                            (equal (first fish) (first nshell)))

@@ -608,7 +608,7 @@ is erased again."
       (setf *prompt-hook-pending-p* nil)
       (refresh-repl-command-path-stamps)
       (%refresh-history-from-file)
-      (nshell.application:run-shell-hooks
+      (%run-repl-hooks-interruptibly
        :prompt (boundary-current-directory) *last-exit-code*)
       (%ensure-fresh-line))
     (%call-with-synchronized-redraw

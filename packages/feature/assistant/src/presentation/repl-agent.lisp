@@ -86,8 +86,7 @@
     (%execute-complete-command
      (nshell.application:agent-step-ast step)
      (nshell.application:agent-step-text step))
-    (let ((interrupted-p
-            (nshell.infrastructure.acl:consume-sigint-received-p)))
+    (let ((interrupted-p *last-command-interrupted-p*))
       (nshell.application:agent-session-record-step
        session *last-command-output* *last-exit-code*)
       (if (or interrupted-p

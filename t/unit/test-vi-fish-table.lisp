@@ -95,8 +95,7 @@ and history outputs it produced on the way."
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("g followed by an unbound key swallows that key" "kd-g-i")
-)
+  '()
   "Rows the reducer does not match yet, grouped as (REASON ID...). A row that starts passing fails its test until it is removed here.")
 
 (defun fish-vi-nshell-row (id buffer cursor mode &optional pending)

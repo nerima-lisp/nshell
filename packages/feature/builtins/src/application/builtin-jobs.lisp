@@ -63,7 +63,8 @@
          (job-id (%resolve-job-id job-monitor args)))
     (if job-id
         (progn
-          (disown job-id job-monitor)
+          (disown job-id job-monitor
+                  (shell-context-process-registry context))
           (values nil 0))
         (values (if args
                     (format nil "disown: job [~a] not found~%"

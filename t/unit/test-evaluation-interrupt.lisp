@@ -65,7 +65,19 @@
              (nshell.infrastructure.acl:check-evaluation-interrupt)
              (setf cleaned t)))
          (lambda (signal) signal))
-        (expect t :to-be cleaned)))))
+        (expect t :to-be cleaned))))
+
+  (it "a Ctrl-C a screen consumed does not stop the command"
+    (with-fresh-interrupt-state
+      (expect :completed :to-equal
+              (nshell.infrastructure.acl:call-with-evaluation-scope
+               (lambda ()
+                 (nshell.infrastructure.acl:request-evaluation-interrupt)
+                 (expect t :to-be
+                         (nshell.infrastructure.acl:consume-sigint-received-p))
+                 (nshell.infrastructure.acl:check-evaluation-interrupt)
+                 :completed)
+               (lambda (signal) signal))))))
 
 (describe "evaluation-interrupt-deferral-tests"
   (it "a deferred scope leaves Ctrl-C to the reader that follows it"

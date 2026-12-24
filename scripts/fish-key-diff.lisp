@@ -2,8 +2,8 @@
 ;;;; report where the line, the cursor or the mode differ.
 ;;;; Usage: sbcl --script scripts/fish-key-diff.lisp SEED COUNT REPORT
 ;;;; Requires fish 4.9.3, tmux and jq.  Exits 1 when a fixed sequence differs,
-;;;; 2 when nothing could be compared, and 0 otherwise: a difference between
-;;;; generated sequences is reported, not judged.
+;;;; 2 when fish gave no answer or two different answers for any sequence, and 0
+;;;; otherwise: a difference between generated sequences is reported, not judged.
 
 (require :asdf)
 
@@ -196,27 +196,56 @@
             for result in (%key-diff-run-fish new)
             do (setf (gethash case *key-diff-fish-cache*) result)))))
 
+(defun %key-diff-same-mode-p (fish nshell)
+  "While nshell waits for a second key, fish names that wait differently, so the
+mode is not compared."
+  (or (equal (third nshell) "pending")
+      (equal (third fish) (third nshell))))
+
+(defun %key-diff-agree-p (fish nshell)
+  "True when fish was observed and nshell ends in the same place."
+  (and fish
+       (equal (first fish) (first nshell))
+       (eql (second fish) (second nshell))
+       (%key-diff-same-mode-p fish nshell)))
+
 (defun key-diff-differs-p (case)
-  "True when fish was observed for CASE and nshell ends elsewhere.  While nshell
-waits for a second key, fish names that wait differently, so the mode is not
-compared."
-  (let ((fish (gethash case *key-diff-fish-cache*))
-        (nshell (key-diff-nshell case)))
-    (and fish
-         (not (and (equal (first fish) (first nshell))
-                   (eql (second fish) (second nshell))
-                   (or (equal (third nshell) "pending")
-                       (equal (third fish) (third nshell))))))))
+  "True when fish was observed for CASE and nshell ends elsewhere."
+  (let ((fish (gethash case *key-diff-fish-cache*)))
+    (and fish (not (%key-diff-agree-p fish (key-diff-nshell case))))))
 
 (defun key-diff-confirm (cases)
-  "Keep the differing CASES that a second fish run answers the same way."
-  (let ((again (and cases (%key-diff-run-fish cases))))
-    (loop for case in cases
-          for result in again
-          if (equal result (gethash case *key-diff-fish-cache*))
-            collect case
-          else
-            do (format *error-output* "~&UNSTABLE in fish, dropped: ~S~%" case))))
+  "Return the differing CASES that a second fish run answers the same way, and
+the others as (CASE SECOND-ANSWER)."
+  (loop for case in cases
+        for result in (and cases (%key-diff-run-fish cases))
+        if (equal result (gethash case *key-diff-fish-cache*))
+          collect case into stable
+        else
+          collect (list case result) into unstable
+        finally (return (values stable unstable))))
+
+(defun %key-diff-with-keys (case keys)
+  (append (subseq case 0 3) (list keys)))
+
+(defun %key-diff-forward-as-right (case)
+  "CASE with Right, fish's own forward key, for every C-f."
+  (%key-diff-with-keys case (substitute "Right" "C-f" (fourth case) :test #'string=)))
+
+(defun %key-diff-without-undo (case)
+  (%key-diff-with-keys case (remove "u" (fourth case) :test #'string=)))
+
+(defun key-diff-fish-explained (cases)
+  "Fill the cache for CASES and for the cases key-diff-known-reason compares
+them with."
+  (key-diff-fish
+   (loop for case in cases
+         for keys = (fourth case)
+         collect case
+         when (member "C-f" keys :test #'string=)
+           collect (%key-diff-forward-as-right case)
+         when (member "u" keys :test #'string=)
+           collect (%key-diff-without-undo case))))
 
 (defun key-diff-candidates (case)
   "CASE with one key less, and with the empty line."
@@ -228,19 +257,6 @@ compared."
                            (append (subseq keys 0 index) (nthcdr (1+ index) keys)))))
      (when (plusp (length buffer))
        (list (list mode "" 0 keys))))))
-
-(defun key-diff-shrink (cases)
-  "Shrink every differing case at once.  Each accepted candidate has fewer keys
-or an empty line, so the rounds end."
-  (loop
-    (let ((candidates (mapcar #'key-diff-candidates cases)))
-      (key-diff-fish (apply #'append candidates))
-      (let ((next (loop for case in cases
-                        for smaller in candidates
-                        collect (or (find-if #'key-diff-differs-p smaller) case))))
-        (when (equal next cases)
-          (return cases))
-        (setf cases next)))))
 
 (defun %key-diff-only-closers-added-p (fish nshell keys)
   "True when NSHELL is FISH with nothing but closers of typed openers inserted
@@ -270,25 +286,70 @@ at the cursor, the one difference the autopair plugin makes."
                                                                 :count 1))
                                              t))))))))
 
+(defun %key-diff-forward-explains-p (case nshell)
+  "True when fish ends where NSHELL does once its C-f moves forward too."
+  (and (member "C-f" (fourth case) :test #'string=)
+       (%key-diff-agree-p
+        (gethash (%key-diff-forward-as-right case) *key-diff-fish-cache*)
+        nshell)))
+
+(defun %key-diff-undo-explains-p (case fish nshell)
+  "True when u did nothing in nshell, only the cursor differs, and the shells
+agree without u."
+  (and (member "u" (fourth case) :test #'string=)
+       (equal (first fish) (first nshell))
+       (%key-diff-same-mode-p fish nshell)
+       (let* ((without (%key-diff-without-undo case))
+              (nshell-without (key-diff-nshell without)))
+         (and (equal nshell nshell-without)
+              (%key-diff-agree-p (gethash without *key-diff-fish-cache*)
+                                 nshell-without)))))
+
 (defun key-diff-known-reason (case)
+  "The reason the difference in CASE is no defect, or NIL.  The cache must hold
+CASE as key-diff-fish-explained fills it."
   (let* ((keys (fourth case))
          (fish (gethash case *key-diff-fish-cache*))
          (nshell (key-diff-nshell case))
-         (name (cond ((member "C-f" keys :test #'string=) :forward-binding)
+         (name (cond ((%key-diff-forward-explains-p case nshell) :forward-binding)
                      ((%key-diff-only-closers-added-p fish nshell keys)
                       :auto-pair)
-                     ((and (member "u" keys :test #'string=)
-                           (equal (first fish) (first nshell)))
+                     ((%key-diff-undo-explains-p case fish nshell)
                       :undo-without-change))))
     (second (assoc name *key-diff-known*))))
+
+(defun key-diff-shrink (cases)
+  "Return the smallest form found of each of CASES, in the same order.  A
+candidate with another known reason, or with one where the case has none, is a
+different difference and is not accepted.  Each accepted candidate has fewer
+keys or an empty line, so the rounds end."
+  (key-diff-fish-explained cases)
+  (loop
+    (let ((candidates (mapcar #'key-diff-candidates cases)))
+      (key-diff-fish-explained (apply #'append candidates))
+      (let ((next (loop for case in cases
+                        for smaller in candidates
+                        for reason = (key-diff-known-reason case)
+                        collect (or (find-if
+                                     (lambda (candidate)
+                                       (and (key-diff-differs-p candidate)
+                                            (equal reason
+                                                   (key-diff-known-reason candidate))))
+                                     smaller)
+                                    case))))
+        (when (equal next cases)
+          (return cases))
+        (setf cases next)))))
+
+(defun %key-diff-fish-json (fish)
+  (if fish (%key-diff-json (coerce fish 'vector)) "not observed"))
 
 (defun key-diff-describe (case stream)
   (destructuring-bind (mode buffer cursor keys) case
     (format stream "~A buffer=~A cursor=~D keys=~A~%  fish   ~A~%  nshell ~A~%"
             mode (%key-diff-json buffer) cursor
             (%key-diff-json (coerce keys 'vector))
-            (let ((fish (gethash case *key-diff-fish-cache*)))
-              (if fish (%key-diff-json (coerce fish 'vector)) "not observed"))
+            (%key-diff-fish-json (gethash case *key-diff-fish-cache*))
             (let ((nshell (key-diff-nshell case)))
               (%key-diff-json
                (coerce (if (eq :broken (first nshell))
@@ -308,33 +369,52 @@ at the cursor, the one difference the autopair plugin makes."
                    unless (and (equal expected (gethash case *key-diff-fish-cache*))
                                (equal expected (key-diff-nshell case)))
                      collect case))
-           (observed (count-if (lambda (case) (gethash case *key-diff-fish-cache*)) cases))
+           (unobserved (remove-if (lambda (case) (gethash case *key-diff-fish-cache*))
+                                  cases))
            (found (remove-if-not #'key-diff-differs-p
-                                 (remove-duplicates cases :test #'equal :from-end t)))
-           (shrunk (remove-duplicates (key-diff-shrink (key-diff-confirm found))
-                                      :test #'equal :from-end t))
-           (known (remove-if-not #'key-diff-known-reason shrunk))
-           (unknown (remove-if #'key-diff-known-reason shrunk)))
-      (with-open-file (stream report :direction :output :if-exists :supersede
-                                     :external-format :utf-8)
-        (format stream "seed=~D cases=~D observed=~D fixed=~D fixed-failures=~D ~
-differing=~D shrunk=~D known=~D unclassified=~D~%"
-                seed count observed (length fixed) (length fixed-failures)
-                (length found) (length shrunk) (length known) (length unknown))
-        (dolist (case fixed-failures)
-          (format stream "~%FIXED ")
-          (key-diff-describe case stream))
-        (dolist (case unknown)
-          (format stream "~%UNCLASSIFIED ")
-          (key-diff-describe case stream))
-        (dolist (case known)
-          (format stream "~%KNOWN (~A) " (key-diff-known-reason case))
-          (key-diff-describe case stream)))
-      (write-string (uiop:read-file-string report :external-format :utf-8))
-      (finish-output)
-      (cond (fixed-failures 1)
-            ((< observed (ceiling count 2)) 2)
-            (t 0)))))
+                                 (remove-duplicates cases :test #'equal :from-end t))))
+      (multiple-value-bind (stable unstable) (key-diff-confirm found)
+        (let* ((smallest (key-diff-shrink stable))
+               (shrunk (remove-duplicates smallest :test #'equal :from-end t))
+               (known (remove-if-not #'key-diff-known-reason shrunk))
+               (unknown (remove-if #'key-diff-known-reason shrunk)))
+          (with-open-file (stream report :direction :output :if-exists :supersede
+                                         :external-format :utf-8)
+            (flet ((describe-shrunk (case)
+                     (key-diff-describe case stream)
+                     (loop for original in stable
+                           for result in smallest
+                           when (and (equal result case) (not (equal original case)))
+                             do (format stream "  shrunk from ")
+                                (key-diff-describe original stream))))
+              (format stream "seed=~D cases=~D observed=~D unobserved=~D fixed=~D ~
+fixed-failures=~D differing=~D unstable=~D shrunk=~D known=~D unclassified=~D~%"
+                      seed count (- count (length unobserved)) (length unobserved)
+                      (length fixed) (length fixed-failures)
+                      (length found) (length unstable)
+                      (length shrunk) (length known) (length unknown))
+              (dolist (case fixed-failures)
+                (format stream "~%FIXED ")
+                (key-diff-describe case stream))
+              (dolist (case unobserved)
+                (format stream "~%UNOBSERVED ")
+                (key-diff-describe case stream))
+              (loop for (case again) in unstable
+                    do (format stream "~%UNSTABLE ")
+                       (key-diff-describe case stream)
+                       (format stream "  fish on the second run ~A~%"
+                               (%key-diff-fish-json again)))
+              (dolist (case unknown)
+                (format stream "~%UNCLASSIFIED ")
+                (describe-shrunk case))
+              (dolist (case known)
+                (format stream "~%KNOWN (~A) " (key-diff-known-reason case))
+                (describe-shrunk case))))
+          (write-string (uiop:read-file-string report :external-format :utf-8))
+          (finish-output)
+          (cond (fixed-failures 1)
+                ((or unobserved unstable) 2)
+                (t 0)))))))
 
 (let ((arguments (uiop:command-line-arguments)))
   (unless (= 3 (length arguments))

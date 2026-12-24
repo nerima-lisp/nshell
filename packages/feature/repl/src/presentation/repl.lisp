@@ -193,18 +193,6 @@ It returns true after it printed something below the prompt.")
   "A function of a key event the REPL calls before it handles the key, or NIL.
 It returns true when it consumed the key.")
 
-(defvar *raw-mode-checked-at* 0)
-
-(defun %reassert-raw-mode-periodically ()
-  "Check raw mode ten times a second, so a key wait resumed after a stop gets it
-back without a system call on every poll."
-  (when *interactive-terminal-installed-p*
-    (let ((now (get-internal-real-time)))
-      (when (>= (- now *raw-mode-checked-at*)
-                (floor internal-time-units-per-second 10))
-        (setf *raw-mode-checked-at* now)
-        (nshell.infrastructure.terminal:reassert-raw-mode)))))
-
 (defun read-key-cont ()
   (cond
     ((not *running*)
@@ -216,7 +204,6 @@ back without a system call on every poll."
               (%read-key-event-for-current-mode
                (lambda ()
                  (or (%handle-pending-shell-termination)
-                     (progn (%reassert-raw-mode-periodically) nil)
                      (when (nshell.infrastructure.acl:consume-terminal-resize-p)
                        (nshell.domain.input:make-key-event
                         :ignore nil nil (list :terminal-resize t)))

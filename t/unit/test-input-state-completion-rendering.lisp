@@ -341,6 +341,42 @@
                      (expect (search "arrows move" output) :to-be-falsy)
                      (expect (<= nshell.presentation::*completion-rendered-lines* row-budget)
                              :to-be-truthy)))))))
+  (it "counts zero rendered rows when the terminal has no room for a list"
+    (loop for (rows prompt-rows . keys) in '((1 1) (2 1) (3 1) (8 7)
+                                            (1 1 :ctrl-s) (3 1 :ctrl-s))
+          do (with-repl-test-state
+               (let ((nshell.presentation::*input-state*
+                       (input-state :buffer "cat " :cursor-pos 4))
+                     (nshell.presentation::*prompt-rendered-lines* prompt-rows)
+                     (nshell.presentation::*prompt-rendered-cursor-row* 0)
+                     (nshell.presentation::*completion-rendered-lines* 0))
+                 (with-fixed-terminal-size (rows 80)
+                   (with-temporary-functions
+                       (('nshell.presentation::%completion-session-valid-p
+                         (lambda (state)
+                           (declare (ignore state))
+                           nil))
+                        ('nshell.presentation::%refresh-completion-session-state
+                         (lambda (state)
+                           (values state (list "alpha" "beta")))))
+                     (capture-standard-output
+                       (nshell.presentation::%process-complete-output-event)
+                       (dolist (key keys)
+                         (setf nshell.presentation::*input-state*
+                               (nth-value 0 (reduce-once nshell.presentation::*input-state* key))))
+                       (setf nshell.presentation::*prompt-rendered-lines* prompt-rows
+                             nshell.presentation::*prompt-rendered-cursor-row* 0)
+                       (nshell.presentation::%render-current-completion-results))))
+                 (expect (typep nshell.presentation::*completion-rendered-lines* '(integer 0))
+                         :to-be-truthy))))
+    (loop for candidates in '(() ("alpha" "beta"))
+          do (loop for max-rows from 0 to 3
+                   do (let ((count nil))
+                        (capture-standard-output
+                          (setf count (nshell.presentation:render-completions
+                                       candidates :terminal-width 80 :max-rows max-rows)))
+                        (expect (typep count '(integer 0)) :to-be-truthy)))))
+
   ;; Retained: max-lines 2 and max-width 4 are literals; the UTF-8 byte input is fixed.
   (it "file-preview-formatting-bounds-lines-and-width"
     (let* ((bytes

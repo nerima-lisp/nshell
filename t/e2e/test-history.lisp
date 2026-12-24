@@ -1056,6 +1056,30 @@ the latest insert-mode prompt row, which an executed line would have left behind
                       :to-equal (nshell.presentation:input-state-buffer finished))
               (expect :execute :to-be (nth-value 1 (reduce-once finished :enter)))))))))
 
+  (it "e2e-history-reverse-search-right-then-enter-runs-nothing"
+    (with-repl-history-lines ("echo first one" "echo second two" "echo third three")
+      (with-repl-input-state ()
+        (let ((outputs nil))
+          (flet ((press (type &optional char)
+                   (multiple-value-bind (next output)
+                       (nshell.presentation:reduce-input-state
+                        nshell.presentation::*input-state* (input-key-event type char))
+                     (push output outputs)
+                     (setf nshell.presentation::*input-state* next)
+                     ;; The line would really run, so :EXECUTE is only recorded.
+                     (unless (eq output :execute)
+                       (capture-process-output-event output)))))
+            (press :ctrl-r)
+            (press :char #\e)
+            (press :char #\c)
+            (press :right)
+            (press :enter))
+          (expect (member :execute outputs) :to-be nil)
+          (expect :insert :to-be (nshell.presentation:input-state-mode
+                                  nshell.presentation::*input-state*))
+          (is-input-state nshell.presentation::*input-state*
+                          :buffer "echo second two" :cursor-pos 15)))))
+
   (it "e2e-history-reverse-search-accepts-match-for-editing"
     (let ((history (history-kit:make-history :capacity 10))
           (state (input-state :buffer "git " :cursor-pos 4)))
@@ -1080,7 +1104,7 @@ the latest insert-mode prompt row, which an executed line would have left behind
       (multiple-value-bind (accepted output)
           (nshell.presentation:reduce-input-state
            state
-           (input-key-event :right))
+           (input-key-event :enter))
         (expect :suggest-update :to-be output)
         (expect :insert :to-be (nshell.presentation:input-state-mode accepted))
         (expect "git status --short" :to-equal (nshell.presentation:input-state-buffer accepted))

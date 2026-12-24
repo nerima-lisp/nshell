@@ -185,10 +185,6 @@ that runs longer than *HOST-CLIPBOARD-TIMEOUT* is killed and yields NIL."
 (defvar *terminal-color-depth* nil
   "NIL until detected, then :TRUECOLOR, :256, :16, or :NONE.")
 
-(defun %environment-string (name)
-  (let ((value (host-kit:getenv name)))
-    (and value (plusp (length value)) value)))
-
 (defun %detect-terminal-color-depth ()
   (%color-depth-from-environment #'host-kit:getenv))
 

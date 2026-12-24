@@ -212,6 +212,14 @@ read $status and call complete -C without an interactive session."
       (expect (functionp nshell.application:*prompt-format-apply-handler*)
               :to-be-truthy))))
 
+(defun list-directory-files-through-cache (directory)
+  (nshell.infrastructure.acl::%cached-directory-listing
+   :files directory #'host-kit:directory-files))
+
+(defun list-subdirectories-through-cache (directory)
+  (nshell.infrastructure.acl::%cached-directory-listing
+   :subdirectories directory #'host-kit:subdirectories))
+
 (describe "directory-listing-cache-tests"
   (it "repeated-listings-of-an-unchanged-directory-read-the-directory-once"
     "Completion lists a directory per keystroke, so the second read of an
@@ -229,9 +237,9 @@ unchanged directory must come from the cache."
                                   (declare (ignore directory))
                                   (copy-list stamp)))
           (expect '("a.txt") :to-equal
-                  (nshell.infrastructure.acl::cached-directory-files "/tmp/"))
+                  (list-directory-files-through-cache "/tmp/"))
           (expect '("a.txt") :to-equal
-                  (nshell.infrastructure.acl::cached-directory-files "/tmp/"))
+                  (list-directory-files-through-cache "/tmp/"))
           (expect 1 :to-equal reads)))))
 
   (it "a-changed-directory-stamp-invalidates-the-entry"
@@ -247,9 +255,9 @@ unchanged directory must come from the cache."
                                 (lambda (directory)
                                   (declare (ignore directory))
                                   (copy-list stamp)))
-          (nshell.infrastructure.acl::cached-directory-files "/tmp/")
+          (list-directory-files-through-cache "/tmp/")
           (setf stamp '(1 2 3 4 5 7))
-          (nshell.infrastructure.acl::cached-directory-files "/tmp/")
+          (list-directory-files-through-cache "/tmp/")
           (expect 2 :to-equal reads)))))
   (it "a-symlink-target-kind-change-invalidates-the-entry"
     "A target changed outside the directory must invalidate its cached completion kind."
@@ -332,10 +340,10 @@ failing the listing of every other entry in its directory."
                                   (declare (ignore directory))
                                   (copy-list stamp)))
           (expect '("before.txt") :to-equal
-                  (nshell.infrastructure.acl::cached-directory-files "/tmp/"))
+                  (list-directory-files-through-cache "/tmp/"))
           (setf stamp '(1 2 3 4 5 7))
           (expect '("after.txt") :to-equal
-                  (nshell.infrastructure.acl::cached-directory-files "/tmp/"))
+                  (list-directory-files-through-cache "/tmp/"))
           (expect 2 :to-equal reads)))))
 
   (it "a-missing-directory-stamp-bypasses-and-discards-the-cache"
@@ -354,13 +362,13 @@ failing the listing of every other entry in its directory."
                                   (declare (ignore directory))
                                   (copy-list stamp)))
           (expect '("first.txt") :to-equal
-                  (nshell.infrastructure.acl::cached-directory-files "/tmp/"))
+                  (list-directory-files-through-cache "/tmp/"))
           (setf stamp nil)
           (expect '("uncached.txt") :to-equal
-                  (nshell.infrastructure.acl::cached-directory-files "/tmp/"))
+                  (list-directory-files-through-cache "/tmp/"))
           (setf stamp '(1 2 3 4 5 6))
           (expect '("after-recovery.txt") :to-equal
-                  (nshell.infrastructure.acl::cached-directory-files "/tmp/"))
+                  (list-directory-files-through-cache "/tmp/"))
           (expect 3 :to-equal reads)))))
 
   (it "an-unreadable-directory-name-bypasses-the-cache"
@@ -375,8 +383,8 @@ failing the listing of every other entry in its directory."
                                 (lambda (kind directory)
                                   (declare (ignore directory))
                                   (cons kind nil)))
-          (nshell.infrastructure.acl::cached-subdirectories "/tmp/")
-          (nshell.infrastructure.acl::cached-subdirectories "/tmp/")
+          (list-subdirectories-through-cache "/tmp/")
+          (list-subdirectories-through-cache "/tmp/")
           (expect 2 :to-equal reads))))))
 
 (describe "builtin-set-scope-tests"

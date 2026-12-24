@@ -212,12 +212,16 @@
           state
           (clear-completion-session-state state)))))
 
-(defun %vi-carried-suggestion (old-state reduced-state final-state output)
-  "fish keeps offering the autosuggestion in normal and visual mode. It stays
-while the line is unchanged; an acceptance leaves what is still to be taken."
-  (let ((modes '(:vi-command :vi-visual :vi-d :vi-c :vi-replace)))
-    (if (and (member (input-state-mode final-state) modes)
-             (member (input-state-mode old-state) (cons :insert modes)))
+(defun %carried-suggestion (old-state reduced-state final-state output)
+  "fish keeps offering the autosuggestion across mode changes and keys that do
+nothing. It stays while the line is unchanged; an acceptance leaves what is
+still to be taken. A key that acts within insert mode decides for itself."
+  (let* ((vi-modes '(:vi-command :vi-visual :vi-d :vi-c :vi-replace))
+         (from (input-state-mode old-state))
+         (to (input-state-mode final-state)))
+    (if (or (and (member to vi-modes) (or (eq from :insert) (member from vi-modes)))
+            (and (eq to :insert) (member from vi-modes))
+            (and (eq to :insert) (eq from :insert) (eq output :none)))
         (copy-input-state-with
          final-state
          :suggestion (or (cond ((string= (input-state-buffer old-state)
@@ -238,7 +242,7 @@ no I/O and mutates neither STATE nor KEY-EVENT."
     (let* ((reduction (input-session-reduction-for-key-event state key-event))
            (output (input-session-reduction-output reduction))
            (final-state
-             (%vi-carried-suggestion
+             (%carried-suggestion
               state
               (input-session-reduction-state reduction)
               (finalize-input-state-transition

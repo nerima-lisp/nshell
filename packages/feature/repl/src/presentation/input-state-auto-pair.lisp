@@ -89,10 +89,10 @@ and stepping over a closing one that is already there."
            (insert-char-with-abbreviation-expansion state ch)
          (multiple-value-bind (closed closed-output)
              (insert-char-at-cursor opened #\))
-           (values (move-cursor-clearing-suggestion closed -1)
+           (values (move-cursor-by closed -1)
                    (or closed-output output)))))
       ((and (char= ch #\)) (%auto-pair-skip-allowed-p buffer cursor))
-       (move-cursor-clearing-suggestion state 1))
+       (move-cursor-by state 1))
       (t (insert-char-with-abbreviation-expansion state ch)))))
 
 (defun auto-pair-enter-splits-form-p (buffer cursor)

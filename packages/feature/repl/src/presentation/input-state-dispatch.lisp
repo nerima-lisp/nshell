@@ -271,10 +271,10 @@ presentation package."
       (:escape (from (%escape-input-state state)))
       (:redraw-clearing-completion
        (from (%redraw-input-state (clear-completion-session-state state))))
-      (:move-cursor (from (move-cursor-clearing-suggestion
+      (:move-cursor (from (move-cursor-by
                            state
                            (input-dispatch-action-value action))))
-      (:move-cursor-absolute (from (move-cursor-to-clearing-suggestion
+      (:move-cursor-absolute (from (move-cursor-to
                                     state
                                     (input-dispatch-action-value action))))
       (:move-eol-or-accept-suggestion

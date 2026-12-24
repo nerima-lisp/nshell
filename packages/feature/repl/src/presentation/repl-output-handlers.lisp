@@ -1492,11 +1492,14 @@ that an edited line starts a new search."
          (string= (%history-walk-line walk) (input-state-buffer *input-state*))
          walk)))
 
-(defun %start-history-walk (typed)
-  "Collect, newest first and once each, the history lines containing TYPED."
+(defun %start-history-walk (typed &optional suggestion)
+  "Collect, newest first and once each, the history lines containing TYPED. The
+line SUGGESTION already shows after TYPED is left out, as in fish."
   (let ((seen (make-hash-table :test #'equal))
         (matches nil))
     (setf (gethash typed seen) t)
+    (when suggestion
+      (setf (gethash (concatenate 'string typed suggestion) seen) t))
     (dolist (text (history-kit:history-entry-texts
                    (history-kit:history-entries *history*)))
       (when (and (not (gethash text seen))
@@ -1523,7 +1526,8 @@ entry, where it would otherwise only move between the entry's lines; else NIL."
     (let ((walk (%current-history-walk))
           (steps (%take-history-steps)))
       (unless walk
-        (setf walk (%start-history-walk (input-state-buffer *input-state*))
+        (setf walk (%start-history-walk (input-state-buffer *input-state*)
+                                        (input-state-suggestion *input-state*))
               *history-walk* walk
               *history-navigation-proposal-origin*
               (input-state-proposal-origin *input-state*)))

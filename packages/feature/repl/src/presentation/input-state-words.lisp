@@ -66,14 +66,14 @@ the next shell token otherwise."
 
 (defun move-word-left (state &optional big)
   (with-input-buffer (state buffer cursor) state
-    (move-cursor-to-clearing-suggestion
+    (move-cursor-to
      state
      (word-motion-target-cursor-pos
       (word-motion-target-left buffer cursor big)))))
 
 (defun move-word-right (state &optional big)
   (with-input-buffer (state buffer cursor) state
-    (move-cursor-to-clearing-suggestion
+    (move-cursor-to
      state
      (word-motion-target-cursor-pos
       (word-motion-target-right buffer cursor big)))))

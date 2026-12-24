@@ -78,12 +78,23 @@ key is pending."
        (not (string= (input-state-buffer state-after)
                      (input-state-search-original-buffer state-before)))))
 
+(defun %only-deletes-text-p (before after)
+  "True when the line of AFTER is the line of BEFORE with one part taken out."
+  (let* ((old (input-state-buffer before))
+         (new (input-state-buffer after))
+         (kept (length new)))
+    (and (< kept (length old))
+         (>= (+ (or (mismatch old new) kept)
+                (- (length old) (or (mismatch old new :from-end t) 0)))
+             kept))))
+
 (defun %redraw-keeps-pending-suggestion-p (before after output-event)
-  (and (member output-event '(:redraw :clear-screen))
+  (and (member output-event '(:redraw :clear-screen :none))
        (string= (input-state-buffer before) (input-state-buffer after))
        (eq (input-state-suggestion before) (input-state-suggestion after))
        (or (= (input-state-cursor-pos before) (input-state-cursor-pos after))
-           (member (input-state-mode after) '(:vi-command :vi-visual)))))
+           (member (input-state-mode after)
+                   '(:insert :vi-command :vi-visual :vi-replace)))))
 
 (defun %process-input-event (event)
   (let ((input-state-before *input-state*))
@@ -113,10 +124,15 @@ key is pending."
                        (not (string= (input-state-buffer *input-state*)
                                      (input-state-buffer new-state))))
               (setf output-event :suggest-update))
+            ;; After a deletion fish suggests nothing until text is typed.
+            (when (and (eq output-event :suggest-update)
+                       (not (eq :search (input-state-mode *input-state*)))
+                       (%only-deletes-text-p *input-state* new-state))
+              (setf output-event :redraw))
             ;; A pending result answers the old buffer, cursor and
             ;; suggestion; :SUGGEST-UPDATE schedules a new request instead.
-            ;; A redraw that only enters or moves in normal mode keeps it,
-            ;; because nothing would schedule it again.
+            ;; A redraw that only moves or changes mode keeps it, because
+            ;; nothing would schedule it again.
             (when (and (not (eq output-event :suggest-update))
                        (not (%redraw-keeps-pending-suggestion-p
                              *input-state* new-state output-event))

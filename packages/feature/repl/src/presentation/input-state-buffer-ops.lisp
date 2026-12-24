@@ -37,7 +37,6 @@
 
 (defun commit-cursor-move-edit (state edit)
   (copy-input-state-with state
-                         :suggestion :clear
                          :cursor-pos (%cursor-move-edit-cursor-pos edit)))
 
 (defun backspace-before-cursor (state)
@@ -56,13 +55,13 @@
                         :cursor-pos
                         (buffer-deletion-cursor-pos deletion))))
 
-(defun move-cursor-clearing-suggestion (state delta)
+(defun move-cursor-by (state delta)
   (with-normalized-input-state (state state)
     (%commit-cursor-move-request
      state
      (cursor-move-request-by (input-state-cursor-pos state) delta))))
 
-(defun move-cursor-to-clearing-suggestion (state position)
+(defun move-cursor-to (state position)
   (with-normalized-input-state (state state)
     (%commit-cursor-move-request state (cursor-move-request-to position))))
 

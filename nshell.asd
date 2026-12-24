@@ -360,6 +360,7 @@
                   :package :nshell.infrastructure.terminal)))
    (:file "infrastructure/terminal/raw-mode" :pathname "../packages/platform/src/infrastructure/terminal/raw-mode")
    (:file "infrastructure/terminal/ansi" :pathname "../packages/platform/src/infrastructure/terminal/ansi")
+   (:file "infrastructure/terminal/watchdog" :pathname "../packages/platform/src/infrastructure/terminal/watchdog")
    (:file "infrastructure/terminal/input-core" :pathname "../packages/platform/src/infrastructure/terminal/input-core")
    (:file "infrastructure/terminal/input-decode" :pathname "../packages/platform/src/infrastructure/terminal/input-decode")
    (:file "infrastructure/terminal/input-read" :pathname "../packages/platform/src/infrastructure/terminal/input-read")

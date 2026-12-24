@@ -59,7 +59,8 @@ tests rebind these boundary functions when they need deterministic behavior.")
    #:make-interrupt-forwarder
    #:*termination-monitor* #:make-termination-monitor
    #:termination-monitor-record #:record-termination #:hangup-recorded-p
-   #:send-hangup-to-children #:mark-process-disowned
+   #:send-hangup-to-children #:request-shell-termination
+   #:termination-exit-status #:termination-monitor-terminal-lost-p #:mark-process-disowned
             #:request-evaluation-interrupt #:interrupt-request-count
             #:consume-terminal-resize-p
             #:consume-shell-termination-status
@@ -115,7 +116,8 @@ re-exports so the line editor has a single place to import them from.")
                 #:key-event #:key-event-p #:make-key-event
                 #:key-event-type #:key-event-char #:key-event-number
                 #:key-event-data)
-  (:export #:interactive-terminal-p #:terminal-control-sequences-supported-p
+  (:export
+   #:capture-terminal-watch #:start-terminal-watchdog #:interactive-terminal-p #:terminal-control-sequences-supported-p
             #:enable-raw-mode #:restore-terminal-mode
             #:terminal-mode-operation-failed
             #:terminal-mode-operation-failed-operation

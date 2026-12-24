@@ -583,7 +583,14 @@ line of JSON and run nothing.  The exit status is the envelope's status."
 
 (defparameter *main-exit-function*
   (lambda (&key unix-status)
-    (sb-ext:quit :unix-status unix-status))
+    (let ((status (nshell.infrastructure.acl:termination-exit-status)))
+      (if status
+          (progn
+            (when (nshell.infrastructure.acl:hangup-recorded-p)
+              (nshell.infrastructure.acl:send-hangup-to-children))
+            ;; The watchdog's deadline includes this wait for other threads.
+            (sb-ext:exit :code status :timeout 0.5))
+          (sb-ext:quit :unix-status unix-status))))
   "Process termination function used by MAIN.")
 
 (defun main ()

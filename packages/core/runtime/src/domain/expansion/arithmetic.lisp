@@ -147,13 +147,37 @@ takes milliseconds, runs without a check.")
                (+ (ash high (* 2 half)) (ash middle half) low))))))))
 
 (defun %arith-power (base exponent check)
-  "Return BASE to the non-negative EXPONENT by repeated squaring."
-  (let ((result 1))
+  "Return BASE to the non-negative EXPONENT by repeated squaring.
+The factors of two in BASE become one shift."
+  (let* ((twos (if (zerop base)
+                   0
+                   (1- (integer-length (logand base (- base))))))
+         (odd (ash base (- twos)))
+         (result 1))
     (loop for index from (1- (integer-length exponent)) downto 0
           do (setf result (%arith-multiply result result check))
              (when (logbitp index exponent)
-               (setf result (%arith-multiply result base check))))
-    result))
+               (setf result (%arith-multiply result odd check))))
+    (ash result (* twos exponent))))
+
+(defconstant +arith-uninterrupted-dividend-bits+ (ash 1 22)
+  "The length in bits up to which a dividend is divided without a check. It is
+far above the length of the divisor that %ARITH-DECIMAL-TEXT uses.")
+
+(defun %arith-divide (dividend divisor check)
+  "Return the quotient and remainder of the non-negative DIVIDEND by the short,
+positive DIVISOR, calling CHECK between divisions of bounded cost."
+  (funcall check)
+  (let ((bits (integer-length dividend)))
+    (if (<= bits +arith-uninterrupted-dividend-bits+)
+        (truncate dividend divisor)
+        (let ((half (ceiling bits 2)))
+          (multiple-value-bind (high rest)
+              (%arith-divide (ash dividend (- half)) divisor check)
+            (multiple-value-bind (low remainder)
+                (%arith-divide (+ (ash rest half) (ldb (byte half 0) dividend))
+                               divisor check)
+              (values (+ (ash high half) low) remainder)))))))
 
 (defconstant +arith-uninterrupted-decimal-bits+ (ash 1 16)
   "The length in bits up to which an integer is printed without a check.")
@@ -168,8 +192,8 @@ takes milliseconds, runs without a check.")
             (rest (abs number))
             (chunks '()))
         (loop while (>= rest divisor)
-              do (funcall check)
-                 (multiple-value-bind (quotient chunk) (truncate rest divisor)
+              do (multiple-value-bind (quotient chunk)
+                     (%arith-divide rest divisor check)
                    (push chunk chunks)
                    (setf rest quotient)))
         (with-output-to-string (out)

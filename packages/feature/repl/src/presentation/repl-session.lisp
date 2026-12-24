@@ -6,9 +6,13 @@
 ;;; continues so one failed cleanup cannot strand the terminal in raw mode.
 
 (defun report-terminal-failure (what condition)
-  "Report a terminal-lifecycle failure on stderr and return NIL."
-  (format *error-output* "nshell: ~a: ~a~%" what condition)
-  (ignore-errors (finish-output *error-output*))
+  "Report a terminal-lifecycle failure on stderr and return NIL. Never signals,
+and writes nothing once the terminal is lost."
+  (%terminal-lost-p)
+  (unless (nshell.infrastructure.acl:hangup-recorded-p)
+    (ignore-errors
+      (format *error-output* "nshell: ~a: ~a~%" what condition)
+      (finish-output *error-output*)))
   nil)
 
 (defun enter-raw-mode-or-report (&optional (fd 0))

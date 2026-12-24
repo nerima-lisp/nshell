@@ -272,10 +272,12 @@
         (ignore-errors
          (sb-thread:join-thread startup :default nil :timeout 0.2))))
     (when handle
-      (nshell.infrastructure.acl:stop-sidecar handle))
+      (nshell.infrastructure.acl:terminate-sidecar handle))
     (%assistant-sidecar-join-thread reader)
     (%assistant-sidecar-join-thread writer)
     (%assistant-sidecar-join-thread error-thread)
+    (when handle
+      (nshell.infrastructure.acl:stop-sidecar handle))
     (sb-thread:with-mutex ((assistant-sidecar-state-lock state))
       (when (and (eq handle (assistant-sidecar-state-handle state))
                  (eql stopping-generation

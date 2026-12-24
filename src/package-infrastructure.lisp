@@ -88,7 +88,7 @@ tests rebind these boundary functions when they need deterministic behavior.")
             #:sidecar-handle-pgid #:sidecar-handle-input
             #:sidecar-handle-output #:sidecar-handle-error
             #:sidecar-handle-cleanup-state #:spawn-sidecar
-            #:run-sidecar-version #:stop-sidecar #:sidecar-alive-p
+            #:run-sidecar-version #:stop-sidecar #:terminate-sidecar #:sidecar-alive-p
             #:sidecar-exit-status
             #:with-git-runner #:clear-git-status-cache
             #:get-git-status #:consume-git-status-update-p #:pipeline-stage-processes #:pipeline-stage-status #:directory-file-records)

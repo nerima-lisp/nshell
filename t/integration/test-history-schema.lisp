@@ -231,7 +231,8 @@
                        "(:TEXT \"a\" :TIMESTAMP 5.)"
                        "(:TEXT \"a\" :TIMESTAMP +5)"
                        "(:TEXT \"a\" :UNKNOWN 1)"
-                       "(:TEXT \"a\") x"))
+                       "(:TEXT \"a\") x"
+                       "(:TEXT \"a\" :CWD #A((2) BASE-CHAR . \"/é\"))"))
       (expect nil :to-be
               (nshell.infrastructure.persistence::%parse-written-history-payload
                payload))))

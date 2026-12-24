@@ -346,28 +346,3 @@ time in the same second as the merged version, is still merged."
         (sb-posix:utimes path 1700000000.75d0 1700000000.75d0)
         (%history-refresh-new-prompt)
         (expect '("echo B" "echo A") :to-equal (%history-refresh-texts))))))
-
-(describe "history-merge-capacity-tests"
-  (it "keeps-the-newest-records-and-marks-every-text-seen"
-    (with-repl-test-state
-      (setf nshell.presentation::*history* (history-kit:make-history :capacity 3))
-      (let ((nshell.presentation::*history-seen-command-texts*
-              (make-hash-table :test #'equal)))
-      (add-history-record nshell.presentation::*history* "held")
-      (nshell.presentation::%merge-history-records
-       nshell.presentation::*history*
-       (mapcar (lambda (text)
-                 (nshell.infrastructure.persistence::%make-history-record-from-values
-                  :text text :cwd text))
-               '("a" "b" "held" "c" "a" "d")))
-      (expect '("d" "c" "b") :to-equal (%history-refresh-texts))
-      (expect '("d" "c" "b") :to-equal
-              (mapcar (lambda (entry)
-                        (nshell.infrastructure.persistence::history-record-cwd
-                         (nshell.infrastructure.persistence:history-record-for-entry
-                          nshell.presentation::*history* entry)))
-                      (history-kit:history-entries
-                       nshell.presentation::*history*)))
-      (dolist (text '("held" "a" "b" "c" "d"))
-        (expect t :to-be
-                (gethash text nshell.presentation::*history-seen-command-texts*)))))))

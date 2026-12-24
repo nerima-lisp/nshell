@@ -300,5 +300,5 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
                   (%truncate-string-to-width line terminal-width)))
         (when footer-visible-p
           (format t "~a~%"
-                  (%truncate-string-to-width footer terminal-width)))
-        (values rendered-lines start-row))))))
+                  (%truncate-string-to-width footer terminal-width))))
+      (values rendered-lines start-row)))))

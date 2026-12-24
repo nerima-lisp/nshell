@@ -1,5 +1,30 @@
 (in-package #:nshell/test)
 
+(defun %completion-rows-after-tab (rows prompt-rows &rest keys)
+  (with-repl-test-state
+    (let ((nshell.presentation::*input-state* (input-state :buffer "cat " :cursor-pos 4))
+          (nshell.presentation::*prompt-rendered-lines* prompt-rows)
+          (nshell.presentation::*prompt-rendered-cursor-row* 0)
+          (nshell.presentation::*completion-rendered-lines* 0))
+      (with-fixed-terminal-size (rows 80)
+        (with-temporary-functions
+            (('nshell.presentation::%completion-session-valid-p
+              (lambda (state)
+                (declare (ignore state))
+                nil))
+             ('nshell.presentation::%refresh-completion-session-state
+              (lambda (state)
+                (values state (list "alpha" "beta")))))
+          (capture-standard-output
+            (nshell.presentation::%process-complete-output-event)
+            (dolist (key keys)
+              (setf nshell.presentation::*input-state*
+                    (nth-value 0 (reduce-once nshell.presentation::*input-state* key))))
+            (setf nshell.presentation::*prompt-rendered-lines* prompt-rows
+                  nshell.presentation::*prompt-rendered-cursor-row* 0)
+            (nshell.presentation::%render-current-completion-results))))
+      nshell.presentation::*completion-rendered-lines*)))
+
 (describe "input-state-tests"
   ;; Retained: Terminal sizing is outside the reducer; 120 columns pass through unchanged.
   (it "terminal-width-preserves-positive-terminal-columns"
@@ -283,6 +308,22 @@
           (expect (nshell.presentation::input-state-completion-pager
                    nshell.presentation::*input-state*)
                   :to-be-truthy)))))
+  (it "counts zero rendered rows for Tab when the terminal has no room for a list"
+    (loop for (rows prompt-rows) in '((1 1) (2 1) (3 1) (8 7))
+          do (expect (typep (%completion-rows-after-tab rows prompt-rows) '(integer 0))
+                     :to-be-truthy)))
+  (it "counts zero rendered rows for Ctrl-S after Tab when the terminal has no room for a list"
+    (loop for rows in '(3 1)
+          do (expect (typep (%completion-rows-after-tab rows 1 :ctrl-s) '(integer 0))
+                     :to-be-truthy)))
+  (it "returns a row count from render-completions when nothing fits"
+    (loop for candidates in '(() ("alpha" "beta"))
+          do (loop for max-rows from 0 to 3
+                   do (let ((count nil))
+                        (capture-standard-output
+                          (setf count (nshell.presentation:render-completions
+                                       candidates :terminal-width 80 :max-rows max-rows)))
+                        (expect (typep count '(integer 0)) :to-be-truthy)))))
   ;; Retained: preview content comes from a temp file's exact body.
   (it "completion-rendering-omits-file-preview-without-an-index"
     (host-kit:with-temporary-directory (directory)

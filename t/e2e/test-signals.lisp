@@ -409,9 +409,14 @@
   (%e2e-pty-write-line fd line)
   (%e2e-interrupt-read fd pid (format nil "~c]133;C" #\Escape) :timeout 15.0))
 
-(defun %e2e-interrupt-and-expect (fd pid line status)
-  "Run LINE, send Ctrl-C while it runs, and expect the prompt and STATUS."
-  (%e2e-interrupt-run fd pid line)
+(defun %e2e-interrupt-and-expect (fd pid line status &key held-for)
+  "Run LINE, send Ctrl-C while it runs, and expect the prompt and STATUS.
+HELD-FOR is the reason the safety check shows when it holds LINE until a second
+Enter."
+  (when held-for
+    (%e2e-pty-write-line fd line)
+    (%e2e-interrupt-read fd pid held-for :timeout 15.0))
+  (%e2e-interrupt-run fd pid (if held-for "" line))
   (sleep 0.5)
   (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
   (%e2e-interrupt-read fd pid "interrupt-ready>")
@@ -501,9 +506,10 @@ ENVIRONMENT entries are added to the child's environment."
   (define-interrupt-pty-test "Ctrl-C leaves a command that asks for a huge amount" (fd pid)
     (dolist (line '("echo {1..999999999}"
                     "string repeat -n 999999999 x"
-                    "echo $((9**999999999))"
-                    "echo $((1<<999999999))"))
-      (%e2e-interrupt-and-expect fd pid line 130)))
+                    "echo $((9**999999999))"))
+      (%e2e-interrupt-and-expect fd pid line 130))
+    (%e2e-interrupt-and-expect fd pid "echo $((1<<999999999))" 130
+                               :held-for "cannot be classified safely"))
 
   (define-interrupt-pty-test "Ctrl-C leaves a command loop" (fd pid)
     (%e2e-interrupt-and-expect fd pid "(loop (true))" 130))

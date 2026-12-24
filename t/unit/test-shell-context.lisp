@@ -135,23 +135,14 @@
   (it "shell-context-manages-functions"
   "Runtime function metadata stays behind the context boundary."
   (let ((context (make-test-shell-context)))
-    (nshell.application::%store-shell-function-definition
-     context "demo" (list "echo one") "demo.ns")
-    (expect (list "echo one")
-            :to-equal
-            (gethash "demo" (nshell.application:shell-context-function-table context)))
-    (expect "demo.ns"
-            :to-equal
-            (gethash "demo" (nshell.application:shell-context-function-source-table context)))
-    (nshell.application::%store-shell-function-definition
-     context "demo" (list "echo two") nil)
-    (expect (list "echo two")
-            :to-equal
-            (gethash "demo" (nshell.application:shell-context-function-table context)))
-    (expect (gethash "demo" (nshell.application:shell-context-function-source-table context))
-            :to-be-null)
+    (setf (gethash "demo" (nshell.application:shell-context-function-table context))
+          (list "echo one")
+          (gethash "demo" (nshell.application:shell-context-function-source-table context))
+          "demo.ns")
     (nshell.application::%remove-shell-function-definition context "demo")
     (expect (gethash "demo" (nshell.application:shell-context-function-table context))
+            :to-be-null)
+    (expect (gethash "demo" (nshell.application:shell-context-function-source-table context))
             :to-be-null)
     (setf (nshell.application:shell-context-running context) t)
     (expect context :to-be (nshell.application::%stop-shell-context context))

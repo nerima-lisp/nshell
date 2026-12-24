@@ -139,14 +139,6 @@ the environment.")
 
 
 
-(defun %store-shell-function-definition (context name body-lines source-path)
-  (setf (gethash name (shell-context-function-table context)) body-lines)
-  (if source-path
-      (setf (gethash name (shell-context-function-source-table context))
-            source-path)
-      (remhash name (shell-context-function-source-table context)))
-  body-lines)
-
 (defun %remove-shell-function-definition (context name)
   (remhash name (shell-context-function-table context))
   (remhash name (shell-context-function-source-table context))

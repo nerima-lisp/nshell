@@ -95,9 +95,7 @@ and history outputs it produced on the way."
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("A key that is no motion ends a waiting operator; fish keeps it waiting"
-     "kd-d-right-w" "kd-d-r-w")
-    ("Alt and Ctrl editing chords do nothing in normal mode"
+  '(("Alt and Ctrl editing chords do nothing in normal mode"
      "kd-n-alt-d" "kd-n-alt-b" "kd-n-ctrl-u" "kd-n-ctrl-w" "kd-n-ctrl-k-multi"
      "kd-n-ctrl-left")
     ("Home and Ctrl-U work on the whole buffer, not on the current line"

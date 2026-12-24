@@ -1205,7 +1205,9 @@ call order and the termination record."
   (let ((calls nil)
         (nshell.infrastructure.acl::*pending-shell-termination-signal* nil)
         (nshell.infrastructure.acl:*termination-monitor*
-          (nshell.infrastructure.acl:make-termination-monitor)))
+          (nshell.infrastructure.acl:make-termination-monitor))
+        (nshell.infrastructure.acl::*native-process-registry*
+          (make-hash-table :synchronized t)))
     (flet ((operation (name)
              (lambda (&rest arguments)
                (declare (ignore arguments))

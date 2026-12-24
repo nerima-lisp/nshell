@@ -119,19 +119,28 @@
     (let ((scores (loop for index below 50
                         collect (cons (format nil "/w/dir~6,'0d" (* index 7))
                                       (1+ index)))))
-      (flet ((best-time (count)
-               (let ((candidates
-                       (apply #'directory-candidates
-                              (loop for index below count
-                                    collect (format nil "dir~6,'0d/" index)))))
-                 (loop repeat 5
-                       minimize (let ((start (get-internal-real-time)))
-                                  (nshell.presentation::rank-directory-candidates-by-frecency
-                                   candidates scores "/w" "/home/u")
-                                  (- (get-internal-real-time) start))))))
-        (let ((small (best-time 2000))
-              (large (best-time 20000)))
-          (expect (<= large (* 15 (max 1 small))) :to-be-truthy))))))
+      (flet ((candidates (count)
+               (apply #'directory-candidates
+                      (loop for index below count
+                            collect (format nil "dir~6,'0d/" index))))
+             (elapsed (candidates rankings)
+               (let ((start (get-internal-run-time)))
+                 (loop repeat rankings
+                       do (nshell.presentation::rank-directory-candidates-by-frecency
+                           candidates scores "/w" "/home/u"))
+                 (- (get-internal-run-time) start))))
+        (let ((small (candidates 2000))
+              (large (candidates 20000))
+              (small-times '())
+              (large-times '()))
+          (loop repeat 9
+                do (push (elapsed small 10) small-times)
+                   (push (elapsed large 1) large-times))
+          ;; Both samples rank 20,000 entries, on CPU time: linear work stays
+          ;; near 1, quadratic near 10.
+          (expect (/ (reduce #'min large-times)
+                     (max 1 (reduce #'min small-times)))
+                  :to-be-less-than 3/2))))))
 
 (describe "directory-frecency-permutation"
   (it "keeps every candidate once whichever of up to five have a score"

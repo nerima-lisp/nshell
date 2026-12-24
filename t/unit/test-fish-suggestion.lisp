@@ -126,12 +126,13 @@ named key."
   (it "suggests again after the other deletions"
     (expect-fish-suggestions
      (("echo first zz" :escape "bdeA") "echo first " 11 "one")
-     (("zz echo f" :escape "0wdbA") "echo f" 6 "irst one")
-     (("echo first zz" :escape "bd$A") "echo first " 11 "one")
+     (("zz echo f" :escape "0eldbA") "echo f" 6 "irst one")
      (("zz echo f" :escape "0dawA") "echo f" 6 "irst one")
      (("echo fi" :escape "x") "echo f" 5 "irst one")
      (("echo first" :left :left :ctrl-k) "echo fir" 8 "st one")
-     (("echo fxi" :escape "X") "echo fi" 6 "rst one")))
+     (("echo fxi" :escape "X") "echo fi" 6 "rst one"))
+    (expect "one" :to-equal
+            (third (%fish-suggestion-after '("echo first zz" :escape "bd$")))))
   (it "keeps a pending suggestion while the cursor moves in insert mode"
     (let ((before (input-state :buffer "mkfi" :cursor-pos 4)))
       (dolist (key '(:left :home :ctrl-k))

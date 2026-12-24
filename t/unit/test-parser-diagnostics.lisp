@@ -386,7 +386,7 @@
       (expect nil :to-be (position #\Newline line))))
   (it "e05-source-diagnostic-prefers-condition-source-path"
     (with-short-temporary-path (short-path)
-     (with-test-source-file (source (pathname short-path))
+     (let ((source (pathname short-path)))
       (write-test-lines source (list "first" "(+ 1)"))
       (let* ((cause
                (make-condition
@@ -431,7 +431,7 @@
       (expect (search "[6,11)" line) :to-be-truthy)
       (expect (search "mapped reader cause" line) :to-be-truthy)))
   (it "e05-source-reader-reader-error-retains-physical-line-after-skipped-lines"
-    (with-test-source-file (source nil :prefix "nshell-e05-source-line")
+    (with-test-source-file (source :prefix "nshell-e05-source-line")
       (let* ((lines
                (list
                 "(cl:+ 1 2)"

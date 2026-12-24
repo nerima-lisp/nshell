@@ -58,7 +58,7 @@
 
   (it "source-loads-real-file-and-registers-sexp-function"
     (with-builtins-context (context)
-      (with-test-source-file (source nil :prefix "nshell-source-integration")
+      (with-test-source-file (source :prefix "nshell-source-integration")
         (write-test-lines
          source
          (list "(define-shell-function greet () (echo from-file))"

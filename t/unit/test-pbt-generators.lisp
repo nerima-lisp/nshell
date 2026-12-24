@@ -566,7 +566,7 @@ also become 'zz echo tail'."
         (setf *line-editor-open-list*
               (when pager
                 (list head tail base-buffer
-                      (cond ((minusp (getf pager :index -1))
+                      (cond ((minusp (nshell.presentation::completion-pager-index pager))
                              (nshell.presentation:input-state-cursor-pos after))
                             ((eq :vi-visual (nshell.presentation:input-state-mode next)) nil)
                             (t base-cursor))))))
@@ -583,8 +583,10 @@ also become 'zz echo tail'."
            (pager (nshell.presentation::input-state-completion-pager before))
            (open-p (nshell.presentation::input-state-completion-pager after))
            (cancelled-p (or (member type '(:escape :ctrl-g))
-                            (and (eq type :ctrl-r) (eq :list (getf pager :phase)))))
-           (accepted-p (and (eq type :enter) (<= 0 (getf pager :index -1)))))
+                            (and (eq type :ctrl-r) pager
+                                 (eq :list (nshell.presentation::completion-pager-phase pager)))))
+           (accepted-p (and (eq type :enter) pager
+                            (<= 0 (nshell.presentation::completion-pager-index pager)))))
       (unless open-p (setf *line-editor-open-list* nil))
       (cond (cancelled-p
              (unless (and (string= base-buffer (nshell.presentation:input-state-buffer after))

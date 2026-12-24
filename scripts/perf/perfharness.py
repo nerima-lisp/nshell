@@ -408,13 +408,15 @@ class ColdLauncher:
 # --- fixtures -------------------------------------------------------------
 
 def write_history_fixture(path: Path, count: int, schema_header: bool = False) -> None:
+    """Write COUNT records byte for byte as the shell's history writer prints them."""
     with path.open("xb") as stream:
         if schema_header:
             stream.write(b"#nshell-history schema_version=4\n")
         for index in range(count):
             payload = (
-                f'(:text "echo NSHELL_P07_RECORD_{index:05d}" :timestamp {1_700_000_000 + index} '
-                ':cwd "/p07" :exit-code 0 :duration-ms 1 :origin :typed :host "p07")'
+                f'(:TEXT "echo NSHELL_P07_RECORD_{index:05d}" :TIMESTAMP {1_700_000_000 + index} :CWD\n'
+                ' #A((4) BASE-CHAR . "/p07") :EXIT-CODE 0 :DURATION-MS 1 :ORIGIN :TYPED :HOST\n'
+                ' "p07")'
             ).encode("ascii")
             stream.write(HISTORY_PREFIX + str(len(payload)).encode("ascii") + b"\n" + payload + b"\n")
 

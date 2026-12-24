@@ -631,6 +631,34 @@ ENVIRONMENT entries are added to the child's environment."
     (%e2e-interrupt-and-expect
      fd pid "(dotimes (i 100) (builtin eval \"sleep 30 | string upper\"))" 130))
 
+  (define-interrupt-pty-test
+      "Ctrl-C while a later argument expands ends a process substitution" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (let ((pid-file (namestring (merge-pathnames "pid" directory))))
+        (unwind-protect
+             (progn
+               (%e2e-pty-write-line
+                fd (format nil "(defun substituted () (builtin eval \"cat <(~a) $(sleep 30) $(true)\"))"
+                           (%e2e-interrupt-script
+                            directory "child.sh"
+                            (format nil "echo $$ > '~a'" pid-file)
+                            "exec sleep 1000")))
+               (%e2e-pty-write-line fd "echo defined-$status")
+               (%e2e-interrupt-read fd pid "defined-0" :timeout 15.0)
+               (sleep 1)
+               (%e2e-interrupt-run fd pid "(substituted)")
+               (let ((child (%e2e-interrupt-await-pid fd pid-file)))
+                 (expect child :to-be-truthy)
+                 (%e2e-interrupt-send fd)
+                 (%e2e-interrupt-read fd pid "interrupt-ready>")
+                 (%e2e-pty-write-line fd "echo status=$status")
+                 (%e2e-interrupt-read fd pid "status=130")
+                 (expect (%e2e-interrupt-await
+                          fd (lambda () (not (%e2e-process-alive-p child)))
+                          :seconds 5)
+                         :to-be-truthy)))
+          (%e2e-kill-written-pid pid-file)))))
+
   ;; A child that reads the terminal without owning it is stopped, and acts on
   ;; a caught SIGINT only once it is continued.
   (define-interrupt-pty-test "Ctrl-C ends a mixed pipeline that reads the terminal" (fd pid)

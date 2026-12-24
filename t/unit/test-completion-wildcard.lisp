@@ -26,6 +26,7 @@
     ("docs2/" "a.md")
     ("docs3/" ".git/" ".rc" "seen")
     ("docs3/.git/" "config")
+    ("/home/t/" "work/")
     ("one/" "only.txt" "onlydir/")
     ("num/" "-x" "B" "F3" "_z" "a" "e1" "f1" "f10" "f2")
     ("zero/" "z" "z-1" "z.1" "z001" "z01" "z01b" "z02" "z1" "z10" "z1a" "z2")

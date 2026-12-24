@@ -31,8 +31,8 @@
         (is-input-state next-state :buffer "git" :cursor-pos 3)
         (expect :history-next :to-be next-output))))
 
-  ;; Retained: pins buffer, cursor, nil suggestion and :redraw for home, ctrl-a and ctrl-b.
-  (it "input-state-cursor-moves-clear-autosuggestion"
+  ;; Measured on fish 4.9.3: moving the cursor keeps the suggestion.
+  (it "input-state-cursor-moves-keep-autosuggestion"
     (let ((state (input-state
                   :buffer "git status"
                   :cursor-pos 10
@@ -41,25 +41,25 @@
           state
           (reduce-once state :left)
           :redraw
-          (:buffer "git status" :cursor-pos 9 :suggestion nil)
+          (:buffer "git status" :cursor-pos 9 :suggestion " && apt upgrade")
         (with-expected-input-state-reduction (home-state home-output)
             state
             (reduce-once state :home)
             :redraw
-            (:buffer "git status" :cursor-pos 0 :suggestion nil)))
+            (:buffer "git status" :cursor-pos 0 :suggestion " && apt upgrade")))
       (with-expected-input-state-reduction (ctrl-b-state ctrl-b-output)
           state
           (reduce-once state :ctrl-b)
           :redraw
-          (:buffer "git status" :cursor-pos 9 :suggestion nil))
+          (:buffer "git status" :cursor-pos 9 :suggestion " && apt upgrade"))
       (with-expected-input-state-reduction (ctrl-a-state ctrl-a-output)
           state
           (reduce-once state :ctrl-a)
           :redraw
-          (:buffer "git status" :cursor-pos 0 :suggestion nil))))
+          (:buffer "git status" :cursor-pos 0 :suggestion " && apt upgrade"))))
 
-  ;; Retained: the fixed suggestion " --short" pins right-arrow clearing at cursor 3; input fixed.
-  (it "input-state-right-arrow-before-eol-clears-autosuggestion"
+  ;; Retained: the fixed suggestion " --short" pins right-arrow movement at cursor 3; input fixed.
+  (it "input-state-right-arrow-before-eol-keeps-autosuggestion"
     (let ((state (input-state
                   :buffer "git status"
                   :cursor-pos 3
@@ -68,7 +68,7 @@
           state
           (reduce-once state :right)
           :redraw
-          (:buffer "git status" :cursor-pos 4 :suggestion nil))))
+          (:buffer "git status" :cursor-pos 4 :suggestion " --short"))))
 
   ;; Retained: pins cursor 17->13->4 and 0->4->13 for ctrl/alt arrows; inputs are fixed.
   (it "input-state-modified-arrows-move-by-word"
@@ -264,8 +264,8 @@
                     'nshell.presentation::%word-motion-target-cursor-pos)) :to-be-falsy)
       (expect 5 :to-equal (nshell.presentation::word-motion-target-cursor-pos target))))
 
-  ;; Retained: pins buffer, cursor, nil suggestion and :redraw for alt-right and ctrl-right.
-  (it "input-state-word-navigation-clears-visible-suggestion-when-moving"
+  ;; Retained: pins buffer, cursor, kept suggestion and :redraw for alt-right and ctrl-right.
+  (it "input-state-word-navigation-keeps-visible-suggestion-when-moving"
     (let ((state (input-state
                   :buffer "git checkout main"
                   :cursor-pos 0
@@ -274,12 +274,12 @@
           state
           (reduce-once state :alt-right)
           :redraw
-          (:buffer "git checkout main" :cursor-pos 4 :suggestion nil))
+          (:buffer "git checkout main" :cursor-pos 4 :suggestion " --branch"))
       (with-expected-input-state-reduction (ctrl-right-state ctrl-right-output)
           state
           (reduce-once state :ctrl-right)
           :redraw
-          (:buffer "git checkout main" :cursor-pos 4 :suggestion nil)))))
+          (:buffer "git checkout main" :cursor-pos 4 :suggestion " --branch")))))
 
 (describe "input-state-arrow-properties"
   ;; Property: Arrow movement across a generated ASCII character is reversible.

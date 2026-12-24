@@ -713,6 +713,7 @@
    (:file "unit/test-doctor")
    (:file "unit/test-fish-import")
    (:file "unit/test-fish-accept")
+   (:file "unit/test-fish-suggestion")
    (:file "unit/test-machine-methods")
    (:file "unit/test-machine-read-output")
    (:file "unit/test-machine-noninteractive")

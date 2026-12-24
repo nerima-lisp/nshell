@@ -278,7 +278,7 @@ POSITION on its line, or NIL."
 
 (defun %vi-move-to-and-clear-count (state position)
   (%vi-values-clearing-count
-   (move-cursor-to-clearing-suggestion state position)
+   (move-cursor-to state position)
    :redraw))
 
 (defun %vi-visual-state (state &key anchor clear-completion-p)
@@ -296,11 +296,11 @@ POSITION on its line, or NIL."
      ((#\0) (if (input-state-vi-count ,state)
                 (values (%vi-accumulate-count ,state ,ch) :redraw)
                 (%vi-values-clearing-count
-                 (move-cursor-to-clearing-suggestion ,state 0)
+                 (move-cursor-to ,state 0)
                  :redraw)))
      ;; Motions.
      ((#\h) (%vi-values-clearing-count
-             (move-cursor-clearing-suggestion ,state (- ,count))
+             (move-cursor-by ,state (- ,count))
              :redraw))
      ((#\l) (%vi-move-to-and-clear-count
              ,state (min (%vi-last-column ,state) (+ ,pos ,count))))

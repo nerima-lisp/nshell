@@ -23,16 +23,26 @@
           do (incf index))
     (subseq left 0 index)))
 
+(declaim (inline %terminal-safe-code-p))
+(defun %terminal-safe-code-p (code)
+  "False for control and bidirectional control characters."
+  (or (<= 32 code 126)
+      (and (> code 159)
+           (not (= code #x061c))
+           (not (<= #x200e code #x200f))
+           (not (<= #x2028 code #x202e))
+           (not (<= #x2066 code #x2069)))))
+
 (defun %terminal-safe-candidate-p (candidate)
   "True when CANDIDATE's text holds no control or bidirectional control character."
-  (every (lambda (char)
-           (let ((code (char-code char)))
-             (and (>= code 32)
-                  (not (<= 127 code 159))
-                  (not (member code '(#x061c #x200e #x200f #x2028 #x2029)))
-                  (not (<= #x202a code #x202e))
-                  (not (<= #x2066 code #x2069)))))
-         (nshell.domain.completion:candidate-text candidate)))
+  (let ((text (nshell.domain.completion:candidate-text candidate)))
+    (macrolet ((scan ()
+                 '(loop for char across text
+                        always (%terminal-safe-code-p (char-code char)))))
+      (typecase text
+        ((simple-array character (*)) (scan))
+        (simple-base-string (scan))
+        (t (scan))))))
 
 (defun %ui-completion-candidates (complete &rest arguments)
   "Apply the completion function COMPLETE to ARGUMENTS and keep the candidates

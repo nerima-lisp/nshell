@@ -34,8 +34,8 @@
                      digits))
          (digits (if precision
                      (concatenate 'string
-                                  (make-string (max 0 (- precision (length digits)))
-                                               :initial-element #\0)
+                                  (%printf-padding (max 0 (- precision (length digits)))
+                                                   #\0)
                                   digits)
                      digits))
          (prefix (if (and (%printf-flag-p flags #\#)

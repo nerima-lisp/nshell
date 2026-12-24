@@ -59,9 +59,12 @@ EXPAND-P is source eligibility; GLOB-P gates globbing. L03 owns C14."
           when value append
           (if expand-p
               (loop for braced in
-                    (nshell.domain.expansion:expand-braces value)
+                    (nshell.domain.expansion:expand-braces
+                     value
+                     #'nshell.infrastructure.acl:check-evaluation-interrupt)
                     for tiled =
                       (nshell.domain.expansion:expand-tilde braced environment)
+                    do (nshell.infrastructure.acl:check-evaluation-interrupt)
                     append
                     (if glob-p
                         (nshell.domain.expansion:expand-glob tiled filesystem)

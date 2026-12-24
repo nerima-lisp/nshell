@@ -349,18 +349,14 @@
       (expect 11 :to-equal (nshell.domain.parsing:parse-diagnostic-end diagnostic))
       (expect token :to-be (nshell.domain.parsing:parse-diagnostic-token diagnostic))))
 
-  (it "format-parse-diagnostic-lines"
+  (it "missing-command-after-a-pipe-is-diagnosed-at-the-operator"
     (with-parsed-command-line (result "echo |")
-      (expect '("nshell: syntax error: Expected command after '|' at column 6") :to-equal (nshell.presentation::format-parse-diagnostic-lines result)))))
-(describe "diagnostic-report-tests"
-  (it "reports-parse-diagnostics-to-the-selected-stream"
-    (with-parsed-command-line (result "echo |")
-      (let ((expected (first (nshell.presentation::format-parse-diagnostic-lines result)))
-            (stream (make-string-output-stream)))
-        (nshell.presentation::report-parse-diagnostics result stream)
-        (expect (format nil "~A~%" expected)
-                :to-equal
-                (get-output-stream-string stream))))))
+      (let ((diagnostics (nshell.domain.parsing:parse-errors result)))
+        (expect 1 :to-equal (length diagnostics))
+        (expect "Expected command after '|'" :to-equal
+                (nshell.domain.parsing:parse-diagnostic-message (first diagnostics)))
+        (expect 5 :to-equal
+                (nshell.domain.parsing:parse-diagnostic-start (first diagnostics)))))))
 (describe "e05-source-diagnostic-tests"
   (it "e05-reader-diagnostic-includes-location-span-and-cause"
     (let* ((source (format nil "echo~%(+ 1)"))

@@ -87,22 +87,6 @@
         (%advance-rendered-components row column grapheme terminal-width)))
     (%make-rendered-position row column)))
 
-(defun %cursor-tail-visible-width (text cursor prompt-width suggestion
-                                   &optional search-suffix terminal-width)
-  (multiple-value-bind (line-count cursor-position text-end-position final-position)
-      (%rendered-buffer-line-count text
-                                   :cursor cursor
-                                   :suggestion suggestion
-                                   :search-suffix search-suffix
-                                   :terminal-width terminal-width
-                                   :prompt-width prompt-width)
-    (declare (ignore line-count text-end-position))
-    (if (= (rendered-position-row cursor-position)
-           (rendered-position-row final-position))
-        (max 0 (- (rendered-position-column final-position)
-                  (rendered-position-column cursor-position)))
-        0)))
-
 (defun %move-cursor-to-rendered-position (text cursor prompt-width suggestion search-suffix
                                           &key terminal-width)
   (multiple-value-bind (line-count target-position text-end-position final-position)

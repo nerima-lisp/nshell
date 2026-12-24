@@ -375,7 +375,6 @@
 
   (it "repl-render-prompt-keeps-cursor-at-eol"
     "Cursor-left rendering should be silent when the edit cursor is at the visible end."
-    (expect 0 :to-equal (nshell.presentation::%cursor-tail-visible-width "echo あ" 6 nil nil))
     (expect "" :to-equal (capture-standard-output
                    (nshell.presentation::%move-cursor-to-rendered-position
                     "echo あ"

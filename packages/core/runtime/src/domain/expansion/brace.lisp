@@ -126,6 +126,24 @@ no valid range is left literal, matching shell behavior."
                    (%brace-expansion-literal-results frame suffix-expansions)
                    (%brace-expansion-cartesian-product frame suffix-expansions)))))))))
 
+(defun brace-expansion-count (input)
+  "How many strings EXPAND-BRACES returns for INPUT, counted without building them."
+  (let* ((open (position #\{ input))
+         (close (and open (%find-matching-brace input open))))
+    (if (null close)
+        1
+        (* (%brace-content-count (subseq input (1+ open) close))
+           (brace-expansion-count (subseq input (1+ close)))))))
+
+(defun %brace-content-count (content)
+  (multiple-value-bind (lo hi) (%brace-range-bounds content)
+    (if lo
+        (1+ (abs (- hi lo)))
+        (let ((parts (%split-top-level-commas content)))
+          (if (rest parts)
+              (reduce #'+ parts :key #'brace-expansion-count)
+              1)))))
+
 (defun brace-expansion-p (input)
   "Return whether EXPAND-BRACES changes INPUT without enumerating its results.
 INPUT carries the same quote and escape protection as for EXPAND-BRACES."

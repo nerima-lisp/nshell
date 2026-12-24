@@ -241,7 +241,7 @@ to -1, no selection, and no selection leads to the end of the last column."
         (:tab (move 1))
         (:shift-tab (move -1))
         (:left (move-horizontally -1))
-        ((:right :ctrl-f) (move-horizontally 1))
+        (:right (move-horizontally 1))
         (:up (move-vertically #'%completion-index-above))
         (:down (move-vertically #'%completion-index-below))
         (:char
@@ -280,11 +280,16 @@ to -1, no selection, and no selection leads to the end of the last column."
         (:ctrl-c (clear-input-state state))
         (:ctrl-l (values state :clear-screen))
         (otherwise
-         (if (or (eq phase :search) (%unassigned-insert-key-p state key-event))
-             (values state :none)
-             (multiple-value-bind (edited output)
-                 (reduce-input-state (close-base t) key-event)
-               (values edited (if (eq output :none) :redraw output)))))))))
+         (cond
+           ((and (eq type :ctrl-f) (eq (input-state-mode state) :insert))
+            (move-horizontally 1))
+           ((or (and (eq phase :search) (not (member type '(:ctrl-d :ctrl-n))))
+                (%completion-list-ignores-key-p state key-event))
+            (values state :none))
+           (t
+            (multiple-value-bind (edited output)
+                (reduce-input-state (close-base t) key-event)
+              (values edited (if (eq output :none) :redraw output))))))))))
 
 (defun reduce-completion-pager-input-state (state key-event)
   (when (getf (input-state-completion-pager state) :fish)

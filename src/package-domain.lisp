@@ -203,7 +203,7 @@ filesystem capability, so expansion remains testable without a disk.")
            #:expand-command-name-fields-by-quote-style
            #:expand-command-name-by-quote-style
            #:expand-double-quoted #:expand-arithmetic #:evaluate-arithmetic
-           #:expand-braces #:argv-reference-fields #:*positional-args*
+           #:expand-braces #:brace-expansion-count #:argv-reference-fields #:*positional-args*
            #:%single-command-name-or-error
            #:parameter-expansion-error #:parameter-expansion-error-name
            #:parameter-expansion-error-message))

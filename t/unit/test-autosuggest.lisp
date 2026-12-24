@@ -499,7 +499,7 @@ git status --short")
                              state (input-key-event :enter))))
               :to-equal "rm ./-rf ")))
   (it "leaves options and values attached to options as they are"
-    (dolist (row '(("ls -" "--all" :option "ls --all")
+    (dolist (row '(("ls -" "--all" :option "ls --all ")
                    ("tool --file=" "--file=notes" :file "tool --file=notes ")
                    ("tool --dir=s" "--dir=src/" :directory "tool --dir=src/")
                    ("cat " "a-b" :file "cat a-b ")

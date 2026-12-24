@@ -93,14 +93,16 @@ typed as characters, a keyword is a named key."
      (("echo fx" :left :delete) "echo f" 6 nil)
      (("echo first o" :ctrl-w) "echo first " 11 nil)
      (("echo first o" :ctrl-w :right) "echo first " 11 nil)
+     (("echo fx" :left :ctrl-d) "echo f" 6 nil)
      (("echo fix" :escape "s") "echo fi" 7 nil)
+     (("echo fi" :escape :delete) "echo f" 5 nil)
      (("echo fi" :backspace :up) "echo first one" 14 nil)
      (("echo fi" :backspace "i") "echo fi" 7 "rst one")))
   (it "suggests again after the other deletions"
     (expect-fish-suggestions
      (("echo fi" :escape "x") "echo f" 5 "irst one")
      (("echo first" :left :left :ctrl-k) "echo fir" 8 "st one")
-     (("echo fi" :backspace :escape "u") "echo fi" 6 "rst one")))
+     (("echo fxi" :escape "X") "echo fi" 6 "rst one")))
   (it "keeps a pending suggestion while the cursor moves in insert mode"
     (let ((before (input-state :buffer "mkfi" :cursor-pos 4)))
       (dolist (key '(:left :home :ctrl-k))

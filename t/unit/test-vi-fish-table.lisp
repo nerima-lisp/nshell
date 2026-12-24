@@ -97,7 +97,7 @@ and history outputs it produced on the way."
 (defparameter +fish-vi-pending+
   '(("g followed by an unbound key swallows that key" "kd-g-i")
     ("Cursor or text differs after a vi command"
-     "kd-multi-0-x-caps" "kd-multi-e-k" "kd-n-3-caps-g" "kd-y-0" "kd-d-e-caps"
+     "kd-multi-0-x-caps" "kd-n-3-caps-g" "kd-y-0" "kd-d-e-caps"
      "kd-replace-ctrl-e" "kd-multi-d-c"))
   "Rows the reducer does not match yet, grouped as (REASON ID...). A row that starts passing fails its test until it is removed here.")
 

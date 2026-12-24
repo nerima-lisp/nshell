@@ -1325,7 +1325,7 @@ operator itself, so they count only before any other key, a count included."
         ((member ch '(#\j #\k))
          (let ((target (%vi-counted-vertical-position
                         (input-state-buffer state) position count
-                        (if (char= ch #\j) 1 -1))))
+                        (if (char= ch #\j) 1 -1) t)))
            (if target
                (%vi-move-to-and-clear-count state target)
                (%vi-walk-history state ch count))))
@@ -1461,7 +1461,7 @@ operator itself, so they count only before any other key, a count included."
                        output)))))
         ((#\j #\k)
          (let ((target (%vi-counted-vertical-position
-                        buffer position count (if (char= ch #\j) 1 -1))))
+                        buffer position count (if (char= ch #\j) 1 -1) t)))
            (values (copy-input-state-with state
                                           :vi-count nil
                                           :cursor-pos (or target position))
@@ -1610,17 +1610,22 @@ character under the cursor and steps back."
        (cond
          ((%vi-operator-mode-p state) (values state :none))
          ;; In a selection the vertical arrows move by line and never recall.
-         ((eq (input-state-mode state) :vi-visual)
-          (let ((target (%vi-counted-vertical-position
-                         (input-state-buffer state)
-                         (input-state-cursor-pos state)
-                         1
-                         (if (eq output :history-next) 1 -1))))
-            (if target
-                (values (%vi-arrow-move state target) :redraw)
-                (values state :none))))
-         (t (%vi-values-clearing-count
-             (%vi-session-with state :pending nil) output))))))
+         (t
+          (let* ((visual-p (eq (input-state-mode state) :vi-visual))
+                 ;; A recalled line keeps walking the history, as after k.
+                 (target (and (or visual-p
+                                  (not (%vi-session-value state :recalled)))
+                              (%vi-counted-vertical-position
+                               (input-state-buffer state)
+                               (input-state-cursor-pos state)
+                               1
+                               (if (eq output :history-next) 1 -1)
+                               t))))
+            (cond
+              (target (values (%vi-arrow-move state target) :redraw))
+              (visual-p (values state :none))
+              (t (%vi-values-clearing-count
+                  (%vi-session-with state :pending nil) output)))))))))
 
   (defun %vi-shared-edit (state key-event)
     "Run the insert-mode action of KEY-EVENT. A move is clamped to the last

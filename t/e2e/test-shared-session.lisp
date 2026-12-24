@@ -2,18 +2,28 @@
 
 ;;; ux/U7 end to end: a real interactive nshell on a PTY, with the test as the AI.
 
-(defun %shared-e2e-read-response (client &optional (seconds 20))
+(defun %shared-e2e-read-response (client screen &optional (seconds 20))
+  "Return the next response from CLIENT, reading the terminal while waiting.
+SCREEN is a cons of the PTY's fd and the output no needle has matched yet. A
+shell whose terminal output nobody reads blocks once the PTY is full, and then
+answers no request. Signal an error after SECONDS without a response."
   (let ((deadline (+ (get-internal-real-time) (* seconds internal-time-units-per-second))))
     (loop
       (when (listen client) (return (json-kit:parse (read-line client))))
-      (when (> (get-internal-real-time) deadline) (return nil))
+      (when (> (get-internal-real-time) deadline)
+        (error "No shared session response within ~D seconds; terminal output tail: ~S"
+               seconds
+               (subseq (cdr screen) (max 0 (- (length (cdr screen)) 400)))))
+      (let ((chunk (%e2e-pty-read-available (car screen) :timeout-usec 0)))
+        (when chunk
+          (setf (cdr screen) (concatenate 'string (cdr screen) chunk))))
       (sleep 0.05))))
 
 (defun %shared-e2e-wire (text)
   "TEXT as the PTY reader returns it: the UTF-8 bytes read as Latin-1 characters."
   (map 'string #'code-char (sb-ext:string-to-octets text :external-format :utf-8)))
 
-(defun %shared-e2e-send (client id input &optional approval)
+(defun %shared-e2e-send (client screen id input &optional approval)
   (write-line (json-kit:stringify
                (json-kit:make-json-object
                 (list (cons "id" id) (cons "method" "run")
@@ -23,7 +33,16 @@
                                      (when approval (list (cons "approval" approval)))))))))
               client)
   (finish-output client)
-  (%shared-e2e-read-response client))
+  (%shared-e2e-read-response client screen))
+
+(defun %shared-e2e-await-output (screen needle &key process-id)
+  "Wait until the terminal has shown NEEDLE, and keep what follows it in SCREEN."
+  (let ((output (%e2e-pty-read-until (car screen) needle
+                                     :process-id process-id
+                                     :initial-output (cdr screen))))
+    (setf (cdr screen)
+          (subseq output (+ (search needle output :test #'char-equal) (length needle))))
+    t))
 
 (describe "shared session on a PTY"
   (it "e2e-shared-session-runs-ai-commands-and-approves-from-the-terminal"
@@ -56,8 +75,9 @@
                                                    (uiop:string-prefix-p "XDG_RUNTIME_DIR=" entry)))
                                              (%e2e-child-environment)))
                           :rows 24 :cols 100))
-                   (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
-                         (path nil))
+                   (let* ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                          (screen (cons fd ""))
+                          (path nil))
                      (%e2e-pty-await-startup fd (nshell.infrastructure.acl:pty-process-pid pty))
                      (loop repeat 100
                            until (setf path (first (nshell.feature.machine:session-socket-discover
@@ -66,35 +86,33 @@
                      (expect (and path t) :to-be-truthy)
                      (setf client (nshell.feature.machine:session-socket-connect path))
                      ;; A run shows up on the person's terminal as ai ❯ and comes back as JSON.
-                     (let ((result (gethash "result" (%shared-e2e-send client 1 "echo E2E_FROM_AI"))))
+                     (let ((result (gethash "result" (%shared-e2e-send client screen 1 "echo E2E_FROM_AI"))))
                        (expect t :to-be (gethash "ok" result))
                        (expect (search "E2E_FROM_AI" (gethash "text" (gethash "stdout" result)))
                                :to-be-truthy))
                      (let ((needle (%shared-e2e-wire "ai ❯ echo E2E_FROM_AI")))
-                       (expect (and (search needle (%e2e-pty-read-until fd needle)) t)
+                       (expect (%shared-e2e-await-output screen needle)
                                :to-be-truthy))
                      ;; The shell's environment names the socket.
-                     (let ((result (gethash "result" (%shared-e2e-send client 2 "echo $NSHELL_SESSION_SOCKET"))))
+                     (let ((result (gethash "result" (%shared-e2e-send client screen 2 "echo $NSHELL_SESSION_SOCKET"))))
                        (expect (search path (gethash "text" (gethash "stdout" result)))
                                :to-be-truthy))
                      ;; A confirm-level input waits for Enter on the person's terminal.
-                     (let* ((first (gethash "result" (%shared-e2e-send client 3 "cd /tmp")))
+                     (let* ((first (gethash "result" (%shared-e2e-send client screen 3 "cd /tmp")))
                             (approval (gethash "id" (gethash "approval" first))))
                        (expect "E_NEEDS_APPROVAL" :to-equal (gethash "code" (gethash "error" first)))
                        (let ((needle (%shared-e2e-wire "AI からの承認依頼")))
-                         (expect (and (search needle (%e2e-pty-read-until fd needle)) t)
+                         (expect (%shared-e2e-await-output screen needle)
                                  :to-be-truthy))
                        (nshell.infrastructure.acl:pty-write fd (string #\Return))
                        (let ((needle (%shared-e2e-wire "承認しました")))
-                         (expect (and (search needle (%e2e-pty-read-until fd needle)) t)
+                         (expect (%shared-e2e-await-output screen needle)
                                  :to-be-truthy))
-                       (let ((second (gethash "result" (%shared-e2e-send client 4 "cd /tmp" approval))))
+                       (let ((second (gethash "result" (%shared-e2e-send client screen 4 "cd /tmp" approval))))
                          (expect t :to-be (gethash "ok" second))))
                      ;; A child process of the person's shell sees the socket path too.
                      (%e2e-pty-write-line fd "sh -c 'echo CH\"\"ILD=$NSHELL_SESSION_SOCKET'")
-                     (expect (and (search (format nil "CHILD=~A" path)
-                                          (%e2e-pty-read-until fd (format nil "CHILD=~A" path)))
-                                  t)
+                     (expect (%shared-e2e-await-output screen (format nil "CHILD=~A" path))
                              :to-be-truthy)
                      (%e2e-pty-write-line fd "exit")
                      (%assert-pty-child-exit pty)))
@@ -130,10 +148,11 @@
                                                    (uiop:string-prefix-p "XDG_RUNTIME_DIR=" entry)))
                                              (%e2e-child-environment)))
                           :rows 24 :cols 100))
-                   (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
-                         (pid (nshell.infrastructure.acl:pty-process-pid pty))
-                         (path nil)
-                         (ready (merge-pathnames "ai-run-ready" home)))
+                   (let* ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                          (pid (nshell.infrastructure.acl:pty-process-pid pty))
+                          (screen (cons fd ""))
+                          (path nil)
+                          (ready (merge-pathnames "ai-run-ready" home)))
                      (%e2e-pty-await-startup fd pid)
                      (loop repeat 100
                            until (setf path (first (nshell.feature.machine:session-socket-discover
@@ -143,13 +162,13 @@
                      ;; sh is not known to be safe, so the person approves it first.
                      (let* ((input (format nil "sh -c 'echo ready > ~A; exec sleep 60'"
                                            (sb-ext:native-namestring ready)))
-                            (first (gethash "result" (%shared-e2e-send client 1 input)))
+                            (first (gethash "result" (%shared-e2e-send client screen 1 input)))
                             (approval (gethash "id" (gethash "approval" first)))
                             (needle (%shared-e2e-wire "AI からの承認依頼")))
-                       (%e2e-pty-read-until fd needle :process-id pid)
+                       (%shared-e2e-await-output screen needle :process-id pid)
                        (nshell.infrastructure.acl:pty-write fd (string #\Return))
-                       (%e2e-pty-read-until fd (%shared-e2e-wire "承認しました")
-                                            :process-id pid)
+                       (%shared-e2e-await-output screen (%shared-e2e-wire "承認しました")
+                                                 :process-id pid)
                        (write-line (json-kit:stringify
                                     (json-kit:make-json-object
                                      (list (cons "id" 2) (cons "method" "run")
@@ -163,7 +182,7 @@
                              :to-be-truthy)
                      (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
                      (let* ((started (get-internal-real-time))
-                            (response (%shared-e2e-read-response client 20)))
+                            (response (%shared-e2e-read-response client screen 20)))
                        (expect (and response t) :to-be-truthy)
                        (expect (< (/ (- (get-internal-real-time) started)
                                      internal-time-units-per-second)
@@ -172,7 +191,7 @@
                        (expect nil :to-be (eql 0 (gethash "status" (gethash "result" response)))))
                      ;; The person's shell is still usable.
                      (%e2e-pty-write-line fd "echo STILL_ALIVE_$((1+1))")
-                     (expect (and (search "STILL_ALIVE_2" (%e2e-pty-read-until fd "STILL_ALIVE_2")) t)
+                     (expect (%shared-e2e-await-output screen "STILL_ALIVE_2")
                              :to-be-truthy)
                      (%e2e-pty-write-line fd "exit")
                      (%assert-pty-child-exit pty)))

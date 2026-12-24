@@ -233,3 +233,18 @@
       (expect "(list (list G08_CHILD G08_TARGET) G08_AFTER G08_NEW)" :to-equal (nshell.presentation:input-state-buffer second))
       (expect "(+ G08_BW_LEFT  G08_BW_RIGHT)" :to-equal (nshell.presentation:input-state-buffer third-killed))
       (expect "(+ G08_BW_LEFT G08_BW_KILL G08_BW_RIGHT G08_BW_NEW)" :to-equal (nshell.presentation:input-state-buffer third)))))
+
+(describe "sexp-structural-editing-list-ownership"
+  (it "keeps every expression after finding the innermost list"
+    ;; "(((())))" with the cursor inside all four lists: every expression matches,
+    ;; so the filtered list shares all of its conses with EXPRESSIONS. SBCL only
+    ;; drops elements from four on; shorter lists are reordered in place.
+    (let* ((expressions
+             (loop for depth below 4
+                   collect (nshell.presentation::%make-sexp-structural-expression
+                            depth (- 8 depth) :list depth (1+ depth)
+                            (- 7 depth) (- 8 depth))))
+           (before (copy-list expressions)))
+      (expect (nshell.presentation::%sexp-innermost-list-containing expressions 4)
+              :to-be (fourth before))
+      (expect expressions :to-equal before))))

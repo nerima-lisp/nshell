@@ -32,8 +32,6 @@
   ;; Retained for the platform-specific terminal request constants.
   (it "exposes platform terminal request constants"
     (expect (plusp nshell.infrastructure.acl::+tiocswinsz+)
-            :to-be-truthy)
-    (expect (plusp nshell.infrastructure.acl::+tiocsctty+)
             :to-be-truthy))
   ;; Retained for the exact terminal cleanup byte sequence.
   (it "sgr-mouse-cleanup-disables-modes-in-reverse"

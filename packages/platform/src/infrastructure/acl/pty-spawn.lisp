@@ -1,10 +1,5 @@
 (in-package #:nshell.infrastructure.acl)
 
-(defun %pty-terminal-dimensions ()
-  (handler-case
-      (get-terminal-size)
-    (error () (values 24 80))))
-
 (defun %pty-posix-spawn (program args environment slave-name new-session-p)
   (let ((actions (sb-alien:make-alien sb-alien:unsigned-long
                                       +spawn-opaque-storage-words+))
@@ -120,81 +115,12 @@
               (make-pty-process :pid pid
                                 :pgid pgid
                                 :master-fd master-fd
-                                :stream master-stream
-                                :output-ring (make-pty-ring-buffer))))
+                                :stream master-stream)))
         (error (condition)
           (when master-stream
             (ignore-errors (close master-stream)))
           (pty-close master-fd slave-fd)
           (error condition))))))
-
-(defun %pty-output-tee (process output)
-  (let ((buffer (make-array 4096 :element-type '(unsigned-byte 8)))
-        (fd (pty-process-master-fd process)))
-    (unwind-protect
-         (loop
-           (handler-case
-               (let ((count (pty-read fd buffer (length buffer))))
-                 (when (zerop count)
-                   (return))
-                 (%pty-ring-append (pty-process-output-ring process)
-                                   buffer
-                                   count)
-                 (write-string
-                  (sb-ext:octets-to-string (subseq buffer 0 count))
-                  output)
-                 (finish-output output))
-             (error ()
-               (return))))
-      (setf (pty-process-output-thread process) nil))))
-
-(defun %pty-input-forwarder (process)
-  (let ((input (pty-process-input-stream process)))
-    (unwind-protect
-         (loop
-           for state = (pty-process-state process)
-           while (eq state :running)
-           do (when (listen input)
-                (let ((character (read-char input nil nil)))
-                  (if character
-                      (ignore-errors
-                        (pty-write (pty-process-master-fd process)
-                                   (string character)))
-                      (return))))
-              (sleep 0.001))
-      (setf (pty-process-input-thread process) nil))))
-
-(defun %pty-resize-forwarder (process)
-  (unwind-protect
-       (loop
-         while (member (pty-process-state process) '(:running :stopped))
-         do (when (consume-terminal-resize-p)
-              (multiple-value-bind (rows cols) (%pty-terminal-dimensions)
-                (ignore-errors
-                  (%set-pty-window-size
-                   (pty-process-master-fd process) rows cols))))
-            (sleep 0.01))
-    (setf (pty-process-resize-thread process) nil)))
-
-(defun %start-pty-input-forwarder (process)
-  (setf (pty-process-input-thread process)
-        (sb-thread:make-thread
-         (lambda () (%pty-input-forwarder process))
-         :name "nshell PTY input forwarder")))
-
-(defun %start-pty-tee (process input output)
-  (setf (pty-process-output-thread process)
-        (sb-thread:make-thread
-         (lambda () (%pty-output-tee process output))
-         :name "nshell PTY output tee")
-        (pty-process-input-stream process)
-        input)
-  (%start-pty-input-forwarder process)
-  (setf (pty-process-resize-thread process)
-        (sb-thread:make-thread
-         (lambda () (%pty-resize-forwarder process))
-         :name "nshell PTY resize forwarder"))
-  process)
 
 (defun %pty-record-wait-status (process state detail)
   (case state
@@ -224,16 +150,9 @@
         (%pty-record-wait-status process state detail))))
   (pty-process-state process))
 
-(defun %join-pty-thread (thread)
-  (when thread
-    (ignore-errors (sb-thread:join-thread thread))))
-
 (defun %finish-pty-process (process)
   (unless (pty-process-finished-p process)
     (setf (pty-process-finished-p process) t)
-    (%join-pty-thread (pty-process-output-thread process))
-    (%join-pty-thread (pty-process-input-thread process))
-    (%join-pty-thread (pty-process-resize-thread process))
     (when (pty-process-stream process)
       (ignore-errors (close (pty-process-stream process))))
     (pty-close (pty-process-master-fd process) nil))
@@ -254,26 +173,11 @@
          (%pty-record-wait-status process state detail))))
 
 (defun pty-process-continue (process)
-  "Continue a stopped PTY process group and resume input forwarding."
+  "Continue a stopped PTY process group."
   (check-type process pty-process)
-  (%join-pty-thread (pty-process-input-thread process))
-  (setf (pty-process-input-thread process) nil)
   (kill-process (- (pty-process-pgid process)) :sigcont)
   (setf (pty-process-state process) :running)
-  (when (pty-process-input-stream process)
-    (%start-pty-input-forwarder process))
   process)
-
-(defun %spawn-pty-terminal-command (command args)
-  (multiple-value-bind (resolved environment)
-      (%prepare-external-command command)
-    (when resolved
-      (multiple-value-bind (rows cols) (%pty-terminal-dimensions)
-        (%start-pty-tee
-         (pty-spawn resolved args :rows rows :cols cols :environment environment
-                    :new-session-p t)
-         *standard-input*
-         *standard-output*)))))
 
 (defmacro with-pty ((master-stream slave-stream &optional slave-name) &body body)
   "Open a PTY pair, bind MASTER-STREAM and SLAVE-STREAM, and ensure cleanup."

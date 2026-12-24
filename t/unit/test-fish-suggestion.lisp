@@ -7,13 +7,14 @@
   '("echo first one" "ls docs" "echo second two" "git status --short"
     "echo third three"))
 
-(defun %fish-suggestion-after (keys)
-  "Type KEYS into an empty line through the REPL's own key handler. A string is
-typed as characters, a keyword is a named key."
+(defun %fish-suggestion-after (keys &optional (history +fish-suggestion-history+))
+  "Type KEYS into an empty line through the REPL's own key handler, with the
+lines of HISTORY oldest first. A string is typed as characters, a keyword is a
+named key."
   (with-repl-test-state
     (let ((nshell.presentation::*vi-mode-enabled* t)
           (nshell.presentation::*history*
-            (apply #'history-with-lines +fish-suggestion-history+))
+            (apply #'history-with-lines history))
           (nshell.presentation::*input-state* (input-state)))
       (with-temporary-function
           ('nshell.presentation::render-prompt-cont (lambda () nil))
@@ -58,6 +59,11 @@ typed as characters, a keyword is a named key."
         (expect "echo c" :to-equal
                 (nshell.presentation:input-state-buffer
                  nshell.presentation::*input-state*)))))
+  (it "up skips only the suggested line among lines that differ in letter case"
+    (dolist (history '(("echo Capital" "echo capital")
+                       ("echo capital" "echo Capital")))
+      (expect (list history "echo Capital" 12 nil) :to-equal
+              (cons history (%fish-suggestion-after '("echo c" :up) history)))))
   (it "keeps the suggestion at the end of a line but not on another line"
     (let ((state (input-state :buffer (format nil "ls a~%echo f") :cursor-pos 9
                               :suggestion "irst one")))
@@ -101,8 +107,28 @@ typed as characters, a keyword is a named key."
      (("echo fir" :backspace :escape "x") "echo f" 5 nil)
      (("echo fi" :backspace :up) "echo first one" 14 nil)
      (("echo fi" :backspace "i") "echo fi" 7 "rst one")))
+  (it "suggests nothing after dW"
+    (expect-fish-suggestions
+     (("echo first zz" :escape "bdWA") "echo first " 11 nil)))
+  (it "suggests nothing after diw"
+    (expect-fish-suggestions
+     (("echo first zz" :escape "bdiwA") "echo first " 11 nil)))
+  (it "suggests nothing after diW"
+    (expect-fish-suggestions
+     (("echo first zz" :escape "bdiWA") "echo first " 11 nil)))
+  (it "suggests nothing when Up and Down return to the line a deletion left"
+    (expect-fish-suggestions
+     (("echo fi" :backspace :up :down) "echo f" 6 nil)
+     (("echo fi" :backspace :up :down :right) "echo f" 6 nil)))
+  (it "suggests again when Up and Down return to a line without a deletion"
+    (expect-fish-suggestions
+     (("echo f" :up :down) "echo f" 6 "irst one")))
   (it "suggests again after the other deletions"
     (expect-fish-suggestions
+     (("echo first zz" :escape "bdeA") "echo first " 11 "one")
+     (("zz echo f" :escape "0wdbA") "echo f" 6 "irst one")
+     (("echo first zz" :escape "bd$A") "echo first " 11 "one")
+     (("zz echo f" :escape "0dawA") "echo f" 6 "irst one")
      (("echo fi" :escape "x") "echo f" 5 "irst one")
      (("echo first" :left :left :ctrl-k) "echo fir" 8 "st one")
      (("echo fxi" :escape "X") "echo fi" 6 "rst one")))

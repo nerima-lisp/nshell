@@ -125,4 +125,3 @@
         (let ((small (best-time 2000))
               (large (best-time 20000)))
           (expect (<= large (* 15 (max 1 small))) :to-be-truthy))))))
-

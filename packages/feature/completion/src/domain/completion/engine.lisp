@@ -129,7 +129,10 @@
                   :home-directory home-directory)))
           (when expanded-prefix
             (setf candidates (restore-prefix candidates expanded-prefix)))
-          (%merge-candidates candidates (cdpath-candidates)))))))
+          (let ((cdpath (cdpath-candidates)))
+            (if (or expanded-prefix cdpath)
+                (%merge-candidates candidates cdpath)
+                (%merge-distinct-candidates candidates))))))))
 (defun complete-in-context (kb partial-input context &rest options)
   (multiple-value-bind (stages stage-position-p)
       (let ((text (completion-context-value-pipeline-text

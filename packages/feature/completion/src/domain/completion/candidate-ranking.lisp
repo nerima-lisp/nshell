@@ -115,6 +115,11 @@ Autosuggestions use prefixes only because they insert text the user did not type
           (merge-candidate candidate)))
       results)))
 
+(defun %merge-distinct-candidates (candidates)
+  "Return what %MERGE-CANDIDATES returns for the single list CANDIDATES when no
+two of them share a text, which the caller guarantees."
+  (reverse candidates))
+
 (defun %rank-candidates (prefix candidates)
   (let ((best-stage nil)
         (best-candidates nil))

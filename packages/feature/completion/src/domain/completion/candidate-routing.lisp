@@ -204,8 +204,10 @@ directories, as in fish."
                            candidates))))
        candidates)
       (filesystem-candidates
-       (%merge-candidates filesystem-candidates
-                          (remove "" candidates :key #'candidate-text :test #'string=)))
+       (let ((others (remove "" candidates :key #'candidate-text :test #'string=)))
+         (if others
+             (%merge-candidates filesystem-candidates others)
+             (%merge-distinct-candidates filesystem-candidates))))
       (t candidates))))
 
 (defun %specific-kb-option-value-p (kb command words prefix)

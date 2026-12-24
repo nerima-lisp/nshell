@@ -161,6 +161,9 @@
 
 (defun start-agent-session (context task &key max-steps)
   (declare (ignore context))
+  ;; The command that starts a session is still being evaluated, so without
+  ;; this a Ctrl-C meant to cancel the request would leave that command instead.
+  (nshell.infrastructure.acl:defer-evaluation-interrupt)
   (setf *agent-session*
         (nshell.application:make-agent-session task :max-steps max-steps)
         *assistant-request-kind* :agent

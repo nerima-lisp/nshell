@@ -17,6 +17,8 @@
         (nshell.domain.job-control:suspend-job monitor job-id nil)
         (values job (+ 128 sb-unix:sigtstp)))
       (let ((code (%job-process-exit-code job (gethash job-id registry))))
+        (nshell.infrastructure.acl:note-child-interrupt-death
+         (car (last processes)))
         (nshell.domain.job-control:complete-job monitor job-id code)
         (remhash job-id registry)
         (values job code))))
@@ -135,7 +137,8 @@ exit status when the reaper has already completed the domain job."
 (defun %wait-job-processes (processes)
   (dolist (process processes)
     (when process
-      (nshell.infrastructure.acl:process-wait process)))
+      (nshell.infrastructure.acl:process-wait
+       process nil #'nshell.infrastructure.acl:check-evaluation-interrupt)))
   processes)
 
 (defun %job-process-list (entry)

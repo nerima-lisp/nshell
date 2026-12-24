@@ -21,22 +21,26 @@
     ((native-process-p process) (native-process-status process))
     (t (sb-ext:process-status process))))
 
-(defun %wait-sbcl-process (process &optional check-for-stopped)
+(defun %wait-sbcl-process (process &optional check-for-stopped on-poll)
   ;; SBCL's wake pipe can close an already closed FD on successive CONT/STOP
   ;; notifications. Serve stream copiers without installing that wake pipe.
   (loop for state = (sb-ext:process-status process)
         while (or (eq state :running)
                   (and (eq state :stopped) (not check-for-stopped)))
-        do (sb-sys:serve-all-events 0.01)
+        do (when on-poll (funcall on-poll))
+           (sb-sys:serve-all-events 0.01)
         finally (return (if (eq state :stopped)
                             process
                             (sb-ext:process-wait process)))))
 
-(defun process-wait (process &optional check-for-stopped)
+(defun process-wait (process &optional check-for-stopped on-poll)
+  "Wait for PROCESS to exit, or also to stop when CHECK-FOR-STOPPED. ON-POLL,
+when given, is called between polls and may leave the wait by a non-local exit."
   (cond
     ((pty-process-p process) (pty-process-wait process))
-    ((native-process-p process) (%wait-native-process process check-for-stopped))
-    (t (%wait-sbcl-process process check-for-stopped))))
+    ((native-process-p process)
+     (%wait-native-process process check-for-stopped on-poll))
+    (t (%wait-sbcl-process process check-for-stopped on-poll))))
 
 (defun process-continue (process)
   (cond
@@ -161,6 +165,13 @@
        (if (and code (eq (process-status proc) :signaled))
            (+ 128 code)
            (or code 0))))))
+
+(defun note-child-interrupt-death (process)
+  "Count PROCESS's death by SIGINT as a Ctrl-C. PROCESS is the last stage of a
+wait during which the children held the terminal, and it has been waited for."
+  (when (and (eq (process-status process) :signaled)
+             (= (process-exit-status-code process) (+ 128 sb-unix:sigint)))
+    (note-child-interrupt)))
 
 (defun %wait-process-exit-with-timeout (proc timeout-seconds)
   (let ((deadline (+ (get-internal-real-time)

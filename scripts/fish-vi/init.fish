@@ -2,6 +2,8 @@
 set -g fish_greeting
 function fish_prompt; echo -n '> '; end
 set -g fish_escape_delay_ms 50
+# dump mode: suggestions from PATH and files would depend on the machine.
+set -q FV_NO_SUGGEST; and set -g fish_autosuggestion_enabled 0
 function __fv_set
     commandline -r -- (string collect -N < $FV_DIR/buffer)
     commandline -C (cat $FV_DIR/cursor)

@@ -35,7 +35,7 @@ wrong, stop and ask instead of guessing.
 | `packages/feature/repl/` | REPL, line editor (`input-state-*`, pure reducer), rendering |
 | `packages/` | `core/kernel` and `feature/*` (assistant, builtins, command-line, completion, history, machine, kb, repl) |
 | `data/` | declarative tables (builtin spec, key bindings, themes, completion catalogs) |
-| `t/` | `unit/`, `integration/`, `e2e/`, `perf/`, `scenarios/` (JSON), `weave/` |
+| `t/` | `unit/`, `integration/`, `e2e/`, `perf/`, `scenarios/` (JSON), `weave/`, `mutations/` (patches a named test must catch, run by `scripts/check-mutations.py`) |
 | `scripts/` | test runners, coverage, the `perf/` A/B performance gate, NFR-03/08/09 measurement scripts |
 | `docs/src/` | orgsite user docs · `docs/design/` v0.8 design (not published) |
 

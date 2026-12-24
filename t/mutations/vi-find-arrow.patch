@@ -1,0 +1,12 @@
+Kills: vi arrows while a target character is awaited > keeps f, F, t and T waiting
+
+--- a/packages/feature/repl/src/presentation/input-state-vi-edit.lisp
++++ b/packages/feature/repl/src/presentation/input-state-vi-edit.lisp
+@@ -1612,7 +1612,6 @@
+   (defun %vi-arrow-history (state output)
+     (case (%vi-pending-kind state)
+       (:replace (%vi-abandon-replace state))
+-      (:find (%vi-arrow-during-find state nil))
+       (:text-object
+        (values (%vi-set-pending state :text-object
+                                 :around (%vi-pending-value state :around)

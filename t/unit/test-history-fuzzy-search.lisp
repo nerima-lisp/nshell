@@ -133,6 +133,29 @@
       (expect "git :here commit"
               :to-equal (nshell.presentation:input-state-search-query state))))
 
+  (it "searches verbatim for characters typed right after the draft"
+    (let ((history (history-kit:make-history)))
+      (add-history-record history "make:fail" :exit-code 0)
+      (add-history-record history "make all" :exit-code 2)
+      (expect (history-kit:history-entry-texts
+               (nshell.application:interactive-history-search-use-case
+                history "make:fail" :literal-length 4))
+              :to-equal '("make:fail"))))
+
+  (it "searches for the draft verbatim in the panel"
+    (with-repl-test-state
+      (with-fixed-terminal-size (24 80)
+        (let ((nshell.presentation::*prompt-rendered-lines* 1))
+          (add-history-record nshell.presentation::*history* "make :fail --now" :exit-code 0)
+          (add-history-record nshell.presentation::*history* "make all" :exit-code 2)
+          (setf nshell.presentation::*input-state*
+                (reduce-once (input-state :buffer "make :fail" :cursor-pos 10) :ctrl-r))
+          (let ((output (%strip-sgr-sequences
+                         (capture-standard-output
+                           (nshell.presentation::render-current-history-search-panel)))))
+            (expect (search "make :fail --now" output) :to-be-truthy)
+            (expect (search "make all" output) :to-be nil))))))
+
   (it "backspace into the draft shortens the literal start"
     (let ((state (reduce-once (input-state :buffer "ls" :cursor-pos 2) :ctrl-r)))
       (expect 2 :to-be (nshell.presentation::input-state-search-literal-length state))

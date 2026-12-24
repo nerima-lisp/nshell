@@ -15,15 +15,39 @@ Read it with NSHELL.DOMAIN.EXPANSION::*FRAGMENT-ESCAPE-CONTEXT* bound."
         (when (and (< code 256) (char/= (char text position) #\/))
           (setf (char pattern position) (code-char (+ #xe100 code))))))))
 
+(defun %digit-run-end (text start)
+  (or (position-if-not #'digit-char-p text :start start) (length text)))
+
+(defun %wildcard-path-before-p (left right)
+  "True when fish lists LEFT before RIGHT: digits as numbers, letters without case."
+  (let ((i 0) (j 0))
+    (loop
+      (when (or (= i (length left)) (= j (length right)))
+        (return (if (and (= i (length left)) (= j (length right)))
+                    (and (string< left right) t)
+                    (= i (length left)))))
+      (let ((a (char left i)) (b (char right j)))
+        (if (and (digit-char-p a) (digit-char-p b))
+            (let* ((i-end (%digit-run-end left i))
+                   (j-end (%digit-run-end right j))
+                   (m (parse-integer left :start i :end i-end))
+                   (n (parse-integer right :start j :end j-end)))
+              (unless (= m n) (return (< m n)))
+              (setf i i-end j j-end))
+            (let ((a (char-downcase a)) (b (char-downcase b)))
+              (unless (char= a b) (return (char< a b)))
+              (incf i)
+              (incf j)))))))
+
 (defun %wildcard-segments (pattern)
-  "PATTERN as a list of (NAME . SLASHES), SLASHES being what separates NAME from
-the next segment."
+  "PATTERN as a list of (NAME . SLASH), SLASH being \"/\" when another path
+component may follow NAME and \"\" otherwise."
   (loop with end = (length pattern)
         with start = 0
         while (< start end)
         collect (let* ((slash (or (position #\/ pattern :start start) end))
                        (next (or (position #\/ pattern :start slash :test #'char/=) end)))
-                  (prog1 (cons (subseq pattern start slash) (subseq pattern slash next))
+                  (prog1 (cons (subseq pattern start slash) (if (< slash end) "/" ""))
                     (setf start next)))))
 
 (defun %wildcard-hidden-name-p (name)
@@ -39,9 +63,12 @@ the next segment."
 (defun %wildcard-directory-entry-p (entry)
   (eq :directory (%file-completion-entry-candidate-kind entry)))
 
-(defun wildcard-paths (pattern filesystem &key home-directory)
+(defun wildcard-paths (pattern filesystem
+                       &key home-directory (visit-limit +wildcard-visit-limit+))
   "The paths that exist and match PATTERN, made by WILDCARD-PATTERN, each once.
-The second value is true when there are too many to list."
+The second value is true when there are too many to list, the third is how many
+directory entries were read. HOME-DIRECTORY is what a leading ~/ stands for; NIL
+makes ~ a name like any other."
   (let ((list-entries (nshell.domain.filesystem:filesystem-completion-entries filesystem))
         (visited 0)
         (paths nil))
@@ -51,35 +78,39 @@ The second value is true when there are too many to list."
                          list-entries
                          (%file-completion-directory-string
                           (%expand-tilde-directory-prefix directory home-directory)))))
-             (when (> (incf visited (length found)) +wildcard-visit-limit+)
-               (return-from wildcard-paths (values nil t)))
+             (when (> (incf visited (length found)) visit-limit)
+               (return-from wildcard-paths (values nil t visited)))
              found))
          (entry-name (entry)
            (nshell.domain.filesystem:filesystem-completion-entry-name entry))
          (arrive (path segments)
            (if segments (walk path segments) (push path paths)))
          (walk-tree (directory visit)
-           (labels ((descend (relative)
+           "Follow at most one link on the way down, so that a cycle of links ends."
+           (labels ((descend (relative linked-p)
                       (dolist (entry (entries (concatenate 'string directory relative)))
                         (let ((path (concatenate 'string relative (entry-name entry))))
                           (unless (%wildcard-hidden-name-p (entry-name entry))
                             (funcall visit path entry)
-                            (when (eq :directory
-                                      (nshell.domain.filesystem:filesystem-completion-entry-kind
-                                       entry))
-                              (descend (concatenate 'string path "/"))))))))
-             (descend "")))
+                            (let ((link-p (eq :symbolic-link
+                                              (nshell.domain.filesystem:filesystem-completion-entry-kind
+                                               entry))))
+                              (when (and (%wildcard-directory-entry-p entry)
+                                         (not (and linked-p link-p)))
+                                (descend (concatenate 'string path "/")
+                                         (or linked-p link-p)))))))))
+             (descend "" nil)))
          (literal-exists-p (directory name directory-p)
            (or (member name '("" "." "..") :test #'string=)
                (let ((entry (find name (entries directory)
                                   :key #'entry-name :test #'string=)))
                  (and entry (or (not directory-p) (%wildcard-directory-entry-p entry))))))
          (walk (directory segments)
-           (destructuring-bind ((name . slashes) &rest more) segments
-             (let ((directory-p (plusp (length slashes))))
+           (destructuring-bind ((name . slash) &rest more) segments
+             (let ((directory-p (plusp (length slash))))
                (flet ((visit (matched entry)
                         (when (or (not directory-p) (%wildcard-directory-entry-p entry))
-                          (arrive (concatenate 'string directory matched slashes) more))))
+                          (arrive (concatenate 'string directory matched slash) more))))
                  (cond
                    ((search "**" name)
                     (when (and more (string= name "**"))
@@ -97,10 +128,11 @@ The second value is true when there are too many to list."
                    (t
                     (let ((literal (nshell.domain.expansion::%decode-fragment-data name)))
                       (when (or more (literal-exists-p directory literal directory-p))
-                        (arrive (concatenate 'string directory literal slashes) more))))))))))
+                        (arrive (concatenate 'string directory literal slash) more))))))))))
       (when (and list-entries (nshell.domain.expansion:glob-pattern-p pattern))
         (walk "" (%wildcard-segments pattern))
-        (setf paths (sort (remove-duplicates paths :test #'string=) #'string<)))
+        (setf paths (loop for (path next) on (sort paths #'%wildcard-path-before-p)
+                          unless (equal path next) collect path)))
       (if (> (length paths) +wildcard-path-limit+)
-          (values nil t)
-          (values paths nil)))))
+          (values nil t visited)
+          (values paths nil visited)))))

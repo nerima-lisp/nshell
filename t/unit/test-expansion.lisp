@@ -395,6 +395,8 @@ Each case is (EXPECTED INPUT &rest ARGS)."
       (destructuring-bind (input expected) case
         (let ((expanded (nshell.domain.expansion:expand-braces input)))
           (expect (list input expanded) :to-equal (list input expected))
+          (expect (list input (nshell.domain.expansion:brace-expansion-count input))
+                  :to-equal (list input (length expected)))
           (expect (list input (uiop:symbol-call :nshell.domain.expansion
                                                '#:brace-expansion-p input))
                   :to-equal (list input (not (equal expanded (list input))))))))

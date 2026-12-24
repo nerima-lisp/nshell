@@ -328,11 +328,18 @@ default binding in place, or NIL."
                      (cdr (assoc type +default-input-dispatch-bindings+))))
         (%input-dispatch-action-for-name (cdr override))))))
 
+(defun %insert-key-event-action (key-event)
+  (or (%vi-insert-override-action key-event)
+      (input-dispatch-action-for-key-event key-event)))
+
+(defun %unassigned-insert-key-p (state key-event)
+  "True when KEY-EVENT does nothing on the insert-mode line, open list or not."
+  (and (eq (input-state-mode state) :insert)
+       (eq :none (input-dispatch-action-kind
+                  (%insert-key-event-action key-event)))))
+
 (defun %reduce-insert-input-state-editing (state key-event)
-  (reduce-insert-input-state-action
-   state
-   (or (%vi-insert-override-action key-event)
-       (input-dispatch-action-for-key-event key-event))))
+  (reduce-insert-input-state-action state (%insert-key-event-action key-event)))
 
 (defun reduce-insert-input-state (state key-event)
   (%reduce-insert-input-state-editing state key-event))

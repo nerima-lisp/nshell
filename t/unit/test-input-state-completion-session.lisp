@@ -803,3 +803,56 @@
         (let ((after (%fish-arrow-keys none key)))
           (expect -1 :to-equal (%fish-arrow-index after))
           (expect '("cat " 4) :to-equal (%fish-arrow-line after)))))))
+
+(describe "completion-list-editing-keys"
+  (flet ((open-list (&rest initargs)
+           (apply #'input-state
+                  :buffer "cat al" :cursor-pos 6
+                  :completion-base-buffer "cat al" :completion-base-cursor 6
+                  :last-candidates (list "alpha.txt" "alpine.txt")
+                  :completion-pager (list :fish t :phase :list :query "" :index -1)
+                  initargs))
+         (press (state &rest keys)
+           (dolist (key keys state)
+             (setf state (nth-value 0 (if (characterp key)
+                                          (reduce-once state :char key)
+                                          (reduce-once state key))))))
+         (summary (state)
+           (list (nshell.presentation:input-state-buffer state)
+                 (nshell.presentation:input-state-cursor-pos state)
+                 (not (null (nshell.presentation::input-state-completion-pager state))))))
+    (it "closes the list and runs an editing key on the chosen candidate"
+      (with-repl-test-state
+        (let ((nshell.presentation::*vi-mode-enabled* t))
+          (loop for (keys expected)
+                  in '(((:tab :home) ("cat alpha.txt " 0 nil))
+                       ((:tab :home #\x) ("xcat alpha.txt " 1 nil))
+                       ((:tab :ctrl-d) ("cat alpha.txt " 14 nil))
+                       ((:tab :delete) ("cat alpha.txt " 14 nil))
+                       ((:tab :ctrl-y) ("cat alpha.txt " 14 nil))
+                       ((:tab :alt-f) ("cat alpha.txt " 14 nil))
+                       ((:tab :ctrl-n) ("cat alpha.txt " 14 nil))
+                       ((:home) ("cat al" 0 nil))
+                       ((:ctrl-n) ("cat al" 6 nil)))
+                do (expect expected :to-equal
+                           (summary (apply #'press (open-list) keys)))))))
+    (it "yanks after the chosen candidate"
+      (with-repl-test-state
+        (expect '("cat alpha.txt zz" 16 nil) :to-equal
+                (summary (press (open-list :kill-ring (list "zz")) :tab :ctrl-y)))))
+    (it "asks for a redraw when the key itself has nothing to do"
+      (with-repl-test-state
+        (let ((nshell.presentation::*vi-mode-enabled* t))
+          (dolist (key '(:ctrl-n :ctrl-y))
+            (expect :redraw :to-be
+                    (nth-value 1 (reduce-once (press (open-list) :tab) key)))))))
+    (it "moves the choice with Ctrl-F"
+      (with-repl-test-state
+        (expect '("cat alpine.txt " 15 t) :to-equal
+                (summary (press (open-list) :tab :ctrl-f)))))
+    (it "keeps the list open for a key that insert mode leaves unassigned"
+      (with-repl-test-state
+        (let ((nshell.presentation::*vi-mode-enabled* t))
+          (dolist (key '(:ctrl-a :ctrl-e :ctrl-b :ctrl-t))
+            (expect '("cat alpha.txt " 14 t) :to-equal
+                    (summary (press (open-list) :tab key)))))))))

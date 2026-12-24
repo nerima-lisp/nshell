@@ -49,6 +49,23 @@ typed as characters, a keyword is a named key."
      (("echo fi" :up) "echo fi" 7 "rst one")
      (("gi" :up :up) "gi" 2 "t status --short")
      (("echo fi" :up :right) "echo first one" 14 nil)))
+  (it "up skips the suggested line whatever its letter case"
+    (let ((history (history-with-lines "echo older" "Echo Hi")))
+      (with-repl-test-state
+        (let ((nshell.presentation::*history* history)
+              (nshell.presentation::*input-state*
+                (input-state :buffer "ec" :cursor-pos 2 :suggestion "ho Hi")))
+          (nshell.presentation::%process-history-prev-output-event)
+          (expect "echo older" :to-equal
+                  (nshell.presentation:input-state-buffer
+                   nshell.presentation::*input-state*))))))
+  (it "keeps the suggestion while the cursor moves in a multi-line input"
+    (let ((state (input-state :buffer (format nil "ls a~%echo f") :cursor-pos 9
+                              :suggestion "irst one")))
+      (dolist (key '(:up :ctrl-e :end))
+        (expect "irst one" :to-equal
+                (nshell.presentation:input-state-suggestion
+                 (reduce-once-state state key))))))
   (it "keeps the suggestion while the cursor moves"
     (expect-fish-suggestions
      (("echo f" :left) "echo f" 5 "irst one")

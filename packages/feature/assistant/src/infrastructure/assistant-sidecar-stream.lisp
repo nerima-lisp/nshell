@@ -291,10 +291,6 @@
               (assistant-sidecar-state-start-thread state) nil)))
     (values t pending)))
 
-(defun %assistant-sidecar-start-thread (state)
-  (sb-thread:with-mutex ((assistant-sidecar-state-lock state))
-    (assistant-sidecar-state-start-thread state)))
-
 (defun %assistant-sidecar-set-start-thread (state thread)
   (sb-thread:with-mutex ((assistant-sidecar-state-lock state))
     (setf (assistant-sidecar-state-start-thread state) thread)))

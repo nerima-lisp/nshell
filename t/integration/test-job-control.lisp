@@ -266,6 +266,44 @@ MEMBER-P the process that stops is not the leader of the group."
         (nshell.infrastructure.acl:process-wait process)
         (nshell.infrastructure.acl:process-close process)))))
 
+#+darwin
+(defun %job-control-resumes-after-external-stops-p (cycles continue)
+  "Call CONTINUE CYCLES times with a sleeping process that another process keeps
+stopping, each time as soon as it is stopped, and return true if the process can
+run afterwards. A lost SIGCONT leaves it suspended, so it cannot act on SIGTERM."
+  (let ((process (nshell.infrastructure.acl:%spawn-terminal-command
+                  "/bin/sleep" (list "1000")))
+        (sender nil))
+    (unwind-protect
+         (let ((pid (nshell.infrastructure.acl:process-pid process)))
+           (nshell.infrastructure.acl:process-continue process)
+           (sleep 0.2)
+           (setf sender
+                 (sb-ext:run-program
+                  "/bin/sh"
+                  (list "-c" "while kill -STOP \"$1\"; do :; done" "nshell-test"
+                        (princ-to-string pid))
+                  :wait nil :input nil :output nil :error nil))
+           (loop repeat cycles
+                 do (assert (%job-control-await-stop pid))
+                    (nshell.infrastructure.acl:process-status process)
+                    (funcall continue process))
+           (sb-ext:process-kill sender sb-unix:sigkill)
+           (sb-ext:process-wait sender)
+           (funcall continue process)
+           (nshell.infrastructure.acl:kill-process pid :sigterm)
+           (loop repeat 500
+                 thereis (eq :signaled (nshell.infrastructure.acl:process-status process))
+                 do (sleep 0.01)))
+      (when (and sender (sb-ext:process-alive-p sender))
+        (sb-ext:process-kill sender sb-unix:sigkill)
+        (sb-ext:process-wait sender))
+      (when (nshell.infrastructure.acl:process-alive-p process)
+        (nshell.infrastructure.acl:kill-process
+         (nshell.infrastructure.acl:process-pid process) :sigkill)
+        (nshell.infrastructure.acl:process-wait process))
+      (nshell.infrastructure.acl:process-close process))))
+
 (describe "job-control-continue-tests"
   (it "keeps a stop reported right after SIGCONT"
     (let ((kill (symbol-function 'nshell.infrastructure.acl::%native-process-kill)))
@@ -326,6 +364,15 @@ MEMBER-P the process that stops is not the leader of the group."
              (lambda (process)
                (nshell.infrastructure.acl:process-continue-group
                 (nshell.infrastructure.acl:process-pid process) (list process))))))
+
+  (it "process-continue-group resumes a sleeping child stopped by another process"
+    (:tags '(:slow))
+    (expect (%job-control-resumes-after-external-stops-p
+             3000
+             (lambda (process)
+               (nshell.infrastructure.acl:process-continue-group
+                (nshell.infrastructure.acl:process-pid process) (list process))))
+            :to-be-truthy))
 
   (it "a foreground wait resumes a group that has just stopped"
     (:tags '(:slow))

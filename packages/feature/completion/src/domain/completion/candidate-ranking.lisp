@@ -69,18 +69,16 @@ Autosuggestions use prefixes only because they insert text the user did not type
   (+ (candidate-score candidate)
      (%candidate-rank-bonus prefix candidate)))
 
-(defun %candidate-ranking< (prefix left right)
-  (let ((left-score (%completion-rank-score prefix left))
-        (right-score (%completion-rank-score prefix right)))
+(defun %scored-candidate< (left right)
+  "Order two (SCORE . CANDIDATE) pairs: higher score first, then by text."
+  (let ((left-score (car left))
+        (right-score (car right)))
     (cond
       ((/= left-score right-score)
        (> left-score right-score))
       (t
-       (string< (candidate-text left)
-                (candidate-text right))))))
-
-(defun %completion-candidate< (prefix left right)
-  (%candidate-ranking< prefix left right))
+       (string< (candidate-text (cdr left))
+                (candidate-text (cdr right)))))))
 
 (defun %better-duplicate-candidate-p (candidate current)
   (let ((candidate-score (candidate-score candidate))
@@ -133,6 +131,10 @@ two of them share a text, which the caller guarantees."
                    best-candidates (list candidate)))
             ((= stage best-stage)
              (push candidate best-candidates))))))
-    (stable-sort (nreverse best-candidates)
-                 (lambda (left right)
-                   (%completion-candidate< prefix left right)))))
+    (let ((scored (stable-sort
+                   (mapcar (lambda (candidate)
+                             (cons (%completion-rank-score prefix candidate)
+                                   candidate))
+                           (nreverse best-candidates))
+                   #'%scored-candidate<)))
+      (map-into scored #'cdr scored))))

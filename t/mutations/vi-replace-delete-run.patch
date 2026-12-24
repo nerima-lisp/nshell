@@ -1,4 +1,4 @@
-Kills: vi arrows in replace mode delete as fish does > keeps u on one deletion or one run of insertions
+Kills: fish-vi-table > fish-vi-R-delete-then-insert-undo
 
 --- a/packages/feature/repl/src/presentation/input-state-vi-edit.lisp
 +++ b/packages/feature/repl/src/presentation/input-state-vi-edit.lisp

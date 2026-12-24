@@ -1,0 +1,14 @@
+Kills: history-search-literal-draft > searches verbatim for characters typed right after the draft
+
+--- a/packages/feature/history/src/application/search-history.lisp
++++ b/packages/feature/history/src/application/search-history.lisp
+@@ -33,8 +33,7 @@
+     (let ((literal (min literal-length (length query))))
+       (if (or (zerop literal) (blank-p (char query (1- literal))))
+           literal
+-          (or (position-if #'blank-p query :start literal)
+-              (length query))))))
++          literal))))
+ 
+ (defun %interactive-history-fuzzy-match-p (text query case-sensitive)
+   "True when TEXT contains the non-blank characters of QUERY in order."

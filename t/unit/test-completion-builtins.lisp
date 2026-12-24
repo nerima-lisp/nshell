@@ -1496,7 +1496,7 @@
 (describe "fish-cwd-completion nested rule options"
   (it "uses the resolved subcommand when completing enumerated values"
     (:tags (quote (:fish-cwd-completion)))
-    (let ((kb (nshell.domain.completion::make-empty-rule-knowledge-base)))
+    (let ((kb (nshell.domain.completion::%make-rule-knowledge-base)))
       (nshell.domain.completion:assert-fact!
        kb (nshell.domain.completion:make-fact :predicate (quote nshell.domain.completion::subcommand-of)
                                               :args (list "tool" "sub")))
@@ -1525,7 +1525,7 @@
                      nshell.domain.completion:*git-modified-path-lister* nil
                      nshell.domain.completion::*make-target-lister* (constantly (list "all"))
                      nshell.domain.completion::*ssh-host-lister* (constantly (list "build-host")))
-               (nshell.domain.completion::%invalidate-git-dynamic-cache)
+               (clear-git-dynamic-cache)
                (host-kit:chdir root)
                (flet ((texts (line &optional (process-ids (list "4242")))
                         (completion-texts
@@ -1567,17 +1567,17 @@
                  (expect (has "alpha.txt" (texts "git checkout alp")) :to-be-truthy)
                  (expect (has "./alpha.txt" (texts "git ./al")) :to-be-truthy)
                  (setf nshell.domain.completion:*git-branch-lister* (constantly (list "feature/al")))
-                 (nshell.domain.completion::%invalidate-git-dynamic-cache)
+                 (clear-git-dynamic-cache)
                  (expect (has "alpha.txt" (texts "git checkout al")) :to-be-truthy)
                  (setf nshell.domain.completion:*git-modified-path-lister* (constantly (list "changed.txt")))
-                 (nshell.domain.completion::%invalidate-git-dynamic-cache)
+                 (clear-git-dynamic-cache)
                  (expect (has "changed.txt" (texts "git checkout ")) :to-be-truthy)
                  (expect (has "alpha.txt" (texts "git checkout ")) :to-be-falsy)
                  (expect (texts "kill " nil) :to-be-null)
                  (setf nshell.domain.completion::*make-target-lister* nil)
                  (expect (texts "make ") :to-be-null)))
           (host-kit:chdir before)
-          (nshell.domain.completion::%invalidate-git-dynamic-cache))))))
+          (clear-git-dynamic-cache))))))
 
 (describe "fish-empty-line-completion"
   (it "lists commands and directories on an empty line and keeps the line empty"

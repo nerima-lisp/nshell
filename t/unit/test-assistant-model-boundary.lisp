@@ -1501,6 +1501,102 @@
           (when (probe-file script)
             (delete-file script))))))
 
+  (it "closes-each-stream-once-when-two-threads-stop-one-sidecar"
+    (let* ((streams (list (make-string-output-stream)
+                          (make-string-input-stream "")
+                          (make-string-input-stream "")))
+           (handle (apply #'nshell.infrastructure.acl::%make-sidecar-handle
+                          nil nil (append streams (list :running))))
+           (entered (sb-thread:make-semaphore))
+           (release (sb-thread:make-semaphore))
+           (lock (sb-thread:make-mutex))
+           (closed nil))
+      (with-temporary-functions
+          (('nshell.infrastructure.acl::%terminate-process
+            (lambda (process &optional pgid)
+              (declare (ignore process pgid))
+              (sb-thread:signal-semaphore entered)
+              (sb-thread:wait-on-semaphore release :timeout 10)))
+           ('nshell.infrastructure.acl::%close-sidecar-stream
+            (lambda (stream)
+              (sb-thread:with-mutex (lock) (push stream closed)))))
+        (flet ((stop ()
+                 (sb-thread:make-thread
+                  (lambda () (nshell.infrastructure.acl:stop-sidecar handle)))))
+          (let ((first (stop)))
+            (expect (sb-thread:wait-on-semaphore entered :timeout 10) :to-be-truthy)
+            (let ((second (stop)))
+              (sb-thread:wait-on-semaphore entered :timeout 0.2)
+              (sb-thread:signal-semaphore release 2)
+              (expect '(t nil) :to-equal
+                      (list (sb-thread:join-thread first :timeout 10 :default :late)
+                            (sb-thread:join-thread second :timeout 10 :default :late)))))))
+      (expect '(1 1 1) :to-equal
+              (mapcar (lambda (stream) (count stream closed)) streams))
+      (expect :stopped :to-be
+              (nshell.infrastructure.acl:sidecar-handle-cleanup-state handle))))
+
+  (it "joins-the-sidecar-threads-before-closing-their-streams"
+    (let ((state (nshell.feature.assistant::%make-assistant-sidecar-state nil nil))
+          (events nil))
+      (setf (nshell.feature.assistant::assistant-sidecar-state-handle state)
+            (nshell.infrastructure.acl::%make-sidecar-handle
+             nil nil (make-string-output-stream) (make-string-input-stream "")
+             (make-string-input-stream "") :running))
+      (with-temporary-functions
+          (('nshell.infrastructure.acl::%terminate-process
+            (lambda (process &optional pgid)
+              (declare (ignore process pgid))
+              (push :terminate events)))
+           ('nshell.infrastructure.acl::%close-sidecar-stream
+            (lambda (stream)
+              (declare (ignore stream))
+              (push :close events)))
+           ('nshell.feature.assistant::%assistant-sidecar-join-thread
+            (lambda (thread)
+              (declare (ignore thread))
+              (push :join events))))
+        (nshell.feature.assistant::%assistant-sidecar-stop-state state))
+      (let ((events (reverse events)))
+        (expect :terminate :to-be (first events))
+        (expect 3 :to-equal (count :join events))
+        (expect 3 :to-equal (count :close events))
+        (expect (< (position :join events :from-end t) (position :close events))
+                :to-be t))))
+
+  (it "leaves-closing-the-codex-streams-to-the-turn-that-reads-them"
+    (let ((turn (nshell.feature.assistant::%make-assistant-turn))
+          (events nil))
+      (with-temporary-functions
+          (('nshell.infrastructure.acl:spawn-sidecar
+            (lambda (command arguments &rest options)
+              (declare (ignore command arguments options))
+              (values (nshell.infrastructure.acl::%make-sidecar-handle
+                       nil nil (make-string-output-stream)
+                       (make-string-input-stream "") nil :running)
+                      :started)))
+           ('nshell.infrastructure.acl::%terminate-process
+            (lambda (process &optional pgid)
+              (declare (ignore process pgid))
+              (push :terminate events)))
+           ('nshell.infrastructure.acl::%close-sidecar-stream
+            (lambda (stream)
+              (declare (ignore stream))
+              (push :close events)))
+           ('nshell.feature.assistant::%assistant-codex-read-events
+            (lambda (handle turn)
+              (declare (ignore handle))
+              (nshell.feature.assistant::%assistant-turn-cancel turn)
+              (push :read-done events)
+              (values nil nil nil))))
+        (nshell.feature.assistant::%assistant-codex-turn
+         "codex" nil '(("message" . (("content" . "pwd")))) turn))
+      (let* ((events (reverse events))
+             (read-done (position :read-done events)))
+        (expect :terminate :to-be (first events))
+        (expect 0 :to-equal (count :close events :end read-done))
+        (expect 3 :to-equal (count :close events :start read-done)))))
+
   ;; Retained: a real child that ignores SIGTERM must be dead after stop-sidecar returns. The process interaction requires this real fixture.
   (it "kills-a-sidecar-that-ignores-sigterm"
     (let ((script (%assistant-test-term-ignoring-sidecar-script))

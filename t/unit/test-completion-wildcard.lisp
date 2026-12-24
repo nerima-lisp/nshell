@@ -93,7 +93,7 @@
                  ("x#y" "x#y") ("%p" "\\%p") ("a%b" "a%b") ("#hash" "\\#hash") ("日本" "日本")
                  ("star*" "star\\*") ("b[c]" "b\\[c\\]") ("br{a,b}" "br\\{a,b\\}")
                  ("bs\\x" "bs\\\\x") ("s;c" "s\\;c") ("a&b" "a\\&b") ("p|q" "p\\|q")
-                 ("lt<gt>" "lt\\<gt\\>") ("eq=" "eq=") ("ca^" "ca^") (",c" ",c")
+                 ("lt<gt>" "lt\\<gt\\>") ("eq=" "eq=") ("ca^" "ca^") ("^a^b" "\\^a^b") (",c" "\\,c") ("x,y" "x,y")
                  ("a:b" "a:b") ("@at" "@at") ("ab!" "ab\\!") ("q?" "q\\?") ("bt`x" "bt\\`x") ("it's $x" "it\\'s\\ \\$x"))
           do (expect (%expanded (format nil "zz ~a " quoted)) :to-equal
                      (%line-after-tab "zz *" :tree (list (list "./" name))))))

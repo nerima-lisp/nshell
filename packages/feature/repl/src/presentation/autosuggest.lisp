@@ -141,7 +141,7 @@
                          (first candidates) prefix))
                    (concatenate 'string "./" escaped-text))
                   (t
-                   (%completion-literal-tilde-text escaped-text quote-context)))))))))))
+                   (%completion-literal-lead-text escaped-text quote-context)))))))))))
 
 
 (defun %file-redirect-pending-p (scan-result)

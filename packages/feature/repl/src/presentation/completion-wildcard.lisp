@@ -65,7 +65,7 @@ leading ~ as the one that names HOME."
   (format nil "~{~a ~}"
           (mapcar (lambda (path)
                     (let ((quoted (%wildcard-quoted-path path)))
-                      (if home-p quoted (%completion-literal-tilde-text quoted nil))))
+                      (if home-p quoted (%completion-literal-lead-text quoted nil))))
                   paths)))
 
 (defun %starts-with-tilde-p (pattern)

@@ -57,9 +57,11 @@ spawns, so a stage's assignment reaches that stage's process alone.")
 
 (defun %execute-os-pipeline-with-process-substitutions
     (clean-commands redirects resources &optional (pipefail-p nil))
-  (let ((spawned-p nil))
+  (let ((spawned-p nil)
+        (completed-p nil))
     (unwind-protect
-         (handler-case
+         (multiple-value-prog1
+          (handler-case
              (let ((exit-code 0)
                    (pipeline-statuses nil))
                (values
@@ -84,7 +86,10 @@ spawns, so a stage's assignment reaches that stage's process alone.")
                 pipeline-statuses))
            (error (condition)
              (values (format nil "nshell: ~a~%" condition) 127 (list 127))))
-      (if spawned-p
+           (setf completed-p t))
+      (if (and spawned-p
+               (or completed-p
+                   (not (nshell.infrastructure.acl:evaluation-unwinding-p))))
           (%finish-process-substitution-resources resources)
           (%abort-process-substitution-resources resources)))))
 

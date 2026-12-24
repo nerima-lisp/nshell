@@ -34,7 +34,7 @@ normal return path would give it."
 (defun flush-pending-captured-output ()
   "Deliver what the holders outside every subshell-like context hold (see
 %DELIVER-CAPTURES). Only a caller about to unwind past them calls this: the
---json deadline."
+--json deadline, and an interrupted evaluation."
   (let* ((captures *output-captures*)
          (barrier (position :subshell captures :from-end t)))
     (%deliver-captures (if barrier (nthcdr (1+ barrier) captures) captures))))
@@ -95,7 +95,9 @@ it wrote, as WITH-OUTPUT-TO-STRING does, keeping the stream on
                 (lambda ()
                   (report-timeout)
                   (collect-output 124))))
+        ;; A child still running when an interrupt leaves is not waited for.
         (when (and process
+                   (not (nshell.infrastructure.acl:evaluation-unwinding-p))
                    (nshell.infrastructure.acl:process-alive-p process)
                    (not (eq (nshell.infrastructure.acl:process-status process) :stopped)))
           (ignore-errors (nshell.infrastructure.acl:process-wait process)))))))

@@ -27,7 +27,8 @@
   (loop for state = (sb-ext:process-status process)
         while (or (eq state :running)
                   (and (eq state :stopped) (not check-for-stopped)))
-        do (when on-poll (funcall on-poll))
+        do (check-evaluation-termination)
+           (when on-poll (funcall on-poll))
            (sb-sys:serve-all-events 0.01)
         finally (return (if (eq state :stopped)
                             process
@@ -257,6 +258,7 @@ PROCESS is NIL when that stage never started."
                                    (return))
                                  (sb-sys:serve-all-events 0.01)))
                       (return))
+                    (check-evaluation-termination)
                     (sb-sys:serve-all-events 0.01))
            (let ((copier-results (mapcar #'%join-stream-copier copiers)))
              (setf copiers-joined-p t)

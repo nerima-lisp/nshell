@@ -1036,7 +1036,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
      (or
       (%call-interruptibly
        (lambda ()
-         (nshell.application:run-shell-hooks :preexec text)
+         (unless (nshell.infrastructure.acl:termination-exit-status)
+           (nshell.application:run-shell-hooks :preexec text))
          nil)
        (lambda (signal)
          (setf *last-command-interrupted-p* t)
@@ -1095,7 +1096,9 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                  *failure-explain-available-p* (not (zerop recorded-exit-code))
                  *prompt-hook-pending-p* t)
            (progn
+  ;; Writing to a terminal that is gone would enter the crash recovery.
   (when (and *interactive-terminal-installed-p*
+             (not (nshell.infrastructure.acl:termination-exit-status))
              (not *agent-session*)
              (%failure-detail-enabled-p)
              (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
@@ -1105,7 +1108,8 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                    :error (nshell.domain.configuration:config-theme *config*))
     (terpri))
   (%run-repl-hooks-interruptibly :postexec text recorded-exit-code duration-ms))
-           (unless *agent-session*
+           (unless (or *agent-session*
+                       (nshell.infrastructure.acl:termination-exit-status))
              (emit-long-command-notification
               text recorded-exit-code duration-ms))
            (cond
@@ -1278,14 +1282,17 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                  (setf *running* nil)
                  +repl-exit+)))
            (lambda (crash)
-             (if (%crash-storage-p crash)
-                 (format t "~%nshell: storage exhausted~%")
-                 (format t "~%nshell error: ~a~%" (%crash-message crash)))
-             (%record-crash-log crash *standard-output*)
-             (%set-command-failure-state 1)
-             (if (%note-interactive-crash crash)
-                 (%end-session-after-crash)
-                 (with-reset-rendered-prompt-state-and-prompt-cont))))))))
+             (if (%terminal-lost-p)
+                 +repl-exit+
+                 (progn
+                   (if (%crash-storage-p crash)
+                       (format t "~%nshell: storage exhausted~%")
+                       (format t "~%nshell error: ~a~%" (%crash-message crash)))
+                   (%record-crash-log crash *standard-output*)
+                   (%set-command-failure-state 1)
+                   (if (%note-interactive-crash crash)
+                       (%end-session-after-crash)
+                       (with-reset-rendered-prompt-state-and-prompt-cont))))))))))
 
   (defun %question-input-p (text)
     (and (>= (length text) 2) (char= (char text 0) #\?) (char= (char text 1) #\Space)))

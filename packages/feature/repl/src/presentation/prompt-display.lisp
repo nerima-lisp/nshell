@@ -480,7 +480,9 @@ return the resulting text, without installing it as the active format."
       (finish-output)
       (values (%segments-visible-width segments) header))))
 (defun %emit-terminal-integration-sequence (kind value &optional host)
-  (when (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+  (when (and (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+             ;; A write to a lost terminal would enter the crash recovery.
+             (not (nshell.infrastructure.acl:termination-exit-status)))
     (labels ((write-osc (payload)
                (write-char #\Esc *standard-output*)
                (write-char #\] *standard-output*)

@@ -217,7 +217,6 @@
   (let ((policy (nshell.domain.parsing::%redirect-target-policy text)))
     (if (null expected-kind)
         (and (null policy)
-             (null (nshell.domain.parsing::%redirect-target-required-p text))
              (null (nshell.domain.parsing::%redirect-targetless-p text)))
         (and (nshell.domain.parsing::%redirect-target-policy-p policy)
              (eq expected-kind
@@ -226,10 +225,6 @@
                   (not (null
                         (nshell.domain.parsing::%redirect-target-policy-target-required-p
                          policy))))
-             (eql required-p
-                  (not (null
-                        (nshell.domain.parsing::%redirect-target-required-p
-                         text))))
              (eql (not required-p)
                   (not (null
                         (nshell.domain.parsing::%redirect-targetless-p

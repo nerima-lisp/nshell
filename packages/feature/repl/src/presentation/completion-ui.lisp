@@ -164,9 +164,9 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
                           (max (length candidates) (length preview-lines))))
            (body (min available (max (length candidates) (length preview-lines)))))
       (+ body (if footer-p 1 0))))
-  (defun %render-completion-side-preview (candidates selected-index terminal-width theme max-rows footer preview-lines)
+  (defun %render-completion-side-preview (candidates selected-index terminal-width theme max-rows footer preview-lines common-prefix)
     (let* ((count (length candidates))
-           (common-prefix (or (completion-common-prefix candidates) ""))
+           (common-prefix (or common-prefix ""))
            (footer-p (%completion-footer-visible-p count footer max-rows))
            (line-count (%completion-side-preview-count candidates preview-lines max-rows footer))
            (body-rows (- line-count (if footer-p 1 0)))
@@ -219,15 +219,16 @@ PLAIN-TEXT since STYLED-TEXT carries SGR bytes that are not visible columns."
 
 (defun render-completions (candidates &key selected-index (terminal-width (terminal-width))
                            (theme (nshell.domain.configuration:default-theme))
-                           max-rows footer empty-message preview-lines selection-marker-p scroll-row)
+                           max-rows footer empty-message preview-lines selection-marker-p scroll-row
+                           (common-prefix (completion-common-prefix candidates)))
   (progn
   (when (%completion-side-preview-p candidates preview-lines terminal-width)
     (return-from render-completions
-      (%render-completion-side-preview candidates selected-index terminal-width theme max-rows footer preview-lines)))
+      (%render-completion-side-preview candidates selected-index terminal-width theme max-rows footer preview-lines common-prefix)))
   (multiple-value-bind (columns column-width)
       (%compute-columns candidates :terminal-width terminal-width)
     (let* ((candidate-count (length candidates))
-           (common-prefix (or (completion-common-prefix candidates) ""))
+           (common-prefix (or common-prefix ""))
            (visible-preview-lines
              (%completion-preview-visible-lines
               preview-lines candidate-count footer max-rows))

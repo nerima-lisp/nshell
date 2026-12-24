@@ -137,7 +137,3 @@ error.")
 (defun %line-command-args (command-node &optional environment)
   (loop for arg in (nshell.domain.parsing:command-node-args command-node)
         append (%expand-source-arg arg environment)))
-
-(defun %line-command-args-in-context (context command-node)
-  (loop for arg in (nshell.domain.parsing:command-node-args command-node)
-        append (%expand-source-arg-in-context context arg)))

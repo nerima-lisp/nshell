@@ -22,11 +22,6 @@
 (defun %redirect-target-policy (text)
   (%redirect-target-policy-from-facts (%redirect-facts text)))
 
-(defun %redirect-target-required-p (text)
-  (let ((policy (%redirect-target-policy text)))
-    (and policy
-         (%redirect-target-policy-target-required-p policy))))
-
 (defun %redirect-targetless-p (text)
   (let ((policy (%redirect-target-policy text)))
     (and policy

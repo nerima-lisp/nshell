@@ -178,17 +178,6 @@
   (or *shell-pgid*
       (setf *shell-pgid* (nshell.infrastructure.acl:current-process-id))))
 
-(defun %foreground-signal-target-pgid ()
-  (let ((shell-pgid (%shell-process-group-id))
-        (pgid (or *foreground-job-pgid*
-                  (ignore-errors (nshell.infrastructure.acl:get-foreground-pgroup)))))
-    (when (and shell-pgid
-               pgid
-               (nshell.domain.execution:valid-process-group-id-p pgid)
-               (/= pgid shell-pgid))
-      pgid)))
-
-
 (defun %require-job (job-id &optional (job-monitor *job-monitor*))
   (nshell.domain.job-control:monitor-find-job job-monitor job-id))
 (defun signal-job (job-id signal &optional (job-monitor *job-monitor*) process-registry)

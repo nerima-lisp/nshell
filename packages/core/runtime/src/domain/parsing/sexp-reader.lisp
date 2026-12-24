@@ -62,7 +62,6 @@
   ;; body or $( ) body starting with an open parenthesis) through the bare-line reader.
   (defvar *sexp-reader-bare-sexp-head-allowed-p* nil))
 (progn (defvar *sexp-reader-backquote-depth* 0) (defvar *sexp-reader-nesting-depth* 0) (defparameter +sexp-reader-max-nesting-depth+ 256))
-(defparameter *sexp-reader-eof* (gensym "READER-EOF-"))
 (defparameter *sexp-reader-skipped* (gensym "READER-SKIPPED-"))
 (defun source-map-span (source-map span)
   "Map SPAN, a [start,end) list of offsets into the text SOURCE-MAP describes,
@@ -549,29 +548,6 @@ unchanged when it cannot be mapped."
                     form (list start end))
                    elements)))))))
 )
-(defun %sexp-reader-read-prefix (name package prefix-length)
-  (let ((start (%sexp-reader-current-position)))
-    (%sexp-reader-advance prefix-length)
-    (%sexp-reader-skip-trivia)
-    (when (null (%sexp-reader-peek))
-      (%sexp-reader-fail "Reader prefix requires a following datum." start))
-    (multiple-value-bind (operand operand-start end skipped-p)
-        (let ((*sexp-reader-legacy-command-tokenization* nil))
-          (%sexp-reader-read-datum))
-      (when skipped-p
-        (%sexp-reader-fail "Reader prefix cannot precede an excluded datum."
-                           start))
-      (let* ((head (%sexp-reader-new-marker
-                    name nil package start (+ start prefix-length)))
-             (form (list head operand))
-             (elements (list
-                        (%make-sexp-reader-list-element
-                         head (list start (+ start prefix-length)))
-                        (%make-sexp-reader-list-element
-                         operand (list operand-start end)))))
-        (%sexp-reader-record-span form start end)
-        (%sexp-reader-record-list-elements form elements)
-        (values form start end nil)))))
 (defun %sexp-reader-feature-symbol-name (form)
   (when (symbolp form)
     (let ((origin (gethash form
@@ -1087,13 +1063,6 @@ unchanged when it cannot be mapped."
          (%sexp-reader-state-source-map *sexp-reader-state*)
          (list (%sexp-reader-current-position)
                (%sexp-reader-current-position)))))))
-(defun %sexp-reader-command-form-name (form)
-  (when (symbolp form)
-    (let ((origin (gethash form
-                           (%sexp-reader-state-symbol-origins
-                            *sexp-reader-state*))))
-      (or (and origin (getf origin :source-name))
-          (and (keywordp form) (symbol-name form))))))
 (defun %sexp-reader-command-value-argument (form span)
   (let* ((head (and (consp form) (first form)))
          (head-origin (%sexp-reader-command-origin head))

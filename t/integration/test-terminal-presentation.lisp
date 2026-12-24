@@ -13,19 +13,21 @@
                             (string (code-char 10))
                             (make-string indent :initial-element (code-char 32))))
              (state (input-state)))
-        (dolist (event (read-key-events-from-string (format nil "~a~%" line)))
-          (multiple-value-bind (next-state output)
-              (nshell.presentation:reduce-input-state state event)
-            (setf state
-                  (if (eq output :execute)
-                      (with-parsed-command-line
-                          (result (nshell.presentation:input-state-buffer next-state))
-                        (if (nshell.domain.parsing:parse-result-incomplete result)
-                            (nth-value 0
-                                       (nshell.presentation:insert-newline-at-cursor
-                                        next-state))
-                            next-state))
-                      next-state))))
+        ;; Auto-pair would close the quote, and this test needs it open.
+        (let ((nshell.presentation::*auto-pair-enabled* nil))
+          (dolist (event (read-key-events-from-string (format nil "~a~%" line)))
+            (multiple-value-bind (next-state output)
+                (nshell.presentation:reduce-input-state state event)
+              (setf state
+                    (if (eq output :execute)
+                        (with-parsed-command-line
+                            (result (nshell.presentation:input-state-buffer next-state))
+                          (if (nshell.domain.parsing:parse-result-incomplete result)
+                              (nth-value 0
+                                         (nshell.presentation:insert-newline-at-cursor
+                                          next-state))
+                              next-state))
+                        next-state)))))
         (expect expected-buffer :to-equal
                 (nshell.presentation:input-state-buffer state))
         (expect (length (nshell.presentation:input-state-buffer state))

@@ -2,7 +2,8 @@
 # Drive a real fish in tmux over the key sequences in t/unit/data/fish-vi-table.json.
 #   scripts/fish-vi-table.sh check   [TABLE]  compare fish with the recorded expectations
 #   scripts/fish-vi-table.sh record  [TABLE]  rewrite the expectations from fish
-#   scripts/fish-vi-table.sh dump    TABLE OUT  write what fish did for every case to OUT
+#   scripts/fish-vi-table.sh dump    TABLE OUT  write what fish did for every case to OUT,
+#                                               with autosuggestion off
 # fish gets its own HOME and XDG directories and a fake clipboard.
 # All modes first check that every key in TABLE reaches a terminal program as the expected bytes.
 # Requires fish 4.9.3, tmux and jq.
@@ -171,7 +172,7 @@ run_case() {
     "exec env FV_DIR=$dir XDG_DATA_HOME=$dir/data XDG_CONFIG_HOME=$dir/config fish --no-config $fish_args -C 'source $init'"
   tmux -L "$sock" display-message -p -t t '#{pane_pid}' >"$dir/pid"
   local tries=0
-  until tmux -L "$sock" capture-pane -p -t t | grep -q '> '; do
+  until tmux -L "$sock" capture-pane -p -t t | grep -q "$prompt_pattern"; do
     sleep 0.1; tries=$((tries + 1)); [ "$tries" -lt 100 ] || break
   done
   if [ "$(jq -r ".cases[$idx].mode" "$table")" = normal ]; then
@@ -196,12 +197,17 @@ run_case() {
 }
 export -f run_case send_key stop_case
 case_cwd=""
+# The prompt is "[I] >" and capture-pane drops trailing blanks, so "> " waits
+# out its limit on an empty line.  check and record keep that wait.
+prompt_pattern='> '
 # Generated cases must not depend on the files of the directory the caller is in.
 if [ "$mode" = dump ]; then
   mkdir "$work/cwd"
   case_cwd="$work/cwd"
+  prompt_pattern='\] >'
+  export FV_NO_SUGGEST=1
 fi
-export work table init prefix case_cwd
+export work table init prefix case_cwd prompt_pattern
 
 check_clipboard || { echo "the fake clipboard is not the one fish uses, no case was run" >&2; exit 1; }
 

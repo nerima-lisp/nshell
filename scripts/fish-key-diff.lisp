@@ -45,8 +45,11 @@
        "M-d" "M-Left" "M-Right" "C-Left" "C-Right" "M-Up" "M-Down" "C-f")))
 
 (defparameter *key-diff-known*
-  '(("C-f" . "nshell keeps its own forward binding (fish-vi-table exception)"))
-  "Keys whose difference is stated in the public description, with the reason.")
+  '((:forward-binding
+     "nshell keeps its own forward binding on C-f (fish-vi-table exception)")
+    (:undo-without-change
+     "u with nothing to undo moves only fish's cursor; the line is put there by commandline -r"))
+  "Differences that are not defects of the line editor, as (NAME REASON).")
 
 (defun key-diff-generator (seed)
   "Return a function of N that yields a number below N, the same for every run."
@@ -120,10 +123,14 @@
              (*line-editor-open-list* nil)
              (nshell.infrastructure.terminal::*clipboard-host-reader* nil)
              (nshell.infrastructure.terminal::*clipboard-host-writer* nil))
-         (dolist (key keys)
-           (let ((failure (%line-editor-press (fish-vi-key-event key) nil)))
-             (when failure
-               (return-from key-diff-nshell (list :broken (first failure))))))
+         ;; fish runs without autosuggestion, so nshell does too.
+         (with-temporary-function
+             ('nshell.presentation::%request-current-input-state-suggestion
+              (lambda (&optional text) (declare (ignore text)) nil))
+           (dolist (key keys)
+             (let ((failure (%line-editor-press (fish-vi-key-event key) nil)))
+               (when failure
+                 (return-from key-diff-nshell (list :broken (first failure)))))))
          (let ((state nshell.presentation::*input-state*))
            (list (nshell.presentation:input-state-buffer state)
                  (nshell.presentation:input-state-cursor-pos state)
@@ -234,9 +241,14 @@ or an empty line, so the rounds end."
         (setf cases next)))))
 
 (defun key-diff-known-reason (case)
-  (loop for (key . reason) in *key-diff-known*
-        when (member key (fourth case) :test #'string=)
-          return reason))
+  (let* ((keys (fourth case))
+         (fish (gethash case *key-diff-fish-cache*))
+         (nshell (key-diff-nshell case))
+         (name (cond ((member "C-f" keys :test #'string=) :forward-binding)
+                     ((and (member "u" keys :test #'string=)
+                           (equal (first fish) (first nshell)))
+                      :undo-without-change))))
+    (second (assoc name *key-diff-known*))))
 
 (defun key-diff-describe (case stream)
   (destructuring-bind (mode buffer cursor keys) case

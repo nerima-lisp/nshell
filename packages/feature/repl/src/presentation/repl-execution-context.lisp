@@ -138,22 +138,53 @@
         *input-state* (nshell.application:shell-context-input-state context))
   code)
 
-(defun %call-with-cooked-terminal (thunk)
+(defun %terminal-lost-p ()
+  "Return true when the session has been asked to end or its terminal is gone,
+and record the latter as a SIGHUP."
+  (let ((monitor nshell.infrastructure.acl:*termination-monitor*))
+    (when monitor
+      (or (nshell.infrastructure.acl:termination-monitor-record monitor)
+          (let ((probe (nshell.infrastructure.acl:termination-monitor-terminal-lost-p
+                        monitor)))
+            (when (and probe (funcall probe))
+              (nshell.infrastructure.acl:request-shell-termination
+               sb-unix:sighup)
+              t))))))
+
+(defun %call-unless-terminal-lost (operations)
+  "Call OPERATIONS, which act on the terminal, and return true. Return NIL
+without an error when the terminal is lost before or while they run."
+  (unless (%terminal-lost-p)
+    (handler-case (progn (funcall operations) t)
+      (error (condition)
+        (unless (%terminal-lost-p)
+          (error condition))
+        nil))))
+
+(defun %leave-raw-mode-for-child ()
   (when (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
     (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
     (nshell.infrastructure.terminal:ansi-disable-bracketed-paste)
     (nshell.infrastructure.terminal:ansi-disable-focus-reporting)
     (finish-output))
+  (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t))
+
+(defun %return-to-raw-mode-after-child ()
   (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t)
+  (nshell.infrastructure.terminal:enable-raw-mode)
+  (when (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
+    (nshell.infrastructure.terminal:ansi-enable-bracketed-paste)
+    (nshell.infrastructure.terminal:ansi-enable-focus-reporting)
+    (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
+    (finish-output)))
+
+;; A lost terminal must not replace the unwinding that is ending the session
+;; with an error from restoring it, which user code could then swallow.
+(defun %call-with-cooked-terminal (thunk)
+  (unless (%call-unless-terminal-lost #'%leave-raw-mode-for-child)
+    (nshell.infrastructure.acl:check-evaluation-termination))
   (unwind-protect (funcall thunk)
-    (nshell.infrastructure.terminal:restore-terminal-mode
-     0 :preserve-snapshot-p t)
-    (nshell.infrastructure.terminal:enable-raw-mode)
-    (when (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
-      (nshell.infrastructure.terminal:ansi-enable-bracketed-paste)
-      (nshell.infrastructure.terminal:ansi-enable-focus-reporting)
-      (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
-      (finish-output))))
+    (%call-unless-terminal-lost #'%return-to-raw-mode-after-child)))
 
 (defvar *last-command-interrupted-p* nil
   "True when the last command was left by a Ctrl-C, or ended with one that no
@@ -173,14 +204,16 @@ a signal."
       (funcall thunk)))
 
 (defun %run-repl-hooks-interruptibly (name &rest arguments)
-  "Run NAME's hooks and return NIL. A Ctrl-C skips the hooks that remain."
-  (%call-interruptibly
-   (lambda ()
-     (apply #'nshell.application:run-shell-hooks name arguments)
-     nil)
-   (lambda (signal)
-     (declare (ignore signal))
-     nil)))
+  "Run NAME's hooks and return NIL. A Ctrl-C skips the hooks that remain, and
+none starts once the session has been asked to end."
+  (unless (nshell.infrastructure.acl:termination-exit-status)
+    (%call-interruptibly
+     (lambda ()
+       (apply #'nshell.application:run-shell-hooks name arguments)
+       nil)
+     (lambda (signal)
+       (declare (ignore signal))
+       nil))))
 
 (defun %execute-with-repl-shell-context (thunk)
   (let ((context (%make-repl-shell-context))
@@ -223,8 +256,10 @@ a signal."
                        (values nil code)))
                    :before-unwind
                    (lambda ()
-                     (ignore-errors
-                       (nshell.application:flush-pending-captured-output)))
+                     ;; A hung-up terminal takes no output.
+                     (unless (nshell.infrastructure.acl:hangup-recorded-p)
+                       (ignore-errors
+                         (nshell.application:flush-pending-captured-output))))
                    :on-end
                    (lambda (interrupted-p)
                      (when interrupted-p

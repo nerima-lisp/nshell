@@ -397,7 +397,8 @@ repeated crashes happens only after the cleanup has restored the terminal."
                 (unwind-protect
                      (progn (%stop-file-picker-worker) (%stop-suggestion-worker))
                   (%completion-help-drain-workers)))
-              (format t "Goodbye!~%"))))
+              (unless (nshell.infrastructure.acl:hangup-recorded-p)
+                (format t "Goodbye!~%")))))
       (if *safe-reexec-requested-p*
           (%reexec-with-safe-mode)
           exit-code))))

@@ -421,6 +421,16 @@
 (defvar *e2e-interrupt-pty* nil
   "The PTY of the running interrupt session.")
 
+(defun %e2e-kill-leftover (pid)
+  "Kill the nshell PID if it still runs, as one that lost its terminal and
+ignores SIGTERM would after a failed test."
+  (when (and pid
+             (ignore-errors
+               (not (member (nth-value 1 (nshell.infrastructure.acl:wait-job
+                                          pid :nohang t))
+                            '(:exited :signaled)))))
+    (ignore-errors (sb-posix:kill pid sb-unix:sigkill))))
+
 (defun %call-with-interrupt-session (function &optional environment)
   "Call FUNCTION with the master fd and PID of a real nshell under a PTY.
 ENVIRONMENT entries are added to the child's environment."
@@ -446,6 +456,8 @@ ENVIRONMENT entries are added to the child's environment."
              (%e2e-pty-await-ready fd pid)
              (let ((*e2e-interrupt-pty* pty))
                (funcall function fd pid))))
+      (when pty
+        (%e2e-kill-leftover (nshell.infrastructure.acl:pty-process-pid pty)))
       (%terminate-pty-process pty))))
 
 (defmacro define-interrupt-pty-test (name (fd pid) &body body)
@@ -706,7 +718,159 @@ ENVIRONMENT entries are added to the child's environment."
             (when (probe-file pid-file)
               (ignore-errors
                 (sb-posix:kill (- (sb-posix:getpgid (%e2e-interrupt-read-pid pid-file)))
-                               sb-unix:sigkill)))))))))
+                               sb-unix:sigkill))))))))
+
+  (define-interrupt-pty-test "a lost terminal leaves a computation through its cleanup forms" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (flet ((file (name) (namestring (merge-pathnames name directory))))
+        (let ((mark (file "mark")))
+          (%e2e-pty-write-line
+           fd (format nil "(defun leave () (dotimes (i 1000000000000) nil))"))
+          (%e2e-pty-write-line
+           fd (format nil "(defun mark () (~a))"
+                      (%e2e-interrupt-script
+                       directory "mark.sh" (format nil "echo done >> '~a'" mark))))
+          (%e2e-pty-write-line fd "echo defined-$status")
+          (%e2e-interrupt-read fd pid "defined-0" :timeout 15.0)
+          (sleep 1)
+          (%e2e-interrupt-hangup-and-expect-exit fd pid "(unwind-protect (leave) (mark))")
+          (expect (probe-file mark) :to-be-truthy)))))
+
+  (it "a lost terminal leaves a wait on a child that ignores it"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (dolist (form '("(deaf)" "(piped)" "(substituted)" "(prefixed)"))
+        (%e2e-interrupt-end-and-expect-cleanup :hangup form))))
+
+  (it "SIGTERM leaves a wait on a child that ignores it"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (dolist (form '("(deaf)" "(piped)" "(substituted)" "(prefixed)"))
+        (%e2e-interrupt-end-and-expect-cleanup :sigterm form))))
+
+  (it "a lost terminal runs the cleanup forms of a wait and of a loop"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (dolist (form '("(waiter)" "(spin)" "(forever)"))
+        (%e2e-interrupt-end-and-expect-cleanup :hangup form))
+        (%e2e-interrupt-end-and-expect-cleanup :hangup "(spin)" :lisp-mark t)))
+
+  (it "SIGTERM runs the cleanup forms of a wait and of a loop"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (dolist (form '("(waiter)" "(spin)" "(forever)"))
+        (%e2e-interrupt-end-and-expect-cleanup :sigterm form))
+        (%e2e-interrupt-end-and-expect-cleanup :sigterm "(spin)" :lisp-mark t)))
+
+  (define-interrupt-pty-test "closing the terminal while a line is redrawn exits 129" (fd pid)
+    (nshell.infrastructure.acl:pty-write
+     fd (format nil "echo ~a" (make-string 2000 :initial-element #\x)))
+    (sleep 0.3)
+    (close (nshell.infrastructure.acl:pty-process-stream *e2e-interrupt-pty*))
+    (expect (list pid :exited 129)
+            :to-equal
+            (loop repeat 700
+                  for status = (multiple-value-list
+                                (nshell.infrastructure.acl:wait-job pid :nohang t))
+                  when (member (second status) '(:exited :signaled))
+                    return status
+                  do (sleep 0.01))))
+
+  (define-interrupt-pty-test "a lost terminal runs no command after the one it ends" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (let* ((mark (namestring (merge-pathnames "mark" directory)))
+             (next (%e2e-interrupt-script
+                    directory "next.sh" (format nil "echo ran >> '~a'" mark))))
+        (%e2e-pty-write-line
+         fd (format nil "(defun f () (dotimes (i 3) (ignore-errors (sleep 30)) (~a)))" next))
+        (%e2e-pty-write-line fd "echo defined-$status")
+        (%e2e-interrupt-read fd pid "defined-0" :timeout 15.0)
+        (sleep 1)
+        (%e2e-interrupt-hangup-and-expect-exit fd pid "(f)")
+        (sleep 0.5)
+        (expect nil :to-be (probe-file mark))))))
+
+(defun %e2e-interrupt-end-and-expect-cleanup (ending form &key lisp-mark)
+  "Run FORM under UNWIND-PROTECT, end nshell by ENDING, and expect it to exit
+within 5 seconds with the cleanup form run. FORM may call DEAF, a child that
+ignores SIGHUP and SIGTERM, or PIPED, SUBSTITUTED or PREFIXED, which run it at
+the head of a mixed pipeline, in a command substitution and behind an
+assignment. LISP-MARK writes the mark without an external command."
+  (host-kit:with-temporary-directory (directory)
+    (let* ((mark (namestring (merge-pathnames "mark" directory)))
+           (pid-file (namestring (merge-pathnames "pid" directory)))
+           (child (%e2e-interrupt-script
+                   directory "child.sh" "trap '' HUP TERM"
+                   (format nil "echo $$ > '~a'" pid-file) "exec sleep 30"))
+           (marker (%e2e-interrupt-script
+                    directory "mark.sh" (format nil "echo done >> '~a'" mark))))
+      (unwind-protect
+           (%call-with-interrupt-session
+            (lambda (fd pid)
+              (dolist (definition
+                       (list (format nil "(defun deaf () (~a))" child)
+                             (format nil "(defun piped () (builtin eval \"~a | string upper\"))" child)
+                             (format nil "(defun substituted () (builtin eval \"echo $(~a)\"))" child)
+                             (format nil "(defun prefixed () (builtin eval \"FOO=1 ~a\"))" child)
+                             "(defun waiter () (wait))"
+                             "(defun spin () (dotimes (i 1000000000000) nil))"
+                             (format nil "(defun mark () (~a))" marker)))
+                (%e2e-pty-write-line fd definition))
+              ;; The safety check holds this definition until a second Enter.
+              (%e2e-pty-write-line
+               fd "(defun forever () (builtin eval \"'while' true; true; end\"))")
+              (%e2e-interrupt-read fd pid "unsupported AST node" :timeout 15.0)
+              (%e2e-pty-write-line fd "")
+              (%e2e-pty-write-line fd "echo defined-$status")
+              (%e2e-interrupt-read fd pid "defined-0" :timeout 15.0)
+              (sleep 1)
+              (when (string= form "(waiter)")
+                (%e2e-pty-write-line fd (format nil "~a &" child))
+                ;; Its own 133;C must not answer for the next line.
+                (%e2e-pty-write-line fd "echo started-$status")
+                (%e2e-interrupt-read fd pid "started-0" :timeout 15.0)
+                (sleep 1))
+              (%e2e-interrupt-run
+               fd pid
+               (format nil "(unwind-protect ~a ~a)" form
+                       (if lisp-mark
+                           (format nil "(with-open-file (out ~s :direction :output) (write-line \"done\" out))"
+                                   mark)
+                           "(mark)")))
+              (sleep 1)
+              (let ((start (get-internal-real-time))
+                    (expected (if (eq ending :hangup) 129 143)))
+                (if (eq ending :hangup)
+                    (close (nshell.infrastructure.acl:pty-process-stream
+                            *e2e-interrupt-pty*))
+                    (sb-posix:kill pid sb-unix:sigterm))
+                (expect (list pid :exited expected)
+                        :to-equal
+                        (loop repeat 700
+                              for status = (multiple-value-list
+                                            (nshell.infrastructure.acl:wait-job
+                                             pid :nohang t))
+                              when (member (second status) '(:exited :signaled))
+                                return status
+                              do (unless (eq ending :hangup)
+                                   (%e2e-pty-read-available fd :timeout-usec 0))
+                                 (sleep 0.01)))
+                ;; The cleanup form ran before the watchdog's deadline.
+                (expect (< (- (get-internal-real-time) start)
+                           (* 3.5 internal-time-units-per-second))
+                        :to-be-truthy)
+                (expect (probe-file mark) :to-be-truthy)
+                ;; The child was running, so the ending reached a child wait.
+                (when (member form '("(deaf)" "(piped)" "(substituted)" "(prefixed)" "(waiter)")
+                              :test #'string=)
+                  (expect (probe-file pid-file) :to-be-truthy)))))
+        (when (probe-file pid-file)
+          (ignore-errors
+            (sb-posix:kill (%e2e-interrupt-read-pid pid-file) sb-unix:sigkill)))))))
 
 (defun %e2e-interrupt-read-pid (file)
   (parse-integer (uiop:read-file-string file) :junk-allowed t))
@@ -800,4 +964,264 @@ read _"
                        (%e2e-interrupt-terminal-modes (file "after")))
                (expect (uiop:read-file-string (file "fg-before")) :to-equal
                        (uiop:read-file-string (file "fg-after"))))
+          (%e2e-kill-written-pid (file "pid"))
           (%terminate-pty-process pty))))))
+
+(defun %e2e-kill-written-pid (file)
+  "Kill the process whose PID FILE holds, if it is alive."
+  (when (probe-file file)
+    (let ((pid (parse-integer (uiop:read-file-string file) :junk-allowed t)))
+      (when pid
+        (ignore-errors (sb-posix:kill pid sb-unix:sigkill))))))
+
+(defun %e2e-interrupt-await (fd predicate &key (seconds 10))
+  "Drain the terminal until PREDICATE returns true or SECONDS pass, and return
+what it last returned. FD is NIL once the terminal is closed."
+  (loop repeat (* seconds 100)
+        for value = (funcall predicate)
+        when value return value
+        do (if fd
+               (%e2e-pty-read-available fd :timeout-usec 10000)
+               (sleep 0.01))
+        finally (return nil)))
+
+(defun %e2e-interrupt-await-pid (fd file)
+  "Return the PID written to FILE."
+  (%e2e-interrupt-await
+   fd (lambda ()
+        (and (probe-file file)
+             ;; The newline shows the whole PID is there.
+             (let ((text (uiop:read-file-string file)))
+               (and (find #\Newline text)
+                    (parse-integer text :junk-allowed t)))))))
+
+(defun %e2e-process-alive-p (pid)
+  (handler-case (progn (sb-posix:kill pid 0) t)
+    (sb-posix:syscall-error () nil)))
+
+(defun %e2e-interrupt-exit-status (pid fd)
+  "Return the state and status of the nshell PID once it ends within 5 seconds."
+  (%e2e-interrupt-await
+   fd (lambda ()
+        (multiple-value-bind (child state detail)
+            (nshell.infrastructure.acl:wait-job pid :nohang t)
+          (declare (ignore child))
+          (and (member state '(:exited :signaled))
+               (list state detail))))
+   :seconds 5))
+
+(defun %call-with-e2e-pid-files (names function)
+  "Call FUNCTION with a temporary directory and one file name per NAMES, and
+kill every process whose PID was written to one of them."
+  (host-kit:with-temporary-directory (directory)
+    (let ((files (mapcar (lambda (name)
+                           (namestring (merge-pathnames name directory)))
+                         names)))
+      (unwind-protect (apply function directory files)
+        (dolist (file files)
+          (when (probe-file file)
+            (let ((pid (parse-integer (uiop:read-file-string file)
+                                      :junk-allowed t)))
+              (when pid
+                (ignore-errors (sb-posix:kill pid sb-unix:sigkill))))))))))
+
+(defun %e2e-sleeper-script (directory name pid-file &rest before)
+  "A script that runs BEFORE, writes its PID to PID-FILE and sleeps."
+  (apply #'%e2e-interrupt-script directory name
+         (append before
+                 (list (format nil "echo $$ > '~a'" pid-file)
+                       "exec sleep 30"))))
+
+(defun %e2e-interrupt-close-terminal ()
+  (close (nshell.infrastructure.acl:pty-process-stream *e2e-interrupt-pty*)))
+
+(defun %e2e-interrupt-hangup-with-jobs (form deaf-p)
+  "With a background job and a stopped job, run FORM, a format control that
+takes a script, close the terminal and expect nshell to exit 129. The
+foreground child ignores SIGHUP when DEAF-P, and then outlives nshell."
+  (%call-with-e2e-pid-files
+   '("background" "stopped" "foreground")
+   (lambda (directory background stopped foreground)
+     (%call-with-interrupt-session
+      (lambda (fd pid)
+        (%e2e-pty-write-line
+         fd (format nil "~a &"
+                    (%e2e-sleeper-script directory "bg.sh" background)))
+        (expect (%e2e-interrupt-await-pid fd background) :to-be-truthy)
+        (%e2e-pty-write-line
+         fd (%e2e-interrupt-script
+             directory "stop.sh" (format nil "echo $$ > '~a'" stopped)
+             "kill -STOP $$" "exec sleep 30"))
+        (expect (%e2e-interrupt-await-pid fd stopped) :to-be-truthy)
+        (sleep 2)
+        (%e2e-pty-write-line
+         fd (format nil form
+                    (if deaf-p
+                        (%e2e-sleeper-script directory "fg.sh" foreground
+                                             "trap '' HUP")
+                        (%e2e-sleeper-script directory "fg.sh" foreground))))
+        (let ((child (%e2e-interrupt-await-pid fd foreground))
+              (others (list (%e2e-interrupt-await-pid fd background)
+                            (%e2e-interrupt-await-pid fd stopped))))
+          (expect child :to-be-truthy)
+          (sleep 0.5)
+          (%e2e-interrupt-close-terminal)
+          (expect '(:exited 129) :to-equal (%e2e-interrupt-exit-status pid nil))
+          (dolist (other (if deaf-p others (cons child others)))
+            (expect (%e2e-interrupt-await
+                     nil (lambda () (not (%e2e-process-alive-p other)))
+                     :seconds 5)
+                    :to-be-truthy))
+          (when deaf-p
+            (sleep 0.5)
+            (expect (%e2e-process-alive-p child) :to-be-truthy))))))))
+
+(defun %e2e-interrupt-terminate-with-job ()
+  "Send SIGTERM during a computation and expect nshell to exit 143 and leave a
+background job running."
+  (%call-with-e2e-pid-files
+   '("background")
+   (lambda (directory background)
+     (%call-with-interrupt-session
+      (lambda (fd pid)
+        (%e2e-pty-write-line
+         fd (format nil "~a &"
+                    (%e2e-sleeper-script directory "bg.sh" background)))
+        (let ((job (%e2e-interrupt-await-pid fd background)))
+          (expect job :to-be-truthy)
+          (sleep 1)
+          (%e2e-interrupt-run fd pid "(dotimes (i 1000000000000) nil)")
+          (sleep 0.5)
+          (sb-posix:kill pid sb-unix:sigterm)
+          (expect '(:exited 143) :to-equal (%e2e-interrupt-exit-status pid fd))
+          (expect (%e2e-process-alive-p job) :to-be-truthy)))))))
+
+(defun %e2e-interrupt-hangup-signal-counts ()
+  "Close the terminal with a disowned, a background and a foreground child that
+record each SIGHUP, and expect none, one and one."
+  (%call-with-e2e-pid-files
+   '("disowned" "background" "foreground")
+   (lambda (directory &rest pid-files)
+     (let ((scripts
+             (loop for pid-file in pid-files
+                   for name in '("d.sh" "b.sh" "f.sh")
+                   collect (%e2e-interrupt-script
+                            directory name
+                            (format nil "trap 'echo hup >> \"~a.hup\"' HUP" pid-file)
+                            (format nil "echo $$ > '~a'" pid-file)
+                            "i=0; while [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done"))))
+       (%call-with-interrupt-session
+        (lambda (fd pid)
+          (loop for line in (list (format nil "~a &" (first scripts))
+                                  "disown"
+                                  (format nil "~a &" (second scripts))
+                                  (third scripts))
+                do (%e2e-pty-write-line fd line)
+                   (sleep 1.5))
+          (dolist (pid-file pid-files)
+            (expect (%e2e-interrupt-await-pid fd pid-file) :to-be-truthy))
+          (%e2e-interrupt-close-terminal)
+          (expect '(:exited 129) :to-equal (%e2e-interrupt-exit-status pid nil))
+          (sleep 1)
+          (expect '(0 1 1) :to-equal
+                  (loop for pid-file in pid-files
+                        for record = (probe-file (format nil "~a.hup" pid-file))
+                        collect (if record
+                                    (length (uiop:read-file-lines record))
+                                    0)))))))))
+
+(defun %e2e-interrupt-hangup-under-sh (prefix definitions line)
+  "Start nshell from an sh that runs PREFIX first and stays its parent, type
+DEFINITIONS and LINE, close the terminal and expect nshell to end within 5
+seconds. DEFINITIONS is a function of the directory and the file names."
+  (%call-with-e2e-pid-files
+   '("shell" "child" "mark")
+   (lambda (directory shell child mark)
+     (let ((pty (%e2e-pty-spawn
+                 "/bin/sh"
+                 (list* "-c" (format nil "~a\"$0\" \"$@\"; :" prefix)
+                        (%absolute-sbcl-executable)
+                        (%nshell-main-pty-arguments))
+                 :environment (cons "NSHELL_PROMPT=interrupt-ready>"
+                                    (%e2e-child-environment))
+                 :rows 24 :cols 200)))
+       (unwind-protect
+            (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                  (sh (nshell.infrastructure.acl:pty-process-pid pty))
+                  (nshell-pid nil))
+              (%e2e-pty-await-ready fd sh)
+              (%e2e-pty-write-line
+               fd (%e2e-interrupt-script
+                   directory "pid.sh" (format nil "echo $PPID > '~a'" shell)))
+              (setf nshell-pid (%e2e-interrupt-await-pid fd shell))
+              (expect nshell-pid :to-be-truthy)
+              (dolist (definition (funcall definitions directory child mark))
+                (%e2e-pty-write-line fd definition))
+              (%e2e-pty-write-line fd "echo defined-$status")
+              (%e2e-interrupt-read fd sh "defined-0" :timeout 15.0)
+              (sleep 1)
+              (%e2e-interrupt-run fd sh line)
+              (sleep 1)
+              (close (nshell.infrastructure.acl:pty-process-stream pty))
+              (expect (%e2e-interrupt-await
+                       nil (lambda ()
+                             ;; Reaps the sh that SIGHUP killed.
+                             (nshell.infrastructure.acl:wait-job sh :nohang t)
+                             (not (%e2e-process-alive-p nshell-pid)))
+                       :seconds 5)
+                      :to-be-truthy)
+              (sleep 0.5)
+              (expect nil :to-be (probe-file mark)))
+         (%e2e-kill-written-pid shell)
+         (%terminate-pty-process pty))))))
+
+(describe "e2e-interrupt-ending-tests"
+  (it "a hangup reaches the foreground, background and stopped children"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (dolist (form '("~a | string upper" "cat <(~a)"))
+        (%e2e-interrupt-hangup-with-jobs form nil))))
+
+  (it "a child that ignores SIGHUP outlives nshell"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (dolist (form '("~a | string upper" "cat <(~a)"))
+        (%e2e-interrupt-hangup-with-jobs form t))))
+
+  (it "SIGTERM leaves a background job running"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (%e2e-interrupt-terminate-with-job)))
+
+  (it "a child gets SIGHUP once, and a disowned one gets none"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (%e2e-interrupt-hangup-signal-counts)))
+
+  (it "a closed terminal ends an nshell that does not lead its session"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (dolist (prefix '("" "trap '' HUP; "))
+        (%e2e-interrupt-hangup-under-sh
+         prefix (constantly nil) "(dotimes (i 1000000000000) nil)")
+        (%e2e-interrupt-hangup-under-sh
+         prefix
+         (lambda (directory child mark)
+           (declare (ignore mark))
+           (list (format nil "(defun deaf () (~a))"
+                         (%e2e-sleeper-script directory "deaf.sh" child
+                                              "trap '' HUP TERM"))))
+         "(deaf)")
+        (%e2e-interrupt-hangup-under-sh
+         prefix
+         (lambda (directory child mark)
+           (declare (ignore child))
+           (list (format nil "(defun f () (dotimes (i 3) (ignore-errors (sleep 30)) (~a)))"
+                         (%e2e-interrupt-script
+                          directory "next.sh" (format nil "echo ran >> '~a'" mark)))))
+         "(f)")))))

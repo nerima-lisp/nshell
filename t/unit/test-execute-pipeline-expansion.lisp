@@ -399,7 +399,9 @@
                (nshell.domain.parsing:make-command-arg "literal" :single)))))
       (expect (list "value" "literal")
               :to-equal
-              (nshell.application::%line-command-args-in-context context command))
+              (loop for arg in (nshell.domain.parsing:command-node-args command)
+                    append (nshell.application::%expand-source-arg-in-context
+                            context arg)))
       (expect (list "value" "literal")
               :to-equal
               (nshell.application::%line-command-args command environment))))

@@ -45,7 +45,7 @@ A runtime or temporary directory that is too long falls back to /tmp."
           (return path))))))
 
 (defun %socket-directory-of (path)
-  (subseq path 0 (1+ (position #\/ path :from-end t))))
+  (subseq path 0 (1+ (position-if (lambda (character) (char= character #\/)) path :from-end t))))
 
 (defun session-socket-prepare-directory (directory &key (uid (sb-unix:unix-getuid)))
   "Create DIRECTORY with mode 0700 when it is missing, then require that it is a

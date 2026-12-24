@@ -37,7 +37,8 @@ value, for one command or for the rest of the run.")
     ("watch" :watch "-v")))
 
 (defun %command-base-name (command)
-  (subseq command (1+ (or (position #\/ command :from-end t) -1))))
+  (subseq command (1+ (or (position-if (lambda (character) (char= character #\/))
+                                       command :from-end t) -1))))
 
 (defun %argument-matches-p (pattern argument)
   (let ((end (1- (length pattern))))

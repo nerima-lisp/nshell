@@ -8,7 +8,6 @@
 (defvar *foreground-pgid* 0)
 (defvar *terminal-resized* nil)
 (defvar *children-changed* nil)
-(defvar *sigint-received* nil)
 
 (defvar *pending-shell-termination-signal* nil)
 
@@ -94,7 +93,7 @@
   "Forward SIGINT to the foreground process group without killing the shell."
   (declare (ignore signal info context))
   (%signal-foreground-process-group sb-unix:sigint)
-  (setf *sigint-received* t))
+  (request-evaluation-interrupt))
 
 (defun shell-sigtstp-handler (signal info context)
   "Ignore SIGTSTP while a foreground child runs, otherwise suspend the shell."
@@ -132,10 +131,6 @@
   (declare (ignore signal info context))
   (setf *terminal-resized* t))
 
-(defun consume-sigint-received-p ()
-  "Return and clear the pending SIGINT notification."
-  (prog1 *sigint-received*
-    (setf *sigint-received* nil)))
 (defun consume-terminal-resize-p ()
   "Return and clear the pending terminal resize notification."
   (prog1 *terminal-resized*

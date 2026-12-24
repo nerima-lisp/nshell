@@ -210,7 +210,8 @@
               (nshell.infrastructure.acl:consume-children-changed-p))))
   (it "sigint-notification-is-consumed-once"
   "SIGINT notifications are delivered to the input loop once."
-  (let ((nshell.infrastructure.acl::*sigint-received* t))
+  (let ((nshell.infrastructure.acl::*interrupt-requests* (list 1))
+        (nshell.infrastructure.acl::*interrupt-requests-seen-by-repl* 0))
     (expect t :to-be
             (nshell.infrastructure.acl:consume-sigint-received-p))
     (expect nil :to-be
@@ -221,28 +222,28 @@
     (let ((calls nil)
           (nshell.infrastructure.acl::*shell-pgid* 1000)
           (nshell.infrastructure.acl::*foreground-pgid* 4321)
-          (nshell.infrastructure.acl::*sigint-received* nil))
+          (nshell.infrastructure.acl::*interrupt-requests* (list 0)))
       (with-temporary-function
           ('nshell.infrastructure.acl::%send-process-group-signal
            (lambda (pgid signal)
              (push (list pgid signal) calls)))
         (nshell.infrastructure.acl::shell-sigint-handler nil nil nil)
         (expect (list (list 4321 sb-unix:sigint)) :to-equal calls)
-        (expect (null nshell.infrastructure.acl::*sigint-received*) :to-be-falsy))))
+        (expect 1 :to-equal (nshell.infrastructure.acl:interrupt-request-count)))))
 
   (it "sigint-handler-does-not-target-shell-pgid"
     "SIGINT forwarding ignores the shell's own process group."
     (let ((calls nil)
           (nshell.infrastructure.acl::*shell-pgid* 1000)
           (nshell.infrastructure.acl::*foreground-pgid* 1000)
-          (nshell.infrastructure.acl::*sigint-received* nil))
+          (nshell.infrastructure.acl::*interrupt-requests* (list 0)))
       (with-temporary-function
           ('nshell.infrastructure.acl::%send-process-group-signal
            (lambda (pgid signal)
              (push (list pgid signal) calls)))
         (nshell.infrastructure.acl::shell-sigint-handler nil nil nil)
         (expect calls :to-be-null)
-        (expect (null nshell.infrastructure.acl::*sigint-received*) :to-be-falsy))))
+        (expect 1 :to-equal (nshell.infrastructure.acl:interrupt-request-count)))))
 
   (it "sigtstp-handler-drops-ctrl-z-while-a-foreground-child-is-tracked"
     "SIGTSTP is neither forwarded nor self-applied while a foreground child

@@ -22,11 +22,12 @@
 
 #+darwin
 (defun %process-test-cpu-time (pid)
-  "User plus system time of PID, from Darwin's 96-byte struct proc_taskinfo."
+  "User time of PID, from Darwin's 96-byte struct proc_taskinfo. System time is
+not zero for a child that has never run."
   (sb-alien:with-alien ((info (array sb-alien:unsigned-long-long 12)))
     (assert (= 96 (%process-test-proc-pidinfo
                    pid 4 0 (sb-alien:cast info (* sb-alien:unsigned-long-long)) 96)))
-    (+ (sb-alien:deref info 2) (sb-alien:deref info 3))))
+    (sb-alien:deref info 2)))
 
 (defun %check-orphaned-external-output-timeout (executor separate-stderr-p fd-output-p)
   (with-temporary-output-file (pid-file :prefix "nshell-external-orphan")

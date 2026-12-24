@@ -872,4 +872,38 @@
         (let ((nshell.presentation::*vi-mode-enabled* t))
           (dolist (key '(:ctrl-f :ctrl-n))
             (let ((chosen (press (open-list :mode :vi-command) :tab)))
-              (expect (summary chosen) :to-equal (summary (press chosen key))))))))))
+              (expect (summary chosen) :to-equal (summary (press chosen key))))))))
+    (it "keeps the list open for a key that normal and visual mode leave unassigned"
+      (with-repl-test-state
+        (let ((nshell.presentation::*vi-mode-enabled* t))
+          (loop for (mode . keys)
+                  in '((:vi-command :unknown :ctrl-t :ctrl-b :ctrl-e :shift-up :ctrl-a :ctrl-x
+                        :ctrl-p :page-up :page-down)
+                       (:vi-visual :unknown :ctrl-t :ctrl-b :ctrl-a :ctrl-x
+                        :ctrl-f :ctrl-n :ctrl-p :page-up :page-down :delete))
+                for chosen = (press (open-list :mode mode :vi-visual-anchor 4) :tab)
+                do (expect (third (summary chosen)) :to-be-truthy)
+                   (dolist (key keys)
+                     (expect (list key (summary chosen)) :to-equal
+                             (list key (summary (press chosen key)))))))))
+    (it "closes the list in normal and visual mode for a key that fish binds"
+      (with-repl-test-state
+        (let ((nshell.presentation::*vi-mode-enabled* t))
+          (loop for (mode . keys)
+                  in '((:vi-command :home :end :delete :ctrl-d :ctrl-y :ctrl-k :ctrl-left
+                        :ctrl-right :alt-f :alt-b :alt-d)
+                       (:vi-visual :home :ctrl-d :alt-f))
+                for chosen = (press (open-list :mode mode :vi-visual-anchor 4) :tab)
+                do (dolist (key keys)
+                     (expect (list key nil) :to-equal
+                             (list key (third (summary (press chosen key))))))))))
+    (it "closes the list and changes the number under the cursor in normal mode"
+      (with-repl-test-state
+        (let ((nshell.presentation::*vi-mode-enabled* t))
+          (loop for (key line) in '((:ctrl-a "cat 8") (:ctrl-x "cat 6"))
+                do (expect (list line 4 nil) :to-equal
+                           (summary (press (open-list :mode :vi-command
+                                                      :buffer "cat 7" :cursor-pos 4
+                                                      :completion-base-buffer "cat 7"
+                                                      :completion-base-cursor 4)
+                                           key)))))))))

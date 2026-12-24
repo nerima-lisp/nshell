@@ -363,7 +363,10 @@ Options and names that need a leading ./ have no common prefix to insert."
                  (concatenate 'string (subseq line 0 index) string (subseq line index))))
           (cond
             ((null separator) (values completed position))
-            ((string= separator "/")
+            ((and (string= separator "/")
+                  (not (and (not quote-char)
+                            (< position (length completed))
+                            (char= (char completed position) #\Space))))
              (values (insert completed separator position) (1+ position)))
             (t
              (let ((with-quote (if (and quote-char (not closed-p))

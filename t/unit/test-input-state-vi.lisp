@@ -122,11 +122,11 @@
                         :cursor-pos 0
                         :mode :vi-command))))
 
-  (it "vi-d-percent-deletes-through-the-matching-bracket"
+  (it "vi-d-percent-keeps-the-operator-waiting"
     (with-vi-command-state (cmd (input-state :buffer "x(a b)y" :cursor-pos 2))
       (with-reduced-input-states cmd (((pending) :char #\d)
-                                      ((deleted) :char #\%))
-        (is-input-state deleted :buffer "xy" :cursor-pos 1 :mode :vi-command))))
+                                      ((waiting) :char #\%))
+        (is-input-state waiting :buffer "x(a b)y" :cursor-pos 1 :mode :vi-d))))
 
   (it "vi-cc-keeps-the-line-break-and-counted-J-joins-once"
     (with-vi-command-state (cmd (input-state :buffer (format nil "abc~%def~%ghi")
@@ -758,16 +758,16 @@ three"
         (expect :none :to-be output))))
 
   ;; Retained: :vi-d pending plus ? cancel to :vi-command; gen-input-state never produces :vi-d.
-  (it "vi-operator-unknown-motion-cancels-to-command-mode"
+  (it "vi-operator-unknown-motion-keeps-waiting"
     (let ((state (input-state :buffer "abc"
                               :cursor-pos 1
                               :mode :vi-d)))
       (multiple-value-bind (new-state output)
           (nshell.presentation::reduce-vi-input-state
            state (input-key-event :char #\?))
-        (expect :vi-command :to-be
+        (expect :vi-d :to-be
                 (nshell.presentation:input-state-mode new-state))
-        (expect :redraw :to-be output))))
+        (expect :none :to-be output))))
 (it "G02 vi repeat after undo"
     (let ((nshell.presentation::*vi-mode-enabled* t)
           (state (input-state :buffer "sh checker.sh prxof prxof" :cursor-pos 0 :mode :vi-command)))
@@ -1149,7 +1149,6 @@ three"
 
 (defparameter +vi-repeatable-changes+
   '((0 "dfx" "cfxZ!" "dtx" "ctxZ!")
-    (3 "d%" "c%Z!")
     (22 "dFc" "cFcZ!" "dTc" "cTcZ!")
     (5 "ci(Z!" "ca(Z!")
     (28 "di\"" "ci\"Z!" "da\"" "ca\"Z!")

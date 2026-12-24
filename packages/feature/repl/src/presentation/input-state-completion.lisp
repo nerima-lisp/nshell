@@ -106,17 +106,46 @@
                 (and description (%file-picker-match-p query description)))))
     (:file-picker (%file-picker-match-p query (%candidate-text candidate)))))
 
+(defun %completion-matches (kind query candidates)
+  (if (string= query "")
+      candidates
+      (remove-if-not (lambda (candidate)
+                       (%completion-candidate-matches-p kind query candidate))
+                     candidates)))
+
+(defun %completion-filter-result-for (pager candidates)
+  "The filtering of CANDIDATES by PAGER's query, computed once while both stay."
+  (let* ((cache (completion-pager-filter-cache pager))
+         (result (completion-filter-cache-result cache))
+         (query (completion-pager-query pager)))
+    (if (and result
+             (eq candidates (completion-filter-result-candidates result))
+             (string= query (completion-filter-result-query result)))
+        result
+        (setf (completion-filter-cache-result cache)
+              (make-completion-filter-result
+               :candidates candidates
+               :query query
+               :matches (%completion-matches (completion-pager-kind pager)
+                                             query candidates))))))
+
 (defun completion-pager-filtered-candidates (state)
   (let ((pager (input-state-completion-pager state))
         (candidates (input-state-last-candidates state)))
-    (if (or (null pager) (string= (completion-pager-query pager) ""))
+    (if (null pager)
         candidates
-        (remove-if-not
-         (lambda (candidate)
-           (%completion-candidate-matches-p (completion-pager-kind pager)
-                                            (completion-pager-query pager)
-                                            candidate))
-         candidates))))
+        (completion-filter-result-matches
+         (%completion-filter-result-for pager candidates)))))
+
+(defun completion-pager-common-prefix (state)
+  "The common prefix of the candidates the open pager shows."
+  (let ((result (%completion-filter-result-for
+                 (input-state-completion-pager state)
+                 (input-state-last-candidates state))))
+    (when (eq (completion-filter-result-common-prefix result) :unknown)
+      (setf (completion-filter-result-common-prefix result)
+            (completion-common-prefix (completion-filter-result-matches result))))
+    (completion-filter-result-common-prefix result)))
 
 (defun %completion-column-bottom (column count columns)
   "The index of the last candidate in COLUMN of a grid filled row by row."

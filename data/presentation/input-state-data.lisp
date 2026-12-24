@@ -38,6 +38,17 @@ overwrites characters as they are typed (R)."
   (anchor nil :type (or null integer) :read-only t)
   (scroll 0 :type (or null integer) :read-only t))
 
+;; The one saved filtering result. It answers only for the very candidate list and
+;; the query it was computed from.
+(defstruct (completion-filter-result (:copier nil))
+  (candidates nil :type list :read-only t)
+  (query "" :type string :read-only t)
+  (matches nil :type list :read-only t)
+  (common-prefix :unknown :type (or (eql :unknown) null string)))
+
+(defstruct (completion-filter-cache (:copier nil))
+  (result nil :type (or null completion-filter-result)))
+
 (defstruct (completion-pager
             (:constructor make-completion-pager
                 (kind &key (phase :list) (query "") (index 0)
@@ -53,7 +64,10 @@ SCROLL of NIL centres the selected row."
   (moved-cursor nil :type (or null integer))
   (restore-cursor nil :type (or null integer) :read-only t)
   (base-anchor nil :type (or null integer) :read-only t)
-  (saved nil :type (or null saved-completion-listing)))
+  (saved nil :type (or null saved-completion-listing))
+  ;; Shared by every copy of the pager, so a result outlives the copy that made it.
+  (filter-cache (make-completion-filter-cache)
+                :type completion-filter-cache :read-only t))
 
 (defstruct (input-state (:constructor %make-input-state
                                       (&key (buffer "")

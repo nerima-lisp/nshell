@@ -359,6 +359,74 @@
                 (nshell.presentation:input-state-buffer new-state))
         (expect :redraw :to-be output)))))
 
+(defun %uncached-pager (pager)
+  "A pager equal to PAGER that has saved no filtering result."
+  (let ((fresh (nshell.presentation::make-completion-pager
+                (nshell.presentation::completion-pager-kind pager)
+                :phase (nshell.presentation::completion-pager-phase pager)
+                :query (nshell.presentation::completion-pager-query pager)
+                :index (nshell.presentation::completion-pager-index pager))))
+    (setf (nshell.presentation::completion-pager-scroll fresh)
+          (nshell.presentation::completion-pager-scroll pager))
+    fresh))
+
+(defun %render-pager-state (state columns)
+  (let ((nshell.presentation::*input-state* state))
+    (with-temporary-functions
+        (('nshell.presentation::%completion-pager-row-budget (lambda () 6))
+         ('nshell.presentation::terminal-width (lambda () columns)))
+      (capture-standard-output
+        (nshell.presentation::%render-current-completion-results)))))
+
+(defun %saved-filtering-matches-fresh-p (state columns)
+  (let ((uncached (nshell.presentation::copy-input-state-with
+                   state
+                   :completion-pager
+                   (%uncached-pager
+                    (nshell.presentation::input-state-completion-pager state)))))
+    (and (equal (nshell.presentation::completion-pager-filtered-candidates state)
+                (nshell.presentation::completion-pager-filtered-candidates uncached))
+         (equal (nshell.presentation::completion-pager-common-prefix state)
+                (nshell.presentation::completion-pager-common-prefix uncached))
+         (string= (%render-pager-state state columns)
+                  (%render-pager-state uncached columns)))))
+
+(describe "completion-pager-saved-filtering"
+  (it "agrees with filtering afresh across query, candidate and width changes"
+    (with-repl-test-state
+      (check-property (:trials 40)
+          ((seed (gen-in-range 1 100000)))
+        (let* ((pool (list "alpha" "alpine" "alto" "beta" "bet" "gamma"))
+               (random seed)
+               (columns 80)
+               (state (if (evenp seed)
+                          (nshell.presentation::start-file-picker
+                           (input-state :buffer "cat " :cursor-pos 4) pool)
+                          (input-state
+                           :buffer "cat " :cursor-pos 4
+                           :completion-base-buffer "cat " :completion-base-cursor 4
+                           :last-candidates pool
+                           :completion-pager
+                           (nshell.presentation::make-completion-pager
+                            :tab :phase :search :index -1)))))
+          (flet ((pick (limit)
+                   (setf random (mod (+ (* random 1103515245) 12345) 2147483648))
+                   (mod (floor random 65536) limit)))
+            (loop repeat 24
+                  always
+                  (progn
+                    (case (pick 4)
+                      (0 (setf state (nth-value 0 (reduce-once
+                                                   state :char
+                                                   (char "alpbet" (pick 6))))))
+                      (1 (setf state (nth-value 0 (reduce-once state :backspace))))
+                      (2 (setf state (nshell.presentation::copy-input-state-with
+                                      state :last-candidates
+                                      (nthcdr (pick (length pool))
+                                              (copy-list pool)))))
+                      (3 (setf columns (+ 20 (pick 60)))))
+                    (%saved-filtering-matches-fresh-p state columns)))))))))
+
 (describe "completion-pager-type"
   (it "rejects an unknown kind or phase when the pager is built"
     (expect (lambda () (nshell.presentation::make-completion-pager :grid))

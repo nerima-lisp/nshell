@@ -801,11 +801,20 @@ fish does."
             (unless (eq moved-output :none)
               (setf output moved-output)))))))
 
+  (defun %vi-insert-queued-pastes (state)
+    "fish keeps a paste that a find was holding even when the find is abandoned.
+The caller still has to cancel the find."
+    (if (eq (%vi-pending-kind state) :find)
+        (dolist (key (%vi-pending-value state :arrows) state)
+          (when (eq (nshell.domain.input:key-event-type key) :paste)
+            (setf state (values (insert-paste-at-cursor state key)))))
+        state))
+
   (defun %vi-arrow-during-find (state arrow)
     "An operator waiting for its target is cancelled by any arrow. Otherwise
 ARROW is kept until the target arrives."
     (if (%vi-operator-mode-p state)
-        (values (%vi-command-state state) :redraw)
+        (values (%vi-command-state (%vi-insert-queued-pastes state)) :redraw)
         (%vi-queue-during-find state arrow)))
 
   (defun %vi-queue-during-find (state key-event)
@@ -1504,9 +1513,11 @@ operator itself, so they count only before any other key, a count included."
         (t (values state :none)))))
 
   (defun %vi-cancel-pending (state)
-    (if (eq (input-state-mode state) :vi-visual)
-        (values (%vi-session-with state :pending nil) :redraw)
-        (values (%vi-command-state (%vi-session-with state :pending nil)) :redraw)))
+    (let ((state (%vi-insert-queued-pastes state)))
+      (if (eq (input-state-mode state) :vi-visual)
+          (values (%vi-session-with state :pending nil) :redraw)
+          (values (%vi-command-state (%vi-session-with state :pending nil))
+                  :redraw))))
 
   (defun %vi-enter-key (state)
     "Enter runs the line only when no key of an unfinished command or selection
@@ -1830,7 +1841,8 @@ the count and whatever is waiting.  A find takes its target first."
         (:delete (if (and (eq mode :vi-command) (null (%vi-pending-kind state)))
                      (%vi-delete-current state (%vi-count state) :clamp-p t)
                      (values state :none)))
-        (:escape (values (%vi-command-state state) :redraw))
+        (:escape
+         (values (%vi-command-state (%vi-insert-queued-pastes state)) :redraw))
         (otherwise (values state :none)))))
 
   (defun %vi-comment-mark-p (character)

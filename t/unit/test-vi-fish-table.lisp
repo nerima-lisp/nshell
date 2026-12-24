@@ -95,9 +95,7 @@ and history outputs it produced on the way."
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("Home and Ctrl-U work on the whole buffer, not on the current line"
-     "kd-multi-ins-home" "kd-multi-ins-ctrl-u")
-    ("g followed by an unbound key swallows that key" "kd-g-i")
+  '(("g followed by an unbound key swallows that key" "kd-g-i")
     ("Cursor or text differs after a vi command"
      "kd-multi-0-x-caps" "kd-multi-e-k" "kd-n-3-caps-g" "kd-y-0" "kd-d-e-caps"
      "kd-replace-ctrl-e" "kd-multi-d-c"))

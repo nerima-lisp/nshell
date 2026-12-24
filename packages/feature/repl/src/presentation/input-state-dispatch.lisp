@@ -88,19 +88,28 @@
       (t (values prepared-state :execute)))))
 
 (defun %kill-to-eol (state)
+  "Kill to the end of the cursor's line, or at the end of a line the newline."
   (with-normalized-cleared-completion-state (state state)
-    (%kill-range state
-                 (input-state-cursor-pos state)
-                 (length (input-state-buffer state))
-                 (input-state-cursor-pos state))))
+    (let* ((buffer (input-state-buffer state))
+           (cursor (input-state-cursor-pos state))
+           (line-end (%input-physical-line-end buffer cursor)))
+      (%kill-range state
+                   cursor
+                   (if (= cursor line-end)
+                       (min (length buffer) (1+ line-end))
+                       line-end)
+                   cursor))))
 
 (defun %kill-to-bol (state)
+  "Kill to the start of the cursor's line, or at the start of a line the newline
+before it."
   (with-normalized-cleared-completion-state (state state)
     (multiple-value-bind (killed output)
-        (%kill-range state
-                     0
-                     (input-state-cursor-pos state)
-                     0)
+        (let* ((cursor (input-state-cursor-pos state))
+               (line-start (%input-physical-line-start
+                            (input-state-buffer state) cursor))
+               (start (if (= cursor line-start) (max 0 (1- cursor)) line-start)))
+          (%kill-range state start cursor start))
       ;; Emptying the line drops the proposal origin (D-P1-5 3.1); the killed
       ;; text keeps it through PROPOSAL-KILLS, so a yank restores it.
       (values (if (zerop (length (input-state-buffer killed)))
@@ -274,9 +283,11 @@ presentation package."
       (:move-cursor (from (move-cursor-clearing-suggestion
                            state
                            (input-dispatch-action-value action))))
-      (:move-cursor-absolute (from (move-cursor-to-clearing-suggestion
-                                    state
-                                    (input-dispatch-action-value action))))
+      (:move-line-start (from (move-cursor-to-clearing-suggestion
+                               state
+                               (%input-physical-line-start
+                                (input-state-buffer state)
+                                (input-state-cursor-pos state)))))
       (:move-eol-or-accept-suggestion
        (from (%move-cursor-to-eol-or-accept-suggestion state)))
       (:kill-to-eol (from (%kill-to-eol state)))

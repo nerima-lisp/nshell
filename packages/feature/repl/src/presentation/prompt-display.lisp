@@ -127,8 +127,7 @@ Grapheme clusters are kept whole, including ZWJ emoji and combining text."
   (flet ((safe (value)
            (map (quote string)
                 (lambda (character)
-                  (if (or (<= (char-code character) #x1f)
-                          (<= #x7f (char-code character) #x9f))
+                  (if (nshell.infrastructure.terminal:c0-c1-control-char-p character)
                       #\Space
                       character))
                 (or value ""))))
@@ -348,9 +347,7 @@ NSHELL_RIGHT_PROMPT without depending on the real process environment.")
                      (string= variable "NSHELL_RIGHT_PROMPT")) value))))
 
 (defun %safe-prompt-status (text)
-  (remove-if (lambda (character)
-               (let ((code (char-code character)))
-                 (or (<= code #x1f) (<= #x7f code #x9f))))
+  (remove-if #'nshell.infrastructure.terminal:c0-c1-control-char-p
              text))
 (defun %failure-detail-enabled-p ()
   (and (not nshell.application:*safe-mode-p*)
@@ -504,11 +501,9 @@ return the resulting text, without installing it as the active format."
              (safe-title (text)
                (map 'string
                     (lambda (character)
-                      (let ((code (char-code character)))
-                        (if (or (<= code #x1f)
-                                (<= #x7f code #x9f))
-                            #\Space
-                            character)))
+                      (if (nshell.infrastructure.terminal:c0-c1-control-char-p character)
+                          #\Space
+                          character))
                     text))
              (safe-host (text)
                (let ((filtered

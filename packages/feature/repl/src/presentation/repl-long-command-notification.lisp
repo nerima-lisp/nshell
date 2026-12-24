@@ -39,10 +39,9 @@ TERM_PROGRAM is \"tmux\" under tmux, so the other variables come first."
   "Replace control characters and the OSC field separator, and shorten TEXT."
   (let ((clean (map 'string
                     (lambda (character)
-                      (let ((code (char-code character)))
-                        (cond ((or (<= code #x1f) (<= #x7f code #x9f)) #\Space)
-                              ((char= character #\;) #\,)
-                              (t character))))
+                      (cond ((nshell.infrastructure.terminal:c0-c1-control-char-p character) #\Space)
+                            ((char= character #\;) #\,)
+                            (t character)))
                     text)))
     (if (> (length clean) +long-command-notify-text-limit+)
         (concatenate 'string

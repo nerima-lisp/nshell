@@ -798,16 +798,15 @@ fish does."
 
   (defun %vi-arrow-during-find (state arrow)
     "An operator waiting for its target is cancelled by any arrow. Otherwise
-ARROW, when given, is kept until the target arrives."
+ARROW is kept until the target arrives."
     (cond
       ((%vi-operator-mode-p state) (values (%vi-command-state state) :redraw))
-      (arrow (values (%vi-set-pending
+      (t (values (%vi-set-pending
                       state :find
                       :motion (%vi-pending-value state :motion)
                       :arrows (append (%vi-pending-value state :arrows)
                                       (list arrow)))
-                     :none))
-      (t (values state :none))))
+                     :none))))
 
   (defun %vi-farthest-find-target (state motion target-character count
                                    &optional skip-adjacent)
@@ -1542,6 +1541,17 @@ for a replacement character."
     (and (eq (input-state-mode state) :vi-command)
          (null (%vi-pending-kind state))))
 
+  (defun %vi-find-command-p (state key-event)
+    "True when KEY-EVENT runs f, F, t, T, ; or , in normal mode. fish ends a
+history search there even though the cursor may not move."
+    (and (member (input-state-mode state) '(:vi-command :vi-visual))
+         (eq :char (nshell.domain.input:key-event-type key-event))
+         (case (%vi-pending-kind state)
+           (:find t)
+           ((nil) (and (member (nshell.domain.input:key-event-char key-event)
+                               '(#\; #\,))
+                       t)))))
+
   (defun %vi-history-walk-key-p (key-event)
     "True for the keys that keep walking the history once a line was recalled."
     (case (nshell.domain.input:key-event-type key-event)
@@ -1612,7 +1622,10 @@ character under the cursor and steps back."
   (defun %vi-arrow-history (state output)
     (case (%vi-pending-kind state)
       (:replace (%vi-abandon-replace state))
-      (:find (%vi-arrow-during-find state nil))
+      (:find (%vi-arrow-during-find
+              state
+              (nshell.domain.input:make-key-event
+               (if (eq output :history-next) :down :up))))
       (:text-object
        (values (%vi-set-pending state :text-object
                                 :around (%vi-pending-value state :around)

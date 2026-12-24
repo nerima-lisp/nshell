@@ -85,6 +85,16 @@ key is pending."
        (or (= (input-state-cursor-pos before) (input-state-cursor-pos after))
            (member (input-state-mode after) '(:vi-command :vi-visual)))))
 
+(defun %history-walk-ends-p (before after event output)
+  "True when EVENT ends the history search. Any other insert-mode key does, so
+the arrows move through the line again. In the other modes a count or an
+unfinished command keeps it until a find runs or the line or the cursor changes."
+  (and (not (member output '(:history-prev :history-next)))
+       (or (eq :insert (input-state-mode before))
+           (%vi-find-command-p before event)
+           (string/= (input-state-buffer before) (input-state-buffer after))
+           (/= (input-state-cursor-pos before) (input-state-cursor-pos after)))))
+
 (defun %process-input-event (event)
   (let ((input-state-before *input-state*))
     (unless (eq (nshell.domain.input:key-event-type event) :enter)
@@ -98,15 +108,7 @@ key is pending."
                 (if walk-output
                     (values *input-state* walk-output)
                     (reduce-input-state *input-state* event)))
-            ;; Any other insert-mode key ends the history search, so the arrows
-            ;; move through the line again. In the other modes a count or an
-            ;; unfinished command keeps it until the line or the cursor changes.
-            (when (and (not (member output-event '(:history-prev :history-next)))
-                       (or (eq :insert (input-state-mode *input-state*))
-                           (string/= (input-state-buffer *input-state*)
-                                     (input-state-buffer new-state))
-                           (/= (input-state-cursor-pos *input-state*)
-                               (input-state-cursor-pos new-state))))
+            (when (%history-walk-ends-p *input-state* new-state event output-event)
               (setf *history-walk* nil))
             ;; fish suggests for the line a normal-mode edit leaves behind.
             (when (and (eq output-event :redraw)

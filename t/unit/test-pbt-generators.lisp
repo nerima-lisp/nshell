@@ -495,10 +495,10 @@ followed by a new empty one."
             (values before walk-output)
             (nshell.presentation:reduce-input-state before event))
       (destructuring-bind (old-buffer old-cursor old-mode) (%line-editor-line before)
-        (declare (ignore old-mode))
+        (declare (ignore old-cursor old-mode))
         (destructuring-bind (buffer cursor mode) (%line-editor-line next)
-          (when (and (not (member output '(:history-prev :history-next)))
-                     (or (string/= buffer old-buffer) (/= cursor old-cursor)))
+          (declare (ignore cursor))
+          (when (nshell.presentation::%history-walk-ends-p before next event output)
             (setf nshell.presentation::*history-walk* nil))
           (when (and (eq output :redraw)
                      (member mode '(:vi-command :vi-replace))
@@ -882,3 +882,26 @@ property breaks."
            (lambda () (ignore-errors (sleep 2))))
         (expect (search ":SLOW" (or (line-editor-fuzz-failure-text 1 1) ""))
                 :to-be-truthy)))))
+
+(describe "vi history search"
+  (it "ends a history search on , and on a find, but not on an unbound key"
+    (loop for (keys expected) in '(((#\k #\, :down) "echo c3")
+                                   ((#\k #\f #\x :down) "echo c3")
+                                   ((#\k #\q :down) ""))
+          do (call-with-line-editor
+              *line-editor-fixed-history*
+              (lambda ()
+                (let ((*standard-output* (make-broadcast-stream))
+                      (nshell.presentation::*vi-mode-enabled* t)
+                      (nshell.presentation::*history-walk* nil)
+                      (nshell.presentation::*input-state*
+                        (input-state :mode :vi-command))
+                      (*line-editor-open-list* nil))
+                  (dolist (key keys)
+                    (%line-editor-press (if (characterp key)
+                                            (input-key-event :char key)
+                                            (input-key-event key))
+                                        nil))
+                  (expect (list keys (nshell.presentation:input-state-buffer
+                                      nshell.presentation::*input-state*))
+                          :to-equal (list keys expected))))))))

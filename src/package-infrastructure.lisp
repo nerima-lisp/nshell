@@ -53,6 +53,9 @@ tests rebind these boundary functions when they need deterministic behavior.")
             #:redirect-input #:redirect-input-document #:redirect-input-string
            #:restore-redirects #:domain-signal->os
             #:install-signal-handlers #:consume-children-changed-p #:consume-sigint-received-p
+            #:*evaluation-scope* #:check-evaluation-interrupt
+            #:call-with-evaluation-scope #:note-child-interrupt
+            #:request-evaluation-interrupt #:interrupt-request-count
             #:consume-terminal-resize-p
             #:consume-shell-termination-status
             #:open-pty #:with-pty #:pty-read #:pty-write #:pty-close #:make-pty-stream

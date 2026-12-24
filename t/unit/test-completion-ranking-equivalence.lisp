@@ -10,6 +10,9 @@
 
 (defun equivalence-filesystem (listing)
   (nshell.domain.filesystem:make-filesystem
+   :directory-files (constantly nil)
+   :subdirectories (constantly nil)
+   :executable-p (constantly nil)
    :completion-entries
    (lambda (directory)
      (declare (ignore directory))

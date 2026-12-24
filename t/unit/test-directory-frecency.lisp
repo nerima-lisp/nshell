@@ -55,3 +55,24 @@
                (nshell.presentation::rank-directory-candidates-by-frecency
                 candidates scores "/w" "/home/u"))
               :to-equal '("a.txt" "b/")))))
+
+(describe "directory-frecency-permutation"
+  (it "keeps every candidate once whichever of up to five have a score"
+    (let ((broken '()))
+      (loop for size from 0 to 5
+            do (dotimes (mask (expt 2 size))
+                 (let* ((names (subseq '("a/" "b/" "c/" "d/" "e/") 0 size))
+                        (candidates (apply #'directory-candidates names))
+                        (scores (loop for name in names
+                                      for index from 0
+                                      when (logbitp index mask)
+                                        collect (cons (format nil "/w/~a" name)
+                                                      (1+ index))))
+                        (ranked (nshell.presentation::rank-directory-candidates-by-frecency
+                                 (copy-list candidates) scores "/w" "/home/u")))
+                   (unless (and (= (length ranked) size)
+                                (every (lambda (candidate)
+                                         (= 1 (count candidate ranked :test #'eq)))
+                                       candidates))
+                     (push (list size mask) broken)))))
+      (expect (reverse broken) :to-equal '()))))

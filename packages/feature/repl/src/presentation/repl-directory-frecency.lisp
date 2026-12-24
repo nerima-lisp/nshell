@@ -46,7 +46,7 @@ score first. Other candidates and unscored directories keep their order."
                        (nshell.domain.completion:candidate-text candidate)
                        directory home)
                       table)))
-      (let* ((scored (stable-sort (remove-if-not #'score-of directories)
+      (let* ((scored (stable-sort (copy-list (remove-if-not #'score-of directories))
                                   #'> :key #'score-of))
              (ranked (append scored (remove-if #'score-of directories))))
         (mapcar (lambda (candidate)

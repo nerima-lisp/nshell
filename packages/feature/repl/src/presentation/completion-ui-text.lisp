@@ -81,14 +81,16 @@
     (:single (%completion-single-quoted-insertion-text text))
     (:double (%completion-double-quoted-insertion-text text))))
 
-(defun %completion-literal-tilde-text (inserted quote-context)
-  "Keep a leading ~ that came from a name, not from the user, from naming HOME."
-  (if (and (plusp (length inserted)) (char= (char inserted 0) #\~))
-      (ecase quote-context
-        ((nil) (concatenate 'string "\\" inserted))
-        (:double (concatenate 'string "./" inserted))
-        (:single inserted))
-      inserted))
+(defun %completion-literal-lead-text (inserted quote-context)
+  "Keep the first character of a name from being read as a mark: ~ names HOME,
+an unquoted , reads a variable and an unquoted ^ forces an external command."
+  (let ((lead (and (plusp (length inserted)) (char inserted 0))))
+    (cond
+      ((and (null quote-context) (member lead '(#\~ #\, #\^)))
+       (concatenate 'string "\\" inserted))
+      ((and (eq quote-context :double) (eql lead #\~))
+       (concatenate 'string "./" inserted))
+      (t inserted))))
 
 (defun %completion-candidate-insertion-text
     (text kind raw-token &key quote-context typed-tilde-p)
@@ -132,7 +134,7 @@
             (let ((inserted (%completion-insertion-text text :quote-context quote-context)))
               (if typed-tilde-p
                   inserted
-                  (%completion-literal-tilde-text inserted quote-context)))))))
+                  (%completion-literal-lead-text inserted quote-context)))))))
 
 (defun %completion-unescape-token (text &key quote-context)
   (with-output-to-string (out)

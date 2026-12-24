@@ -1302,7 +1302,16 @@
     (:tags (quote (:fish-cwd-completion)))
     (let ((file (nshell.domain.completion:make-candidate "one file" :kind :file)))
       (expect "cat one\\ file " :to-equal (nshell.presentation:apply-completion "cat " file))
-      (expect "cat one\\ file next" :to-equal (nshell.presentation:apply-completion "cat o next" file :cursor 5)))))
+      (expect "cat one\\ file next" :to-equal (nshell.presentation:apply-completion "cat o next" file :cursor 5))))
+  (it "quotes a leading comma or caret, which nshell reads as a mark"
+    (:tags (quote (:fish-cwd-completion)))
+    (loop for (name line expected)
+            in '((",c" "cat " "cat \\,c ") (",c" "cat \\," "cat \\,c ")
+                 ("^echo" "" "\\^echo ") ("x,y^z" "cat x" "cat x,y^z ")
+                 (",c" "cat \"," "cat \",c\" "))
+          do (expect expected :to-equal
+                     (nshell.presentation:apply-completion
+                      line (nshell.domain.completion:make-candidate name :kind :file))))))
 
 (defun %unprintable-names ()
   (mapcar (lambda (code) (format nil "bad~cname" (code-char code)))

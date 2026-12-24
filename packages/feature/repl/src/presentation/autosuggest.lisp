@@ -117,7 +117,7 @@
                        text
                        :quote-context quote-context)))
                 (if (string= prefix "")
-                    (%completion-literal-tilde-text escaped-text quote-context)
+                    (%completion-literal-lead-text escaped-text quote-context)
                     (subseq escaped-text (length escaped-prefix)))))))))))
 
 

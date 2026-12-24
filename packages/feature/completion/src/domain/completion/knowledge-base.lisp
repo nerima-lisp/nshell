@@ -67,9 +67,6 @@
 (defun %make-kb-option-value-spec (opt-name values)
   (cons opt-name values))
 
-(defun %merge-string-values (existing incoming)
-  (%unique-string-values (append existing incoming)))
-
 (defun %normalize-kb-exclusive-option-groups (groups)
   (let ((normalized nil))
     (dolist (group groups (nreverse normalized))

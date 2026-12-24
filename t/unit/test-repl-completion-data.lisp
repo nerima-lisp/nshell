@@ -199,16 +199,13 @@
                               :option-values nil))
            (entry (first (nshell.domain.completion::%command-catalog
                           (list source-entry)))))
-      (expect "zz" :to-equal (nshell.domain.completion::%catalog-entry-command entry))
+      (expect "zz" :to-equal (nshell.domain.completion::%catalog-command-entry-command entry))
       (expect (nshell.domain.completion::%catalog-command-entry-p entry) :to-be-truthy)
       (expect (listp entry) :to-be-falsy)
       (expect (fboundp 'nshell.domain.completion::make-catalog-command-entry) :to-be-falsy)
-      (expect (nshell.domain.completion::%catalog-source-entry-property-present-p
-           source-entry :flags) :to-be-truthy)
-      (expect (nshell.domain.completion::%catalog-source-entry-property-present-p
-           source-entry :option-values) :to-be-truthy)
-      (expect (list :flags nil) :to-equal (nshell.domain.completion::%catalog-source-entry-property
-                  source-entry :flags))
+      (expect (nth-value 2 (nshell.domain.completion::%catalog-source-entry-property-values
+                            source-entry :option-values))
+              :to-be-truthy)
       (multiple-value-bind (key value present-p)
           (nshell.domain.completion::%catalog-source-entry-property-values
            source-entry :flags)
@@ -245,10 +242,7 @@
     (assert-package-function-boundaries
         :package "NSHELL.DOMAIN.COMPLETION"
         :present (nshell.domain.completion::%catalog-source-entry-property-values
-                  nshell.domain.completion::%catalog-entry-property-value
-                  nshell.domain.completion::%catalog-source-entry-property-present-p
                   nshell.domain.completion::%catalog-source-entry-property-value
-                  nshell.domain.completion::%catalog-source-entry-property
                   nshell.domain.completion::%catalog-source-entry-command
                   nshell.domain.completion::%catalog-command-entry-p
                   nshell.domain.completion::%catalog-command-entry-command
@@ -258,7 +252,6 @@
                   nshell.domain.completion::%catalog-command-entry-flags
                   nshell.domain.completion::%catalog-command-entry-option-values
                   nshell.domain.completion::%catalog-command-entry-exclusive-options
-                  nshell.domain.completion::%catalog-entry-command
                   nshell.domain.completion::%build-command-catalog-entry
                   nshell.domain.completion::%command-catalog)
         :absent (nshell.domain.completion::%catalog-entry-property-key
@@ -401,7 +394,7 @@
         (error ()
           (setf signaled-p t)))
       (expect signaled-p :to-be-truthy)))
-  (it "catalog-entry-property-projection" "Catalog entry property access should preserve each modeled field." (let ((entry (nshell.domain.completion::%make-catalog-command-entry :command "run" :synopsis "run [args]" :description "Run a command." :subcommands (list "exec") :flags (list "--verbose") :option-values (list "json") :exclusive-options (list "--quiet")))) (expect "run" :to-equal (nshell.domain.completion::%catalog-entry-property-value entry :command)) (expect "run [args]" :to-equal (nshell.domain.completion::%catalog-entry-property-value entry :synopsis)) (expect "Run a command." :to-equal (nshell.domain.completion::%catalog-entry-property-value entry :description)) (expect (list "exec") :to-equal (nshell.domain.completion::%catalog-entry-property-value entry :subcommands)) (expect (list "--verbose") :to-equal (nshell.domain.completion::%catalog-entry-property-value entry :flags)) (expect (list "json") :to-equal (nshell.domain.completion::%catalog-entry-property-value entry :option-values)) (expect (list "--quiet") :to-equal (nshell.domain.completion::%catalog-entry-property-value entry :exclusive-options)) (expect "run" :to-equal (nshell.domain.completion::%catalog-entry-command entry)))))
+  (it "catalog-entry-property-projection" "Catalog entry property access should preserve each modeled field." (let ((entry (nshell.domain.completion::%make-catalog-command-entry :command "run" :synopsis "run [args]" :description "Run a command." :subcommands (list "exec") :flags (list "--verbose") :option-values (list "json") :exclusive-options (list "--quiet")))) (expect "run" :to-equal (nshell.domain.completion::%catalog-command-entry-command entry)) (expect "run [args]" :to-equal (nshell.domain.completion::%catalog-command-entry-synopsis entry)) (expect "Run a command." :to-equal (nshell.domain.completion::%catalog-command-entry-description entry)) (expect (list "exec") :to-equal (nshell.domain.completion::%catalog-command-entry-subcommands entry)) (expect (list "--verbose") :to-equal (nshell.domain.completion::%catalog-command-entry-flags entry)) (expect (list "json") :to-equal (nshell.domain.completion::%catalog-command-entry-option-values entry)) (expect (list "--quiet") :to-equal (nshell.domain.completion::%catalog-command-entry-exclusive-options entry)) (expect "run" :to-equal (nshell.domain.completion::%catalog-command-entry-command entry)))))
 (describe "repl-process-completion-arguments"
   (it "includes-unique-pids-from-the-repl-process-registry"
     "Interactive completion receives PIDs from singleton and grouped process entries."

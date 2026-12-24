@@ -93,11 +93,6 @@ Synchronized because Tab completion and the autosuggestion worker share it.")
             (setf (gethash key *git-dynamic-cache*) (cons now listing))
             listing)))))
 
-(defun %invalidate-git-dynamic-cache ()
-  "Discard all cached git branch and modified-path listings."
-  (clrhash *git-dynamic-cache*)
-  nil)
-
 (defun %git-branches-for-directory (directory)
   (%git-dynamic-cached-listing *git-branch-lister* :branches directory))
 
@@ -393,4 +388,3 @@ rename's arrow to its destination path."
                   (nshell.domain.completion:completion-context-redirection-target-p
                    context))))))
        context))))
-

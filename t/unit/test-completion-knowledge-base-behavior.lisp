@@ -1064,15 +1064,6 @@ rescanned once a stamp appears."
       (expect '("a") :to-equal (uniq "a" "a" "a"))
       (expect '("a" "b" "c") :to-equal (uniq "a" "b" "a" "c" "b"))))
 
-  ;; Retained: no production path calls %merge-string-values (the KB accessors build their value lists themselves), and no generated property calls it directly, so this input is the only cover for its nil and overlapping-list contract.
-  (it "merge-string-values-combines-and-deduplicates"
-    "merge-string-values appends two lists and deduplicates."
-    (flet ((merge* (a b)
-             (nshell.domain.completion::%merge-string-values a b)))
-      (expect (merge* nil nil) :to-be-null)
-      (expect '("a" "b") :to-equal (merge* nil '("a" "b")))
-      (expect '("a" "b" "c") :to-equal (merge* '("a" "b") '("b" "c")))))
-
   ;; Retained: adding --format after --mode checks that option-value keys are sorted, whereas the generated case adds its keys in sorted order.
   (it "merge-kb-command-facts-preserves-and-merges-entry-policy"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))

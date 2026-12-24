@@ -138,7 +138,7 @@
         nshell.domain.completion::knowledge-base-commands))
     (expect
       (nshell.domain.completion::rule-knowledge-base-p
-        (nshell.domain.completion::make-empty-rule-knowledge-base))
+        (nshell.domain.completion::%make-rule-knowledge-base))
       :to-be-truthy))
   ;; Retained: the fixed invalid-type and package-boundary checks remain separate from the property.
   (it

@@ -96,14 +96,16 @@
            (when (and pgid (not skip-start-barrier-p))
              (process-continue-group pgid procs))
            (let ((timeout (%foreground-external-command-timeout)))
-             (%wait-pipeline-with-output
-              procs timeout
-              (lambda ()
-                (format *error-output*
-                        "nshell: pipeline timed out after ~a seconds~%"
-                        timeout)
-                124)
-              pipefail-p output-process))))
+             (multiple-value-prog1
+                 (%wait-pipeline-with-output
+                  procs timeout
+                  (lambda ()
+                    (format *error-output*
+                            "nshell: pipeline timed out after ~a seconds~%"
+                            timeout)
+                    124)
+                  pipefail-p output-process)
+               (note-child-interrupt-death output-process)))))
     (%close-pipeline-fds pipes)
     (if (and pgid (not skip-start-barrier-p))
         (%with-foreground-process-group pgid (finish-pipeline))

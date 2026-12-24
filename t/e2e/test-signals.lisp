@@ -418,8 +418,9 @@
   (%e2e-pty-write-line fd "echo status=$status")
   (%e2e-interrupt-read fd pid (format nil "status=~d" status)))
 
-(defun %call-with-interrupt-session (function)
-  "Call FUNCTION with the master fd and PID of a real nshell under a PTY."
+(defun %call-with-interrupt-session (function &optional environment)
+  "Call FUNCTION with the master fd and PID of a real nshell under a PTY.
+ENVIRONMENT entries are added to the child's environment."
   (let ((program (%absolute-sbcl-executable))
         (pty nil))
     (unless program
@@ -428,8 +429,14 @@
          (progn
            (setf pty (%e2e-pty-spawn
                       program (%nshell-main-pty-arguments)
-                      :environment (cons "NSHELL_PROMPT=interrupt-ready>"
-                                         (%e2e-child-environment))
+                      :environment
+                      (append environment
+                              (cons "NSHELL_PROMPT=interrupt-ready>"
+                                    (remove-if
+                                     (lambda (entry)
+                                       (or (eql 0 (search "EDITOR=" entry))
+                                           (eql 0 (search "VISUAL=" entry))))
+                                     (%e2e-child-environment))))
                       :rows 24 :cols 200))
            (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
                  (pid (nshell.infrastructure.acl:pty-process-pid pty)))
@@ -447,6 +454,24 @@
         (lambda (,fd ,pid)
           ,@body
           (expect t :to-be t))))))
+
+(defun %e2e-interrupt-script (directory name &rest lines)
+  "Write an executable /bin/sh script of LINES and return its file name."
+  (let ((path (merge-pathnames name directory)))
+    (with-open-file (out path :direction :output :if-exists :supersede)
+      (format out "#!/bin/sh~%~{~a~%~}" lines))
+    (sb-posix:chmod (namestring path) #o700)
+    (namestring path)))
+
+(defun %e2e-interrupt-send (fd)
+  (sleep 0.5)
+  (nshell.infrastructure.acl:pty-write fd (string (code-char 3))))
+
+(defun %e2e-interrupt-run-confirmed (fd pid line)
+  "Run LINE, which the safety check holds until a second Enter."
+  (%e2e-pty-write-line fd line)
+  (%e2e-interrupt-read fd pid "unsupported AST node" :timeout 15.0)
+  (%e2e-interrupt-run fd pid ""))
 
 (describe "e2e-interrupt-tests"
   (define-interrupt-pty-test "Ctrl-C leaves a dotimes, with and without a body" (fd pid)
@@ -493,4 +518,94 @@
     (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
     (%e2e-interrupt-read fd pid "interrupt-ready>")
     (%e2e-pty-write-line fd "echo x=$x")
-    (%e2e-interrupt-read fd pid "x=changed")))
+    (%e2e-interrupt-read fd pid "x=changed"))
+
+  (define-interrupt-pty-test "Ctrl-C ends a loop of external commands" (fd pid)
+    (%e2e-interrupt-and-expect fd pid "(dotimes (i 100) (sleep 1))" 130)
+    (%e2e-interrupt-and-expect
+     fd pid "(dotimes (i 100) (sleep 1 > /dev/null))" 130)
+    (%e2e-interrupt-and-expect fd pid "(dotimes (i 100) (echo (sleep 1)))" 130))
+
+  ;; A quoted keyword passes the bare-line rejection, so these reach the FOR
+  ;; and WHILE nodes, which have checks of their own.
+  (define-interrupt-pty-test "Ctrl-C ends a for and a while node" (fd pid)
+    (dolist (line (list "builtin eval \"'for' x in 1 2 3 4 5 6 7 8 9; sleep 1; end\""
+                        "builtin eval \"'while' true; sleep 1; end\""))
+      (%e2e-interrupt-run-confirmed fd pid line)
+      (%e2e-interrupt-send fd)
+      (%e2e-interrupt-read fd pid "interrupt-ready>")
+      (%e2e-pty-write-line fd "echo status=$status")
+      (%e2e-interrupt-read fd pid "status=130")))
+
+  (define-interrupt-pty-test "a child that ignores Ctrl-C keeps running" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (let ((script (%e2e-interrupt-script
+                     directory "deaf" "trap '' INT" "printf 'DEAF_%s\\n' UP"
+                     "sleep 2" "printf 'DEAF_%s\\n' DONE")))
+        (%e2e-interrupt-run
+         fd pid (format nil "~a; printf 'THEN_%s\\n' RAN" script))
+        (%e2e-interrupt-read fd pid "DEAF_UP")
+        (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+        (%e2e-interrupt-read fd pid "DEAF_DONE")
+        (%e2e-interrupt-read fd pid "THEN_RAN"))))
+
+  (define-interrupt-pty-test "SIGINT in an earlier stage is not a Ctrl-C" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (let ((script (%e2e-interrupt-script directory "die" "kill -INT $$")))
+        (%e2e-pty-write-line
+         fd (format nil "~a | cat; printf 'NEXT_%s\\n' RAN" script))
+        (%e2e-interrupt-read fd pid "NEXT_RAN"))))
+
+  (define-interrupt-pty-test "Ctrl-C leaves wait and keeps the job" (fd pid)
+    (%e2e-pty-write-line fd "sleep 30 &")
+    (%e2e-interrupt-read fd pid "interrupt-ready>")
+    (%e2e-interrupt-and-expect fd pid "wait" 130)
+    (%e2e-pty-write-line fd "jobs")
+    (%e2e-interrupt-read fd pid "sleep 30")
+    (%e2e-pty-write-line fd "kill %1"))
+
+  (define-interrupt-pty-test
+      "Ctrl-C in a function does not open the failure choice" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (let ((script (%e2e-interrupt-script directory "fail" "exit 3")))
+        (%e2e-pty-write-line fd "(defun f () (sleep 30) (echo after))")
+        (%e2e-pty-write-line fd "echo f-defined-$status")
+        (%e2e-interrupt-read fd pid "f-defined-0" :timeout 15.0)
+        (sleep 1)
+        (%e2e-interrupt-run fd pid "(f)")
+        (%e2e-interrupt-send fd)
+        (let ((output (%e2e-interrupt-read fd pid "interrupt-ready>")))
+          (expect nil :to-be (search "Ignore and continue" output)))
+        (%e2e-pty-write-line fd "echo status=$status")
+        (%e2e-interrupt-read fd pid "status=130")
+        ;; A failure without a Ctrl-C still asks.
+        (%e2e-pty-write-line fd (format nil "(defun g () (~a) (echo after))" script))
+        (%e2e-pty-write-line fd "echo g-defined-$status")
+        (%e2e-interrupt-read fd pid "g-defined-0" :timeout 15.0)
+        (sleep 1)
+        (%e2e-interrupt-run fd pid "(g)")
+        (%e2e-interrupt-read fd pid "Ignore and continue")
+        (%e2e-interrupt-send fd)
+        (%e2e-interrupt-read fd pid "interrupt-ready>")
+        (%e2e-pty-write-line fd "echo status=$status")
+        (%e2e-interrupt-read fd pid "status=3"))))
+
+  (it "an editor that dies of SIGINT leaves the typed line"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (directory)
+        (let ((editor (%e2e-interrupt-script directory "editor" "kill -INT $$")))
+          (%call-with-interrupt-session
+           (lambda (fd pid)
+             (nshell.infrastructure.acl:pty-write fd "printf 'KEPT_%s\\n' LINE")
+             (sleep 0.5)
+             (nshell.infrastructure.acl:pty-write fd (format nil "~ce" #\Escape))
+             (%e2e-interrupt-read fd pid "editor exited" :timeout 15.0)
+             (sleep 0.5)
+             (nshell.infrastructure.acl:pty-write fd (string #\Return))
+             (%e2e-interrupt-read fd pid "KEPT_LINE"))
+           (list (format nil "VISUAL=~a" editor)
+                 (format nil "EDITOR=~a" editor))))
+        (expect t :to-be t)))))
+

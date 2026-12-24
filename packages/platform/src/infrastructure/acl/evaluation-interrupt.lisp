@@ -50,6 +50,15 @@ unless a request is already pending. Does nothing outside a scope."
     (when (and scope (= (interrupt-request-count) (evaluation-scope-seen scope)))
       (request-evaluation-interrupt))))
 
+(defun forward-pending-interrupt (pgid)
+  "Send SIGINT to PGID, which Ctrl-C now reaches, when the current scope has a
+request it has not acted on: that one arrived before PGID was there to take it,
+and a wait for it would otherwise last until it ends by itself."
+  (let ((scope *evaluation-scope*))
+    (when (and scope
+               (/= (interrupt-request-count) (evaluation-scope-seen scope)))
+      (ignore-errors (sb-posix:killpg pgid sb-unix:sigint)))))
+
 (defun %unwind-evaluation-scope (scope signal)
   (setf (evaluation-scope-unwinding-p scope) t)
   (let ((before-unwind (evaluation-scope-before-unwind scope)))

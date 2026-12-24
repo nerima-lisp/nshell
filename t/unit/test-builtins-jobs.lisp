@@ -76,7 +76,11 @@
                                      context "/bin/sh"
                                      (list "-c" (format nil "sleep 1 & kill -STOP 0; wait; printf E02_BG_CHILD_REAPED_1 > ~A" file)))))
                (assert-builtin-call (context "bg" '("%1")) :code 0)
-               (loop repeat 100 until (probe-file file) do (sleep 0.05))
+               (loop repeat 100
+                     until (and (probe-file file)
+                                (string= "E02_BG_CHILD_REAPED_1"
+                                         (uiop:read-file-string file)))
+                     do (sleep 0.05))
                (expect (probe-file file) :to-be-truthy)
                (expect "E02_BG_CHILD_REAPED_1" :to-equal (uiop:read-file-string file)))
           (maphash (lambda (id entry)

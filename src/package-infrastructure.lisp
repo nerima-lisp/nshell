@@ -69,7 +69,6 @@ tests rebind these boundary functions when they need deterministic behavior.")
             #:pty-spawn #:pty-process #:pty-process-p #:pty-process-pid
             #:pty-process-pgid #:pty-process-master-fd #:pty-process-stream
             #:pty-process-status #:pty-process-wait #:pty-process-continue
-            #:pty-process-output
             #:process-pid #:process-status #:process-wait #:process-continue #:process-continue-group
             #:process-alive-p
             #:set-process-group #:set-foreground-pgroup #:get-foreground-pgroup

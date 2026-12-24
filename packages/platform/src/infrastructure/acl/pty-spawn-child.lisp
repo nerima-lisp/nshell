@@ -5,31 +5,9 @@
   (argv (* sb-alien:c-string))
   (envp (* sb-alien:c-string)))
 
-(defconstant +pty-child-ready-ok+ 0)
-(defconstant +pty-child-ready-error+ 1)
-(defconstant +fd-cloexec+ 1)
-
 (defun %pty-close-fd (fd)
   (when fd
     (ignore-errors (sb-posix:close fd))))
-
-(defun %pty-set-close-on-exec (fd)
-  (let ((flags (sb-posix:fcntl fd sb-posix:f-getfd)))
-    (sb-posix:fcntl fd sb-posix:f-setfd
-                    (logior flags +fd-cloexec+))))
-
-(defun %pty-child-open-flags ()
-  sb-posix:o-rdwr)
-
-(defun %claim-controlling-terminal (slave-fd pgid)
-  (ignore-errors
-    (%ioctl slave-fd +tiocsctty+ (sb-sys:int-sap 0)))
-  (%check-errno (%tcsetpgrp slave-fd pgid) "tcsetpgrp"))
-
-(defun %redirect-pty-slave (slave-fd)
-  (dotimes (fd 3)
-    (unless (= slave-fd fd)
-      (sb-posix:dup2 slave-fd fd))))
 
 (defun %make-c-string-vector (strings)
   (%spawn-c-string-vector strings))
@@ -47,17 +25,6 @@
          (%free-c-string-vector ,argv)
          (%free-c-string-vector ,envp)))))
 
-(defun %pty-child-fail ()
-  (sb-posix:_exit 127))
-
-(defun %pty-write-ready-byte (fd byte)
-  (let ((buffer (make-array 1 :element-type '(unsigned-byte 8)
-                            :initial-element byte)))
-    (multiple-value-bind (count errno)
-        (sb-unix:unix-write fd buffer 0 1)
-      (declare (ignore errno))
-      (and count (= count 1)))))
-
 (defun %pty-read-ready-byte (fd)
   (let ((buffer (make-array 1 :element-type '(unsigned-byte 8))))
     (sb-sys:with-pinned-objects (buffer)
@@ -69,50 +36,6 @@
           ((zerop count) :eof)
           (t (aref buffer 0)))))))
 
-(defun %signal-pty-child-ready (fd byte)
-  (when fd
-    (ignore-errors (%pty-write-ready-byte fd byte))
-    (%pty-close-fd fd)))
-
-(defun %wait-for-pty-child-ready (fd pid)
-  (let ((byte (%pty-read-ready-byte fd)))
-    (cond
-      ((eq byte :eof))
-      ((= byte +pty-child-ready-ok+))
-      (t
-       (ignore-errors (sb-posix:waitpid pid 0))
-       (error "PTY child setup failed"))))
-  t)
-
-(defun %pty-child-exec (program argv envp master-fd slave-name ready-fd rows cols
-                        new-session-p)
-  (handler-case
-      (progn
-        (%pty-close-fd master-fd)
-        (if new-session-p
-            (sb-posix:setsid)
-            (sb-posix:setpgid 0 0))
-        (let ((slave-fd (sb-posix:open slave-name (%pty-child-open-flags))))
-          (unwind-protect
-               (progn
-                 (%pty-set-close-on-exec ready-fd)
-                 (%set-pty-window-size slave-fd rows cols)
-                 (when new-session-p
-                   (%claim-controlling-terminal slave-fd (sb-posix:getpid)))
-                 (%redirect-pty-slave slave-fd)
-                 (when (> slave-fd 2)
-                   (sb-posix:close slave-fd)
-                   (setf slave-fd nil))
-                 (progn
-                   (sb-sys:enable-interrupt sb-unix:sigpipe :default)
-                   (%execve program argv envp))
-                 (%signal-pty-child-ready ready-fd +pty-child-ready-error+)
-                 (setf ready-fd nil)
-                 (%pty-child-fail))
-            (when slave-fd (%pty-close-fd slave-fd)))))
-    (error ()
-      (%signal-pty-child-ready ready-fd +pty-child-ready-error+)
-      (%pty-child-fail))))
 #+darwin
 (defun %pty-darwin-bootstrap-spawn (program args environment slave-name)
   (let ((bootstrap-path (current-environment-value "NSHELL_PTY_BOOTSTRAP"))

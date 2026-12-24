@@ -141,7 +141,6 @@
     :serial t
     :components ((:file "package")
                  (:file "feature")
-                 (:file "domain/layer")
                  (:file "domain/safety")
                  (:file "domain/redaction")
                  (:file "domain/context")
@@ -149,10 +148,8 @@
                  (:file "domain/mcp")
                  (:file "domain/usage")
                  (:file "domain/provider")
-                 (:file "application/layer")
                  (:file "application/ask")
                  (:file "application/settings")
-                 (:file "infrastructure/layer")
                  (:file "infrastructure/model-boundary")
                  (:file "infrastructure/fixture-boundary")
                  (:file "infrastructure/state-path")

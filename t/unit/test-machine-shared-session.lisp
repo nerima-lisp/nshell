@@ -136,6 +136,21 @@
             (expect :ai :to-be
                     (nshell.infrastructure.persistence:history-record-origin record)))))))
 
+  (it "records AI runs without trailing blanks, as typed lines are recorded"
+    (host-kit:with-temporary-directory (history-dir)
+      (with-shared-session (session display client)
+        (let ((nshell.infrastructure.persistence:*history-file-path-override*
+                (merge-pathnames "history" history-dir))
+              (nshell.infrastructure.persistence:*history-file-mutations-enabled-p* t)
+              (nshell.presentation::*history-persistence-enabled-p* t))
+          (%shared-request client session display 1 "run"
+                           (list (cons "input" (format nil "echo trimmed-by-ai  ~%~%"))))
+          (%shared-request client session display 2 "run"
+                           (list (cons "input" (format nil "~%~%"))))
+          (expect '("echo trimmed-by-ai") :to-equal
+                  (mapcar #'nshell.infrastructure.persistence:history-record-text
+                          (nshell.infrastructure.persistence:load-history-file)))))))
+
   (it "shows one approval panel at a time and aims the keys at the one shown"
     (with-shared-session (session display client)
       (let* ((first (%shared-result

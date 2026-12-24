@@ -242,13 +242,40 @@ or an empty line, so the rounds end."
           (return cases))
         (setf cases next)))))
 
+(defun %key-diff-only-closers-added-p (fish nshell keys)
+  "True when NSHELL is FISH with nothing but closers of typed openers inserted
+at the cursor, the one difference the autopair plugin makes."
+  (let* ((plain (first fish))
+         (paired (first nshell))
+         (cursor (second fish))
+         (added (and (stringp paired) (- (length paired) (length plain))))
+         (closers (loop for key in keys
+                        for closer = (cdr (assoc key '(("(" . #\)) ("'" . #\')
+                                                       ("\"" . #\"))
+                                                 :test #'string=))
+                        when closer collect closer)))
+    (and added
+         (plusp added)
+         (eql cursor (second nshell))
+         (equal (third fish) (third nshell))
+         ;; In normal mode Escape leaves the cursor on the opener.
+         (loop for at from cursor to (min (1+ cursor) (length plain))
+               thereis (and (string= plain paired :end1 at :end2 at)
+                            (string= plain paired :start1 at :start2 (+ at added))
+                            (let ((left (copy-list closers)))
+                              (loop for character across
+                                    (subseq paired at (+ at added))
+                                    always (when (member character left)
+                                             (setf left (remove character left
+                                                                :count 1))
+                                             t))))))))
+
 (defun key-diff-known-reason (case)
   (let* ((keys (fourth case))
          (fish (gethash case *key-diff-fish-cache*))
          (nshell (key-diff-nshell case))
          (name (cond ((member "C-f" keys :test #'string=) :forward-binding)
-                     ((let ((nshell.presentation::*auto-pair-enabled* nil))
-                        (not (key-diff-differs-p case)))
+                     ((%key-diff-only-closers-added-p fish nshell keys)
                       :auto-pair)
                      ((and (member "u" keys :test #'string=)
                            (equal (first fish) (first nshell)))

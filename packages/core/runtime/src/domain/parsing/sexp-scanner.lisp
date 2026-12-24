@@ -1122,6 +1122,15 @@
       (command-seen-p :argument)
       (t :command-head))))
 
+  (defun %depth-scan-token-describes-cursor-p (token cursor)
+    (let ((start (first (scan-token-span token)))
+          (end (second (scan-token-span token))))
+      (case (scan-token-kind token)
+        (:whitespace nil)
+        ((:redirect :pipeline :pipeline-stderr :sequence-separator :and :or :background)
+         (and (< start cursor) (< cursor end)))
+        (otherwise (and (<= start cursor) (< cursor end))))))
+
   (defun %depth-scan-cursor-role (tokens)
   (let* ((state *depth-scan-state*)
          (cursor (%depth-scan-state-cursor state))
@@ -1129,10 +1138,7 @@
          (token
            (find-if
             (lambda (candidate)
-              (let ((span (scan-token-span candidate)))
-                (and (<= (first span) cursor)
-                     (< cursor (second span))
-                     (not (eq (scan-token-kind candidate) :whitespace)))))
+              (%depth-scan-token-describes-cursor-p candidate cursor))
             tokens)))
     (when head-role
       (return-from %depth-scan-cursor-role head-role))

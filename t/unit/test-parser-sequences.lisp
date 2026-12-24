@@ -253,3 +253,10 @@
                  :error
                  '((:complete :complete-body)))
               :to-be-null))))
+
+(describe "parser mixed sequence with a trailing operator"
+  (it "reports an incomplete line instead of signalling"
+    (dolist (line '("a; b | c &&" "a | b; c ||" "a | b && c | d &&"))
+      (expect (list line (nshell.domain.parsing:parse-complete-p
+                          (nshell.domain.parsing:parse-command-line line)))
+              :to-equal (list line nil)))))

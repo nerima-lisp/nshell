@@ -333,6 +333,24 @@ quoting, reader prefixes and line breaks.")
             (nshell.domain.parsing:scan-result-cursor-role
              (nshell.domain.parsing:scan-input "echo arg" :cursor 4))))
 
+  (it "gives a cursor at the start of an operator the role of the text before it"
+    (dolist (row '(("echo x;y" 6 :argument)
+                   ("echo x|y" 6 :argument)
+                   ("echo x&y" 6 :argument)
+                   ("echo x>y" 6 :argument)
+                   ("echo x<y" 6 :argument)
+                   ("echo x&&y" 6 :argument)
+                   ("echo x||y" 6 :argument)
+                   ("echo ;y" 5 :argument)
+                   ("cat |y" 4 :argument)
+                   ("echo >;y" 6 :redirect-target)
+                   (";y" 0 :command-head)
+                   ("echo x|;y" 7 :command-head)))
+      (destructuring-bind (source cursor role) row
+        (expect (list source (nshell.domain.parsing:scan-result-cursor-role
+                              (nshell.domain.parsing:scan-input source :cursor cursor)))
+                :to-equal (list source role)))))
+
   ;; Retained: the fixed complete/partial head classifier call sequence is a
   ;; reader boundary.
   (it "calls-the-head-classifier-for-complete-and-partial-heads"

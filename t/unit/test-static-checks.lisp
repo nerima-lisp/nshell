@@ -659,6 +659,66 @@ macro name that more than one top-level DEFUN or DEFMACRO defines."
      :key
      #'prin1-to-string)))
 
+;; SBCL up to 2.6.9 on x86-64 compares only the low byte of the last few
+;; characters in POSITION and FIND with a true :FROM-END.
+(defun static-check-literal-function-name (designator)
+  (and (consp designator)
+       (member (first designator) '(function quote))
+       (symbolp (second designator))
+       (second designator)))
+
+(defun static-check-truncating-search-p (form)
+  "True when FORM is a POSITION or FIND call that may take SBCL's truncating
+from-end path. A sequence written as (THE LIST x) or
+(THE (VECTOR (UNSIGNED-BYTE 8)) x) is exempt."
+  (and (consp form)
+       (member (first form) '(position find))
+       (consp (rest form))
+       (consp (cddr form))
+       (let ((sequence (third form))
+             (options (cdddr form)))
+         ;; A slot or lambda list may be headed by POSITION or FIND too.
+         (and (listp options)
+              (null (cdr (last options)))
+              (evenp (length options))
+              (getf options :from-end)
+              (not (and (consp sequence)
+                        (eq (first sequence) 'the)
+                        (member (second sequence)
+                                '(list (vector (unsigned-byte 8)))
+                                :test #'equal)))
+              (let ((key (getf options :key))
+                    (test (getf options :test)))
+                (and (or (null key)
+                         (eq (static-check-literal-function-name key) 'identity)
+                         (symbolp key))
+                     (not (getf options :test-not))
+                     (or (symbolp test)
+                         (member (static-check-literal-function-name test)
+                                 '(eq eql equal char=)))))))))
+
+(defun static-check-truncating-searches-in-form (form)
+  (cond
+    ((sb-int:comma-p form)
+     (static-check-truncating-searches-in-form (sb-int:comma-expr form)))
+    ((consp form)
+     (append (when (static-check-truncating-search-p form)
+               (list form))
+             (loop for tail = form then (cdr tail)
+                   while (consp tail)
+                   append (static-check-truncating-searches-in-form (car tail)))))
+    (t nil)))
+
+(defun static-check-truncating-searches (&optional (root (static-check-project-root)))
+  (loop for pathname in (append
+                         (static-check-lisp-files-under (merge-pathnames "src/" root))
+                         (static-check-lisp-files-under (merge-pathnames "packages/" root)))
+        append (loop for form in (static-check-read-forms pathname)
+                     append (loop for site in (static-check-truncating-searches-in-form form)
+                                  collect (list (static-check-relative-path pathname root)
+                                                (let ((*package* (find-package "CL-USER")))
+                                                  (write-to-string site :pretty nil)))))))
+
 (describe "static repository checks"
           (it "finds unregistered and unclassified Lisp files"
   (let ((expected (static-check-expected-unregistered-lisp-files)))
@@ -787,6 +847,25 @@ macro name that more than one top-level DEFUN or DEFMACRO defines."
                   "second.lisp" "third.lisp")
                  ("NSHELL/TEST::STATIC-CHECK-FIXTURE-TWICE"
                   "first.lisp" "second.lisp"))))
+          (it "rejects from-end searches that SBCL may truncate on x86-64"
+              (expect (static-check-truncating-searches) :to-equal nil)
+              (expect
+               (static-check-truncating-searches-in-form
+                '(list (position #\/ path :from-end t)
+                  (find #\] pattern :test #'char= :from-end from-end)))
+               :to-equal
+               '((position #\/ path :from-end t)
+                 (find #\] pattern :test #'char= :from-end from-end)))
+              (expect
+               (static-check-truncating-searches-in-form
+                '(list (position #\/ path)
+                  (position #\/ path :from-end nil)
+                  (position-if #'blank-p line :from-end t)
+                  (find cursor parentheses :test #'> :from-end t)
+                  (find name rows :key #'first :from-end t)
+                  (position :subshell (the list captures) :from-end t)
+                  (position 10 (the (vector (unsigned-byte 8)) octets) :from-end t)))
+               :to-equal nil))
           (it "matches the builtin registry to the documented inventory"
               (let* ((source (static-check-builtin-source-names))
                      (documented (static-check-builtin-document-names))

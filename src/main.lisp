@@ -564,7 +564,8 @@ line of JSON and run nothing.  The exit status is the envelope's status."
                        (let* ((position (car finding))
                               (warning (cdr finding))
                               (line (1+ (count #\Newline source :end position)))
-                              (previous (position #\Newline source :end position :from-end t))
+                              (previous (position-if (lambda (character) (char= character #\Newline))
+                                                     source :end position :from-end t))
                               (column (- position (if previous previous -1))))
                          (format t "~a:~d:~d: [~a] ~a: ~a~%" path line column
                                  (if (member (nshell.feature.machine:envelope-warning-code warning)

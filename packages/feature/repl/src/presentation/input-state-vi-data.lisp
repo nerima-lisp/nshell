@@ -106,8 +106,8 @@
                           (lambda (current)
                             (%vi-previous-position buffer current))))
   (defun %vi-line-start (buffer position)
-    (1+ (or (position #\Newline buffer :end (min position (length buffer))
-                      :from-end t)
+    (1+ (or (position-if (lambda (character) (char= character #\Newline))
+                         buffer :end (min position (length buffer)) :from-end t)
             -1)))
   (defun %vi-line-end (buffer position)
     (or (position #\Newline buffer

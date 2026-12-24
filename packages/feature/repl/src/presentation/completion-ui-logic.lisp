@@ -162,7 +162,8 @@ A -- after one of them may belong to it, so it does not protect a later word.")
 A COMMAND that starts with a dash is a wrapper option that unwrapping did not know,
 and one that contains = is an assignment that the wrapper reads."
   (let ((name (subseq command
-                      (1+ (or (position #\/ command :from-end t) -1)))))
+                      (1+ (or (position-if (lambda (character) (char= character #\/))
+                                           command :from-end t) -1)))))
     (not (or (and (plusp (length command))
                   (char= (char command 0) #\-))
              (find #\= command)

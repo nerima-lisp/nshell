@@ -217,7 +217,7 @@
                   append (append substitution (list :substitution))))))
 
 (defun %assistant-command-token-name (token)
-  (let ((slash (position #\/ token :from-end t)))
+  (let ((slash (position-if (lambda (character) (char= character #\/)) token :from-end t)))
     (if slash (subseq token (1+ slash)) token)))
 
 (defun %assistant-wrapper-name-p (token)

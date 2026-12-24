@@ -292,7 +292,7 @@
       (is-input-state committed
                       :buffer "abcdef"
                       :cursor-pos 5
-                      :suggestion nil))
+                      :suggestion "def"))
     (let* ((state (input-state :buffer "abcdef"
                                :cursor-pos 3
                                :suggestion "def"))

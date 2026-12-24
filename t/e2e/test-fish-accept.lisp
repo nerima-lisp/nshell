@@ -97,7 +97,7 @@ scrollback first. DRIVE receives SEND, RUN and AWAIT functions."
   (%fish-accept-it "leaves no search panel behind at the bottom of the screen"
     (dolist (finish (list (string #\Escape)
                           (string #\Return)
-                          (format nil "~C[C" #\Escape)))
+                          (format nil "~C[C~C" #\Escape #\Return)))
       (let ((rows (%fish-accept-screen
                    (lambda (send run)
                      (dotimes (index 6)

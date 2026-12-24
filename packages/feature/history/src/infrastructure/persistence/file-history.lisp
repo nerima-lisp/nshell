@@ -189,7 +189,202 @@ to PATH has to repair, migrate, or rotate it. STAMP was taken before the read."
                 (list :host (history-record-host record))))
              :stream stream))))
 
+;;; A history file is normally all records %HISTORY-RECORD-PAYLOAD printed, and
+;;; the Lisp reader dominates the time it takes to load one. The functions below
+;;; read exactly that syntax and return NIL for anything else, which the reader
+;;; then judges. A NIL end position means "not this syntax".
+
+(defun %history-payload-space-p (character)
+  (case character
+    ((#\Space #\Tab #\Newline #\Return #\Page) t)))
+
+(defun %skip-history-payload-space (payload start)
+  (declare (type (simple-array character (*)) payload) (type fixnum start))
+  (loop while (and (< start (length payload))
+                   (%history-payload-space-p (schar payload start)))
+        do (incf start))
+  start)
+
+(defun %history-payload-token-end (payload start token)
+  "Return the position after TOKEN when PAYLOAD holds it at START."
+  (declare (type (simple-array character (*)) payload) (type fixnum start))
+  (let ((end (+ start (length token))))
+    (and (<= end (length payload))
+         (string= token payload :start2 start :end2 end)
+         end)))
+
+(defun %scan-history-string (payload start)
+  "Return the string literal at START and the position after it. The string is a
+base string when every character is one, as the standard readtable reads it."
+  (declare (type (simple-array character (*)) payload) (type fixnum start))
+  (let ((length (length payload))
+        (index (1+ start))
+        (escapes 0)
+        (element-type 'base-char))
+    (declare (type fixnum index escapes))
+    (unless (and (< start length) (char= (schar payload start) #\"))
+      (return-from %scan-history-string (values nil nil)))
+    (loop
+      (when (>= index length)
+        (return (values nil nil)))
+      (let ((character (schar payload index)))
+        (case character
+          (#\"
+           (let ((value (make-string (- index start 1 escapes)
+                                     :element-type element-type)))
+             (if (zerop escapes)
+                 (replace value payload :start2 (1+ start) :end2 index)
+                 (loop with from of-type fixnum = (1+ start)
+                       for to from 0 below (length value)
+                       do (when (char= (schar payload from) #\\)
+                            (incf from))
+                          (setf (char value to) (schar payload from))
+                          (incf from)))
+             (return (values value (1+ index)))))
+          (#\\
+           (incf escapes)
+           (incf index)
+           (when (and (< index length)
+                      (not (typep (schar payload index) 'base-char)))
+             (setf element-type 'character))
+           (incf index))
+          (t
+           (unless (typep character 'base-char)
+             (setf element-type 'character))
+           (incf index)))))))
+
+(defun %scan-history-base-string (payload start)
+  "Read the #A((N) BASE-CHAR . \"...\") form SBCL prints for a base string, so
+that the loaded string keeps the element type it was written with."
+  (declare (type (simple-array character (*)) payload) (type fixnum start))
+  (flet ((fail () (return-from %scan-history-base-string (values nil nil))))
+    (let ((index (or (%history-payload-token-end payload start "#A((") (fail))))
+      (declare (type fixnum index))
+      (let ((digits-end (position-if-not (lambda (character)
+                                           (char<= #\0 character #\9))
+                                         payload :start index)))
+        (unless (and digits-end (< index digits-end)) (fail))
+        (let ((size (parse-integer payload :start index :end digits-end)))
+          (setf index (or (%history-payload-token-end payload digits-end ")")
+                          (fail)))
+          (dolist (token '("BASE-CHAR" "."))
+            (let ((token-start (%skip-history-payload-space payload index)))
+              (unless (< index token-start) (fail))
+              (setf index (or (%history-payload-token-end payload token-start token)
+                              (fail)))))
+          (let ((string-start (%skip-history-payload-space payload index)))
+            (unless (< index string-start) (fail))
+            (multiple-value-bind (value end)
+                (%scan-history-string payload string-start)
+              (unless (and end
+                           (= size (length value))
+                           (typep value 'base-string))
+                (fail))
+              (setf end (or (%history-payload-token-end payload end ")")
+                            (fail)))
+              (values value end))))))))
+
+(defun %scan-history-field (payload start key)
+  "Return the value of KEY written at START and the position after it."
+  (declare (type (simple-array character (*)) payload) (type fixnum start))
+  (let ((nil-end (%history-payload-token-end payload start "NIL")))
+    (cond
+      ((and nil-end (not (eq key :text)))
+       (values nil nil-end))
+      ((member key '(:text :cwd :host))
+       (if (and (< start (length payload)) (char= (schar payload start) #\#))
+           (%scan-history-base-string payload start)
+           (%scan-history-string payload start)))
+      ((eq key :origin)
+       (loop for (name . origin) in '((":TYPED" . :typed)
+                                      (":PROPOSAL" . :proposal)
+                                      (":AGENT" . :agent)
+                                      (":AI" . :ai))
+             for end = (%history-payload-token-end payload start name)
+             when end
+               return (values origin end)
+             finally (return (values nil nil))))
+      (t
+       (let* ((digits (if (and (< start (length payload))
+                               (char= (schar payload start) #\-))
+                          (1+ start)
+                          start))
+              (end (or (position-if-not (lambda (character)
+                                          (char<= #\0 character #\9))
+                                        payload :start (min digits (length payload)))
+                       (length payload))))
+         (if (< digits end)
+             (values (parse-integer payload :start start :end end) end)
+             (values nil nil)))))))
+
+(defun %parse-written-history-payload (payload)
+  "Return the record for PAYLOAD when it has the syntax this shell writes, and
+NIL otherwise. A record returned here equals the one the Lisp reader builds."
+  (let ((payload (coerce payload '(simple-array character (*))))
+        (position 1)
+        (seen nil)
+        text timestamp cwd exit-code duration-ms origin host)
+    (declare (type fixnum position))
+    (unless (and (plusp (length payload)) (char= (schar payload 0) #\())
+      (return-from %parse-written-history-payload nil))
+    ;; Each turn either returns or advances POSITION past one key and value.
+    (loop
+      (multiple-value-bind (key key-end)
+          (loop for (name . key) in '((":TEXT" . :text)
+                                      (":TIMESTAMP" . :timestamp)
+                                      (":CWD" . :cwd)
+                                      (":EXIT-CODE" . :exit-code)
+                                      (":DURATION-MS" . :duration-ms)
+                                      (":ORIGIN" . :origin)
+                                      (":HOST" . :host))
+                for end = (%history-payload-token-end payload position name)
+                when end
+                  return (values key end))
+        (unless (and key-end (not (member key seen)))
+          (return nil))
+        (push key seen)
+        (let ((value-start (%skip-history-payload-space payload key-end)))
+          (unless (< key-end value-start)
+            (return nil))
+          (multiple-value-bind (value value-end)
+              (%scan-history-field payload value-start key)
+            (unless value-end
+              (return nil))
+            (case key
+              (:text (setf text value))
+              (:timestamp (setf timestamp value))
+              (:cwd (setf cwd value))
+              (:exit-code (setf exit-code value))
+              (:duration-ms (setf duration-ms value))
+              (:origin (setf origin value))
+              (:host (setf host value)))
+            (setf position (%skip-history-payload-space payload value-end))
+            (cond
+              ((>= position (length payload))
+               (return nil))
+              ((char= (schar payload position) #\))
+               (return
+                 (and text
+                      (= (%skip-history-payload-space payload (1+ position))
+                         (length payload))
+                      ;; The scanners made these strings, so no copy is needed.
+                      (%make-history-record :text text
+                                            :timestamp timestamp
+                                            :cwd cwd
+                                            :exit-code exit-code
+                                            :duration-ms duration-ms
+                                            :origin origin
+                                            :host host))))
+              ((= position value-end)
+               (return nil)))))))))
+
 (defun %history-record-payload-value (payload)
+  "Return the record PAYLOAD describes, or NIL when it describes none."
+  (or (and (eql *read-base* 10)
+           (%parse-written-history-payload payload))
+      (%read-history-record-payload payload)))
+
+(defun %read-history-record-payload (payload)
   (handler-case
       (let ((*read-eval* nil))
         (multiple-value-bind (payload-value position)

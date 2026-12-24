@@ -178,6 +178,75 @@ exit status, no job registered, and above all no hang: pre-fix, the plain
                (%job-control-pty-wait-child-exit pty))
           (pty-test-close-process pty))))))
 
+(defun %job-control-state-and-command (pid)
+  "Return PID's scheduler state character and command line without consuming
+its wait notifications."
+  #+linux
+  (let ((stat (uiop:read-file-string (format nil "/proc/~d/stat" pid))))
+    (values (char stat (+ 2 (position #\) stat :from-end t)))
+            (uiop:read-file-string (format nil "/proc/~d/cmdline" pid))))
+  #-linux
+  (let ((line (string-trim
+               '(#\Space #\Newline)
+               (uiop:run-program (list "/bin/ps" "-o" "stat=,command=" "-p"
+                                       (princ-to-string pid))
+                                 :output :string))))
+    (values (char line 0) line)))
+
+(defun %job-control-await-own-stop (pid)
+  "Wait up to 5 seconds until PID, past its start barrier, has stopped itself."
+  (loop repeat 500
+        do (multiple-value-bind (state command) (%job-control-state-and-command pid)
+             (when (and (char= state #\T)
+                        (search "kill -STOP" command)
+                        (not (search "nshell-pipeline" command)))
+               (return t)))
+           (sleep 0.01)
+        finally (error "pid ~d did not stop itself" pid)))
+
+(defun %job-control-status-after-continue (kill-function)
+  "Continue a child held at its start barrier, with KILL-FUNCTION standing in
+for %NATIVE-PROCESS-KILL, and return the status recorded afterwards."
+  (let ((process (nshell.infrastructure.acl:%spawn-terminal-command
+                  "/bin/sh" (list "-c" "kill -STOP $$; exit 7"))))
+    (unwind-protect
+         (progn
+           (expect (nshell.infrastructure.acl::native-process-p process) :to-be-truthy)
+           (expect :stopped :to-be (nshell.infrastructure.acl:process-status process))
+           (with-temporary-function
+               ('nshell.infrastructure.acl::%native-process-kill kill-function)
+             (nshell.infrastructure.acl:process-continue process))
+           (nshell.infrastructure.acl:process-status process))
+      ;; SIGKILL, because a SIGCONT can be lost on macOS.
+      (nshell.infrastructure.acl:kill-process
+       (nshell.infrastructure.acl:process-pid process) :sigkill)
+      (nshell.infrastructure.acl:process-wait process)
+      (nshell.infrastructure.acl:process-close process))))
+
+(describe "job-control-continue-tests"
+  (it "keeps a stop reported right after SIGCONT"
+    (let ((kill (symbol-function 'nshell.infrastructure.acl::%native-process-kill)))
+      (expect :stopped :to-be
+              (%job-control-status-after-continue
+               (lambda (process signal)
+                 (multiple-value-prog1 (funcall kill process signal)
+                   (%job-control-await-own-stop
+                    (nshell.infrastructure.acl:process-pid process))))))))
+
+  (it "marks a stop recorded before SIGCONT as running"
+    (expect :running :to-be
+            (%job-control-status-after-continue
+             (lambda (process signal)
+               (declare (ignore process signal))
+               (values t 0)))))
+
+  (it "keeps a recorded stop when SIGCONT fails"
+    (expect :stopped :to-be
+            (%job-control-status-after-continue
+             (lambda (process signal)
+               (declare (ignore process signal))
+               (values nil sb-posix:esrch))))))
+
 (describe "job-control-integration-tests"
   (it "job-creation-assigns-unique-ids"
     (let* ((monitor (nshell.domain.job-control:make-job-monitor))

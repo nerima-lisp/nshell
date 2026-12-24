@@ -42,10 +42,15 @@
   (cond
     ((pty-process-p process) (pty-process-continue process))
     ((native-process-p process)
-     (let ((sent (%native-process-kill process sb-unix:sigcont)))
-       (when (and sent (eq :stopped (native-process-status process)))
-         (%mark-native-process-running process))
-       sent))
+     ;; No thread can waitpid while this lock is held, so a recorded :STOPPED
+     ;; predates the signal. NATIVE-PROCESS-STATUS would reap a newer stop.
+     (sb-sys:without-interrupts
+       (sb-thread:with-mutex (*native-process-waitpid-lock*)
+         (multiple-value-bind (sent errno)
+             (%native-process-kill process sb-unix:sigcont)
+           (when (and sent (eq :stopped (%registered-process-status process)))
+             (%mark-native-process-running process))
+           (values sent errno)))))
     (t
      (sb-sys:without-interrupts
        (sb-thread:with-mutex (sb-impl::*active-processes-lock*)

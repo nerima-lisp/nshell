@@ -169,9 +169,8 @@ the cursor to a previously saved position on the normal screen."
 
 (defun %worktree-path-syntax-p (path)
   (and (stringp path) (plusp (length path)) (char= (char path 0) #\/)
-       (every (lambda (char) (let ((code (char-code char)))
-                               (and (>= code 32) (not (<= 127 code 159)))))
-              path)))
+       (notany #'nshell.infrastructure.terminal:c0-c1-control-char-p
+               path)))
 
 (defun %worktree-parse-porcelain (text)
   (let ((start 0) (path nil) (excluded nil) (paths nil))

@@ -113,13 +113,80 @@
   (let ((raw (env-get env name)))
     (or (and raw (ignore-errors (parse-integer raw :junk-allowed t))) 0)))
 
-(defun %arith-eval (node env)
+(defconstant +arith-uninterrupted-multiply-cost+ (ash 1 32)
+  "The product of operand lengths in bits up to which one multiplication, which
+takes milliseconds, runs without a check.")
+
+(defun %arith-multiply (a b check)
+  "Return A times B, calling CHECK between multiplications of bounded cost."
+  (funcall check)
+  (let ((a-bits (integer-length a))
+        (b-bits (integer-length b)))
+    (cond
+      ((<= (* a-bits b-bits) +arith-uninterrupted-multiply-cost+) (* a b))
+      ((< a-bits b-bits) (%arith-multiply b a check))
+      ((minusp a) (- (%arith-multiply (- a) b check)))
+      ((minusp b) (- (%arith-multiply a (- b) check)))
+      (t
+       (let* ((half (ceiling a-bits 2))
+              (a-high (ash a (- half)))
+              (a-low (ldb (byte half 0) a)))
+         (if (<= b-bits half)
+             (+ (ash (%arith-multiply a-high b check) half)
+                (%arith-multiply a-low b check))
+             ;; Karatsuba: three half-size products instead of four.
+             (let* ((b-high (ash b (- half)))
+                    (b-low (ldb (byte half 0) b))
+                    (high (%arith-multiply a-high b-high check))
+                    (low (%arith-multiply a-low b-low check))
+                    (middle (- (%arith-multiply (+ a-high a-low)
+                                                (+ b-high b-low)
+                                                check)
+                               high
+                               low)))
+               (+ (ash high (* 2 half)) (ash middle half) low))))))))
+
+(defun %arith-power (base exponent check)
+  "Return BASE to the non-negative EXPONENT by repeated squaring."
+  (let ((result 1))
+    (loop for index from (1- (integer-length exponent)) downto 0
+          do (setf result (%arith-multiply result result check))
+             (when (logbitp index exponent)
+               (setf result (%arith-multiply result base check))))
+    result))
+
+(defconstant +arith-uninterrupted-decimal-bits+ (ash 1 16)
+  "The length in bits up to which an integer is printed without a check.")
+
+(defconstant +arith-decimal-chunk-digits+ 500)
+
+(defun %arith-decimal-text (number check)
+  "Return the decimal text of NUMBER, calling CHECK between chunks of digits."
+  (if (<= (integer-length number) +arith-uninterrupted-decimal-bits+)
+      (princ-to-string number)
+      (let ((divisor (expt 10 +arith-decimal-chunk-digits+))
+            (rest (abs number))
+            (chunks '()))
+        (loop while (>= rest divisor)
+              do (funcall check)
+                 (multiple-value-bind (quotient chunk) (truncate rest divisor)
+                   (push chunk chunks)
+                   (setf rest quotient)))
+        (with-output-to-string (out)
+          (when (minusp number)
+            (write-char #\- out))
+          (princ rest out)
+          (dolist (chunk chunks)
+            (funcall check)
+            (format out "~v,'0d" +arith-decimal-chunk-digits+ chunk))))))
+
+(defun %arith-eval (node env &optional (check #'no-interrupt-check))
   "Recursively evaluate an arithmetic AST NODE against ENV, returning an integer."
   (if (integerp node)
       node
       (destructuring-bind (op &rest operands) node
-        (flet ((a () (%arith-eval (first operands) env))
-               (b () (%arith-eval (second operands) env)))
+        (flet ((a () (%arith-eval (first operands) env check))
+               (b () (%arith-eval (second operands) env check)))
           (ecase op
             (:var  (%arith-var-value env (first operands)))
             (:neg  (- (a)))
@@ -129,8 +196,8 @@
             (:pow  (let ((exponent (b)))
                      (when (minusp exponent)
                        (error "nshell: exponent less than 0 in arithmetic expression"))
-                     (expt (a) exponent)))
-            (:mul  (* (a) (b)))
+                     (%arith-power (a) exponent check)))
+            (:mul  (%arith-multiply (a) (b) check))
             (:div  (truncate (a) (%arith-nonzero (b))))
             (:mod  (rem (a) (%arith-nonzero (b))))
             (:add  (+ (a) (b)))
@@ -150,9 +217,10 @@
             (:and  (%arith-bool (and (not (zerop (a))) (not (zerop (b))))))
             (:or   (%arith-bool (or (not (zerop (a))) (not (zerop (b))))))
             ;; Ternary evaluates only the taken branch.
-            (:if   (if (zerop (a)) (%arith-eval (third operands) env) (b))))))))
+            (:if   (if (zerop (a)) (%arith-eval (third operands) env check) (b))))))))
 
-(defun evaluate-arithmetic (expression env)
+(defun evaluate-arithmetic (expression env
+                            &optional (check #'no-interrupt-check))
   "Evaluate EXPRESSION (a string) as shell integer arithmetic, returning an
 integer. Variables are resolved from ENV."
   (let ((tokens (tokenize expression *arith-tokenizer*)))
@@ -164,7 +232,7 @@ integer. Variables are resolved from ENV."
                (if failure
                    (parse-failure->string failure)
                    "invalid arithmetic expression")))
-      (%arith-eval ast env))))
+      (%arith-eval ast env check))))
 
 (defun %find-arithmetic-substitution-end (input start)
   "Given INPUT and START pointing at the first #\( of a $(( opener, return the
@@ -198,7 +266,7 @@ when unbalanced."
                                        end
                                        (subseq input (+ start 3) (- end 2)))))))
 
-(defun expand-arithmetic (input env)
+(defun expand-arithmetic (input env &optional (check #'no-interrupt-check))
   "Replace every $((expression)) in INPUT with its evaluated integer value."
   (with-output-to-string (out)
     (loop with len = (length input)
@@ -208,12 +276,14 @@ when unbalanced."
           do (if substitution
                  (progn
                    (write-string
-                    (princ-to-string
+                    (%arith-decimal-text
                      (evaluate-arithmetic
                       (expand-variables
                        (arithmetic-substitution-expression substitution)
                        env)
-                      env))
+                      env
+                      check)
+                     check)
                     out)
                    (setf i (arithmetic-substitution-end substitution)))
                  (progn (write-char (char input i) out) (incf i))))))

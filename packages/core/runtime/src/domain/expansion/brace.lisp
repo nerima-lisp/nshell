@@ -44,22 +44,27 @@
       (:character
        (values (char-code (char lo 0)) (char-code (char hi 0)) kind)))))
 
-(defun %brace-range-expansion (content)
+(defun %collect-brace-range (lo hi check function)
+  "Collect FUNCTION of each integer from LO to HI, in either direction."
+  (flet ((element (n)
+           (funcall check)
+           (funcall function n)))
+    (if (<= lo hi)
+        (loop for n from lo to hi collect (element n))
+        (loop for n from lo downto hi collect (element n)))))
+
+(defun %brace-range-expansion (content &optional (check #'no-interrupt-check))
   "Return expansions for a supported numeric or character range, or NIL."
   (multiple-value-bind (lo hi kind) (%brace-range-bounds content)
     (case kind
-      (:integer
-       (if (<= lo hi)
-           (loop for n from lo to hi collect (princ-to-string n))
-           (loop for n from lo downto hi collect (princ-to-string n))))
-      (:character
-       (if (<= lo hi)
-           (loop for c from lo to hi collect (string (code-char c)))
-           (loop for c from lo downto hi collect (string (code-char c))))))))
+      (:integer (%collect-brace-range lo hi check #'princ-to-string))
+      (:character (%collect-brace-range lo hi check
+                                        (lambda (code)
+                                          (string (code-char code))))))))
 
-(defun %brace-expansion-options (content)
+(defun %brace-expansion-options (content &optional (check #'no-interrupt-check))
   "Return expansion options for one brace group CONTENT, or NIL when literal."
-  (or (%brace-range-expansion content)
+  (or (%brace-range-expansion content check)
       (let ((parts (%split-top-level-commas content)))
         (when (> (length parts) 1) parts))))
 
@@ -72,22 +77,25 @@
      (suffix "" :type string)
      (options nil)))
 
-(defun %brace-expansion-literal-results (frame suffix-expansions)
+(defun %brace-expansion-literal-results (frame suffix-expansions check)
   (let ((literal (%brace-expansion-frame-literal frame)))
     (mapcar (lambda (suffix)
+              (funcall check)
               (concatenate 'string literal suffix))
             suffix-expansions)))
 
-(defun %brace-expansion-cartesian-product (frame suffix-expansions)
+(defun %brace-expansion-cartesian-product (frame suffix-expansions check)
   (loop for option in (brace-expansion-frame-options frame)
-        append (loop for option-expansion in (expand-braces option)
+        append (loop for option-expansion in (expand-braces option check)
                      append (loop for suffix in suffix-expansions
+                                  do (funcall check)
                                   collect (concatenate 'string
                                                        (brace-expansion-frame-prefix frame)
                                                        option-expansion
                                                        suffix)))))
 
-(defun %brace-expansion-frame (input open close)
+(defun %brace-expansion-frame (input open close
+                               &optional (check #'no-interrupt-check))
   "Create the domain frame for the first matched brace group in INPUT."
   (let ((content (subseq input (1+ open) close)))
     (%make-brace-expansion-frame
@@ -97,7 +105,7 @@
      (subseq input 0 open)
      content
      (subseq input (1+ close))
-     (%brace-expansion-options content))))
+     (%brace-expansion-options content check))))
 
 (defun %brace-expansion-frame-literal (frame)
   "Return FRAME's literal brace text including the preserved prefix."
@@ -107,7 +115,7 @@
                (brace-expansion-frame-content frame)
                "}"))
 
-(defun expand-braces (input)
+(defun expand-braces (input &optional (check #'no-interrupt-check))
   "Expand brace patterns {a,b,c} and ranges {1..5}/{a..e} in INPUT, returning a
 list of strings (always at least one). A brace group with no top-level comma and
 no valid range is left literal, matching shell behavior."
@@ -119,12 +127,14 @@ no valid range is left literal, matching shell behavior."
        (let ((close (%find-matching-brace input open)))
          (if (null close)
              (list input)
-             (let* ((frame (%brace-expansion-frame input open close))
+             (let* ((frame (%brace-expansion-frame input open close check))
                     (suffix-expansions
-                      (expand-braces (brace-expansion-frame-suffix frame))))
+                      (expand-braces (brace-expansion-frame-suffix frame) check)))
                (if (null (brace-expansion-frame-options frame))
-                   (%brace-expansion-literal-results frame suffix-expansions)
-                   (%brace-expansion-cartesian-product frame suffix-expansions)))))))))
+                   (%brace-expansion-literal-results
+                    frame suffix-expansions check)
+                   (%brace-expansion-cartesian-product
+                    frame suffix-expansions check)))))))))
 
 (defun brace-expansion-p (input)
   "Return whether EXPAND-BRACES changes INPUT without enumerating its results.

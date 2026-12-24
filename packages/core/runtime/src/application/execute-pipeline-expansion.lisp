@@ -82,7 +82,8 @@ error.")
                 (nshell.domain.parsing:command-fragment-quote-style
                  fragment)
                 environment
-                filesystem nil)))
+                filesystem nil
+                #'nshell.infrastructure.acl:check-evaluation-interrupt)))
         (setf fields
               (%append-expanded-fragment-fields
                fields
@@ -108,14 +109,16 @@ error.")
                       expanded
                       environment
                       (shell-context-filesystem context)
-                      glob-p)))))
+                      glob-p
+                      #'nshell.infrastructure.acl:check-evaluation-interrupt)))))
 
 (defun %expand-double-quoted-source-arg-in-context (context value environment)
   (list (apply #'concatenate 'string
                (loop for expanded in
                          (%expand-command-substitutions context value nil nil)
                      collect (nshell.domain.expansion:expand-double-quoted
-                              expanded environment)))))
+                              expanded environment
+                              #'nshell.infrastructure.acl:check-evaluation-interrupt)))))
 
 (defun %expand-source-fragment-fields-in-context (context fragment &optional (glob-p t) (environment (shell-context-environment context))) (let* ((value (nshell.domain.parsing:command-fragment-value fragment)) (protected (%protect-command-fragment-escapes value (nshell.domain.parsing:command-fragment-escaped-positions fragment)))) (nshell.domain.expansion:expand-by-quote-style (nshell.domain.parsing:command-fragment-quote-style fragment) (%expand-unquoted-source-arg-in-context context protected environment glob-p) (list protected) (%expand-double-quoted-source-arg-in-context context protected environment))))
 

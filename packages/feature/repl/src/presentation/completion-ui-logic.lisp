@@ -23,22 +23,12 @@
           do (incf index))
     (subseq left 0 index)))
 
-(declaim (inline %terminal-safe-code-p))
-(defun %terminal-safe-code-p (code)
-  "False for control and bidirectional control characters."
-  (or (<= 32 code 126)
-      (and (> code 159)
-           (not (= code #x061c))
-           (not (<= #x200e code #x200f))
-           (not (<= #x2028 code #x202e))
-           (not (<= #x2066 code #x2069)))))
-
 (defun %terminal-safe-candidate-p (candidate)
   "True when CANDIDATE's text holds no control or bidirectional control character."
   (let ((text (nshell.domain.completion:candidate-text candidate)))
     (macrolet ((scan ()
                  '(loop for char across text
-                        always (%terminal-safe-code-p (char-code char)))))
+                        never (nshell.infrastructure.terminal:terminal-control-char-p char))))
       (typecase text
         ((simple-array character (*)) (scan))
         (simple-base-string (scan))
@@ -406,16 +396,9 @@ Options and names that need a leading ./ have no common prefix to insert."
                           do (cond
                                ((char= character #\Tab)
                                 (write-string "    " output))
-                               ((or (< code #x20)
-                                    (<= #x7f code #x9f))
+                               ((nshell.infrastructure.terminal:c0-c1-control-char-p character)
                                 (format output "\\x~(~2,'0X~)" code))
-                               ((or (= code #x061c)
-                                    (= code #x200e)
-                                    (= code #x200f)
-                                    (<= #x202a code #x202e)
-                                    (= code #x2028)
-                                    (= code #x2029)
-                                    (<= #x2066 code #x2069))
+                               ((nshell.infrastructure.terminal:directional-control-char-p character)
                                 (format output "\\u~(~4,'0X~)" code))
                                (t
                                 (write-char character output)))))

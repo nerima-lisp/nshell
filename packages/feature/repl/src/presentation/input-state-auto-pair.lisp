@@ -1,7 +1,7 @@
 ;;; Auto-pairing for the pure input reducer (ux/U8).
-;;; Parentheses pair only in an s-expression line, outside strings, comments and
-;;; character literals.  Brackets, braces and quotes follow fish's autopair
-;;; plugin; an s-expression line keeps ' as the reader's quote.
+;;; A bare-line follows fish's autopair plugin.  In an s-expression line
+;;; parentheses pair only outside strings, comments and character literals, and
+;;; ' stays the reader's quote.
 
 (in-package #:nshell.presentation)
 
@@ -68,27 +68,28 @@ the two removes both.")
          (nshell.domain.parsing:scan-result-open-delimiters scan)
          t)))
 
-(defun %auto-pair-open-allowed-p (buffer cursor)
-  (let ((next (and (< cursor (length buffer)) (char buffer cursor))))
-    (and (or (null next)
-             (member next '(#\Space #\Tab #\Newline #\Return #\))))
-         (%auto-pair-sexp-text-p
-          (concatenate 'string (subseq buffer 0 cursor) "("
-                       (subseq buffer cursor)))
-         (not (%auto-pair-literal-context-p (subseq buffer 0 cursor))))))
-
-(defun %auto-pair-skip-allowed-p (buffer cursor)
-  (and (< cursor (length buffer))
-       (char= (char buffer cursor) #\))
-       (%auto-pair-sexp-text-p buffer)
-       (let ((prefix (subseq buffer 0 cursor)))
-         (and (not (%auto-pair-literal-context-p prefix))
-              (%auto-pair-open-delimiter-p prefix)))))
-
 (defun %auto-pair-before-boundary-p (buffer cursor)
   "True when nothing, a blank or a closer follows CURSOR."
   (or (= cursor (length buffer))
       (find (char buffer cursor) '(#\Space #\Newline #\) #\] #\} #\" #\'))))
+
+(defun %auto-pair-open-allowed-p (buffer cursor)
+  (if (%auto-pair-sexp-text-p
+       (concatenate 'string (subseq buffer 0 cursor) "("
+                    (subseq buffer cursor)))
+      (let ((next (and (< cursor (length buffer)) (char buffer cursor))))
+        (and (or (null next)
+                 (member next '(#\Space #\Tab #\Newline #\Return #\))))
+             (not (%auto-pair-literal-context-p (subseq buffer 0 cursor)))))
+      (%auto-pair-before-boundary-p buffer cursor)))
+
+(defun %auto-pair-skip-allowed-p (buffer cursor)
+  (and (< cursor (length buffer))
+       (char= (char buffer cursor) #\))
+       (or (not (%auto-pair-sexp-text-p buffer))
+           (let ((prefix (subseq buffer 0 cursor)))
+             (and (not (%auto-pair-literal-context-p prefix))
+                  (%auto-pair-open-delimiter-p prefix))))))
 
 (defun %auto-pair-after-boundary-p (buffer cursor)
   "True when nothing, a blank or an opener precedes CURSOR."

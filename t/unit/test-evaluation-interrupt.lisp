@@ -212,6 +212,28 @@ left at that call."
                     base exponent #'nshell.domain.expansion::no-interrupt-check))
                 :to-be-truthy))))
 
+  (it "an exponent beyond a fixnum gets its answer or its error at once"
+    ;; The check stops a power that is computed instead, which would otherwise
+    ;; exhaust the heap of the test process.
+    (flet ((outcome (base exponent)
+             (let ((calls 0))
+               (handler-case
+                   (nshell.domain.expansion:evaluate-arithmetic
+                    (format nil "(~d) ** ~d" base exponent)
+                    (arith-env)
+                    (lambda ()
+                      (when (> (incf calls) 50)
+                        (error "the power was computed"))))
+                 (error (condition) (princ-to-string condition))))))
+      (dolist (exponent (list (1+ most-positive-fixnum)
+                              99999999999999999999))
+        (dolist (base '(9 2 4 -2))
+          (expect (format nil "Exponent too large to fit into memory: ~d" exponent)
+                  :to-equal (outcome base exponent)))
+        (expect 1 :to-equal (outcome 1 exponent))
+        (expect (if (evenp exponent) 1 -1) :to-equal (outcome -1 exponent))
+        (expect 0 :to-equal (outcome 0 exponent)))))
+
   (it "the decimal text keeps the zeros inside a long number"
     (dolist (number (list (expt 10 20000) (1- (expt 10 20000)) (- (expt 10 20001))))
       (expect (string= (princ-to-string number)

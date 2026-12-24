@@ -144,10 +144,6 @@ defined it."
       (nshell.domain.abbreviation:abbreviation-expansion value)
       value))
 
-(defun %abbreviation-position (value)
-  (when (nshell.domain.abbreviation:abbreviation-p value)
-    (nshell.domain.abbreviation:abbreviation-position value)))
-
 (%define-name-table-formatter %format-abbreviations (key value)
   (let ((record (nshell.domain.abbreviation:abbreviation-p value)))
     (format out "abbr -a")

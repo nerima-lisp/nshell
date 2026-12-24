@@ -110,7 +110,7 @@
              (nshell.presentation::*input-dispatch-user-keys* (make-hash-table :test #'eq)))
         (%bug-report-write-file path (format nil "(echo init-marker)~%(abbr -a ls expanded)~%(alias aa bb)~%(alias bb aa)~%(bind ctrl-a redraw)~%"))
         (nshell.presentation::input-dispatch-reset-bindings)
-        (nshell.presentation::with-fresh-repl-state-tables
+        (with-fresh-repl-state-tables
           (with-temporary-functions
               (('nshell.presentation::%doctor-command-path
                 (lambda (name) (when (string= name "ls") "/fixture/ls")))

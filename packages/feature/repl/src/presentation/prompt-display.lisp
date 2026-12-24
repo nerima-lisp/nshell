@@ -174,11 +174,6 @@ borrow the closest existing one."
     (:git :prompt-git)
     (:git-dirty :prompt-git-dirty)
     (:assistant :prompt-assistant)
-    (:assistant-not-started :prompt-time)
-    (:assistant-starting :prompt-duration)
-    (:assistant-ready :prompt-ok)
-    (:assistant-unavailable :prompt-error)
-    (:assistant-dead :prompt-error)
     (:duration :prompt-duration)
     (:time :prompt-time)
     (:jobs :prompt-time)
@@ -294,27 +289,6 @@ terminal-effect half of the right prompt; the layout math lives in the caller."
               (and provider
                    (nshell.feature.assistant:assistant-provider-label provider))
               (nshell.feature.assistant:assistant-usage-short-text)))))
-
-(defun %assistant-usage-segment ()
-  (let ((text (%assistant-usage-text)))
-    (when text
-      (nshell.domain.prompting:make-prompt-segment text :assistant))))
-
-(defun %assistant-status-display (status)
-  (case (getf status :state)
-    (:not-started (values "AI 未起動" :assistant-not-started))
-    (:starting (values "AI 起動中" :assistant-starting))
-    (:ready (values "AI 準備完了" :assistant-ready))
-    (:unavailable (values "AI 利用不可" :assistant-unavailable))
-    (:dead (values "AI 停止" :assistant-dead))
-    (otherwise (values nil nil))))
-
-(defun %assistant-status-segment ()
-  (multiple-value-bind (text kind)
-      (%assistant-status-display
-       (nshell.feature.assistant:assistant-model-status))
-    (when (and text kind)
-      (nshell.domain.prompting:make-prompt-segment text kind))))
 
 (defun %background-jobs-count ()
   "The {jobs} format-segment count: the shell's currently tracked jobs."

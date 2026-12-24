@@ -60,7 +60,7 @@
                (unless (or quiet-p (and no-newline-p (null (rest texts))))
                  (write-char #\Newline out))))))
 
-(define-builtin %builtin-string-repeat (context args) ()
+(define-builtin %builtin-string-repeat (context args) (context)
   (multiple-value-bind
         (repeat-count max-length quiet-p no-newline-p remaining error)
       (%parse-string-repeat-options args)

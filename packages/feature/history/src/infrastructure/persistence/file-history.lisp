@@ -191,8 +191,7 @@ to PATH has to repair, migrate, or rotate it. STAMP was taken before the read."
 
 (defun %history-record-payload-value (payload)
   (handler-case
-      (let ((*read-eval* nil)
-            (*read-circle* nil))
+      (let ((*read-eval* nil))
         (multiple-value-bind (payload-value position)
             (read-from-string payload nil nil)
           (let ((keys
@@ -881,7 +880,7 @@ ORIGIN is one origin keyword or a list of acceptable origins."
               (setf records (%cap-history-records target records))
               (unless legacy-p
                 (with-open-stream (stream (%open-history-stream target))
-                  (declare (ignore stream))))
+                  (declare (ignorable stream))))
               (values records problem))
           (error (condition)
             (%report-history-schema-once "migrate" source condition)
@@ -1027,7 +1026,7 @@ since the last snapshot or has to be rotated."
          (%append-history-record-after-reading path record max-entries))
         ((or already-present full)
          (with-open-stream (stream (%open-history-stream path))
-           (declare (ignore stream)))
+           (declare (ignorable stream)))
          (if full :full t))
         (t (%append-to-current-history-file path record)))))
 

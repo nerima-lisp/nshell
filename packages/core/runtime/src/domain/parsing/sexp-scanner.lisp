@@ -866,12 +866,12 @@
                (t
                 (multiple-value-bind (end quoted-p escaped-p)
                     (%depth-scan-bare-word-end source position)
+                  (declare (ignore escaped-p))
                   (when (= end position) (incf end))
                   (let* ((kind (if (%depth-scan-state-bare-expect-command-p state)
                                    :command-head
                                    (if quoted-p :string :argument)))
                          (token (%depth-scan-bare-word-token position end kind)))
-                    (declare (ignore escaped-p))
                     (%depth-scan-bare-note-word kind token)
                     (setf (%depth-scan-state-position state) end))))))
     (when (%depth-scan-state-bare-pending-redirect state)

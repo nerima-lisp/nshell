@@ -82,7 +82,7 @@
                  (if received
                      (list :ok "terminal delivered Alt-Left" "")
                      (list :warning "terminal did not deliver Alt-Left" "Configure the terminal to send Option/Alt as Meta."))))
-          (nshell.infrastructure.terminal:restore-terminal-mode)))))
+          (nshell.infrastructure.terminal:restore-terminal-mode 0)))))
 
 (defun %doctor-provider-rows ()
   (loop for provider in '(:claude-code :codex :ollama)

@@ -942,6 +942,7 @@
     (destructuring-bind
         (stage-index entry form evaluated-stages substitution)
         plan
+      (declare (ignore stage-index))
       (let* ((resource
                (%reader-process-substitution-resource substitution))
              (direction

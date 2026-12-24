@@ -17,7 +17,7 @@ Blank lines are dropped unless ALLOW-EMPTY-P or PRESERVE-NEWLINES-P."
           (push line lines))))
     (values (nreverse lines) has-non-empty)))
 
-(define-builtin %builtin-string-collect (context args) ()
+(define-builtin %builtin-string-collect (context args) (context)
   (let ((allow-empty-p nil)
         (preserve-newlines-p nil)
         (remaining args))
@@ -61,7 +61,7 @@ subcommands that define no flags of their own."
     (%string-flag-option-handler (name remaining))
     (%string-integer-option-handler (name parsed next-remaining))))
 
-(define-builtin %builtin-string-join (context args) ()
+(define-builtin %builtin-string-join (context args) (context)
   (multiple-value-bind (remaining error) (%string-no-op-flags args "string")
     (cond
       (error (values error 1))
@@ -89,7 +89,7 @@ left or the right, so the caller sees at most MAX-SPLITS+1 fields."
       (append (subseq parts 0 max-splits)
               (list (%string-join (nthcdr max-splits parts) separator))))))
 
-(define-builtin %builtin-string-split (context args) ()
+(define-builtin %builtin-string-split (context args) (context)
   (let ((max-splits nil)
         (right-p nil))
     (with-string-options
@@ -158,7 +158,7 @@ left or the right, so the caller sees at most MAX-SPLITS+1 fields."
     (if (< (length remaining) required-args) (%builtin-string-usage)
       (funcall collector quiet-p all-p ignore-case-p regex-p remaining))))
 
-(define-builtin %builtin-string-replace (context args) ()
+(define-builtin %builtin-string-replace (context args) (context)
   (%string-pattern-builtin
     args
     +string-replace-flag-option-specs+
@@ -182,7 +182,7 @@ left or the right, so the caller sees at most MAX-SPLITS+1 fields."
               :ignore-case
               ignore-case-p)))))))
 
-(define-builtin %builtin-string-match (context args) ()
+(define-builtin %builtin-string-match (context args) (context)
   (%string-pattern-builtin
     args
     +string-match-flag-option-specs+
@@ -249,7 +249,7 @@ left or the right, so the caller sees at most MAX-SPLITS+1 fields."
     (if (and (< start-index text-length) (>= end-index start-index)) (subseq text start-index end-index)
       "")))
 
-(define-builtin %builtin-string-sub (context args) ()
+(define-builtin %builtin-string-sub (context args) (context)
   (multiple-value-bind (start length end quiet-p remaining error) (%parse-string-sub-options args)
     (when error
       (return-from %builtin-string-sub (values error 1)))
@@ -277,7 +277,7 @@ left or the right, so the caller sees at most MAX-SPLITS+1 fields."
       ((and right-p (not left-p)) (string-right-trim bag text))
       (t (string-trim bag text)))))
 
-(define-builtin %builtin-string-trim (context args) ()
+(define-builtin %builtin-string-trim (context args) (context)
   (let ((left-p nil)
         (right-p nil)
         (chars nil))

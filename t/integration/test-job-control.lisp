@@ -232,10 +232,11 @@ for %NATIVE-PROCESS-KILL, and return the status recorded afterwards."
       (nshell.infrastructure.acl:process-close process))))
 
 #+darwin
-(defun %job-control-continues-before-loss (cycles member-p continue)
-  "Call CONTINUE with a process that keeps stopping itself, CYCLES times, each
-time as soon as it is stopped, and return how many calls resumed it. With
-MEMBER-P the process that stops is not the leader of the group."
+(defun %job-control-continues-before-loss (member-p continue)
+  "Call CONTINUE for 5 seconds with a process that keeps stopping itself, each
+time as soon as it is stopped. Return NIL if every call resumed it, or else how
+many did before one was lost. With MEMBER-P the process that stops is not the
+leader of the group."
   (with-temporary-output-file (pid-file :prefix "nshell-continue")
     (let ((process (nshell.infrastructure.acl:%spawn-terminal-command
                     "/bin/sh"
@@ -254,12 +255,14 @@ MEMBER-P the process that stops is not the leader of the group."
                               do (sleep 0.01)
                               finally (error "the child did not report its pid"))))
                (assert (%job-control-await-stop pid))
-               (loop for resumed from 0 below cycles
+               (loop with deadline = (+ (get-internal-real-time)
+                                        (* 5 internal-time-units-per-second))
+                     for resumed from 0
+                     while (< (get-internal-real-time) deadline)
                      do (nshell.infrastructure.acl:process-status process)
                         (funcall continue process)
                      unless (%job-control-await-stop pid)
-                       return resumed
-                     finally (return cycles))))
+                       return resumed)))
         (ignore-errors
          (nshell.infrastructure.acl:kill-process
           (- (nshell.infrastructure.acl:process-pid process)) :sigkill))
@@ -267,12 +270,14 @@ MEMBER-P the process that stops is not the leader of the group."
         (nshell.infrastructure.acl:process-close process)))))
 
 #+darwin
-(defun %job-control-resumes-after-external-stops-p (cycles continue)
-  "Call CONTINUE CYCLES times with a sleeping process that another process keeps
+(defun %job-control-resumes-after-external-stops-p (continue)
+  "Call CONTINUE for 5 seconds with a sleeping process that another process keeps
 stopping, each time as soon as it is stopped, and return true if the process can
-run afterwards. A lost SIGCONT leaves it suspended, so it cannot act on SIGTERM."
+run afterwards. A lost SIGCONT leaves it suspended, so its SIGTERM handler does
+not run."
   (let ((process (nshell.infrastructure.acl:%spawn-terminal-command
-                  "/bin/sleep" (list "1000")))
+                  "/bin/sh"
+                  (list "-c" "trap 'exit 7' TERM; sleep 1000 & wait")))
         (sender nil))
     (unwind-protect
          (let ((pid (nshell.infrastructure.acl:process-pid process)))
@@ -284,7 +289,9 @@ run afterwards. A lost SIGCONT leaves it suspended, so it cannot act on SIGTERM.
                   (list "-c" "while kill -STOP \"$1\"; do :; done" "nshell-test"
                         (princ-to-string pid))
                   :wait nil :input nil :output nil :error nil))
-           (loop repeat cycles
+           (loop with deadline = (+ (get-internal-real-time)
+                                    (* 5 internal-time-units-per-second))
+                 while (< (get-internal-real-time) deadline)
                  do (assert (%job-control-await-stop pid))
                     (nshell.infrastructure.acl:process-status process)
                     (funcall continue process))
@@ -293,15 +300,15 @@ run afterwards. A lost SIGCONT leaves it suspended, so it cannot act on SIGTERM.
            (funcall continue process)
            (nshell.infrastructure.acl:kill-process pid :sigterm)
            (loop repeat 500
-                 thereis (eq :signaled (nshell.infrastructure.acl:process-status process))
+                 thereis (eq :exited (nshell.infrastructure.acl:process-status process))
                  do (sleep 0.01)))
       (when (and sender (sb-ext:process-alive-p sender))
         (sb-ext:process-kill sender sb-unix:sigkill)
         (sb-ext:process-wait sender))
-      (when (nshell.infrastructure.acl:process-alive-p process)
-        (nshell.infrastructure.acl:kill-process
-         (nshell.infrastructure.acl:process-pid process) :sigkill)
-        (nshell.infrastructure.acl:process-wait process))
+      (ignore-errors
+       (nshell.infrastructure.acl:kill-process
+        (- (nshell.infrastructure.acl:process-pid process)) :sigkill))
+      (nshell.infrastructure.acl:process-wait process)
       (nshell.infrastructure.acl:process-close process))))
 
 (describe "job-control-continue-tests"
@@ -343,32 +350,31 @@ run afterwards. A lost SIGCONT leaves it suspended, so it cannot act on SIGTERM.
 
   (it "process-continue resumes a child that has just stopped"
     (:tags '(:slow))
-    (expect 3000 :to-equal
-            (%job-control-continues-before-loss
-             3000 nil #'nshell.infrastructure.acl:process-continue)))
+    (expect (%job-control-continues-before-loss
+             nil #'nshell.infrastructure.acl:process-continue)
+            :to-be-null))
 
   (it "process-continue-group resumes a leader that has just stopped"
     (:tags '(:slow))
-    (expect 3000 :to-equal
-            (%job-control-continues-before-loss
-             3000 nil
+    (expect (%job-control-continues-before-loss
+             nil
              (lambda (process)
                (nshell.infrastructure.acl:process-continue-group
-                (nshell.infrastructure.acl:process-pid process) (list process))))))
+                (nshell.infrastructure.acl:process-pid process) (list process))))
+            :to-be-null))
 
   (it "process-continue-group resumes an unregistered member that has just stopped"
     (:tags '(:slow))
-    (expect 2000 :to-equal
-            (%job-control-continues-before-loss
-             2000 t
+    (expect (%job-control-continues-before-loss
+             t
              (lambda (process)
                (nshell.infrastructure.acl:process-continue-group
-                (nshell.infrastructure.acl:process-pid process) (list process))))))
+                (nshell.infrastructure.acl:process-pid process) (list process))))
+            :to-be-null))
 
   (it "process-continue-group resumes a sleeping child stopped by another process"
     (:tags '(:slow))
     (expect (%job-control-resumes-after-external-stops-p
-             3000
              (lambda (process)
                (nshell.infrastructure.acl:process-continue-group
                 (nshell.infrastructure.acl:process-pid process) (list process))))
@@ -376,12 +382,12 @@ run afterwards. A lost SIGCONT leaves it suspended, so it cannot act on SIGTERM.
 
   (it "a foreground wait resumes a group that has just stopped"
     (:tags '(:slow))
-    (expect 2000 :to-equal
-            (%job-control-continues-before-loss
-             2000 t
+    (expect (%job-control-continues-before-loss
+             t
              (lambda (process)
                (nshell.application::%continue-stopped-external-process
-                (nshell.infrastructure.acl:process-pid process)))))))
+                (nshell.infrastructure.acl:process-pid process))))
+            :to-be-null)))
 
 (describe "job-control-integration-tests"
   (it "job-creation-assigns-unique-ids"

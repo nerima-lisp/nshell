@@ -185,10 +185,10 @@ for the reason %SAFE-TEST-INVOKE-MAIN gives."
           (with-noninteractive-test-state ()
             (let ((envelope
                     (json-command
-                     "sh -c 'i=0; while [ $i -lt 5000 ]; do kill -STOP $$; i=$((i+1)); done; printf $i'"
-                     :timeout 100)))
+                     "sh -c 'end=$(($(date +%s)+5)); while [ $(date +%s) -lt $end ]; do for i in 1 2 3 4 5 6 7 8 9 10; do kill -STOP $$; done; done; printf resumed'"
+                     :timeout 60)))
               (expect (json-at envelope "error" "code") :to-be-null)
-              (expect (json-at envelope "stdout" "text") :to-equal "5000"))))
+              (expect (json-at envelope "stdout" "text") :to-equal "resumed"))))
         (skip "NSHELL_PTY_MACHINE_SUPERVISOR is not set")))
   (it "does not supervise command substitutions or sidecars"
     (with-noninteractive-test-state ()

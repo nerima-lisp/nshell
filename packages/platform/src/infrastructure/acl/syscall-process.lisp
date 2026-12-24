@@ -170,6 +170,11 @@ PROCESS is NIL when that stage never started."
              (eq (process-status process) :signaled))
     (note-child-interrupt)))
 
+(defun mark-process-disowned (process)
+  "Keep PROCESS from the SIGHUP that follows a lost terminal."
+  (when (native-process-p process)
+    (setf (native-process-disowned-p process) t)))
+
 (defun %wait-process-exit-with-timeout (proc timeout-seconds)
   (let ((deadline (+ (get-internal-real-time)
                      (round (* timeout-seconds internal-time-units-per-second))))

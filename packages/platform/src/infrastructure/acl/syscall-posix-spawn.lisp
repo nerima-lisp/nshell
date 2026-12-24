@@ -109,6 +109,7 @@
   pgid
   (machine-supervisor-p nil)
   (machine-supervisor-finished-p nil)
+  (disowned-p nil)
   (%status :running)
   (%exit-code nil)
   input

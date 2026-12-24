@@ -17,7 +17,8 @@
   (%registered-process-group-owned-p pgid procs))
 
 (defun %terminate-pipeline-processes (procs)
-  (when procs
+  ;; A hung-up session leaves its children to the SIGHUP they were sent.
+  (when (and procs (not (hangup-recorded-p)))
     (let* ((first-proc (car (last procs)))
            (pgid (process-pid first-proc)))
       (labels

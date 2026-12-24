@@ -140,13 +140,13 @@ closer that is already there."
                (%auto-pair-action buffer cursor ch)
                :insert)
       (:insert (insert-char-with-abbreviation-expansion state ch))
-      (:step (move-cursor-clearing-suggestion state 1))
+      (:step (move-cursor-by state 1))
       (:pair
        (multiple-value-bind (opened output)
            (insert-char-with-abbreviation-expansion state ch)
          (multiple-value-bind (closed closed-output)
              (insert-char-at-cursor opened (%auto-pair-closer ch))
-           (values (move-cursor-clearing-suggestion closed -1)
+           (values (move-cursor-by closed -1)
                    (or closed-output output))))))))
 
 (defun backspace-with-auto-pair (state)

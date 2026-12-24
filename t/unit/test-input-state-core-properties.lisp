@@ -136,9 +136,9 @@
                  (equal (nshell.presentation:input-state-suggestion end-state)
                         (nshell.presentation:input-state-suggestion ctrl-e-state))))))))
 
-  ;; Property: cursor movement clears suggestions across generated positions.
-  (it "pbt-input-state-cursor-navigation-clears-autosuggestion"
-    "Cursor navigation clears autosuggestion state without editing the buffer."
+  ;; Property: cursor movement keeps suggestions across generated positions.
+  (it "pbt-input-state-cursor-navigation-keeps-autosuggestion"
+    "Cursor navigation keeps autosuggestion state without editing the buffer."
     (check-property (:trials 50)
         ((line (gen-prompt-text :max-length 24))
          (cursor-seed (gen-in-range 0 24) nil)
@@ -154,7 +154,8 @@
                   (reduce-once state key)
                 (and (member output '(:suggest-update :none :redraw) :test #'eq)
                      (string= line (nshell.presentation:input-state-buffer new-state))
-                     (null (nshell.presentation:input-state-suggestion new-state))
+                     (equal suggestion
+                            (nshell.presentation:input-state-suggestion new-state))
                      (<= 0 (nshell.presentation:input-state-cursor-pos new-state))
                      (<= (nshell.presentation:input-state-cursor-pos new-state)
                          (length line))))))))

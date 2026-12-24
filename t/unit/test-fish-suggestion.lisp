@@ -1,0 +1,83 @@
+(in-package #:nshell/test)
+
+;;; Expected values measured on fish 4.9.3 with this history and fish's vi
+;;; bindings: the line, the cursor and the autosuggestion after the keys.
+
+(defparameter +fish-suggestion-history+
+  '("echo first one" "ls docs" "echo second two" "git status --short"
+    "echo third three"))
+
+(defun %fish-suggestion-after (keys)
+  "Type KEYS into an empty line through the REPL's own key handler. A string is
+typed as characters, a keyword is a named key."
+  (with-repl-test-state
+    (let ((nshell.presentation::*vi-mode-enabled* t)
+          (nshell.presentation::*history*
+            (apply #'history-with-lines +fish-suggestion-history+))
+          (nshell.presentation::*input-state* (input-state)))
+      (with-temporary-function
+          ('nshell.presentation::render-prompt-cont (lambda () nil))
+        (flet ((press (event)
+                 (capture-standard-output
+                   (nshell.presentation::%process-input-event event))))
+          (dolist (key keys)
+            (if (stringp key)
+                (loop for character across key
+                      do (press (input-key-event :char character)))
+                (press (input-key-event key))))))
+      (let ((state nshell.presentation::*input-state*))
+        (list (nshell.presentation:input-state-buffer state)
+              (nshell.presentation:input-state-cursor-pos state)
+              (nshell.presentation:input-state-suggestion state))))))
+
+(defmacro expect-fish-suggestions (&rest rows)
+  "Each row is (KEYS BUFFER CURSOR SUGGESTION)."
+  `(loop for (keys . expected) in ',rows
+         do (expect (cons keys expected)
+                    :to-equal (cons keys (%fish-suggestion-after keys)))))
+
+(describe "fish-suggestion-and-history"
+  (it "up skips the line the suggestion already shows"
+    (expect-fish-suggestions
+     (("ec" :up) "echo second two" 15 nil)
+     (("ec" :up :up) "echo first one" 14 nil)
+     (("ec" :up :up :up) "echo first one" 14 nil)
+     (("ec" :up :down) "ec" 2 "ho third three")
+     (("ec" :escape "k") "echo second two" 14 nil)))
+  (it "up leaves the line alone when only the suggestion matches"
+    (expect-fish-suggestions
+     (("echo fi" :up) "echo fi" 7 "rst one")
+     (("gi" :up :up) "gi" 2 "t status --short")
+     (("echo fi" :up :right) "echo first one" 14 nil)))
+  (it "keeps the suggestion while the cursor moves"
+    (expect-fish-suggestions
+     (("echo f" :left) "echo f" 5 "irst one")
+     (("echo f" :home) "echo f" 0 "irst one")
+     (("echo f" :alt-b) "echo f" 5 "irst one")
+     (("echo f" :left :right) "echo f" 6 "irst one")
+     (("echo f" :left :right :right) "echo first one" 14 nil)))
+  (it "keeps the suggestion from normal mode back to insert mode"
+    (expect-fish-suggestions
+     (("echo f" :escape "A") "echo f" 6 "irst one")
+     (("echo f" :escape "A" :right) "echo first one" 14 nil)
+     (("echo f" :escape "i") "echo f" 5 "irst one")
+     (("echo f" :escape "i" :right :right) "echo first one" 14 nil)))
+  (it "keeps the suggestion when a kill has nothing to delete"
+    (expect-fish-suggestions
+     (("echo f" :ctrl-k) "echo f" 6 "irst one")
+     (("echo f" :ctrl-k :right) "echo first one" 14 nil)))
+  (it "suggests nothing after a deletion until something is typed"
+    (expect-fish-suggestions
+     (("echo fi" :backspace) "echo f" 6 nil)
+     (("echo fi" :backspace :right) "echo f" 6 nil)
+     (("echo fi" :backspace :left :right :right) "echo f" 6 nil)
+     (("echo first o" :ctrl-w) "echo first " 11 nil)
+     (("echo first o" :ctrl-w :right) "echo first " 11 nil)
+     (("echo fi" :backspace "i") "echo fi" 7 "rst one")))
+  (it "keeps a pending suggestion while the cursor moves in insert mode"
+    (let ((before (input-state :buffer "mkfi" :cursor-pos 4)))
+      (dolist (key '(:left :home :ctrl-k))
+        (multiple-value-bind (after output) (reduce-once before key)
+          (expect (nshell.presentation::%redraw-keeps-pending-suggestion-p
+                   before after output)
+                  :to-be-truthy))))))

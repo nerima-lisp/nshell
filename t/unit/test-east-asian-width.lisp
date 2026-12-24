@@ -176,7 +176,7 @@
            (ignored-output nil))
       (declare (ignore ignored-output))
       (multiple-value-setq (moved ignored-output)
-        (nshell.presentation::move-cursor-clearing-suggestion state 1))
+        (nshell.presentation::move-cursor-by state 1))
       (expect (nshell.presentation:input-state-cursor-pos moved)
               :to-equal (+ 1 (length family))))))
 

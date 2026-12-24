@@ -196,9 +196,10 @@ POSITION on its line, or NIL when there is none."
                           (decf depth)
                           (when (zerop depth) (return index))))))))))
 
-(defun %vi-vertical-position (buffer position delta)
+(defun %vi-vertical-position (buffer position delta &optional past-end-p)
   "The cursor index after moving DELTA lines (positive is down) while keeping
-the column, or NIL when no line lies that way."
+the column, or NIL when no line lies that way. With PAST-END-P a shorter line
+takes the cursor past its last character, as a fish cursor move does."
   (let* ((starts (%vi-line-starts buffer))
          (line (count #\Newline buffer :end (min position (length buffer))))
          (target (+ line delta)))
@@ -206,13 +207,16 @@ the column, or NIL when no line lies that way."
       (let* ((column (- position (nth line starts)))
              (target-start (nth target starts))
              (length (- (%vi-line-end buffer target-start) target-start)))
-        (+ target-start (min column (max 0 (1- length))))))))
+        (+ target-start
+           (min column (if past-end-p length (max 0 (1- length)))))))))
 
-(defun %vi-counted-vertical-position (buffer position count delta)
+(defun %vi-counted-vertical-position (buffer position count delta
+                                      &optional past-end-p)
   "Move up to COUNT lines; NIL when not even one step is possible."
   (let ((current nil))
     (dotimes (_ count current)
-      (let ((next (%vi-vertical-position buffer (or current position) delta)))
+      (let ((next (%vi-vertical-position buffer (or current position) delta
+                                         past-end-p)))
         (if next (setf current next) (return current))))))
 
 (defun %vi-join-line-position (buffer position) "Join at the next newline, or remove the last character on the last line." (let* ((line-end (%vi-line-end buffer position)) (end (if (< line-end (length buffer)) (1+ line-end) line-end)) (start (if (< line-end (length buffer)) line-end (%vi-previous-position buffer line-end)))) (when (< start end) (let ((joined (concatenate (quote string) (subseq buffer 0 start) (subseq buffer end)))) (values joined (if (< line-end (length buffer)) start (%vi-previous-position joined (length joined))))))))

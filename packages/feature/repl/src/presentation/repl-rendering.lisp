@@ -206,15 +206,7 @@
          (pager (and state (input-state-completion-pager state)))
          (row-budget (%completion-pager-row-budget))
          (terminal-width (terminal-width))
-         (candidate-index (and state (input-state-completion-index state)))
-         (selected-candidate-index
-           (and candidates
-                (if (and (integerp candidate-index)
-                         (<= 0 candidate-index)
-                         (< candidate-index (length candidates)))
-                    candidate-index
-                    0)))
-         (pager-was-active-p (not (null pager))))
+         (candidate-index (and state (input-state-completion-index state))))
     (setf *completion-preview-image* nil)
     (flet ((preview-for (preview-candidates preview-index)
              (let ((candidate
@@ -230,35 +222,7 @@
                   (or (input-state-completion-base-buffer state) (input-state-buffer state))
                   (or (input-state-completion-base-cursor state) (input-state-cursor-pos state))
                   terminal-width)))))
-      (let ((initial-preview
-              (unless pager-was-active-p
-                (preview-for candidates selected-candidate-index))))
-        (when (and candidates
-                   (null pager)
-                   (or (> (length candidates)
-                          (* row-budget (max 1 terminal-width)))
-                       (> (completion-render-line-count
-                           candidates
-                           :terminal-width terminal-width
-                           :preview-lines
-                           (%completion-preview-visible-lines
-                            initial-preview (length candidates) nil row-budget))
-                          row-budget)))
-          (let* ((base-buffer (or (input-state-completion-base-buffer state)
-                                  (input-state-buffer state)))
-                 (base-cursor (or (input-state-completion-base-cursor state)
-                                  (input-state-cursor-pos state)))
-                 (selected-index
-                   (or selected-candidate-index 0)))
-            (setf *input-state*
-                  (copy-input-state-with
-                   state
-                   :completion-base-buffer base-buffer
-                   :completion-base-cursor base-cursor
-                   :completion-pager (list :query "" :index selected-index)
-                   :suggestion :clear)
-                  state *input-state*
-                  pager (input-state-completion-pager state))))
+      (progn
         (when (or candidates (and pager (getf pager :file-picker)))
           (let* ((pager-active-p (not (null pager)))
                  (visible-candidates
@@ -274,10 +238,7 @@
                            (if (plusp count) (max 0 (min (1- count) (getf pager :index 0))) 0))
                        (if (and (integerp candidate-index) (<= 0 candidate-index) (< candidate-index count))
                            candidate-index (if (plusp count) 0 nil))))
-                 (preview-lines
-                   (if pager-was-active-p
-                       (preview-for visible-candidates selected-index)
-                       initial-preview))
+                 (preview-lines (preview-for visible-candidates selected-index))
                  (query (and pager-active-p (getf pager :query "")))
                  (footer
                    (when (and pager-active-p (not (getf pager :fish)))

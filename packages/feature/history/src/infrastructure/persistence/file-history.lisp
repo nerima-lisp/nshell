@@ -214,44 +214,34 @@ to PATH has to repair, migrate, or rotate it. STAMP was taken before the read."
          end)))
 
 (defun %scan-history-string (payload start)
-  "Return the string literal at START and the position after it. The string is a
-base string when every character is one, as the standard readtable reads it."
+  "Return the string literal at START and the position after it."
   (declare (type (simple-array character (*)) payload) (type fixnum start))
   (let ((length (length payload))
         (index (1+ start))
-        (escapes 0)
-        (element-type 'base-char))
+        (escapes 0))
     (declare (type fixnum index escapes))
     (unless (and (< start length) (char= (schar payload start) #\"))
       (return-from %scan-history-string (values nil nil)))
     (loop
       (when (>= index length)
         (return (values nil nil)))
-      (let ((character (schar payload index)))
-        (case character
-          (#\"
-           (let ((value (make-string (- index start 1 escapes)
-                                     :element-type element-type)))
-             (if (zerop escapes)
-                 (replace value payload :start2 (1+ start) :end2 index)
-                 (loop with from of-type fixnum = (1+ start)
-                       for to from 0 below (length value)
-                       do (when (char= (schar payload from) #\\)
-                            (incf from))
-                          (setf (char value to) (schar payload from))
-                          (incf from)))
-             (return (values value (1+ index)))))
-          (#\\
-           (incf escapes)
-           (incf index)
-           (when (and (< index length)
-                      (not (typep (schar payload index) 'base-char)))
-             (setf element-type 'character))
-           (incf index))
-          (t
-           (unless (typep character 'base-char)
-             (setf element-type 'character))
-           (incf index)))))))
+      (case (schar payload index)
+        (#\"
+         (return
+           (values
+            (if (zerop escapes)
+                (subseq payload (1+ start) index)
+                (let ((value (make-string (- index start 1 escapes))))
+                  (loop with from of-type fixnum = (1+ start)
+                        for to from 0 below (length value)
+                        do (when (char= (schar payload from) #\\)
+                             (incf from))
+                           (setf (schar value to) (schar payload from))
+                           (incf from))
+                  value))
+            (1+ index))))
+        (#\\ (incf escapes) (incf index 2))
+        (t (incf index))))))
 
 (defun %scan-history-base-string (payload start)
   "Read the #A((N) BASE-CHAR . \"...\") form SBCL prints for a base string, so
@@ -278,11 +268,13 @@ that the loaded string keeps the element type it was written with."
                 (%scan-history-string payload string-start)
               (unless (and end
                            (= size (length value))
-                           (typep value 'base-string))
+                           (every (lambda (character)
+                                    (typep character 'base-char))
+                                  value))
                 (fail))
               (setf end (or (%history-payload-token-end payload end ")")
                             (fail)))
-              (values value end))))))))
+              (values (coerce value 'simple-base-string) end))))))))
 
 (defun %scan-history-field (payload start key)
   "Return the value of KEY written at START and the position after it."

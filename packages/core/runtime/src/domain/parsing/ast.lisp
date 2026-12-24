@@ -73,6 +73,34 @@
                                (list "<<" "<<-")
                                :test (function string=)))))))
 
+(define-value-struct command-arg
+    ((value "" :type string)
+     (quote-style nil :type (member nil :single :double))
+     (here-doc-literal-p nil :type boolean)
+     (fragments nil :type list :copy %copy-command-fragments)
+     (source-span nil :type (or null list) :copy %validated-source-span)
+     (glob-p nil :type boolean)
+     (expand-p nil :type boolean)
+     (keyword-p nil :type boolean))
+  :keyword-constructor t)
+
+(define-value-struct ast-redirect-entry
+    ((kind :input-file
+           :type (member :input-file :output-file :append-output-file
+                         :force-output-file :error-file :append-error-file
+                         :both-output-files :append-both-output-files
+                         :duplicate-input-fd :duplicate-output-fd
+                         :here-document :here-document-strip-tabs
+                         :here-string :process-substitution-input
+                         :process-substitution-output))
+     (file-descriptor nil :type (or null (integer 0 *)))
+     (target nil :type (or command-arg command-value-form redirect-fd-target
+                           redirect-fd-close-target redirect-heredoc-target
+                           redirect-procsub-target))
+     (source-span nil :type (or null list) :copy %validated-source-span)
+     (source-order 0 :type (integer 0 *)))
+  :keyword-constructor t)
+
 (defstruct (ast-node (:constructor %make-ast-node (type &optional span)))
   (type :unknown :type keyword :read-only t)
   (span nil :type list :read-only t))

@@ -108,7 +108,7 @@
     wide-p))
 (defun %merge-history-records (history records)
   "Add unseen persisted records to HISTORY in oldest-first order."
-  (let ((newest-first nil)
+  (let ((new-records nil)
         (new-texts (make-hash-table :test #'equal)))
     (history-kit:map-history
      (lambda (entry)
@@ -121,16 +121,15 @@
         (unless (or (gethash text *history-seen-command-texts*)
                     (gethash text new-texts))
           (setf (gethash text new-texts) t)
-          (push record newest-first))))
-    (when newest-first
-      ;; HISTORY keeps at most its capacity, so older new records would be
-      ;; added only to be pushed out again.
-      (nshell.infrastructure.persistence:history-record-add-batch
-       history
-       (nreverse (loop repeat (history-kit:history-capacity history)
-                       for record in newest-first
-                       collect record)))
-      (dolist (record newest-first)
+          (push record new-records))))
+    (when new-records
+      (setf new-records (nreverse new-records)
+            history
+            (nth-value
+             0
+             (nshell.infrastructure.persistence:history-record-add-batch
+              history new-records)))
+      (dolist (record new-records)
         (setf (gethash
                (nshell.infrastructure.persistence:history-record-text record)
                *history-seen-command-texts*)

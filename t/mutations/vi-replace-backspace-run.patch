@@ -1,0 +1,13 @@
+Kills: vi arrows in replace mode delete as fish does > keeps u on one deletion or one run of insertions
+
+--- a/packages/feature/repl/src/presentation/input-state-vi-edit.lisp
++++ b/packages/feature/repl/src/presentation/input-state-vi-edit.lisp
+@@ -1838,7 +1838,7 @@
+                        :redraw))
+              (moved (cursor)
+                (values (copy-input-state-with
+-                        (%vi-session-with state :replace-run nil)
++                        state
+                         :cursor-pos cursor)
+                        :redraw)))
+         (case (nshell.domain.input:key-event-type key-event)

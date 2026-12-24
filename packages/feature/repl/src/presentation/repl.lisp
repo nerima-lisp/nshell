@@ -80,24 +80,33 @@ key is pending."
 
 (defun %suggestion-suppressing-key-p (event before after)
   "True for the deletions after which fish suggests nothing: Backspace, Delete,
-Ctrl-D and Ctrl-W in insert mode, and Delete and s in normal mode."
-  (let ((type (nshell.domain.input:key-event-type event)))
+Ctrl-D, Ctrl-W and Alt-D in insert mode, and Delete, s and dw in normal mode."
+  (let ((type (nshell.domain.input:key-event-type event))
+        (char (nshell.domain.input:key-event-char event)))
     (case (input-state-mode before)
-      (:insert (member type '(:backspace :delete :ctrl-d :ctrl-w)))
+      (:insert (member type '(:backspace :delete :ctrl-d :ctrl-w :alt-d)))
       (:vi-command (or (eq type :delete)
                        (and (eq type :char)
-                            (eql #\s (nshell.domain.input:key-event-char event))
-                            (eq :insert (input-state-mode after))))))))
+                            (eql #\s char)
+                            (eq :insert (input-state-mode after)))))
+      (:vi-d (and (eq type :char)
+                  (eql #\w char)
+                  (null (%vi-pending-kind before)))))))
 
 (defun %note-suggestion-suppression (event before after)
-  "Remember the line a suppressing deletion leaves; another edit forgets it.
-A history search edits its own field, so it leaves the note alone."
-  (unless (or (eq :search (input-state-mode before))
-              (eq :search (input-state-mode after))
-              (string= (input-state-buffer before) (input-state-buffer after)))
-    (setf *suggestion-suppressed-line*
-          (and (%suggestion-suppressing-key-p event before after)
-               (input-state-buffer after)))))
+  "Remember the line a suppressing deletion leaves. Any other deletion keeps the
+suppression and an insertion ends it. A history search edits its own field, so
+it leaves the note alone."
+  (let ((old (input-state-buffer before))
+        (new (input-state-buffer after)))
+    (unless (or (eq :search (input-state-mode before))
+                (eq :search (input-state-mode after))
+                (string= old new))
+      (setf *suggestion-suppressed-line*
+            (and (or (%suggestion-suppressing-key-p event before after)
+                     (and (equal old *suggestion-suppressed-line*)
+                          (< (length new) (length old))))
+                 new)))))
 
 (defun %redraw-keeps-pending-suggestion-p (before after output-event)
   (and (member output-event '(:redraw :clear-screen :none))

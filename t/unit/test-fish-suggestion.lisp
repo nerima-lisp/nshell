@@ -96,6 +96,9 @@ typed as characters, a keyword is a named key."
      (("echo fx" :left :ctrl-d) "echo f" 6 nil)
      (("echo fix" :escape "s") "echo fi" 7 nil)
      (("echo fi" :escape :delete) "echo f" 5 nil)
+     (("echo first" :left :left :alt-d) "echo fir" 8 nil)
+     (("echo first zz" :escape "bdwA") "echo first " 11 nil)
+     (("echo fir" :backspace :escape "x") "echo f" 5 nil)
      (("echo fi" :backspace :up) "echo first one" 14 nil)
      (("echo fi" :backspace "i") "echo fi" 7 "rst one")))
   (it "suggests again after the other deletions"

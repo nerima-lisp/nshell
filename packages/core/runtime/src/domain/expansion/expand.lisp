@@ -168,7 +168,8 @@ Returns a one-element list containing PATTERN when it has no glob syntax or no m
                                         (let* ((trimmed
                                                  (string-right-trim "/" subdirectory))
                                                (separator
-                                                 (position #\/ trimmed :from-end t)))
+                                                 (position-if (lambda (character) (char= character #\/))
+                                                              trimmed :from-end t)))
                                           (if separator
                                               (subseq trimmed (1+ separator))
                                               trimmed)))))
@@ -199,9 +200,11 @@ namestring surviving into output after matching stripped it)."
   "Return PREFIX and glob SUFFIX for assignment-like compound PATTERN, or NIL."
   (let* ((glob-index (%first-glob-index pattern))
          (equals (and glob-index
-                      (position #\= pattern :end glob-index :from-end t)))
+                      (position-if (lambda (character) (char= character #\=))
+                                   pattern :end glob-index :from-end t)))
          (path-equals (and equals
-                           (position #\/ pattern :end equals :from-end t))))
+                           (position-if (lambda (character) (char= character #\/))
+                                        pattern :end equals :from-end t))))
     (when (and equals (null path-equals))
       (values (subseq pattern 0 (1+ equals))
               (subseq pattern (1+ equals))))))

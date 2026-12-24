@@ -959,10 +959,11 @@ and keeps the operator waiting for any other object once the count is two."
 the previous one (at it for a), or at the cursor when there is none."
     (let* ((buffer (input-state-buffer state))
            (cursor (input-state-cursor-pos state))
-           (found (position parenthesis buffer
-                            :start (%vi-line-start buffer cursor)
-                            :end (min (length buffer) (1+ cursor))
-                            :from-end t)))
+           (found (position-if (lambda (character) (char= character parenthesis))
+                               buffer
+                               :start (%vi-line-start buffer cursor)
+                               :end (min (length buffer) (1+ cursor))
+                               :from-end t)))
       (values (%vi-insert-state
                state
                :cursor-pos (cond ((null found) cursor)

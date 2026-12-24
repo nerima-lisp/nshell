@@ -17,8 +17,8 @@ initialize announces it.")
 1-based line and column, and END as the column after the last character."
   (let* ((start (max 0 (min start (length source))))
          (end (max start (min end (length source))))
-         (line-start (let ((newline (position #\Newline source :end start
-                                                               :from-end t)))
+         (line-start (let ((newline (position-if (lambda (character) (char= character #\Newline))
+                                                 source :end start :from-end t)))
                        (if newline (1+ newline) 0)))
          (column (1+ (- start line-start))))
     (make-envelope-span :line (1+ (count #\Newline source :end start))

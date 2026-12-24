@@ -78,7 +78,7 @@ command."
            +safe-command-specs+))
 
 (defun %word-basename (word)
-  (let ((separator (position #\/ word :from-end t)))
+  (let ((separator (position-if (lambda (character) (char= character #\/)) word :from-end t)))
     (if separator (subseq word (1+ separator)) word)))
 
 (defun %assignment-word-p (word)

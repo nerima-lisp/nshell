@@ -36,7 +36,7 @@ normal return path would give it."
 %DELIVER-CAPTURES). Only a caller about to unwind past them calls this: the
 --json deadline."
   (let* ((captures *output-captures*)
-         (barrier (position :subshell captures :from-end t)))
+         (barrier (position :subshell (the list captures) :from-end t)))
     (%deliver-captures (if barrier (nthcdr (1+ barrier) captures) captures))))
 
 (defun run-delivering-captured-output (program)

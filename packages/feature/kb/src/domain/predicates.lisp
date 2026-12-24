@@ -277,7 +277,6 @@ and transpositions of adjacent characters each cost 1."
 
 (cl-prolog-kit:define-foreign-predicate (string-edit-distance left right distance)
     (rulebase environment depth emit)
-  (declare (ignore rulebase depth))
   (let ((left (cl-prolog-kit:logic-substitute left environment))
         (right (cl-prolog-kit:logic-substitute right environment)))
     (when (and (stringp left) (stringp right))
@@ -287,7 +286,6 @@ and transpositions of adjacent characters each cost 1."
 
 (cl-prolog-kit:define-foreign-predicate (splice-text text start end insert result)
     (rulebase environment depth emit)
-  (declare (ignore rulebase depth))
   (let ((text (cl-prolog-kit:logic-substitute text environment))
         (start (cl-prolog-kit:logic-substitute start environment))
         (end (cl-prolog-kit:logic-substitute end environment))

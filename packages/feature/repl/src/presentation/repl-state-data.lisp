@@ -26,6 +26,9 @@ LEVEL is :PENDING, :SAFE or :CONFIRM.")
   "(ROW . COLUMN) where the drawn autosuggestion starts, counted from the first
 row of the rendered prompt, or NIL when no suggestion is on screen.")
 
+(defvar *suggestion-suppressed-line* nil
+  "The line for which a deletion turned the autosuggestion off, or NIL.")
+
 (defvar *history-walk* nil
   "The Up/Down history search in progress, or NIL.")
 

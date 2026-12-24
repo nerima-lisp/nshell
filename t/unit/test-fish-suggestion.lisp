@@ -50,22 +50,22 @@ typed as characters, a keyword is a named key."
      (("gi" :up :up) "gi" 2 "t status --short")
      (("echo fi" :up :right) "echo first one" 14 nil)))
   (it "up skips the suggested line whatever its letter case"
-    (let ((history (history-with-lines "echo older" "Echo Hi")))
-      (with-repl-test-state
-        (let ((nshell.presentation::*history* history)
-              (nshell.presentation::*input-state*
-                (input-state :buffer "ec" :cursor-pos 2 :suggestion "ho Hi")))
-          (nshell.presentation::%process-history-prev-output-event)
-          (expect "echo older" :to-equal
-                  (nshell.presentation:input-state-buffer
-                   nshell.presentation::*input-state*))))))
-  (it "keeps the suggestion while the cursor moves in a multi-line input"
+    (with-repl-test-state
+      (let ((nshell.presentation::*history* (history-with-lines "echo Capital"))
+            (nshell.presentation::*input-state*
+              (input-state :buffer "echo c" :cursor-pos 6 :suggestion "apital")))
+        (nshell.presentation::%process-history-prev-output-event)
+        (expect "echo c" :to-equal
+                (nshell.presentation:input-state-buffer
+                 nshell.presentation::*input-state*)))))
+  (it "keeps the suggestion at the end of a line but not on another line"
     (let ((state (input-state :buffer (format nil "ls a~%echo f") :cursor-pos 9
                               :suggestion "irst one")))
-      (dolist (key '(:up :ctrl-e :end))
-        (expect "irst one" :to-equal
-                (nshell.presentation:input-state-suggestion
-                 (reduce-once-state state key))))))
+      (loop for (key suggestion) in '((:end "irst one") (:right "irst one")
+                                      (:up nil))
+            do (expect (list key suggestion) :to-equal
+                       (list key (nshell.presentation:input-state-suggestion
+                                  (reduce-once-state state key)))))))
   (it "keeps the suggestion while the cursor moves"
     (expect-fish-suggestions
      (("echo f" :left) "echo f" 5 "irst one")
@@ -83,14 +83,24 @@ typed as characters, a keyword is a named key."
     (expect-fish-suggestions
      (("echo f" :ctrl-k) "echo f" 6 "irst one")
      (("echo f" :ctrl-k :right) "echo first one" 14 nil)))
-  (it "suggests nothing after a deletion until something is typed"
+  (it "suggests nothing after a deletion until the line changes again"
     (expect-fish-suggestions
      (("echo fi" :backspace) "echo f" 6 nil)
      (("echo fi" :backspace :right) "echo f" 6 nil)
      (("echo fi" :backspace :left :right :right) "echo f" 6 nil)
+     (("echo fi" :backspace :escape "A" :right) "echo f" 6 nil)
+     (("echo fi" :backspace :ctrl-r :escape) "echo f" 6 nil)
+     (("echo fx" :left :delete) "echo f" 6 nil)
      (("echo first o" :ctrl-w) "echo first " 11 nil)
      (("echo first o" :ctrl-w :right) "echo first " 11 nil)
+     (("echo fix" :escape "s") "echo fi" 7 nil)
+     (("echo fi" :backspace :up) "echo first one" 14 nil)
      (("echo fi" :backspace "i") "echo fi" 7 "rst one")))
+  (it "suggests again after the other deletions"
+    (expect-fish-suggestions
+     (("echo fi" :escape "x") "echo f" 5 "irst one")
+     (("echo first" :left :left :ctrl-k) "echo fir" 8 "st one")
+     (("echo fi" :backspace :escape "u") "echo fi" 6 "rst one")))
   (it "keeps a pending suggestion while the cursor moves in insert mode"
     (let ((before (input-state :buffer "mkfi" :cursor-pos 4)))
       (dolist (key '(:left :home :ctrl-k))

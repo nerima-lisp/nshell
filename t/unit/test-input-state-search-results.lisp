@@ -70,8 +70,28 @@
                         (string= selected (nshell.presentation:input-state-buffer accepted))
                         (= (length selected)
                            (nshell.presentation:input-state-cursor-pos accepted)))))
-               (quote ((:enter :suggest-update) (:right :suggest-update)
-                       (:ctrl-f :suggest-update)))))))
+               (quote ((:enter :suggest-update)))))))
+
+  ;; Measured on fish 4.9.3: the arrows and Ctrl-F never close the search.
+  (it "input-state-history-search-arrows-move-the-selection"
+    (let ((matches '("echo third three" "echo second two" "echo first one")))
+      (loop for (key index buffer) in '((:right 2 "echo first one")
+                                        (:ctrl-f 2 "echo first one")
+                                        (:down 2 "echo first one")
+                                        (:left 0 "echo third three")
+                                        (:up 0 "echo third three"))
+            do (multiple-value-bind (moved output)
+                   (reduce-once (history-search-state :buffer "echo second two"
+                                                      :query "ec"
+                                                      :original-buffer "" :index 1)
+                                key)
+                 (expect :search-update :to-be output)
+                 (let ((applied (nshell.presentation:apply-history-search-results-to-input-state
+                                 moved matches)))
+                   (expect :search :to-be (nshell.presentation:input-state-mode applied))
+                   (expect "ec" :to-equal (nshell.presentation:input-state-search-query applied))
+                   (expect index :to-be (nshell.presentation:input-state-search-index applied))
+                   (expect buffer :to-equal (nshell.presentation:input-state-buffer applied)))))))
 
   ;; Property: Ctrl-C clears arbitrary input in both insert and search modes.
   (it "pbt-ctrl-c-clears-input-in-insert-and-search"
@@ -185,7 +205,7 @@
             (expect :suggest-update :to-be output))))))
 
   ;; Retained: needs completion-index/base/candidates plus a following :char edit; gen resets them.
-  (it "input-state-history-search-right-accepts-selected-buffer-for-editing"
+  (it "input-state-history-search-enter-accepts-selected-buffer-for-editing"
     (let ((state (history-search-state
                   :buffer "git status"
                   :query "status"
@@ -196,7 +216,7 @@
                   :completion-base-cursor 2
                   :last-candidates '("git" "grep")
                   :suggestion " --short")))
-      (with-reduced-input-state (accepted output) (reduce-once state :right)
+      (with-reduced-input-state (accepted output) (reduce-once state :enter)
         (expect "git status" :to-equal (nshell.presentation:input-state-buffer accepted))
         (expect 10 :to-equal (nshell.presentation:input-state-cursor-pos accepted))
         (is-search-session-with-completion-cleared accepted)
@@ -204,18 +224,6 @@
         (with-reduced-input-state (edited edit-output) (reduce-once accepted :char #\!)
           (expect "git status!" :to-equal (nshell.presentation:input-state-buffer edited))
           (expect :suggest-update :to-be edit-output)))))
-
-  ;; Retained: ctrl-f on fixed "docker ps" pins the accept output and session clear; input fixed.
-  (it "input-state-history-search-ctrl-f-accepts-selected-buffer-for-editing"
-    (let ((state (history-search-state
-                  :buffer "docker ps"
-                  :query "ps"
-                  :original-buffer ""
-                  :index 0)))
-      (with-reduced-input-state (accepted output) (reduce-once state :ctrl-f)
-        (expect "docker ps" :to-equal (nshell.presentation:input-state-buffer accepted))
-        (is-search-session-cleared accepted)
-        (expect :suggest-update :to-be output))))
 
   ;; Retained: pins the -1/nil completion reset and :redraw; gen-input-state resets completion.
   (it "input-state-ctrl-c-clears-buffer"

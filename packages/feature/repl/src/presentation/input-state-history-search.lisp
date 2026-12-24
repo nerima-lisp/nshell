@@ -217,13 +217,11 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
       :text (%history-search-key-event-paste-text key-event)))
     (:backspace
      (%make-history-search-key-command :kind :backspace))
-    ((:ctrl-r :down :ctrl-n)
+    ((:ctrl-r :down :ctrl-n :right :ctrl-f)
      (%make-history-search-key-command :kind :selection :delta 1))
-    ((:ctrl-s :up :ctrl-p)
+    ((:ctrl-s :up :ctrl-p :left)
      (%make-history-search-key-command :kind :selection :delta -1))
     (:enter
-     (%make-history-search-key-command :kind :finish :output :suggest-update))
-    ((:right :ctrl-f)
      (%make-history-search-key-command :kind :finish :output :suggest-update))
     ((:escape :ctrl-g)
      (%make-history-search-key-command :kind :abort))

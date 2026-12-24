@@ -114,7 +114,7 @@
                            nil)))
                (setf handle spawned))
              (setf (assistant-turn-killer turn)
-                   (lambda () (nshell.infrastructure.acl:stop-sidecar handle)))
+                   (lambda () (nshell.infrastructure.acl:terminate-sidecar handle)))
              (let ((watchdog
                      (sb-thread:make-thread
                       (lambda ()

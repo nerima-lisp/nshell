@@ -383,9 +383,9 @@ past the end, as normal mode requires."
            (count (%vi-count state))
            (line-start (%vi-line-start buffer position))
            (line-end (%vi-line-end buffer position))
-           (self (%vi-operator-self-char operator)))
+           (linewise-p (%vi-linewise-key-p ch operator)))
       (cond
-        ((char= ch self)
+        (linewise-p
          (multiple-value-bind (start end)
              (%vi-linewise-operator-range state count)
            (%make-vi-operator-edit start end start
@@ -436,13 +436,6 @@ past the end, as normal mode requires."
                   (%vi-previous-position buffer line-end)
                   line-start))
           (if (eq operator :c) :insert :vi-command)))
-        ((char= ch #\%)
-         (let ((match (%vi-matching-bracket-position buffer position)))
-           (when match
-             (let ((low (min position match)))
-               (%make-vi-operator-edit
-                low (%vi-next-position buffer (max position match)) low
-                (if (eq operator :c) :insert :vi-command))))))
         ((member ch (list #\j #\k)) (let ((target (%vi-counted-vertical-position buffer position count (if (char= ch #\j) 1 -1)))) (when target (let ((start (min position target)) (end (%vi-next-position buffer (max position target)))) (%make-vi-operator-edit start end start (if (eq operator :c) :insert :vi-command))))))
         ((char= ch #\0)
          (%make-vi-operator-edit line-start position line-start
@@ -457,6 +450,7 @@ past the end, as normal mode requires."
      :vi-session (%vi-session-plist-with state
                                    :operator operator
                                    :op-count nil
+                                   :op-broken nil
                                    :pending nil)))
 
   (defun %vi-apply-operator-edit (state edit operator linewise-p)
@@ -904,29 +898,7 @@ the character under the cursor."
         ((null target) (values (%vi-command-state state) :none))
         (t (values (%vi-command-state state :cursor-pos target) :redraw)))))
 
-  (defun %vi-counted-object (state object-character op-count)
-    "With a count after the operator, fish runs diw and daw as dw from the cursor
-and keeps the operator waiting for any other object once the count is two."
-    (cond
-      ((find object-character "wW")
-       (let ((counted (copy-input-state-with
-                       (%vi-session-with state :pending nil)
-                       :vi-count op-count)))
-         (%vi-apply-operator-edit
-          counted
-          (vi-operator-edit-for-motion counted object-character
-                                       (%vi-operator state))
-          (%vi-operator state)
-          nil)))
-      (t (values (%vi-session-with state :pending nil) :redraw))))
-
   (defun %vi-pending-text-object (state object-character)
-    (let ((op-count (%vi-session-value state :op-count)))
-      (when (and op-count
-                 (not (%vi-pending-value state :after-arrow))
-                 (or (find object-character "wW") (> op-count 1)))
-        (return-from %vi-pending-text-object
-          (%vi-counted-object state object-character op-count))))
     (multiple-value-bind (start end)
         (%vi-text-object-range state
                                object-character
@@ -1193,10 +1165,33 @@ leaves the cursor on a character."
                     edited)
                 output))))
 
+  (defun %vi-linewise-key-p (ch operator)
+    "fish binds d, c, y and ~ to the linewise motion, whichever operator waits."
+    (if (member operator '(:d :c :y))
+        (and (find ch "dcy~") t)
+        (char= ch (%vi-operator-self-char operator))))
+
+  (defun %vi-operator-key-p (state ch)
+    "True for the characters that still mean something while an operator waits.
+i and a belong to fish's two- and three-key bindings that begin with the
+operator itself, so they count only before any other key, a count included."
+    (or (find ch "hlkjbBwWeE0^$;,dcy~fFtTg")
+        (char= ch (%vi-operator-self-char (%vi-operator state)))
+        (and (find ch "ia")
+             (not (%vi-session-value state :op-broken))
+             (not (%vi-session-value state :op-count)))))
+
+  (defun %vi-ignore-operator-key (state)
+    "Keep the operator waiting, as fish does for a key it does not bind there."
+    (values (%vi-session-with state :op-broken t) :none))
+
   (defun %vi-reduce-operator (state ch)
+    (unless (%vi-operator-key-p state ch)
+      (return-from %vi-reduce-operator (%vi-ignore-operator-key state)))
     (let* ((operator (%vi-operator state))
-           (op-count (%vi-session-value state :op-count))
-           (self-p (char= ch (%vi-operator-self-char operator))))
+           (op-count (or (%vi-session-value state :op-count)
+                         (and (%vi-session-value state :op-broken) 1)))
+           (self-p (%vi-linewise-key-p ch operator)))
       ;; The counts before and after the operator multiply; fish takes one line
       ;; for cc and yy whatever the count after the operator.
       (when op-count
@@ -1216,23 +1211,18 @@ leaves the cursor on a character."
          (values (%vi-set-pending state :text-object :around t) :redraw))
         ((member ch '(#\; #\,))
          (%vi-repeat-find state (char= ch #\,)))
-        ((or (char= ch #\G) (and (eq operator :y) (char= ch #\_)))
-         (values state :none))
         ((and (eq operator :y) (char= ch #\j))
          (%vi-yank-down state))
         ((and op-count (member ch '(#\0 #\^)))
          (%vi-inclusive-line-start-edit state operator))
         ((and op-count (char= ch #\$))
          (%vi-counted-line-end-edit state operator op-count))
-        ;; fish keeps the operator waiting for these.
-        ((and op-count (char= ch #\%))
-         (values state :none))
         (t
          (let ((edit (vi-operator-edit-for-motion state ch operator)))
            (if edit
                (multiple-value-bind (new-state output)
                    (%vi-apply-operator-edit
-                    state edit operator (char= ch (%vi-operator-self-char operator)))
+                    state edit operator self-p)
                  ;; fish clamps the cursor after dl, dh and db, but not after the
                  ;; other deletes (dw, d$), which may leave it past the end.
                  (if (and (eq operator :d) (member ch '(#\h #\l #\b #\B)))
@@ -1637,6 +1627,11 @@ character under the cursor and steps back."
   (defun reduce-vi-input-state (state key-event)
     (let ((type (nshell.domain.input:key-event-type key-event))
           (mode (input-state-mode state)))
+      (when (and (%vi-operator-mode-p state)
+                 (null (%vi-pending-kind state))
+                 (not (member type '(:char :escape :enter :ctrl-c :ctrl-right-bracket)))
+                 (not (gethash type *input-dispatch-user-keys*)))
+        (return-from reduce-vi-input-state (%vi-ignore-operator-key state)))
       (case type
         (:ctrl-right-bracket (%start-ask-input-state state))
         (:enter (%vi-enter-key state))

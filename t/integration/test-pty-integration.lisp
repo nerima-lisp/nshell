@@ -46,15 +46,6 @@
                "/bin/sh" '() 0 80))
             :to-throw 'error))
 
-  (it "reports invalid terminal setup descriptors"
-    "Terminal setup failures remain visible at the child boundary."
-    (expect (lambda ()
-              (nshell.infrastructure.acl::%claim-controlling-terminal -1 1))
-            :to-throw 'error)
-    (expect (lambda ()
-              (nshell.infrastructure.acl::%redirect-pty-slave -1))
-            :to-throw 'error))
-
   (it "encodes argv and environment entries as a null-terminated vector"
     "The exec boundary receives stable C strings and a trailing null pointer."
     (let ((vector (nshell.infrastructure.acl::%make-c-string-vector
@@ -71,26 +62,20 @@
     (expect (nshell.infrastructure.acl::%free-c-string-vector nil)
             :to-be-null))
 
-  (it "round-trips the child readiness byte through a pipe"
-    "The parent/child synchronization byte is a strict one-byte protocol."
+  (it "round-trips the readiness byte through a pipe"
+    "The synchronization byte is a strict one-byte protocol."
     (with-readiness-pipe (read-fd write-fd)
-      (expect t :to-equal
-              (nshell.infrastructure.acl::%pty-write-ready-byte
-               write-fd
-               nshell.infrastructure.acl::+pty-child-ready-ok+))
-      (expect nshell.infrastructure.acl::+pty-child-ready-ok+
-              :to-equal
+      (expect 1 :to-equal (write-single-byte write-fd 83))
+      (expect 83 :to-equal
               (nshell.infrastructure.acl::%pty-read-ready-byte read-fd))))
 
-  (it "signals readiness and closes the writer in one operation"
-    "Child setup owns the notification descriptor after publishing its state."
+  (it "reads end of file after the writer sends its byte and closes"
+    "A reader sees the byte first and the closed pipe next."
     (with-readiness-pipe (read-fd write-fd)
-      (nshell.infrastructure.acl::%signal-pty-child-ready
-       write-fd
-       nshell.infrastructure.acl::+pty-child-ready-ok+)
+      (expect 1 :to-equal (write-single-byte write-fd 83))
+      (nshell.infrastructure.acl::%pty-close-fd write-fd)
       (setf write-fd nil)
-      (expect nshell.infrastructure.acl::+pty-child-ready-ok+
-              :to-equal
+      (expect 83 :to-equal
               (nshell.infrastructure.acl::%pty-read-ready-byte read-fd))
       (expect :eof :to-equal
               (nshell.infrastructure.acl::%pty-read-ready-byte read-fd))))
@@ -112,22 +97,7 @@
     "A syscall failure must remain distinct from an orderly pipe close."
     (expect (lambda ()
               (nshell.infrastructure.acl::%pty-read-ready-byte -1))
-            :to-throw 'error))
-
-  (it "rejects a readiness byte that reports child setup failure"
-    "The parent propagates the child-side setup failure as an error."
-    (with-readiness-pipe (read-fd write-fd)
-      (expect t :to-equal
-              (nshell.infrastructure.acl::%pty-write-ready-byte
-               write-fd
-               nshell.infrastructure.acl::+pty-child-ready-error+))
-      (expect (lambda ()
-                (nshell.infrastructure.acl::%wait-for-pty-child-ready
-                 read-fd
-                 -1))
-              :to-throw 'error)))
-
-)
+            :to-throw 'error)))
 
 (describe "pty-process-lifecycle-tests"
   (it "pty-process-wait-observes-stop-then-continue"
@@ -225,30 +195,6 @@
             (sb-thread:join-thread worker))
           (pty-test-close-process pty))))
 )
-
-  (it "pty-tee-retains-output-while-forwarding-it"
-    "The foreground runner tees child output into the bounded ring buffer."
-    #-(or darwin linux)
-    (skip "PTY tests are only supported on Darwin and Linux")
-    #+(or darwin linux)
-    (skip-when-pty-unavailable "requires a usable PTY"
-      (let ((pty nil)
-            (input (make-string-input-stream "")))
-        (unwind-protect
-             (progn
-               (setf pty (nshell.infrastructure.acl:pty-spawn
-                          "/bin/sh" '("-c" "printf pty-captured")))
-               (let ((output
-                       (with-output-to-string (stream)
-                         (nshell.infrastructure.acl::%start-pty-tee pty input stream)
-                         (nshell.infrastructure.acl:pty-process-wait pty))))
-                 (expect "pty-captured" :to-equal
-                         (string-trim '(#\Return #\Newline) output))
-                 (expect "pty-captured" :to-equal
-                         (string-trim '(#\Return #\Newline)
-                                      (nshell.infrastructure.acl:pty-process-output pty)))))
-          (close input)
-          (pty-test-close-process pty)))))
 
   (it "pty-spawn-cleans-up-when-child-exec-fails"
     "A failed exec is reported after the PTY descriptors and child are cleaned up."

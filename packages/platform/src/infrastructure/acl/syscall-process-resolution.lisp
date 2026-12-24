@@ -42,7 +42,8 @@ unknown.")
 
 (defun %spawn-external-command
     (resolved-cmd args environment &key input output (error nil error-supplied-p)
-                  preserve-fds (process-group :inherit) input-source-owned-p)
+                  preserve-fds (process-group :inherit) input-source-owned-p
+                  start-suspended-p)
   (%spawn-posix-process
    resolved-cmd args environment
    :input input
@@ -50,6 +51,7 @@ unknown.")
    :error (if error-supplied-p error
               (if *redirected-stderr* *error-output* :output))
    :process-group process-group
+   :start-suspended-p start-suspended-p
    :preserve-fds preserve-fds
    :input-source-owned-p input-source-owned-p))
 

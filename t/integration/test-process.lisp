@@ -12,6 +12,22 @@
         "--eval"
         form))
 
+#+darwin
+(sb-alien:define-alien-routine ("proc_pidinfo" %process-test-proc-pidinfo) sb-alien:int
+  (pid sb-alien:int)
+  (flavor sb-alien:int)
+  (argument sb-alien:unsigned-long-long)
+  (buffer (* sb-alien:unsigned-long-long))
+  (size sb-alien:int))
+
+#+darwin
+(defun %process-test-cpu-time (pid)
+  "User plus system time of PID, from Darwin's 96-byte struct proc_taskinfo."
+  (sb-alien:with-alien ((info (array sb-alien:unsigned-long-long 12)))
+    (assert (= 96 (%process-test-proc-pidinfo
+                   pid 4 0 (sb-alien:cast info (* sb-alien:unsigned-long-long)) 96)))
+    (+ (sb-alien:deref info 2) (sb-alien:deref info 3))))
+
 (defun %check-orphaned-external-output-timeout (executor separate-stderr-p fd-output-p)
   (with-temporary-output-file (pid-file :prefix "nshell-external-orphan")
     (with-temporary-output-file (output-file :prefix "nshell-external-output")
@@ -617,6 +633,26 @@
                (expect "started" :to-equal (host-kit:read-file-string target)))
           (nshell.infrastructure.acl::%terminate-process process)
           (when process (nshell.infrastructure.acl:process-close process))))))
+
+  #+darwin
+  (it "spawn-terminal-command-holds-a-child-that-has-not-run"
+    ;; A child that has run at all stopped itself, and XNU can lose the SIGCONT
+    ;; that follows such a stop.
+    (let ((process nil))
+      (unwind-protect
+           (progn
+             (setf process
+                   (nshell.infrastructure.acl:%spawn-terminal-command
+                    "/bin/sh" (list "-c" "exit 0")))
+             (expect 0 :to-equal
+                     (%process-test-cpu-time
+                      (nshell.infrastructure.acl:process-pid process)))
+             (nshell.infrastructure.acl:process-continue process)
+             (nshell.infrastructure.acl:process-wait process)
+             (expect 0 :to-equal
+                     (nshell.infrastructure.acl:process-exit-status-code process)))
+        (nshell.infrastructure.acl::%terminate-process process)
+        (when process (nshell.infrastructure.acl:process-close process)))))
 
   (it "spawn-pipeline-timeout-covers-orphaned-output-writer"
     (with-temporary-output-file (pid-file :prefix "nshell-pipeline-orphan")

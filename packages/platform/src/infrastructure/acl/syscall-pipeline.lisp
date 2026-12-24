@@ -48,7 +48,13 @@
                           args
                           (append
                            (list "-c"
-                                 "kill -STOP $$; exec \"$@\""
+                                 ;; XNU reports a process that stops itself
+                                 ;; before it suspends the task, and a SIGCONT
+                                 ;; sent in between leaves it suspended for
+                                 ;; good, so Darwin creates it suspended.
+                                 ;; Linux reports only a completed stop.
+                                 #+darwin "exec \"$@\""
+                                 #-darwin "kill -STOP $$; exec \"$@\""
                                  "nshell-pipeline"
                                  resolved-cmd)
                            args))
@@ -57,6 +63,8 @@
                       :output output
                       :error error-output
                       :process-group (or pgid :new)
+                      #+darwin :start-suspended-p
+                      #+darwin (not skip-start-barrier-p)
                       :preserve-fds preserve-fds
                       :input-source-owned-p input-source-owned-p))
                (setf proc process

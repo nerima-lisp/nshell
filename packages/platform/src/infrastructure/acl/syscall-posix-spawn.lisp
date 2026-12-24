@@ -86,6 +86,8 @@
 (defconstant +spawn-posix-spawn-setsigdef+ #x04)
 (defconstant +spawn-posix-spawn-setsigmask+ #x08)
 (defconstant +spawn-posix-spawn-cloexec-default+ #x4000)
+#+darwin
+(defconstant +spawn-posix-spawn-start-suspended+ #x0080)
 (defconstant +spawn-opaque-storage-words+ 64)
 (defconstant +spawn-linux-o-cloexec+ #o2000000)
 (defconstant +spawn-darwin-o-cloexec+ #x01000000)
@@ -646,7 +648,8 @@ afterwards. Every copy of a child's output starts here, so the watcher
         when (and symbol (boundp symbol))
           collect (symbol-value symbol)))
 
-(defun %spawn-configure-attributes (attributes process-group &optional new-session-p)
+(defun %spawn-configure-attributes
+    (attributes process-group &optional new-session-p start-suspended-p)
   (let ((flags 0)
         (signals (sb-alien:make-alien sb-alien:unsigned-long 16)))
     (unwind-protect
@@ -659,6 +662,11 @@ afterwards. Every copy of a child's output starts here, so the watcher
              (setf flags (logior flags +spawn-posix-spawn-setpgroup+)))
            (when new-session-p
              (setf flags (logior flags +spawn-posix-spawn-setsid+)))
+           (when start-suspended-p
+             #+darwin
+             (setf flags (logior flags +spawn-posix-spawn-start-suspended+))
+             #-darwin
+             (error "posix_spawn cannot create a suspended process here"))
            (%spawn-check-result "sigemptyset"
                                 (%posix-sigemptyset (sb-alien:alien-sap signals)))
            (dolist (signal (%spawn-default-signal-numbers))
@@ -836,7 +844,8 @@ while *DETACH-CHILD-STANDARD-INPUT* is true."
 
 (defun %spawn-posix-process
     (program args environment &key input output (error nil error-supplied-p)
-                               process-group preserve-fds input-source-owned-p)
+                               process-group preserve-fds input-source-owned-p
+                               start-suspended-p)
   (%spawn-validate-inputs program args environment preserve-fds process-group)
   #-(or darwin linux)
   (error "posix_spawn backend is unsupported on this platform")
@@ -897,7 +906,9 @@ while *DETACH-CHILD-STANDARD-INPUT* is true."
                      (sb-alien:alien-sap actions) mappings preserve-fds)
                     (%spawn-configure-attributes
                      (sb-alien:alien-sap attributes)
-                     (or process-group :inherit))
+                     (or process-group :inherit)
+                     nil
+                     start-suspended-p)
                     (let ((argv (%spawn-c-string-vector (cons program args)))
                           (envp (%spawn-c-string-vector environment))
                           (pid-storage (sb-alien:make-alien sb-alien:int)))

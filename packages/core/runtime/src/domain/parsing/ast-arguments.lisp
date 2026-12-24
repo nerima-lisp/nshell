@@ -1,16 +1,5 @@
 (in-package #:nshell.domain.parsing)
 
-(define-value-struct command-arg
-    ((value "" :type string)
-     (quote-style nil :type (member nil :single :double))
-     (here-doc-literal-p nil :type boolean)
-     (fragments nil :type list :copy %copy-command-fragments)
-     (source-span nil :type (or null list) :copy %validated-source-span)
-     (glob-p nil :type boolean)
-     (expand-p nil :type boolean)
-     (keyword-p nil :type boolean))
-  :keyword-constructor t)
-
 (defun make-command-arg
     (value &optional quote-style here-doc-literal-p fragments source-span
              (glob-p nil glob-p-supplied-p) expand-p keyword-p)
@@ -114,22 +103,6 @@
     (error "Process-substitution form must be a command or pipeline node: ~S"
            form))
   (%make-redirect-procsub-target :direction direction :form form))
-(define-value-struct ast-redirect-entry
-    ((kind :input-file
-           :type (member :input-file :output-file :append-output-file
-                         :force-output-file :error-file :append-error-file
-                         :both-output-files :append-both-output-files
-                         :duplicate-input-fd :duplicate-output-fd
-                         :here-document :here-document-strip-tabs
-                         :here-string :process-substitution-input
-                         :process-substitution-output))
-     (file-descriptor nil :type (or null (integer 0 *)))
-     (target nil :type (or command-arg command-value-form redirect-fd-target
-                           redirect-fd-close-target redirect-heredoc-target
-                           redirect-procsub-target))
-     (source-span nil :type (or null list) :copy %validated-source-span)
-     (source-order 0 :type (integer 0 *)))
-  :keyword-constructor t)
 (defun %redirect-value-target-p (target)
   (or (command-arg-p target) (command-value-form-p target)))
 (defun %redirect-target-valid-p (kind file-descriptor target)

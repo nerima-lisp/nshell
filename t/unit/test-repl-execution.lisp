@@ -1282,4 +1282,25 @@ call order and the termination record."
           (%repl-test-cooked-terminal failing (constantly nil) (lambda () :ran))
         (declare (ignore calls))
         (expect :error :to-be outcome)
-        (expect status :to-be-null)))))
+        (expect status :to-be-null))))
+  (it "reports no terminal failure to a session that was hung up"
+    (let ((nshell.infrastructure.acl::*pending-shell-termination-signal* nil)
+          (nshell.infrastructure.acl:*termination-monitor*
+            (nshell.infrastructure.acl:make-termination-monitor))
+          (nshell.infrastructure.acl::*native-process-registry*
+            (make-hash-table :synchronized t))
+          (nshell.infrastructure.acl::*foreground-pgid* 0))
+      (nshell.infrastructure.acl:request-shell-termination sb-unix:sighup)
+      (expect "" :to-equal
+              (with-output-to-string (*error-output*)
+                (nshell.presentation::report-terminal-failure
+                 "cannot restore the terminal mode" "lost")))))
+
+  (it "does not signal when stderr refuses the terminal failure report"
+    (let ((nshell.infrastructure.acl:*termination-monitor* nil)
+          (stream (make-string-output-stream)))
+      (close stream)
+      (let ((*error-output* stream))
+        (expect nil :to-be
+                (nshell.presentation::report-terminal-failure
+                 "cannot restore the terminal mode" "lost"))))))

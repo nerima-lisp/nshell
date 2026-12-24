@@ -657,13 +657,22 @@ also become 'zz echo tail'."
       ((or error storage-condition) (condition)
         (list :error (list before-line (princ-to-string condition)))))))
 
+(defun %line-editor-key-event (key)
+  (let ((text (case key
+                (:paste-word "alp")
+                (:paste-pairs "a \"b\" (c [d} '")
+                (:paste-lines (format nil "x~%(y~C" #\Tab)))))
+    (if text
+        (input-key-event :paste nil nil (list :protocol :bracketed :text text))
+        (input-key-event key))))
+
 (defun %line-editor-events (keys)
   (loop for key in keys
         append (etypecase key
                  (character (list (input-key-event :char key)))
                  (string (loop for character across key
                                collect (input-key-event :char character)))
-                 (keyword (list (input-key-event key))))))
+                 (keyword (list (%line-editor-key-event key))))))
 
 (defun line-editor-run-session (session &key limit observe)
   "Press the keys of SESSION, at most LIMIT of them, inside CALL-WITH-LINE-EDITOR.
@@ -797,7 +806,10 @@ property breaks."
                 :to-equal (list mode t)))
       (dolist (key (append '(#\f #\t #\r #\v #\d #\c #\. #\u #\0 #\9 #\#
                              :up :down :left :right :ctrl-r :ctrl-c :tab :shift-tab
-                             :enter :escape :alt-hash)
+                             :enter :escape :alt-hash #\[ #\] #\{ #\}
+                             :alt-d :alt-b :alt-f :alt-backspace :alt-left
+                             :alt-right :ctrl-left :ctrl-right :paste-word
+                             :paste-pairs :paste-lines)
                            *pbt-line-editor-huge-counts*))
         (expect (list key (and (member key keys :test #'equal) t))
                 :to-equal (list key t)))))

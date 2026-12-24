@@ -57,7 +57,10 @@ def read_mutation(patch):
     tests = re.findall(r"^Kills: (\S.*)$", header, re.MULTILINE)
     if len(tests) != 1:
         raise ValueError(f"{patch}: expected one 'Kills: SUITE > TEST' line, found {len(tests)}")
-    return Mutation(patch.stem, patch, tests[0], tuple(re.findall(r"^\+\+\+ b/(\S+)", text, re.MULTILINE)))
+    targets = re.findall(r"^\+\+\+ (.+)$", text, re.MULTILINE)
+    if not all(re.fullmatch(r"b/\S+", target) for target in targets):
+        raise ValueError(f"{patch}: every changed file must be written as b/PATH")
+    return Mutation(patch.stem, patch, tests[0], tuple(target[2:] for target in targets))
 
 
 def product_file(path):

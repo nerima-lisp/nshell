@@ -42,8 +42,8 @@
         (multiple-value-bind (next-state output)
             (reduce-once state :tab)
           (is-input-state next-state
-                          :buffer "git status --porcelain"
-                          :cursor-pos (length "git status --porcelain"))
+                          :buffer "git status --porcelain "
+                          :cursor-pos (length "git status --porcelain "))
           (expect :complete :to-be output))))))
 
   (it "e2e-seeded-completion-applies-nested-subcommand-flag" (with-explicit-completion-cycle-bindings (with-seeded-completion-knowledge-base (kb)
@@ -58,8 +58,8 @@
         (multiple-value-bind (next-state output)
             (reduce-once state :tab)
           (is-input-state next-state
-                          :buffer "docker compose up --detach"
-                          :cursor-pos (length "docker compose up --detach"))
+                          :buffer "docker compose up --detach "
+                          :cursor-pos (length "docker compose up --detach "))
           (expect :complete :to-be output))))))
 
   (it "e2e-abbreviation-expands-on-enter-before-execution"
@@ -310,7 +310,8 @@
         (expect (member "echo" texts :test #'string=) :to-be-truthy)
         (multiple-value-bind (completed event) (reduce-once state :tab)
           (expect :complete :to-be event)
-          (expect (first texts) :to-equal (nshell.presentation:input-state-buffer completed))
+          (expect (format nil "~a " (first texts))
+                  :to-equal (nshell.presentation:input-state-buffer completed))
           (multiple-value-bind (cleared event) (reduce-once completed :ctrl-c)
             (declare (ignore event))
             (expect "" :to-equal (nshell.presentation:input-state-buffer cleared))

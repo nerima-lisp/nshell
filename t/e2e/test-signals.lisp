@@ -668,6 +668,20 @@ ENVIRONMENT entries are added to the child's environment."
                  (format nil "EDITOR=~a" editor))))
         (expect t :to-be t))))
 
+  ;; A lost terminal sends SIGCONT with SIGHUP, and SBCL cannot defer it, so
+  ;; a Lisp handler for it would run in the middle of an allocation.
+  (define-interrupt-pty-test "SIGCONT during a computation does no harm" (fd pid)
+    (%e2e-interrupt-run fd pid "(dotimes (i 1000000000000) (list i i i i))")
+    (sleep 0.5)
+    (dotimes (i 20000)
+      (sb-posix:kill pid sb-unix:sigcont)
+      (when (zerop (mod i 100))
+        (sleep 0.001)))
+    (%e2e-interrupt-send fd)
+    (%e2e-interrupt-read fd pid "interrupt-ready>")
+    (%e2e-pty-write-line fd "echo status=$status")
+    (%e2e-interrupt-read fd pid "status=130"))
+
   (define-interrupt-pty-test "closing the terminal ends a computation no check reaches" (fd pid)
     (%e2e-interrupt-hangup-and-expect-exit fd pid "(loop)"))
 

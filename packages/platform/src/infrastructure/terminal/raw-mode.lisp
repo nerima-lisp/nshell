@@ -34,8 +34,8 @@
 ;;; asynchronous context.
 ;;;
 ;;; The snapshot is presence-guarded rather than depth-counted. Foreground
-;;; commands restore cooked mode, and shell-sigcont-handler can re-enable raw
-;;; mode without a matching restore. A depth count would keep increasing across
+;;; commands restore cooked mode, and the key wait can re-enable raw mode
+;;; without a matching restore. A depth count would keep increasing across
 ;;; resumes, so ENABLE-RAW-MODE saves settings only when *SAVED-TERMIOS* has no
 ;;; entry for FD.
 
@@ -182,9 +182,8 @@ TERMINAL-MODE-OPERATION-FAILED if the terminal cannot be queried or reconfigured
         ;; untouched.
         (sb-posix:tcdrain fd)
         ;; *SAVED-TERMIOS* and the terminal it describes are one piece of state:
-        ;; the entry means "fd is raw and here is what it was". Both of nshell's
-        ;; asynchronous handlers reach in here -- shell-sigcont-handler calls
-        ;; ENABLE-RAW-MODE, shell-sigtstp-handler calls RESTORE-TERMINAL-MODE --
+        ;; the entry means "fd is raw and here is what it was". nshell's
+        ;; SIGTSTP handler reaches in here through RESTORE-TERMINAL-MODE,
         ;; so a handler landing between the snapshot and the tcsetattr would see
         ;; the pairing half-applied, and the PUSH in %SAVE-TERMIOS is itself a
         ;; read-modify-write that a handler's own push can be lost across.
@@ -208,6 +207,29 @@ TERMINAL-MODE-OPERATION-FAILED if the terminal cannot be queried or reconfigured
       (error 'terminal-mode-operation-failed
              :operation :enable :fd fd :reason condition))))
 
+(defun %canonical-mode-p (termios)
+  (sb-sys:with-pinned-objects (termios)
+    (let ((native (sb-alien:sap-alien (sb-sys:vector-sap termios)
+                                      (* native-termios))))
+      (logtest (sb-alien:slot (sb-alien:deref native)
+                              #+linux 'local-flags #-linux 'sb-posix::lflag)
+               sb-posix:icanon))))
+
+(defun %background-of-terminal-p (fd)
+  "Return true when FD is a controlling terminal another process group holds."
+  (let ((foreground (nshell.infrastructure.acl::%tcgetpgrp fd)))
+    (and (plusp foreground) (/= foreground (sb-posix:getpgrp)))))
+
+(defun reassert-raw-mode (&optional (fd 0))
+  "Put FD back into raw mode and return true when a saved snapshot says it is
+raw but it is canonical, as after the parent shell resumes a stopped nshell.
+Does nothing from the background or on a terminal that cannot be queried."
+  (when (and (%saved-termios fd)
+             (not (%background-of-terminal-p fd)))
+    (ignore-errors
+      (when (%canonical-mode-p (%read-termios fd))
+        (enable-raw-mode fd)))))
+
 (defun restore-terminal-mode (&optional (fd 0) &key preserve-snapshot-p)
   "Restore the settings ENABLE-RAW-MODE saved for FD.
 When PRESERVE-SNAPSHOT-P is true, keep that snapshot across a cooked interval so
@@ -223,13 +245,8 @@ Signals TERMINAL-MODE-OPERATION-FAILED if restore fails."
             ;; and a ^S-stopped terminal would otherwise block here with no way
             ;; out. Same drain-then-apply order as the TCSADRAIN it replaces.
             (sb-posix:tcdrain fd)
-            ;; Atomic for the reason given in ENABLE-RAW-MODE, and here the
-            ;; unguarded version is not merely untidy: a SIGCONT arriving after
-            ;; the tcsetattr but before %FORGET-TERMIOS runs
-            ;; shell-sigcont-handler, which sees the entry still present, skips
-            ;; the snapshot and puts the terminal back into raw mode -- and then
-            ;; this %FORGET-TERMIOS discards the cooked settings that were the
-            ;; only way back. The terminal is stranded raw for good.
+            ;; Atomic for the reason given in ENABLE-RAW-MODE: the restored
+            ;; settings and the removal of their snapshot are one step.
             (sb-sys:without-interrupts
               (%apply-termios fd saved)
               (unless preserve-snapshot-p

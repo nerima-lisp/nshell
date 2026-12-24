@@ -15,6 +15,8 @@
            (nshell.infrastructure.acl::*foreground-pgid* 0)
            (nshell.infrastructure.acl:*termination-monitor*
              (nshell.infrastructure.acl:make-termination-monitor))
+           (nshell.infrastructure.acl::*native-process-registry*
+             (make-hash-table :synchronized t))
            (processes nil) (failure nil) (result nil))
       (with-output-to-string (*error-output*)
         (unwind-protect
@@ -168,6 +170,8 @@
            (nshell.infrastructure.acl::*foreground-pgid* 0)
            (nshell.infrastructure.acl:*termination-monitor*
              (nshell.infrastructure.acl:make-termination-monitor))
+           (nshell.infrastructure.acl::*native-process-registry*
+             (make-hash-table :synchronized t))
            (processes nil))
       (unwind-protect
            (flet ((spawn ()
@@ -508,6 +512,8 @@ by the kernel and never reaches this handler."
     (dolist (signal (list sb-unix:sighup sb-unix:sigterm nil))
       (let ((nshell.infrastructure.acl:*termination-monitor*
               (nshell.infrastructure.acl:make-termination-monitor))
+            (nshell.infrastructure.acl::*native-process-registry*
+              (make-hash-table :synchronized t))
             (nshell.infrastructure.acl::*foreground-pgid* 0)
             (child nil))
         (when signal

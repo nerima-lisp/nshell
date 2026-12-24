@@ -80,7 +80,8 @@ key is pending."
 
 (defun %suggestion-suppressing-key-p (event before after)
   "True for the deletions after which fish suggests nothing: Backspace, Delete,
-Ctrl-D, Ctrl-W and Alt-D in insert mode, and Delete, s and dw in normal mode."
+Ctrl-D, Ctrl-W and Alt-D in insert mode, and Delete, s, dw, dW, diw and diW in
+normal mode."
   (let ((type (nshell.domain.input:key-event-type event))
         (char (nshell.domain.input:key-event-char event)))
     (case (input-state-mode before)
@@ -90,8 +91,12 @@ Ctrl-D, Ctrl-W and Alt-D in insert mode, and Delete, s and dw in normal mode."
                             (eql #\s char)
                             (eq :insert (input-state-mode after)))))
       (:vi-d (and (eq type :char)
-                  (eql #\w char)
-                  (null (%vi-pending-kind before)))))))
+                  (member char '(#\w #\W))
+                  (case (%vi-pending-kind before)
+                    ((nil) t)
+                    (:text-object
+                     (not (or (%vi-pending-value before :around)
+                              (%vi-pending-value before :after-arrow))))))))))
 
 (defun %note-suggestion-suppression (event before after)
   "Remember the line a suppressing deletion leaves. Any other deletion keeps the
@@ -149,10 +154,6 @@ unfinished command keeps it until a find runs or the line or the cursor changes.
                                      (input-state-buffer new-state))))
               (setf output-event :suggest-update))
             (%note-suggestion-suppression event *input-state* new-state)
-            (when (and (eq output-event :suggest-update)
-                       (equal *suggestion-suppressed-line*
-                              (input-state-buffer new-state)))
-              (setf output-event :redraw))
             ;; A pending result answers the old buffer, cursor and
             ;; suggestion; :SUGGEST-UPDATE schedules a new request instead.
             ;; A redraw that only moves or changes mode keeps it, because

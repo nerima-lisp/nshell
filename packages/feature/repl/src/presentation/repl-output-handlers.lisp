@@ -1516,17 +1516,28 @@ that an edited line starts a new search."
          (string-equal typed text :end2 split)
          (string= suggestion text :start2 split))))
 
+(defun %suggested-history-line (texts typed suggestion)
+  "The one line of TEXTS, newest first, that SUGGESTION shows after TYPED, or
+NIL: the line as it reads on screen, else the newest in another letter case."
+  (when suggestion
+    (or (find (concatenate 'string typed suggestion) texts :test #'string=)
+        (find-if (lambda (text)
+                   (%history-line-suggested-p text typed suggestion))
+                 texts))))
+
 (defun %start-history-walk (typed &optional suggestion)
   "Collect, newest first and once each, the history lines containing TYPED. The
 line SUGGESTION already shows after TYPED is left out, as in fish."
-  (let ((seen (make-hash-table :test #'equal))
-        (matches nil))
+  (let* ((texts (history-kit:history-entry-texts
+                 (history-kit:history-entries *history*)))
+         (suggested (%suggested-history-line texts typed suggestion))
+         (seen (make-hash-table :test #'equal))
+         (matches nil))
     (setf (gethash typed seen) t)
-    (dolist (text (history-kit:history-entry-texts
-                   (history-kit:history-entries *history*)))
+    (when suggested
+      (setf (gethash suggested seen) t))
+    (dolist (text texts)
       (when (and (not (gethash text seen))
-                 (not (and suggestion
-                           (%history-line-suggested-p text typed suggestion)))
                  (history-search-match-start text typed))
         (setf (gethash text seen) t)
         (push text matches)))

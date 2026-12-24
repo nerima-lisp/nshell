@@ -153,10 +153,18 @@
         after-command)))
 
 (defun %mixed-sequence-build-state-ast (state)
-  (let ((final-state (%mixed-sequence-build-state-flush-pipe-group state)))
+  (let* ((final-state (%mixed-sequence-build-state-flush-pipe-group state))
+         (commands (%mixed-sequence-build-state-sequence-commands final-state))
+         (separators (%mixed-sequence-build-state-sequence-separators
+                      final-state)))
+    ;; A trailing && or || leaves the line incomplete; as in a plain sequence,
+    ;; the node does not record it.
     (make-sequence-node
-     (nreverse (%mixed-sequence-build-state-sequence-commands final-state))
-     (nreverse (%mixed-sequence-build-state-sequence-separators final-state)))))
+     (reverse commands)
+     (reverse (if (and (= (length separators) (length commands))
+                       (member (first separators) '(:and :or)))
+                  (rest separators)
+                  separators)))))
 
 (defun %build-mixed-sequence (assembly)
   (let ((state (%empty-mixed-sequence-build-state)))

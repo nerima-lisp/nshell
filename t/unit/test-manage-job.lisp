@@ -552,24 +552,16 @@
   ;; Retained: shell PGIDs are excluded while a distinct foreground PGID is accepted.
   (it "foreground-signal-target-ignores-shell-process-group"
     "Foreground signal forwarding never targets the shell's own process group."
-    (let ((nshell.application:*shell-pgid* 1000)
-          (nshell.application:*foreground-job-pgid* nil))
-      (with-temporary-function
-          ('nshell.infrastructure.acl:get-foreground-pgroup
-           (lambda () 1000))
-        (expect (nshell.application::%foreground-signal-target-pgid) :to-be-null)))
-    (let ((nshell.application:*shell-pgid* 1000)
-          (nshell.application:*foreground-job-pgid* 1000))
-      (with-temporary-function
-          ('nshell.infrastructure.acl:get-foreground-pgroup
-           (lambda () 2000))
-        (expect (nshell.application::%foreground-signal-target-pgid) :to-be-null)))
-    (let ((nshell.application:*shell-pgid* 1000)
-          (nshell.application:*foreground-job-pgid* nil))
-      (with-temporary-function
-          ('nshell.infrastructure.acl:get-foreground-pgroup
-           (lambda () 2000))
-        (expect 2000 :to-equal (nshell.application::%foreground-signal-target-pgid)))))
+    (let ((nshell.infrastructure.acl::*shell-pgid* 1000))
+      (let ((nshell.infrastructure.acl::*foreground-pgid* 0))
+        (expect (nshell.infrastructure.acl::%foreground-process-group-target)
+                :to-be-null))
+      (let ((nshell.infrastructure.acl::*foreground-pgid* 1000))
+        (expect (nshell.infrastructure.acl::%foreground-process-group-target)
+                :to-be-null))
+      (let ((nshell.infrastructure.acl::*foreground-pgid* 2000))
+        (expect 2000 :to-equal
+                (nshell.infrastructure.acl::%foreground-process-group-target)))))
 
   ;; Retained for the exact user-visible state labels.
   (it "status-label-maps-job-states-to-strings"

@@ -1,36 +1,5 @@
 (in-package #:nshell.application)
 
-(defparameter +source-definition-opening-keywords+
-  '("if" "for" "while" "switch" "begin" "function"))
-
-(defparameter +source-definition-end-keyword+ "end")
-
-(define-value-struct %source-function-consumption
-    ((closed-p nil :type boolean)
-     (remaining-lines nil :type list)
-     (depth 0 :type integer)
-     (body-lines nil :type list)))
-
-(define-value-struct %source-function-definition-result
-    ((remaining-lines nil :type list)
-     (output-chunk nil :type (or null string))
-     (exit-code 0 :type integer)
-     (stop-p nil :type boolean)))
-
-(define-value-struct %source-lines-step-result
-    ((remaining-lines nil :type list)
-     (exit-code 0 :type integer)
-     (stop-p nil :type boolean)))
-
-(defun %source-line-segments (line)
-  "Return command segments in LINE using the same offsets as definition scans.
-
-  Keeping this projection on the offset scanner is important for a submitted
-  multiline function: a newline is a command boundary just like a semicolon.
-  The source reader must never pass the function's `end' to the ordinary AST
-  executor as part of a preceding command."
-  (mapcar #'cdr (%source-line-segment-offsets line)))
-
 (defun %source-line-segment-offsets (line)
   "The commands on LINE as (OFFSET . TEXT) pairs, offset into LINE."
   (let ((tokens (nshell.domain.parsing:tokenization-result-tokens
@@ -92,29 +61,3 @@ submitted multi-line buffer, and the definition may open after something else
 has run, as in `echo pre; function f; echo hi; end'."
   (some (lambda (segment) (%function-start-p (cdr segment)))
         (%source-line-segment-offsets line)))
-
-(defun %source-definition-line-depth-delta (line)
-  (let ((tokens (nshell.domain.parsing:tokenization-result-tokens
-                 (nshell.domain.parsing:tokenize line))))
-    (let ((expect-command t)
-          (delta 0))
-      (dolist (token tokens delta)
-        (let ((type (nshell.domain.parsing:token-type token))
-              (value (nshell.domain.parsing:token-value token)))
-          (cond
-            ((and expect-command (eq type :word))
-             (when (and (stringp value)
-                        (member value +source-definition-opening-keywords+
-                                :test #'string=))
-               (incf delta))
-             (when (and (stringp value)
-                        (string= value +source-definition-end-keyword+))
-               (decf delta))
-             (setf expect-command nil))
-            ((member type '(:semicolon :and :or :ampersand :pipe)
-                    :test #'eq)
-             (setf expect-command t))
-            ((eq type :redirect)
-             nil)
-            ((eq type :word)
-             (setf expect-command nil))))))))

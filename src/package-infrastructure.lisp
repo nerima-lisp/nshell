@@ -119,7 +119,7 @@ re-exports so the line editor has a single place to import them from.")
                 #:key-event-data)
   (:export
    #:capture-terminal-watch #:start-terminal-watchdog #:interactive-terminal-p #:terminal-control-sequences-supported-p
-            #:enable-raw-mode #:restore-terminal-mode
+            #:enable-raw-mode #:reassert-raw-mode #:restore-terminal-mode
             #:terminal-mode-operation-failed
             #:terminal-mode-operation-failed-operation
             #:terminal-mode-operation-failed-fd

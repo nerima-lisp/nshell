@@ -172,6 +172,31 @@ from the startup settings and check that final restoration returns those flags."
                (expect startup-oflag :to-equal (%oflag fd)))
           (nshell.infrastructure.terminal:restore-terminal-mode fd)))))
 
+  (it "raw-mode-is-reasserted-only-while-a-snapshot-says-raw"
+    #-(or darwin linux)
+    (skip "PTY-backed terminal tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (with-pty-slave (fd)
+      (let ((nshell.infrastructure.terminal::*saved-termios* nil)
+            (cooked (sb-posix:tcgetattr fd)))
+        ;; Never made raw: a canonical terminal stays canonical.
+        (expect (nshell.infrastructure.terminal:reassert-raw-mode fd) :to-be-falsy)
+        (expect (%flag-set-p (%lflag fd) sb-posix:icanon) :to-be-truthy)
+        (unwind-protect
+             (progn
+               (nshell.infrastructure.terminal:enable-raw-mode fd)
+               (expect (nshell.infrastructure.terminal:reassert-raw-mode fd)
+                       :to-be-falsy)
+               ;; What the parent shell of a stopped nshell does.
+               (sb-posix:tcsetattr fd sb-posix:tcsanow cooked)
+               (expect (nshell.infrastructure.terminal:reassert-raw-mode fd)
+                       :to-be-truthy)
+               (expect (%flag-set-p (%lflag fd) sb-posix:icanon) :to-be-falsy)
+               (nshell.infrastructure.terminal:restore-terminal-mode fd)
+               (expect (nshell.infrastructure.terminal:reassert-raw-mode fd)
+                       :to-be-falsy))
+          (nshell.infrastructure.terminal:restore-terminal-mode fd)))))
+
   (it "raw-mode-disables-vdsusp-and-restores-it"
     "Raw mode disables the Darwin terminal driver VDSUSP for the line editor and
 restores it afterward."

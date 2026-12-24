@@ -110,8 +110,8 @@
     ;; same thread already holds, and a condition escaping a handler unwinds
     ;; arbitrary interrupted code. Both are worse than the failure itself:
     ;; stopping with the terminal still raw is recoverable, because the parent
-    ;; shell reinstates its own settings and shell-sigcont-handler re-enables
-    ;; raw mode on resume.
+    ;; shell reinstates its own settings and the key wait re-enables raw mode
+    ;; on resume.
     (ignore-errors (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t))
     (sb-sys:enable-interrupt sb-unix:sigtstp :default)
     (kill-process (current-process-id) sb-unix:sigtstp)))
@@ -140,19 +140,6 @@
   "Return and clear the pending child-process notification."
   (prog1 *children-changed*
     (setf *children-changed* nil)))
-
-(defun shell-sigcont-handler (signal info context)
-  "Re-enable raw mode and reclaim the terminal after continuing."
-  (declare (ignore signal info context))
-  ;; Same async-context reasoning as shell-sigtstp-handler: no reporting and no
-  ;; propagation out of a signal handler. This is therefore the one raw-mode
-  ;; failure nshell cannot make visible, and it is a known gap rather than an
-  ;; oversight -- the session entry point (install-interactive-terminal in
-  ;; presentation/repl-session.lisp) is where an unusable terminal is caught and
-  ;; reported. Making a failed resume visible needs a flag the main loop reads,
-  ;; not a report from in here.
-  (ignore-errors (nshell.infrastructure.terminal:enable-raw-mode))
-  (ignore-errors (set-foreground-pgroup (current-process-id))))
 
 (defun send-hangup-to-children ()
   "Send SIGHUP and then SIGCONT, once per target, to every unreaped child that
@@ -213,7 +200,10 @@ SIGTERM. Safe to call from a signal handler."
   (sb-sys:enable-interrupt sb-unix:sigtstp (function shell-sigtstp-handler))
   (sb-sys:enable-interrupt sb-unix:sigchld (function shell-sigchld-handler))
   (sb-sys:enable-interrupt sb-unix:sigwinch (function shell-sigwinch-handler))
-  (sb-sys:enable-interrupt sb-unix:sigcont (function shell-sigcont-handler))
+  ;; SBCL does not defer SIGCONT, so a Lisp handler for it would run in the
+  ;; middle of an allocation and corrupt the heap. The key wait puts raw mode
+  ;; back instead; see REASSERT-RAW-MODE.
+  (sb-sys:enable-interrupt sb-unix:sigcont :default)
   (sb-sys:enable-interrupt sb-unix:sigttou :ignore)
   (sb-sys:enable-interrupt sb-unix:sigttin :ignore)
   t)

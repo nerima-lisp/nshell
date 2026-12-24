@@ -3847,6 +3847,234 @@
       "buffer_after": "echo hello",
       "cursor_after": 3,
       "mode_after": "visual"
+    },
+    {
+      "id": "kd-d-right-w",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 0,
+      "keys": [
+        "d",
+        "Right",
+        "w"
+      ],
+      "buffer_after": "bar baz",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-d-r-w",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 0,
+      "keys": [
+        "d",
+        "r",
+        "w"
+      ],
+      "buffer_after": "bar baz",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-n-alt-d",
+      "mode": "normal",
+      "buffer": "echo abc xbz",
+      "cursor": 9,
+      "keys": [
+        "M-d"
+      ],
+      "buffer_after": "echo abc ",
+      "cursor_after": 9,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-n-alt-b",
+      "mode": "normal",
+      "buffer": "echo abc xbz",
+      "cursor": 3,
+      "keys": [
+        "M-b"
+      ],
+      "buffer_after": "echo abc xbz",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-n-ctrl-u",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "C-u"
+      ],
+      "buffer_after": "ar baz",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-n-ctrl-w",
+      "mode": "normal",
+      "buffer": "echo abc xbz",
+      "cursor": 2,
+      "keys": [
+        "C-w"
+      ],
+      "buffer_after": "ho abc xbz",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-n-ctrl-k-multi",
+      "mode": "normal",
+      "buffer": "one two\nthree four",
+      "cursor": 2,
+      "keys": [
+        "C-k"
+      ],
+      "buffer_after": "on\nthree four",
+      "cursor_after": 2,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-n-ctrl-left",
+      "mode": "normal",
+      "buffer": "echo abc xbz",
+      "cursor": 9,
+      "keys": [
+        "C-Left"
+      ],
+      "buffer_after": "echo abc xbz",
+      "cursor_after": 5,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-multi-ins-home",
+      "mode": "insert",
+      "buffer": "one two\nthree four",
+      "cursor": 9,
+      "keys": [
+        "Home"
+      ],
+      "buffer_after": "one two\nthree four",
+      "cursor_after": 8,
+      "mode_after": "insert"
+    },
+    {
+      "id": "kd-multi-ins-ctrl-u",
+      "mode": "insert",
+      "buffer": "one two\nthree four",
+      "cursor": 11,
+      "keys": [
+        "C-u"
+      ],
+      "buffer_after": "one two\nee four",
+      "cursor_after": 8,
+      "mode_after": "insert"
+    },
+    {
+      "id": "kd-g-i",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 0,
+      "keys": [
+        "g",
+        "i"
+      ],
+      "buffer_after": "foo bar baz",
+      "cursor_after": 0,
+      "mode_after": "insert"
+    },
+    {
+      "id": "kd-multi-0-x-caps",
+      "mode": "normal",
+      "buffer": "one two\nthree four",
+      "cursor": 13,
+      "keys": [
+        "0",
+        "X"
+      ],
+      "buffer_after": "one twothree four",
+      "cursor_after": 7,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-multi-e-k",
+      "mode": "normal",
+      "buffer": "one two\nthree four",
+      "cursor": 14,
+      "keys": [
+        "E",
+        "k"
+      ],
+      "buffer_after": "one two\nthree four",
+      "cursor_after": 7,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-n-3-caps-g",
+      "mode": "normal",
+      "buffer": "echo 'a b' (c) d",
+      "cursor": 13,
+      "keys": [
+        "3",
+        "G"
+      ],
+      "buffer_after": "echo 'a b' (c) d",
+      "cursor_after": 15,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-y-0",
+      "mode": "normal",
+      "buffer": "echo abc xbz",
+      "cursor": 10,
+      "keys": [
+        "y",
+        "0"
+      ],
+      "buffer_after": "echo abc xbz",
+      "cursor_after": 9,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-d-e-caps",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 8,
+      "keys": [
+        "d",
+        "E"
+      ],
+      "buffer_after": "foo bar ",
+      "cursor_after": 7,
+      "mode_after": "default"
+    },
+    {
+      "id": "kd-replace-ctrl-e",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 6,
+      "keys": [
+        "R",
+        "C-e"
+      ],
+      "buffer_after": "foo ba baz",
+      "cursor_after": 6,
+      "mode_after": "replace"
+    },
+    {
+      "id": "kd-multi-d-c",
+      "mode": "normal",
+      "buffer": "one two\nthree four",
+      "cursor": 0,
+      "keys": [
+        "d",
+        "c"
+      ],
+      "buffer_after": "three four",
+      "cursor_after": 0,
+      "mode_after": "default"
     }
   ]
 }

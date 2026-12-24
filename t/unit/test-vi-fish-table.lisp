@@ -95,7 +95,17 @@ and history outputs it produced on the way."
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '()
+  '(("A key that is no motion ends a waiting operator; fish keeps it waiting"
+     "kd-d-right-w" "kd-d-r-w")
+    ("Alt and Ctrl editing chords do nothing in normal mode"
+     "kd-n-alt-d" "kd-n-alt-b" "kd-n-ctrl-u" "kd-n-ctrl-w" "kd-n-ctrl-k-multi"
+     "kd-n-ctrl-left")
+    ("Home and Ctrl-U work on the whole buffer, not on the current line"
+     "kd-multi-ins-home" "kd-multi-ins-ctrl-u")
+    ("g followed by an unbound key swallows that key" "kd-g-i")
+    ("Cursor or text differs after a vi command"
+     "kd-multi-0-x-caps" "kd-multi-e-k" "kd-n-3-caps-g" "kd-y-0" "kd-d-e-caps"
+     "kd-replace-ctrl-e" "kd-multi-d-c"))
   "Rows the reducer does not match yet, grouped as (REASON ID...). A row that starts passing fails its test until it is removed here.")
 
 (defun fish-vi-nshell-row (id buffer cursor mode &optional pending)

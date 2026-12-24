@@ -1052,6 +1052,18 @@ then acts as if typed alone, except 1 to 9, which are lost with them."
          (reduce-vi-input-state
           state (nshell.domain.input:make-key-event :char ch))))))
 
+  (defun %vi-unbound-g-key (state ch)
+    "fish drops a g that begins no binding and reads CH on its own, keeping the
+count. While an operator waits it drops both."
+    (let ((ready (%vi-session-with state :pending nil)))
+      (cond
+        ((not (%vi-operator-mode-p state))
+         (reduce-vi-input-state
+          ready (nshell.domain.input:make-key-event :char ch)))
+        ((member (%vi-operator state) '(:d :c :y))
+         (%vi-ignore-operator-key ready))
+        (t (values (%vi-command-state state) :redraw)))))
+
   (defun %vi-pending-command (state ch)
     (case (%vi-pending-kind state)
       (:g
@@ -1112,7 +1124,7 @@ then acts as if typed alone, except 1 to 9, which are lost with them."
                  (values (%vi-session-with state :pending nil) :redraw)
                  (values (%vi-command-state state :cursor-pos target)
                          :redraw)))
-           (values (%vi-command-state state) :redraw))))
+           (%vi-unbound-g-key state ch))))
       (:register
        (values (if (member ch '(#\* #\+))
                    (%vi-session-with state :pending nil :register :clipboard)

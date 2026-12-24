@@ -149,22 +149,24 @@ screen or KEY is another key."
 
 (defun %shared-record-history (input cwd result)
   "Record an AI run with origin :ai when the run executed."
-  (let ((status (and result (gethash "status" result))))
+  (let ((status (and result (gethash "status" result)))
+        (text (nshell.presentation::%history-command-text input)))
     (when (and (integerp status)
+               (plusp (length text))
                nshell.presentation::*history-persistence-enabled-p*)
       (let ((duration (gethash "duration_ms" result)))
         (when nshell.presentation::*history*
           (multiple-value-bind (history record)
               (nshell.infrastructure.persistence:history-record-add
-               nshell.presentation::*history* input
+               nshell.presentation::*history* text
                :timestamp (get-universal-time) :cwd cwd :exit-code status
                :duration-ms (and (integerp duration) duration) :origin :ai)
             (declare (ignore history))
             (let ((nshell.infrastructure.persistence:*history-record-to-append* record))
-              (nshell.infrastructure.persistence:append-history-entry input))
+              (nshell.infrastructure.persistence:append-history-entry text))
             (return-from %shared-record-history t)))
         (nshell.infrastructure.persistence:append-history-entry
-         input :timestamp (get-universal-time) :cwd cwd :exit-code status
+         text :timestamp (get-universal-time) :cwd cwd :exit-code status
                :duration-ms (and (integerp duration) duration) :origin :ai)))))
 
 (defun %shared-visible-output (text)

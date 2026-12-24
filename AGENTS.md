@@ -105,6 +105,10 @@ nix develop -c env HOME="$test_root/home" XDG_CONFIG_HOME="$test_root/config" \
 nix develop -c env HOME="$test_root/home" XDG_CONFIG_HOME="$test_root/config" \
   XDG_DATA_HOME="$test_root/data" XDG_STATE_HOME="$test_root/state" \
   XDG_CACHE_HOME="$test_root/cache" NSHELL_AI_COMMAND=/nonexistent \
+  sbcl --script scripts/check-warnings.lisp # fails on any warning in the nshell system
+nix develop -c env HOME="$test_root/home" XDG_CONFIG_HOME="$test_root/config" \
+  XDG_DATA_HOME="$test_root/data" XDG_STATE_HOME="$test_root/state" \
+  XDG_CACHE_HOME="$test_root/cache" NSHELL_AI_COMMAND=/nonexistent \
   NSHELL_COVERAGE_DIR="$test_root/cache/nshell/coverage" \
   sbcl --script scripts/coverage.lisp
 ```

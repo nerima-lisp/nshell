@@ -1245,6 +1245,15 @@
                   touch "$out"
                 '';
 
+              # Fail on any compiler warning in the "nshell" system. The other
+              # checks only print them, and `--script' hides style warnings.
+              warnings = ctx.cl.mkScriptCheck {
+                drv = ctx.package;
+                entryPoint = "scripts/check-warnings.lisp";
+                name = "nshell-warnings";
+                timeoutSeconds = 1800;
+              };
+
               # The focused cl-weave completion suite (nshell/weave), through the
               # same script a developer runs locally. `checks.default` covers
               # run-tests.lisp and is generated.

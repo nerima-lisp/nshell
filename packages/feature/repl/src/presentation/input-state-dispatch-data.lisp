@@ -13,9 +13,8 @@
 (defparameter +input-dispatch-action-table+
   ;; ACTION-NAME -> (KIND VALUE), the pair INPUT-DISPATCH-ACTION-FOR-KEY-EVENT
   ;; passes to %MAKE-INPUT-DISPATCH-ACTION. Most actions carry no value; the
-  ;; ones that do (:CYCLE-COMPLETION, :MOVE-CURSOR, :MOVE-CURSOR-ABSOLUTE,
-  ;; :EMIT) had a single value at every call site in the case this table
-  ;; replaced, so that value is fixed here under a name distinct from the
+  ;; ones that do (:CYCLE-COMPLETION, :MOVE-CURSOR, :EMIT) had a single value
+  ;; at every call site in the case this table replaced, so that value is fixed here under a name distinct from the
   ;; internal KIND. The BIND builtin's set of valid action names is exactly
   ;; the first column.
   '((:none :none nil)
@@ -36,7 +35,7 @@
     (:escape :escape nil)
     (:redraw-clearing-completion :redraw-clearing-completion nil)
     (:move-cursor-left :move-cursor -1)
-    (:move-cursor-start :move-cursor-absolute 0)
+    (:move-cursor-start :move-line-start nil)
     (:move-eol-or-accept-suggestion :move-eol-or-accept-suggestion nil)
     (:kill-to-eol :kill-to-eol nil)
     (:clear-screen :emit :clear-screen)

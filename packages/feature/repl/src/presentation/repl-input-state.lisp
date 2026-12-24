@@ -35,7 +35,9 @@
              (gethash function-name
                       (nshell.application:shell-context-function-table context))))
       (multiple-value-bind (output code)
-          (cond
+          (%call-interruptibly
+           (lambda ()
+             (cond
             (function-body
              (nshell.application::%execute-function-command-in-context
               context function-body (list token)))
@@ -60,7 +62,8 @@
                         (or (and (stringp value) value)
                             (get-output-stream-string output-stream))
                         (if (integerp status) status 0))))
-                   (values nil 127)))))
+                   (values nil 127))))))
+           (lambda (signal) (values nil (+ 128 signal))))
         (%sync-repl-shell-context context code)
         (values output (zerop code)))))
 

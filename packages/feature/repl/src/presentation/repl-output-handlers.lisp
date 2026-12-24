@@ -1030,9 +1030,19 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                (nshell.application:*execution-approval*
                 (%current-execution-approval)))
            (setf *command-not-found-command* nil)
-           (setf *last-command-output* nil)
-           (nshell.application:run-shell-hooks :preexec text)
+           (setf *last-command-output* nil
+                 *last-command-interrupted-p* nil)
            (setf exit-code
+     (or
+      (%call-interruptibly
+       (lambda ()
+         (nshell.application:run-shell-hooks :preexec text)
+         nil)
+       (lambda (signal)
+         (setf *last-command-interrupted-p* t)
+         (%set-command-failure-state (+ 128 signal))
+         (+ 128 signal))
+       :keep-pending (constantly t))
       (call-with-long-command-title-progress
        (lambda ()
       (%call-with-repl-command-output-collection
@@ -1054,7 +1064,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
                   1))
               (execute-ast ast))
           0))))
-       cwd text :enabled (not *agent-session*))))
+       cwd text :enabled (not *agent-session*)))))
        (let ((recorded-exit-code
                (progn
                  (let* ((diagnostics (nreverse (first missing-diagnostics)))
@@ -1094,7 +1104,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
     (%write-styled (format nil "✗ ~d  · ai why (Alt-W)" recorded-exit-code)
                    :error (nshell.domain.configuration:config-theme *config*))
     (terpri))
-  (nshell.application:run-shell-hooks :postexec text recorded-exit-code duration-ms))
+  (%run-repl-hooks-interruptibly :postexec text recorded-exit-code duration-ms))
            (unless *agent-session*
              (emit-long-command-notification
               text recorded-exit-code duration-ms))

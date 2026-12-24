@@ -361,6 +361,7 @@ when an enclosing loop must handle the remaining count."
       (loop for value in (loop for value-arg in (nshell.domain.parsing:for-node-in-values ast)
                                append (%expand-source-arg-in-context context value-arg))
             do (block for-iteration
+                 (nshell.infrastructure.acl:check-evaluation-interrupt)
                  (%update-shell-environment context
                                             #'nshell.domain.environment:env-set
                                             (nshell.domain.parsing:for-node-var-name ast)
@@ -379,6 +380,7 @@ when an enclosing loop must handle the remaining count."
     (%with-output-code-accumulator (output code)
       (loop
         (block while-iteration
+          (nshell.infrastructure.acl:check-evaluation-interrupt)
           (multiple-value-bind (_out condition-code)
               (%execute-condition-in-context context
                                               (nshell.domain.parsing:while-node-condition ast))
@@ -457,6 +459,7 @@ CLAUSES is a list of (predicate handler) pairs; the first matching predicate win
 This encodes the dispatch table as data (separate from the dispatch mechanism),
 following the data/logic separation principle."
     `(defun ,name (,context ,ast)
+       (nshell.infrastructure.acl:check-evaluation-interrupt)
        (let ((result
           (or (%assistant-execution-gate ,context ,ast)
                    (multiple-value-list

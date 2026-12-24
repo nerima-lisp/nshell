@@ -145,5 +145,5 @@ permitted to know both the domain and infrastructure.")
             #:agent-session-propose-step #:agent-session-reclassify-step
             #:agent-session-record-step #:agent-session-skip-step
             #:agent-session-stop #:agent-session-limit-reached-p
-            #:agent-max-steps-from-context #:define-shell-function #:with-shell-functions #:register-shell-hook #:remove-shell-hook #:clear-shell-hooks #:run-shell-hooks #:evaluated-command-stage-environment-assignments))
+            #:agent-max-steps-from-context #:define-shell-function #:with-shell-functions #:register-shell-hook #:remove-shell-hook #:clear-shell-hooks #:run-shell-hooks #:flush-pending-captured-output #:evaluated-command-stage-environment-assignments))
 )

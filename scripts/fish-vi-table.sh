@@ -2,14 +2,17 @@
 # Drive a real fish in tmux over the key sequences in t/unit/data/fish-vi-table.json.
 #   scripts/fish-vi-table.sh check   [TABLE]  compare fish with the recorded expectations
 #   scripts/fish-vi-table.sh record  [TABLE]  rewrite the expectations from fish
-# Both first check that every key in TABLE reaches a terminal program as the expected bytes.
+#   scripts/fish-vi-table.sh dump    TABLE OUT  write what fish did for every case to OUT
+# fish gets its own HOME and XDG directories and a fake clipboard.
+# All modes first check that every key in TABLE reaches a terminal program as the expected bytes.
 # Requires fish 4.9.3, tmux and jq.
 set -euo pipefail
 
 mode="${1:-check}"
 case "$mode" in
   check | record) ;;
-  *) echo "unknown mode: $mode (use check or record)" >&2; exit 2 ;;
+  dump) [ -n "${3:-}" ] || { echo "dump needs a table and an output file" >&2; exit 2; } ;;
+  *) echo "unknown mode: $mode (use check, record or dump)" >&2; exit 2 ;;
 esac
 root="$(cd "$(dirname "$0")/.." && pwd)"
 table="${2:-$root/t/unit/data/fish-vi-table.json}"
@@ -51,6 +54,30 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+mkdir -p "$work/bin" "$work/home" "$work/xdg/config" "$work/xdg/data" "$work/xdg/state" "$work/xdg/cache"
+export HOME="$work/home" XDG_CONFIG_HOME="$work/xdg/config" XDG_DATA_HOME="$work/xdg/data" \
+  XDG_STATE_HOME="$work/xdg/state" XDG_CACHE_HOME="$work/xdg/cache"
+printf '#!/bin/sh\nexec cat >"%s"\n' "$work/clipboard" >"$work/bin/pbcopy"
+printf '#!/bin/sh\nexec cat "%s" 2>/dev/null\n' "$work/clipboard" >"$work/bin/pbpaste"
+chmod +x "$work/bin/pbcopy" "$work/bin/pbpaste"
+export PATH="$work/bin:$PATH"
+unset DISPLAY WAYLAND_DISPLAY
+
+# A case started the way the others are must reach the fake clipboard, not the real one.
+check_clipboard() {
+  local sock="$prefix-clip" marker="fish-vi-table-$$" tries=0
+  tmux -L "$sock" new-session -d -x 120 -y 30 -s t \
+    "exec fish --no-config -c 'command -s pbcopy pbpaste >$work/clip.paths; printf %s $marker | pbcopy; pbpaste >$work/clip.read; touch $work/clip.done; sleep 5'"
+  until [ -e "$work/clip.done" ]; do
+    [ "$tries" -lt 100 ] || break
+    sleep 0.1; tries=$((tries + 1))
+  done
+  tmux -L "$sock" kill-server 2>/dev/null || true
+  [ "$(cat "$work/clip.paths" 2>/dev/null)" = "$(printf '%s\n%s' "$work/bin/pbcopy" "$work/bin/pbpaste")" ] &&
+    [ "$(cat "$work/clip.read" 2>/dev/null)" = "$marker" ] &&
+    [ "$(cat "$work/clipboard" 2>/dev/null)" = "$marker" ]
+}
 
 # Send one key token: a single character is literal, a longer one is a tmux key name.
 send_key() {
@@ -140,7 +167,7 @@ run_case() {
     jq -r ".cases[$idx].history | to_entries[] | \"- cmd: \(.value)\\n  when: \(1700000000 + .key + 1)\"" "$table" >"$dir/data/fish/fish_history"
     fish_args="-C 'set -g fish_history fish'"
   fi
-  tmux -L "$sock" new-session -d -x 120 -y 30 -s t \
+  tmux -L "$sock" new-session -d -x 120 -y 30 -s t ${case_cwd:+-c "$case_cwd"} \
     "exec env FV_DIR=$dir XDG_DATA_HOME=$dir/data XDG_CONFIG_HOME=$dir/config fish --no-config $fish_args -C 'source $init'"
   tmux -L "$sock" display-message -p -t t '#{pane_pid}' >"$dir/pid"
   local tries=0
@@ -168,7 +195,15 @@ run_case() {
   fi
 }
 export -f run_case send_key stop_case
-export work table init prefix
+case_cwd=""
+# Generated cases must not depend on the files of the directory the caller is in.
+if [ "$mode" = dump ]; then
+  mkdir "$work/cwd"
+  case_cwd="$work/cwd"
+fi
+export work table init prefix case_cwd
+
+check_clipboard || { echo "the fake clipboard is not the one fish uses, no case was run" >&2; exit 1; }
 
 check_keys || { echo "key check failed, no case was run" >&2; exit 1; }
 
@@ -180,6 +215,11 @@ else
   todo="$(seq 0 $((count - 1)))"
 fi
 [ -z "$todo" ] || printf '%s\n' $todo | xargs -P "$jobs" -I{} bash -c 'run_case {}'
+
+if [ "$mode" = dump ]; then
+  for idx in $todo; do cat "$work/case-$idx/result.json"; done | jq -s . >"$3"
+  exit 0
+fi
 
 matches() {
   jq -e --slurpfile a "$work/case-$1/result.json" \

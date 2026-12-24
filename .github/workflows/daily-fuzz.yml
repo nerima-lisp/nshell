@@ -23,3 +23,42 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/fuzz-home" "$RUNNER_TEMP/fuzz-config" "$RUNNER_TEMP/fuzz-data" "$RUNNER_TEMP/fuzz-state" "$RUNNER_TEMP/fuzz-cache"
           nix develop -c env HOME="$RUNNER_TEMP/fuzz-home" XDG_CONFIG_HOME="$RUNNER_TEMP/fuzz-config" XDG_DATA_HOME="$RUNNER_TEMP/fuzz-data" XDG_STATE_HOME="$RUNNER_TEMP/fuzz-state" XDG_CACHE_HOME="$RUNNER_TEMP/fuzz-cache" NSHELL_AI_COMMAND=/nonexistent python3 scripts/daily-fuzz.py
+
+  fish-key-diff:
+    # Reports where the line editor and a real fish differ on generated keys.
+    # Only the fixed sequences and a run that does not repeat fail the job.
+    name: fish key sequences (fish 4.9.3, tmux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/nix-setup
+        with:
+          cachix-cache: ${{ vars.CACHIX_CACHE || 'takeokunn-nshell' }}
+      - name: Compare 500 key sequences with fish, twice with one seed
+        env:
+          # The flake's nixpkgs has fish 4.8.1; this revision has fish 4.9.3.
+          NIXPKGS: github:NixOS/nixpkgs/a349d4b3ce421fa2a68b233bf13609665ebf0884
+        run: |
+          seed=$(date -u +%Y%m%d)
+          run() {
+            local root="$RUNNER_TEMP/key-diff-$1"
+            mkdir -p "$root/home" "$root/config" "$root/data" "$root/state" "$root/cache"
+            nix develop -c env HOME="$root/home" XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data" XDG_STATE_HOME="$root/state" XDG_CACHE_HOME="$root/cache" NSHELL_AI_COMMAND=/nonexistent \
+              nix shell "$NIXPKGS#fish" "$NIXPKGS#tmux" "$NIXPKGS#jq" --command \
+              sbcl --script scripts/fish-key-diff.lisp "$seed" 500 "$RUNNER_TEMP/key-diff-$1.txt"
+          }
+          first=0
+          second=0
+          run 1 || first=$?
+          run 2 || second=$?
+          echo "seed=$seed first=$first second=$second"
+          cmp "$RUNNER_TEMP/key-diff-1.txt" "$RUNNER_TEMP/key-diff-2.txt"
+          [ "$first" -eq 0 ] && [ "$second" -eq 0 ]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: fish-key-diff
+          path: ${{ runner.temp }}/key-diff-*.txt

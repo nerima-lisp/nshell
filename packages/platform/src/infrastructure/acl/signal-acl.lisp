@@ -179,7 +179,9 @@ nothing without a termination monitor. Safe to call from a signal handler."
                     (%send-process-group-signal (cdr target) signal)
                     (kill-process (cdr target) signal))))))))))
 
-(defun %request-shell-termination (signal)
+(defun request-shell-termination (signal)
+  "Ask the session to end for SIGNAL: SIGHUP, which a lost terminal also is, or
+SIGTERM. Safe to call from a signal handler."
   (sb-sys:without-interrupts
     (unless *pending-shell-termination-signal*
       (setf *pending-shell-termination-signal* signal)))
@@ -190,11 +192,11 @@ nothing without a termination monitor. Safe to call from a signal handler."
 
 (defun shell-sighup-handler (signal info context)
   (declare (ignore signal info context))
-  (%request-shell-termination sb-unix:sighup))
+  (request-shell-termination sb-unix:sighup))
 
 (defun shell-sigterm-handler (signal info context)
   (declare (ignore signal info context))
-  (%request-shell-termination sb-unix:sigterm))
+  (request-shell-termination sb-unix:sigterm))
 
 (defun consume-shell-termination-status ()
   (let ((signal (prog1 *pending-shell-termination-signal*

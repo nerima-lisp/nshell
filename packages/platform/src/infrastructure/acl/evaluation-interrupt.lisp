@@ -162,7 +162,10 @@ leave, while the dynamic bindings of that place still hold."
   ;; (SIGNAL . INTERNAL-REAL-TIME) of the first request, never cleared.
   (record nil :type (or null cons))
   ;; The targets SIGHUP has gone to, so that no caller sends it twice.
-  (hangup-targets nil :type list))
+  (hangup-targets nil :type list)
+  ;; A function that says whether the terminal is gone, or NIL while it is not
+  ;; watched.
+  (terminal-lost-p nil :type (or null function)))
 
 (defvar *termination-monitor* nil
   "The monitor of the interactive session, or NIL. Set globally: signal
@@ -175,6 +178,12 @@ handlers run on whichever thread is at hand.")
       (sb-ext:compare-and-swap (termination-monitor-record monitor)
                                nil
                                (cons signal (get-internal-real-time))))))
+
+(defun termination-exit-status ()
+  "Return the exit status of the recorded request to end, or NIL."
+  (let* ((monitor *termination-monitor*)
+         (record (and monitor (termination-monitor-record monitor))))
+    (and record (+ 128 (car record)))))
 
 (defun hangup-recorded-p ()
   "Return true when the session is ending because the terminal hung up."

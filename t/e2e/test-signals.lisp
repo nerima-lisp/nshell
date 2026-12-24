@@ -418,6 +418,9 @@
   (%e2e-pty-write-line fd "echo status=$status")
   (%e2e-interrupt-read fd pid (format nil "status=~d" status)))
 
+(defvar *e2e-interrupt-pty* nil
+  "The PTY of the running interrupt session.")
+
 (defun %call-with-interrupt-session (function &optional environment)
   "Call FUNCTION with the master fd and PID of a real nshell under a PTY.
 ENVIRONMENT entries are added to the child's environment."
@@ -441,7 +444,8 @@ ENVIRONMENT entries are added to the child's environment."
            (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
                  (pid (nshell.infrastructure.acl:pty-process-pid pty)))
              (%e2e-pty-await-ready fd pid)
-             (funcall function fd pid)))
+             (let ((*e2e-interrupt-pty* pty))
+               (funcall function fd pid))))
       (%terminate-pty-process pty))))
 
 (defmacro define-interrupt-pty-test (name (fd pid) &body body)
@@ -650,5 +654,150 @@ ENVIRONMENT entries are added to the child's environment."
              (%e2e-interrupt-read fd pid "KEPT_LINE"))
            (list (format nil "VISUAL=~a" editor)
                  (format nil "EDITOR=~a" editor))))
-        (expect t :to-be t)))))
+        (expect t :to-be t))))
 
+  (define-interrupt-pty-test "closing the terminal ends a computation no check reaches" (fd pid)
+    (%e2e-interrupt-hangup-and-expect-exit fd pid "(loop)"))
+
+  (define-interrupt-pty-test "closing the terminal ends a cleanup form that never returns" (fd pid)
+    (%e2e-interrupt-hangup-and-expect-exit
+     fd pid "(unwind-protect (dotimes (i 1000000000000)) (loop))"))
+
+  ;; A form typed directly inside UNWIND-PROTECT is compiled and has no checks.
+  (define-interrupt-pty-test "closing the terminal ends a compiled special form" (fd pid)
+    (%e2e-interrupt-hangup-and-expect-exit
+     fd pid "(unwind-protect (dotimes (i 1000000000000)) (echo cleaned))"))
+
+  (it "SIGTERM ends a computation and gives the terminal back"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (dolist (line '("(loop)" "(dotimes (i 1000000000000) (echo flood))"))
+        (%e2e-interrupt-terminate-under-sh line (search "flood" line)))))
+
+  (it "closing the terminal ends nshell with an assistant that will not stop"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (directory)
+        (let ((script (namestring (merge-pathnames "assistant" directory)))
+              (pid-file (namestring (merge-pathnames "assistant.pid" directory))))
+          (with-open-file (out script :direction :output)
+            (%assistant-test-write-bootstrap-fixture out)
+            (write-line "  printf '%s\\n' '{\"type\":\"result\",\"subtype\":\"success\",\"structured_output\":{\"command\":\"(^echo stubbed)\"}}'" out)
+            (write-line "  trap '' TERM HUP INT" out)
+            (format out "  echo $$ > '~a'~%" pid-file)
+            (write-line "  while :; do sleep 1; done" out)
+            (write-line "done" out))
+          (sb-posix:chmod script #o700)
+          (unwind-protect
+               (%call-with-interrupt-session
+                (lambda (fd pid)
+                  (%e2e-pty-write-line fd "agent \"one step\"")
+                  (%e2e-interrupt-read fd pid "(^echo stubbed)" :timeout 30.0)
+                  (%e2e-interrupt-send fd)
+                  (%e2e-interrupt-read fd pid "interrupt-ready>")
+                  (sleep 1)
+                  (expect 0 :to-equal
+                          (sb-posix:kill (%e2e-interrupt-read-pid pid-file) 0))
+                  (%e2e-interrupt-hangup-and-expect-exit
+                   fd pid "(dotimes (i 1000000000000))"))
+                (list (format nil "NSHELL_AI_COMMAND=~a" script)))
+            (when (probe-file pid-file)
+              (ignore-errors
+                (sb-posix:kill (- (sb-posix:getpgid (%e2e-interrupt-read-pid pid-file)))
+                               sb-unix:sigkill)))))))))
+
+(defun %e2e-interrupt-read-pid (file)
+  (parse-integer (uiop:read-file-string file) :junk-allowed t))
+
+(defun %e2e-interrupt-hangup-and-expect-exit (fd pid line)
+  "Run LINE, close the terminal, and expect nshell to exit 129 within 5 seconds."
+  (%e2e-interrupt-run fd pid line)
+  (sleep 0.5)
+  (let ((start (get-internal-real-time)))
+    (close (nshell.infrastructure.acl:pty-process-stream *e2e-interrupt-pty*))
+    (let ((status (loop repeat 700
+                        for status = (multiple-value-list
+                                      (nshell.infrastructure.acl:wait-job pid :nohang t))
+                        when (member (second status) '(:exited :signaled))
+                          return status
+                        do (sleep 0.01))))
+      (expect (list pid :exited 129) :to-equal status)
+      (expect (< (- (get-internal-real-time) start)
+                 (* 5 internal-time-units-per-second))
+              :to-be-truthy))))
+
+(defun %e2e-interrupt-terminal-modes (file)
+  "Return the fields of the stty -g output in FILE, without the PENDIN bit of
+the local modes, which Darwin sets on the return to canonical mode."
+  (let ((fields (uiop:split-string
+                 (string-trim '(#\Newline #\Space) (uiop:read-file-string file))
+                 :separator ":")))
+    #+darwin
+    (setf (fourth fields)
+          (format nil "~x" (logandc2 (parse-integer (fourth fields) :radix 16)
+                                     #x20000000)))
+    fields))
+
+(defun %e2e-interrupt-terminate-under-sh (line clog-output-p)
+  "Run LINE in an nshell started by sh, send nshell SIGTERM, and expect status
+143 within 5 seconds with the terminal as sh left it. CLOG-OUTPUT-P stops
+reading the terminal first, so that nshell's output fills it."
+  (host-kit:with-temporary-directory (directory)
+    (flet ((file (name) (namestring (merge-pathnames name directory)))
+           ;; The terminal is read while waiting, or its output fills up and
+           ;; stops nshell.
+           (await (path fd)
+             (loop repeat 500
+                   when (and (probe-file path)
+                             (plusp (length (uiop:read-file-string path))))
+                     return t
+                   do (%e2e-pty-read-available fd :timeout-usec 10000))))
+      (let ((pty (%e2e-pty-spawn
+                  "/bin/sh"
+                  (list* "-c"
+                         (format nil "stty -g > '~a'; ps -o tpgid= -p $$ > '~a'
+\"$0\" \"$@\"
+echo $? > '~a'
+stty -g > '~a'; ps -o tpgid= -p $$ > '~a'
+read _"
+                                 (file "before") (file "fg-before") (file "code")
+                                 (file "after") (file "fg-after"))
+                         (%absolute-sbcl-executable)
+                         (%nshell-main-pty-arguments))
+                  :environment (cons "NSHELL_PROMPT=interrupt-ready>"
+                                     (%e2e-child-environment))
+                  :rows 24 :cols 200)))
+        (unwind-protect
+             (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                   (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+               (%e2e-pty-await-ready fd pid)
+               (%e2e-pty-write-line
+                fd (%e2e-interrupt-script
+                    directory "pid.sh" (format nil "echo $PPID > '~a'" (file "pid"))))
+               (expect t :to-be (await (file "pid") fd))
+               (sleep 1)
+               (%e2e-interrupt-run fd pid line)
+               (sleep (if clog-output-p 1.5 0.5))
+               (let ((nshell (parse-integer (uiop:read-file-string (file "pid"))
+                                            :junk-allowed t))
+                     (start (get-internal-real-time)))
+                 (sb-posix:kill nshell sb-unix:sigterm)
+                 ;; Draining lets sh's own stty finish; a clogged run reads
+                 ;; nothing until the exit status is in.
+                 (loop repeat 700
+                       until (probe-file (file "code"))
+                       do (unless clog-output-p (%e2e-pty-read-available fd))
+                          (sleep 0.01))
+                 (expect (< (- (get-internal-real-time) start)
+                            (* 5 internal-time-units-per-second))
+                         :to-be-truthy))
+               (expect t :to-be (await (file "fg-after") fd))
+               (expect "143" :to-equal
+                       (string-trim '(#\Newline) (uiop:read-file-string (file "code"))))
+               (expect (%e2e-interrupt-terminal-modes (file "before")) :to-equal
+                       (%e2e-interrupt-terminal-modes (file "after")))
+               (expect (uiop:read-file-string (file "fg-before")) :to-equal
+                       (uiop:read-file-string (file "fg-after"))))
+          (%terminate-pty-process pty))))))

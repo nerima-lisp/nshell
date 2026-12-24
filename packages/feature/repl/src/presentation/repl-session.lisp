@@ -50,7 +50,12 @@ above."
       (nshell.infrastructure.acl:set-foreground-pgroup
        nshell.application:*shell-pgid*))
   ;; The ANSI modes are for the line editor, so enable them only after raw mode.
-  (let ((installed-p (enter-raw-mode-or-report)))
+  (let* ((watch (nshell.infrastructure.terminal:capture-terminal-watch
+                 *interactive-terminal-restore-pgid*))
+         (installed-p (enter-raw-mode-or-report)))
+    (when (and installed-p watch)
+      (nshell.infrastructure.terminal:start-terminal-watchdog
+       nshell.infrastructure.acl:*termination-monitor* watch))
     (when installed-p
       (when (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)
         (ignore-errors

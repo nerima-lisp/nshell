@@ -1244,3 +1244,127 @@ seconds. DEFINITIONS is a function of the directory and the file names."
                          (%e2e-interrupt-script
                           directory "next.sh" (format nil "echo ran >> '~a'" mark)))))
          "(f)")))))
+
+(defparameter *e2e-job-control-parent*
+  "import os, select, signal, sys, termios, time
+def say(text):
+    print(text, flush=True)
+def wait_child():
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        child, status = os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
+        if child:
+            return status
+        time.sleep(0.02)
+    say('TIMEOUT')
+    os.killpg(pid, signal.SIGKILL)
+    return os.waitpid(pid, 0)[1]
+signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+cooked = termios.tcgetattr(0)
+pid = os.fork()
+if pid == 0:
+    os.setpgid(0, 0)
+    os.tcsetpgrp(0, os.getpid())
+    signal.signal(signal.SIGTTOU, signal.SIG_DFL)
+    os.execv(sys.argv[2], sys.argv[2:])
+status = wait_child()
+if os.WIFSTOPPED(status):
+    os.tcsetpgrp(0, os.getpgrp())
+    termios.tcsetattr(0, termios.TCSADRAIN, cooked)
+    say('STOPPED')
+    if sys.argv[1] == 'bg':
+        os.killpg(pid, signal.SIGCONT)
+        say('BACKGROUND')
+        # A shell that runs another command leaves typed input unread.
+        time.sleep(3)
+        ready = select.select([0], [], [], 0)[0]
+        say('PARENT_READ=' + (os.read(0, 1024).decode().strip() if ready else ''))
+    os.tcsetpgrp(0, pid)
+    os.killpg(pid, signal.SIGCONT)
+    deadline = time.monotonic() + 3
+    while termios.tcgetattr(0)[3] & termios.ICANON and time.monotonic() < deadline:
+        time.sleep(0.02)
+    say('RAW_AFTER_FG=%s' % (not termios.tcgetattr(0)[3] & termios.ICANON))
+    status = wait_child()
+say('EXIT=%d' % os.WEXITSTATUS(status) if os.WIFEXITED(status) else 'SIGNAL=%d' % os.WTERMSIG(status))
+"
+  "A parent with job control for one nshell: it takes the terminal back when
+nshell stops, then resumes it in the foreground, after a time in the background
+when its first argument is bg.")
+
+(defun %call-with-job-control-session (mode function)
+  "Call FUNCTION with the master fd and PID of *E2E-JOB-CONTROL-PARENT* running
+a real nshell in the given MODE."
+  (let ((program (%absolute-sbcl-executable))
+        (python (%resolve-real-external-executable "python3"))
+        (pty nil))
+    (unless (and program python)
+      (error "The PTY job control tests require SBCL and python3"))
+    (unwind-protect
+         (progn
+           (setf pty (%e2e-pty-spawn
+                      (namestring python)
+                      (append (list "-c" *e2e-job-control-parent* mode program)
+                              (%nshell-main-pty-arguments))
+                      :environment (cons "NSHELL_PROMPT=interrupt-ready>"
+                                         (%e2e-child-environment))
+                      :rows 24 :cols 200))
+           (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                 (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+             (%e2e-pty-await-ready fd pid)
+             (funcall function fd pid)))
+      (%terminate-pty-process pty))))
+
+(defun %e2e-suspend (fd pid)
+  (sleep 0.5)
+  (nshell.infrastructure.acl:pty-write fd (string (code-char 26)))
+  (%e2e-interrupt-read fd pid "STOPPED" :timeout 15.0))
+
+(describe "e2e-job-control-resume-tests"
+  (it "raw mode returns after a stop and fg at the prompt"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (%call-with-job-control-session
+       "fg"
+       (lambda (fd pid)
+         (%e2e-suspend fd pid)
+         (%e2e-interrupt-read fd pid "RAW_AFTER_FG=True" :timeout 15.0)
+         (%e2e-pty-write-line fd "exit 7")
+         (%e2e-interrupt-read fd pid "EXIT=7" :timeout 15.0)
+         (expect t :to-be t)))))
+
+  (it "raw mode returns after a stop and fg on a screen that reads its own keys"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (%call-with-job-control-session
+       "fg"
+       (lambda (fd pid)
+         (%e2e-pty-write-line fd "(view (list (list :name \"row\")))")
+         (%e2e-interrupt-read fd pid "Esc close" :timeout 30.0)
+         (%e2e-suspend fd pid)
+         (%e2e-interrupt-read fd pid "RAW_AFTER_FG=True" :timeout 15.0)
+         (expect t :to-be t)))))
+
+  (it "a stopped nshell resumed in the background leaves the terminal alone"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (%call-with-job-control-session
+       "bg"
+       (lambda (fd pid)
+         (%e2e-suspend fd pid)
+         (%e2e-interrupt-read fd pid "BACKGROUND" :timeout 15.0)
+         (sleep 0.5)
+         (%e2e-pty-write-line fd "typed-in-background")
+         (%e2e-interrupt-read fd pid "PARENT_READ=typed-in-background" :timeout 15.0)
+         (%e2e-interrupt-read fd pid "RAW_AFTER_FG=True" :timeout 15.0)
+         (%e2e-pty-write-line fd "echo status=$status")
+         (%e2e-interrupt-read fd pid "status=0" :timeout 15.0)
+         (%e2e-pty-write-line fd "exit 7")
+         (%e2e-interrupt-read fd pid "EXIT=7" :timeout 15.0)
+         (expect t :to-be t))))))

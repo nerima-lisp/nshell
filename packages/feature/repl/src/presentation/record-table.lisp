@@ -142,7 +142,7 @@ STYLE-FUNCTION, when given, is called as (ROLE TEXT) with ROLE :HEADER, :CELL,
            (text (if (stringp value) value (prin1-to-string value))))
       (map (quote string)
            (lambda (character)
-             (if (or (<= (char-code character) #x1f) (<= #x7f (char-code character) #x9f))
+             (if (nshell.infrastructure.terminal:c0-c1-control-char-p character)
                  #\Space character))
            text)))
   (defun %render-record-value (value width)

@@ -408,7 +408,7 @@
                            :last-candidates pool
                            :completion-pager
                            (nshell.presentation::make-completion-pager
-                            :tab :phase :search :index -1)))))
+                            :tab :phase :search :index 0)))))
           (flet ((pick (limit)
                    (setf random (mod (+ (* random 1103515245) 12345) 2147483648))
                    (mod (floor random 65536) limit)))
@@ -420,10 +420,16 @@
                                                    state :char
                                                    (char "alpbet" (pick 6))))))
                       (1 (setf state (nth-value 0 (reduce-once state :backspace))))
-                      (2 (setf state (nshell.presentation::copy-input-state-with
-                                      state :last-candidates
-                                      (nthcdr (pick (length pool))
-                                              (copy-list pool)))))
+                      (2 (let ((pager (nshell.presentation::%copy-completion-pager
+                                       (nshell.presentation::input-state-completion-pager
+                                        state))))
+                           (setf (nshell.presentation::completion-pager-index pager) 0
+                                 state (nshell.presentation::copy-input-state-with
+                                        state
+                                        :completion-pager pager
+                                        :last-candidates
+                                        (nthcdr (pick (length pool))
+                                                (copy-list pool))))))
                       (3 (setf columns (+ 20 (pick 60)))))
                     (%saved-filtering-matches-fresh-p state columns)))))))))
 

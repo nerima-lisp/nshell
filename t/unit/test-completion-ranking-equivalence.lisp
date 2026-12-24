@@ -73,6 +73,16 @@
              (every #'eq ranked reference))))))
 
 (describe "completion-merge-equivalence"
+  (it "pbt-merges-one-distinct-list-into-the-same-order"
+    (check-property (:trials 200)
+        ((specs (%pbt-list-of (pbt-weave-generator (gen-ranking-candidate-spec))
+                              :max-length 24)))
+      (let ((candidates
+              (loop for (text) in (remove-duplicates specs :key #'first :test #'equal)
+                    collect (nshell.domain.completion:make-candidate text))))
+        (equal (nshell.domain.completion::%merge-distinct-candidates candidates)
+               (nshell.domain.completion::%merge-candidates candidates)))))
+
   (it "gives the same candidates as merging through the text table"
     (dolist (listing *equivalence-listings*)
       (dolist (line '("cat " "cat a" "cat S" "cat $D/" "cd " "cd s" "ls ./a" "echo > "))

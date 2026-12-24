@@ -154,11 +154,39 @@
   (ignore-errors (nshell.infrastructure.terminal:enable-raw-mode))
   (ignore-errors (set-foreground-pgroup (current-process-id))))
 
+(defun send-hangup-to-children ()
+  "Send SIGHUP and then SIGCONT, once per target, to every unreaped child that
+was not disowned, and to the foreground group when it is none of theirs. Does
+nothing without a termination monitor. Safe to call from a signal handler."
+  (let ((monitor *termination-monitor*))
+    (when monitor
+      (let* ((own-pgid (sb-posix:getpgrp))
+             (processes (registered-processes))
+             (foreground (%foreground-process-group-target))
+             (targets
+               (loop for process in processes
+                     for target = (and (not (native-process-disowned-p process))
+                                       (%signal-target process own-pgid))
+                     when target collect target)))
+        (when (and foreground
+                   (not (find foreground processes :key #'native-process-pgid)))
+          (push (cons :group foreground) targets))
+        (dolist (target targets)
+          (when (claim-hangup-target monitor target)
+            (dolist (signal (list sb-unix:sighup sb-unix:sigcont))
+              (ignore-errors
+                (if (eq :group (car target))
+                    (%send-process-group-signal (cdr target) signal)
+                    (kill-process (cdr target) signal))))))))))
+
 (defun %request-shell-termination (signal)
   (sb-sys:without-interrupts
     (unless *pending-shell-termination-signal*
       (setf *pending-shell-termination-signal* signal)))
-  (%signal-foreground-process-group signal))
+  (record-termination signal)
+  (if (and *termination-monitor* (= signal sb-unix:sighup))
+      (send-hangup-to-children)
+      (%signal-foreground-process-group signal)))
 
 (defun shell-sighup-handler (signal info context)
   (declare (ignore signal info context))

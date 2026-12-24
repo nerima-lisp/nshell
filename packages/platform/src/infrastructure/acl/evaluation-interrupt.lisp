@@ -154,3 +154,41 @@ leave, while the dynamic bindings of that place still hold."
           (unless (and completed-p keep-pending (funcall keep-pending))
             (setf *interrupt-requests-seen-by-repl*
                   (interrupt-request-count)))))))
+
+;;;; Termination: SIGHUP, SIGTERM or a lost terminal.
+
+(defstruct (termination-monitor (:copier nil) (:predicate nil))
+  "What an interactive session records once it has been asked to end."
+  ;; (SIGNAL . INTERNAL-REAL-TIME) of the first request, never cleared.
+  (record nil :type (or null cons))
+  ;; The targets SIGHUP has gone to, so that no caller sends it twice.
+  (hangup-targets nil :type list))
+
+(defvar *termination-monitor* nil
+  "The monitor of the interactive session, or NIL. Set globally: signal
+handlers run on whichever thread is at hand.")
+
+(defun record-termination (signal)
+  "Record SIGNAL as the request that ends the session, unless one is recorded."
+  (let ((monitor *termination-monitor*))
+    (when monitor
+      (sb-ext:compare-and-swap (termination-monitor-record monitor)
+                               nil
+                               (cons signal (get-internal-real-time))))))
+
+(defun hangup-recorded-p ()
+  "Return true when the session is ending because the terminal hung up."
+  (let ((monitor *termination-monitor*))
+    (and monitor
+         (eql sb-unix:sighup (car (termination-monitor-record monitor))))))
+
+(defun claim-hangup-target (monitor target)
+  "Note TARGET as sent SIGHUP and return true, or NIL when it already was."
+  (loop (let ((sent (termination-monitor-hangup-targets monitor)))
+          (when (member target sent :test #'equal)
+            (return nil))
+          (when (eq sent (sb-ext:compare-and-swap
+                          (termination-monitor-hangup-targets monitor)
+                          sent
+                          (cons target sent)))
+            (return t)))))

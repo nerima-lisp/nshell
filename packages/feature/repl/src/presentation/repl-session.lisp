@@ -40,6 +40,8 @@ above."
         (setf nshell.application:*shell-pgid*
               (nshell.infrastructure.acl:current-process-id))
         (nshell.infrastructure.acl:set-process-group 0 0)))
+  (setf nshell.infrastructure.acl:*termination-monitor*
+        (nshell.infrastructure.acl:make-termination-monitor))
   (handler-case
       (nshell.infrastructure.acl:install-signal-handlers)
     (error (condition)
@@ -68,6 +70,11 @@ above."
         (nshell.infrastructure.terminal:ansi-disable-focus-reporting)
         (finish-output)))
   (leave-raw-mode-reporting-failures)
+  ;; A recorded request to end outlives the terminal, until the process exits.
+  (let ((monitor nshell.infrastructure.acl:*termination-monitor*))
+    (unless (and monitor
+                 (nshell.infrastructure.acl:termination-monitor-record monitor))
+      (setf nshell.infrastructure.acl:*termination-monitor* nil)))
   (let ((pgid *interactive-terminal-restore-pgid*))
     (setf *interactive-terminal-restore-pgid* nil)
     (when (and (integerp pgid) (plusp pgid))

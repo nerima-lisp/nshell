@@ -12,11 +12,13 @@
             (loop repeat count
                   while (and (plusp remaining) (plusp text-length))
                   for written = (min remaining text-length)
-                  do (write-string text out :end written)
+                  do (nshell.infrastructure.acl:check-evaluation-interrupt)
+                     (write-string text out :end written)
                      (decf remaining written))))
         (with-output-to-string (out)
           (loop repeat count
-                do (write-string text out))))))
+                do (nshell.infrastructure.acl:check-evaluation-interrupt)
+                   (write-string text out))))))
 
 (defun %parse-string-repeat-options (remaining)
   (let ((repeat-count nil)
@@ -48,7 +50,7 @@
          parsed)))
 
 (defun %string-repeat-output
-    (remaining repeat-count max-length quiet-p no-newline-p)
+    (remaining repeat-count max-length no-newline-p)
   (with-output-to-string (out)
     (loop for texts on remaining
           for text = (first texts)
@@ -56,8 +58,8 @@
                                  text repeat-count max-length)
           for repeated = (%string-repeat-text text effective-count max-length)
           do (when repeated
-               (unless quiet-p (write-string repeated out))
-               (unless (or quiet-p (and no-newline-p (null (rest texts))))
+               (write-string repeated out)
+               (unless (and no-newline-p (null (rest texts)))
                  (write-char #\Newline out))))))
 
 (define-builtin %builtin-string-repeat (context args) ()
@@ -71,7 +73,9 @@
     (if (and remaining
              (plusp (or repeat-count 1))
              (or (null max-length) (plusp max-length)))
-        (values (%string-repeat-output remaining repeat-count max-length
-                                       quiet-p no-newline-p)
+        (values (if quiet-p
+                    ""
+                    (%string-repeat-output remaining repeat-count max-length
+                                           no-newline-p))
                 0)
         (values "" 1))))

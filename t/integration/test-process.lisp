@@ -81,6 +81,43 @@
         (expect 124 :to-equal result)
         (expect (search "timed out after" error-output) :to-be-truthy)))))
 
+(defun %expect-substitution-released (expected interrupt-p expand)
+  "Call EXPAND, which leaves its scope or signals an error after starting one
+process substitution, and expect EXPECTED and nothing left of the substitution.
+With INTERRUPT-P, Ctrl-C arrives right after the substitution starts."
+  (let ((spawn (symbol-function 'nshell.infrastructure.acl:spawn-process-substitution))
+        (resource nil) (processes nil) (fd nil))
+    (unwind-protect
+         (with-temporary-function
+             ('nshell.infrastructure.acl:spawn-process-substitution
+              (lambda (&rest arguments)
+                (setf resource (apply spawn arguments)
+                      processes (copy-list
+                                 (nshell.infrastructure.acl::process-substitution-resource-processes
+                                  resource))
+                      fd (nshell.infrastructure.acl:process-substitution-resource-fd resource))
+                (when interrupt-p
+                  (nshell.infrastructure.acl:request-evaluation-interrupt))
+                resource))
+           (expect expected :to-equal
+                   (nshell.infrastructure.acl:call-with-evaluation-scope
+                    (lambda ()
+                      (handler-case (progn (funcall expand) :returned)
+                        (error () :error)))
+                    (lambda (signal) (list :left signal))))
+           (expect 1 :to-equal (length processes))
+           (expect nil :to-be
+                   (nshell.infrastructure.acl:process-substitution-resource-fd resource))
+           (expect nil :to-be
+                   (nshell.infrastructure.acl::process-substitution-resource-processes resource))
+           (expect nil :to-be (some #'nshell.infrastructure.acl:process-alive-p processes))
+           (expect sb-posix:ebadf :to-equal
+                   (handler-case (sb-posix:fcntl fd sb-posix:f-getfd)
+                     (sb-posix:syscall-error (condition)
+                       (sb-posix:syscall-errno condition)))))
+      (when resource
+        (nshell.infrastructure.acl:close-process-substitution resource)))))
+
 (describe "process-tests"
   (it "BUG-3 scalar background failures report once through reader and builtin eval CLI"
     (cl-weave:expect-assertions 26)
@@ -148,6 +185,30 @@
           (expect sb-posix:ebadf :to-equal
                   (handler-case (sb-posix:fcntl fd sb-posix:f-getfd)
                     (sb-posix:syscall-error (condition) (sb-posix:syscall-errno condition))))))))
+  (it "Ctrl-C in a later argument releases a process substitution"
+    (%expect-substitution-released
+     (list :left sb-unix:sigint) t
+     (lambda ()
+       (nshell.application::%expand-command-args-in-context
+        (make-test-shell-context)
+        (nshell.domain.parsing:make-command-node
+         "cat" '("<(sleep 1000)" "$(true)"))))))
+  (it "Ctrl-C in a later stage releases a process substitution"
+    (%expect-substitution-released
+     (list :left sb-unix:sigint) t
+     (lambda ()
+       (nshell.application::%expand-command-nodes-in-context
+        (make-test-shell-context)
+        (list (nshell.domain.parsing:make-command-node "cat" '("<(sleep 1000)"))
+              (nshell.domain.parsing:make-command-node "echo" '("$(true)")))))))
+  (it "an arithmetic error in a later argument releases a process substitution"
+    (%expect-substitution-released
+     :error nil
+     (lambda ()
+       (nshell.application::%expand-command-args-in-context
+        (make-test-shell-context)
+        (nshell.domain.parsing:make-command-node
+         "cat" '("<(sleep 1000)" "$((1/0))"))))))
   (it "BUG-3 all missing outer stages abort a live process substitution"
     (cl-weave:expect-assertions 10)
     (let ((release (symbol-function 'nshell.application::%release-process-substitution-resources))

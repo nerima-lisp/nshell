@@ -741,11 +741,12 @@
              (nshell.domain.environment:env-get (ensure-environment) "PATH"))
            (filesystem
              *repl-filesystem*))
-      (when (member role '(:argument :redirect-target))
+      (when (member role '(:command-head :argument :redirect-target))
         (let ((expanded (expand-wildcard-at-cursor
                          state filesystem
                          :home-directory (nshell.domain.environment:env-get
-                                          (ensure-environment) "HOME"))))
+                                          (ensure-environment) "HOME")
+                         :command-head-p (eq role :command-head))))
           (when expanded
             (return-from %refresh-completion-session-state
               (values (clear-completion-session-state expanded) nil)))))

@@ -932,6 +932,23 @@
     (it "keeps the list open for a key that insert mode leaves unassigned"
       (with-repl-test-state
         (let ((nshell.presentation::*vi-mode-enabled* t))
-          (dolist (key '(:ctrl-a :ctrl-e :ctrl-b :ctrl-t))
+          (dolist (key '(:ctrl-a :ctrl-e :ctrl-b :ctrl-t :ctrl-p :page-up :page-down))
             (expect '("cat alpha.txt " 14 t) :to-equal
-                    (summary (press (open-list) :tab key)))))))))
+                    (summary (press (open-list) :tab key)))
+            (expect '("cat al" 6 t) :to-equal
+                    (summary (press (open-list) key)))))))
+    (it "closes a search with Ctrl-D and Ctrl-N and keeps it for the other keys"
+      (with-repl-test-state
+        (let ((nshell.presentation::*vi-mode-enabled* t))
+          (dolist (key '(:ctrl-d :ctrl-n))
+            (expect '("cat alpha.txt " 14 nil) :to-equal
+                    (summary (press (open-list) :ctrl-s #\p key))))
+          (dolist (key '(:delete :ctrl-y :alt-f))
+            (expect '("cat alpha.txt " 14 t) :to-equal
+                    (summary (press (open-list) :ctrl-s #\p key)))))))
+    (it "keeps the choice for Ctrl-F and Ctrl-N in normal mode"
+      (with-repl-test-state
+        (let ((nshell.presentation::*vi-mode-enabled* t))
+          (dolist (key '(:ctrl-f :ctrl-n))
+            (let ((chosen (press (open-list :mode :vi-command) :tab)))
+              (expect (summary chosen) :to-equal (summary (press chosen key))))))))))

@@ -1070,6 +1070,20 @@ make xy" 13 :vi-command)))))
         ("foo bar baz" 4 :vi-command))
        (("RQ" (:paste "XY") "Z") "foo bar baz" 4
         ("foo QXYZr baz" 8 :vi-replace)))))
+  (it "keeps a paste when the find holding it is abandoned, as fish does"
+    (%vi-parity-expect-rows
+     (append
+      (loop for key in '(:escape :left :right :enter :ctrl-c :ctrl-w)
+            collect `(("df" (:paste "ab") ,key) "foo bar baz" 4
+                      ("foo abbar baz" 6 :vi-command)))
+      '((("cf" (:paste "ab") :escape) "foo bar baz" 4
+         ("foo abbar baz" 6 :vi-command))
+        (("f" (:paste "ab") :enter) "foo bar baz" 0
+         ("abfoo bar baz" 2 :vi-command))
+        (("t" (:paste "ab") :enter) "foo bar baz" 0
+         ("abfoo bar baz" 2 :vi-command))
+        (("vf" (:paste "ab") :enter) "foo bar baz" 0
+         ("abfoo bar baz" 2 :vi-visual))))))
   (it "inserts while r or g waits, and after the target of a find, as fish does"
     (%vi-parity-expect-rows
      '((("r" (:paste "XY") "Q") "foo bar baz" 4 ("foo XYQar baz" 6 :vi-command))

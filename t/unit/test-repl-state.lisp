@@ -156,7 +156,7 @@
             (nshell.presentation::*function-sources* outer-sources)
             (nshell.presentation::*proc-registry* outer-processes)
             (nshell.presentation::*completion-help-cache* outer-cache))
-        (nshell.presentation::with-fresh-repl-state-tables
+        (with-fresh-repl-state-tables
           (setf (gethash "inner" nshell.presentation::*aliases*) t)
           (dolist (table (list nshell.presentation::*aliases*
                                nshell.presentation::*abbreviations*

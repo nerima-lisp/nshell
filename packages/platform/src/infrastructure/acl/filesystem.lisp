@@ -128,11 +128,6 @@ unavailable."
                     (remhash key *directory-listing-cache*))
                 value))))))
 
-(defun cached-directory-files (directory)
-  (%cached-directory-listing :files directory #'host-kit:directory-files))
-
-(defun cached-subdirectories (directory)
-  (%cached-directory-listing :subdirectories directory #'host-kit:subdirectories))
 (defun %filesystem-dirent-name (dirent)
   #+linux
   (let ((bytes (make-array 0 :element-type '(unsigned-byte 8) :adjustable t :fill-pointer 0))

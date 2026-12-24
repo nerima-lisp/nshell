@@ -173,14 +173,18 @@ still end the session, as they did before steps were guarded."
   (call-with-crash-capture
    step
    (lambda (crash)
-     (format t "~%nshell error: ~a~%"
-             (if (%crash-storage-p crash) "storage exhausted" (%crash-message crash)))
-     (%record-crash-log crash *standard-output*)
-     (if (%note-interactive-crash crash)
-         (%end-session-after-crash)
+     ;; A lost terminal fails every write, this report included.
+     (if (%terminal-lost-p)
+         +repl-exit+
          (progn
-           (reset-rendered-prompt-state)
-           (lambda () (render-prompt-cont)))))
+           (format t "~%nshell error: ~a~%"
+                   (if (%crash-storage-p crash) "storage exhausted" (%crash-message crash)))
+           (%record-crash-log crash *standard-output*)
+           (if (%note-interactive-crash crash)
+               (%end-session-after-crash)
+               (progn
+                 (reset-rendered-prompt-state)
+                 (lambda () (render-prompt-cont)))))))
    :pass-through 'nshell.infrastructure.terminal:terminal-mode-operation-failed))
 
 (defun %reexec-with-safe-mode ()

@@ -115,7 +115,12 @@
            (%reader-execution-state-process-substitutions state))
     (let ((handle (%reader-process-substitution-handle substitution)))
       (when handle
-        (ignore-errors (wait-byte-stream-execution handle))
+        ;; A handle left here was not waited for by the body.
+        (ignore-errors
+          (if (nshell.infrastructure.acl:evaluation-unwinding-p)
+              (%cleanup-byte-stream-execution
+               (pipeline-execution-handle-token handle))
+              (wait-byte-stream-execution handle)))
         (setf (%reader-process-substitution-handle substitution) nil)))))
 
 (defun %reader-redirect-destination-descriptors (command-node)

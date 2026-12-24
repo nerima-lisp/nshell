@@ -1195,3 +1195,89 @@ path must be converted from a pathname before being appended."
                                nil "test command" (lambda () (second case))))))
                 (expect (not (null (search "✗ 7" output))) :to-equal (fourth case))
                 (expect (not (null (search "Alt-W" output))) :to-equal (fourth case))))))))))
+
+(defun %repl-test-cooked-terminal (failing-operation lost-p thunk)
+  "Run THUNK under %CALL-WITH-COOKED-TERMINAL inside an evaluation scope, with
+a termination monitor and stubbed terminal operations. FAILING-OPERATION names
+the operation that signals, or is NIL. LOST-P says whether the terminal is
+lost, given the operations called so far. Return the outcome, the operations in
+call order and the termination record."
+  (let ((calls nil)
+        (nshell.infrastructure.acl::*pending-shell-termination-signal* nil)
+        (nshell.infrastructure.acl:*termination-monitor*
+          (nshell.infrastructure.acl:make-termination-monitor)))
+    (flet ((operation (name)
+             (lambda (&rest arguments)
+               (declare (ignore arguments))
+               (push name calls)
+               (when (eq name failing-operation)
+                 (error "stubbed ~a failure" name)))))
+      (setf (nshell.infrastructure.acl:termination-monitor-terminal-lost-p
+             nshell.infrastructure.acl:*termination-monitor*)
+            (lambda () (funcall lost-p calls)))
+      (with-temporary-functions
+          (('nshell.infrastructure.terminal:terminal-control-sequences-supported-p
+            (lambda (&rest arguments) (declare (ignore arguments)) t))
+           ('nshell.infrastructure.terminal:ansi-disable-sgr-mouse (operation :mouse))
+           ('nshell.infrastructure.terminal:ansi-disable-bracketed-paste (operation :no-paste))
+           ('nshell.infrastructure.terminal:ansi-disable-focus-reporting (operation :no-focus))
+           ('nshell.infrastructure.terminal:ansi-enable-bracketed-paste (operation :paste))
+           ('nshell.infrastructure.terminal:ansi-enable-focus-reporting (operation :focus))
+           ('nshell.infrastructure.terminal:restore-terminal-mode (operation :restore))
+           ('nshell.infrastructure.terminal:enable-raw-mode (operation :raw)))
+        (let ((outcome
+                (handler-case
+                    (nshell.infrastructure.acl:call-with-evaluation-scope
+                     (lambda () (nshell.presentation::%call-with-cooked-terminal thunk))
+                     (lambda (signal) (list :left signal)))
+                  (error () :error))))
+          (values outcome
+                  (reverse calls)
+                  (nshell.infrastructure.acl:termination-exit-status)))))))
+
+(describe "repl cooked terminal on a lost terminal"
+  (it "calls no later operation once the thunk has been asked to end"
+    (multiple-value-bind (outcome calls status)
+        (%repl-test-cooked-terminal
+         nil
+         (constantly nil)
+         (lambda ()
+           (nshell.infrastructure.acl:request-shell-termination sb-unix:sighup)
+           (nshell.infrastructure.acl:check-evaluation-termination)
+           :ran))
+      (expect (list :left sb-unix:sighup) :to-equal outcome)
+      (expect '(:mouse :no-paste :no-focus :restore) :to-equal calls)
+      (expect 129 :to-equal status)))
+
+  (it "records a terminal found lost and touches neither it nor the thunk"
+    (let ((ran nil))
+      (multiple-value-bind (outcome calls status)
+          (%repl-test-cooked-terminal
+           nil (constantly t) (lambda () (setf ran t)))
+        (expect (list :left sb-unix:sighup) :to-equal outcome)
+        (expect calls :to-be-null)
+        (expect ran :to-be-null)
+        (expect 129 :to-equal status))))
+
+  (it "drops the error of an operation that failed because the terminal went"
+    (dolist (failing '(:no-paste :restore :raw))
+      (multiple-value-bind (outcome calls status)
+          (%repl-test-cooked-terminal
+           failing
+           (lambda (calls) (member failing calls))
+           (lambda ()
+             (nshell.infrastructure.acl:check-evaluation-termination)
+             :ran))
+        (declare (ignore calls))
+        ;; Leaving fails before the thunk runs; returning fails after it.
+        (expect (if (eq failing :raw) :ran (list :left sb-unix:sighup))
+                :to-equal outcome)
+        (expect 129 :to-equal status))))
+
+  (it "signals the error of an operation on a live terminal"
+    (dolist (failing '(:no-paste :restore :raw))
+      (multiple-value-bind (outcome calls status)
+          (%repl-test-cooked-terminal failing (constantly nil) (lambda () :ran))
+        (declare (ignore calls))
+        (expect :error :to-be outcome)
+        (expect status :to-be-null)))))

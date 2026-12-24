@@ -120,13 +120,15 @@ dropping Ctrl-Z for waits that cannot observe a stop."
          (preserve-fds
            (%process-substitution-resource-fds
             process-substitution-resources))
-         (process-started nil))
+         (process-started nil)
+         (completed-p nil))
     (handler-case
         (multiple-value-bind (stdin opened-input)
             (%external-process-input-stream input-target input)
           (unwind-protect
                (unwind-protect
-                    (let* ((stdout-buffer (make-string-output-stream))
+                    (multiple-value-prog1
+                     (let* ((stdout-buffer (make-string-output-stream))
                            ;; Asked once and reused: 2>&1 decides both whether a
                            ;; separate stderr buffer exists and what :error is.
                            (merge-stderr-p
@@ -164,9 +166,12 @@ dropping Ctrl-Z for waits that cannot observe a stop."
                               (nshell.infrastructure.acl:%call-with-foreground-process-group
                                pgid #'finish-process)
                               (finish-process)))))
+                     (setf completed-p t))
                  (when opened-input
                    (close opened-input)))
-            (if process-started
+            (if (and process-started
+                     (or completed-p
+                         (not (nshell.infrastructure.acl:evaluation-unwinding-p))))
                 (%finish-process-substitution-resources
                  process-substitution-resources)
                 (%abort-process-substitution-resources

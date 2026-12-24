@@ -18,142 +18,15 @@ REQUEST-EVALUATION-INTERRUPT writes it.")
 (defstruct (evaluation-scope (:copier nil) (:predicate nil))
   "One interruptible stretch of evaluation, run by a single thread."
   (seen 0 :type fixnum)
+  ;; A request to end the session leaves a scope once, so the user's cleanup
+  ;; forms can still run commands.
+  (termination-seen-p nil :type boolean)
   (unwinding-p nil :type boolean)
   (before-unwind nil :type (or null function)))
 
 (defvar *evaluation-scope* nil
   "The scope of the current thread, or NIL where a check does nothing. SBCL
 threads do not inherit dynamic bindings, so background threads see NIL.")
-
-(defun interrupt-request-count ()
-  (car *interrupt-requests*))
-
-(defun request-evaluation-interrupt ()
-  "Record one Ctrl-C request. Safe to call from a signal handler."
-  (sb-ext:atomic-incf (car *interrupt-requests*)))
-
-(defun consume-sigint-received-p ()
-  "Return true when an interrupt request is pending for the caller, the current
-scope or else the REPL, and mark it as acted on."
-  (let ((count (interrupt-request-count))
-        (scope *evaluation-scope*))
-    (if scope
-        (prog1 (/= count (evaluation-scope-seen scope))
-          (setf (evaluation-scope-seen scope) count))
-        (prog1 (/= count *interrupt-requests-seen-by-repl*)
-          (setf *interrupt-requests-seen-by-repl* count)))))
-
-(defun note-child-interrupt ()
-  "Count the death by SIGINT of a child that owned the terminal as one request,
-unless a request is already pending. Does nothing outside a scope."
-  (let ((scope *evaluation-scope*))
-    (when (and scope (= (interrupt-request-count) (evaluation-scope-seen scope)))
-      (request-evaluation-interrupt))))
-
-(defun forward-pending-interrupt (pgid)
-  "Send SIGINT to PGID, which Ctrl-C now reaches, when the current scope has a
-request it has not acted on: that one arrived before PGID was there to take it,
-and a wait for it would otherwise last until it ends by itself."
-  (let ((scope *evaluation-scope*))
-    (when (and scope
-               (/= (interrupt-request-count) (evaluation-scope-seen scope)))
-      (ignore-errors (sb-posix:killpg pgid sb-unix:sigint)))))
-
-(defun evaluation-unwinding-p ()
-  "Return true while the current scope is being left."
-  (let ((scope *evaluation-scope*))
-    (and scope (evaluation-scope-unwinding-p scope))))
-
-(defun make-stage-evaluation-scope-caller ()
-  "Return a function of THUNK and INTERRUPTED for a thread that evaluates on
-behalf of the current scope. It calls THUNK in a scope of its own that starts
-from what the current scope has acted on, so a request the caller leaves for
-first still reaches the thread. When a check leaves that scope, it returns the
-values of INTERRUPTED, a function of the signal number. Without a current scope
-it just calls THUNK."
-  (let ((seen (and *evaluation-scope*
-                   (evaluation-scope-seen *evaluation-scope*))))
-    (lambda (thunk interrupted)
-      (if seen
-          (let ((scope (make-evaluation-scope :seen seen)))
-            (block returned
-              (funcall interrupted
-                       (catch scope
-                         (return-from returned
-                           (let ((*evaluation-scope* scope))
-                             (funcall thunk)))))))
-          (funcall thunk)))))
-
-(defun make-interrupt-forwarder (pgid)
-  "Return a function to call while waiting for the process group PGID, which the
-terminal's Ctrl-C does not reach, or NIL outside a scope. Each call that finds a
-new request sends SIGINT and then SIGCONT: a child stopped by reading the
-terminal acts on a caught SIGINT only once it is continued."
-  (let ((scope *evaluation-scope*))
-    (when scope
-      (let ((forwarded (evaluation-scope-seen scope)))
-        (lambda ()
-          (let ((count (interrupt-request-count)))
-            (when (/= count forwarded)
-              (setf forwarded count)
-              (ignore-errors (sb-posix:killpg pgid sb-unix:sigint))
-              (ignore-errors (sb-posix:killpg pgid sb-unix:sigcont)))))))))
-
-(defun %unwind-evaluation-scope (scope signal)
-  (setf (evaluation-scope-unwinding-p scope) t)
-  (let ((before-unwind (evaluation-scope-before-unwind scope)))
-    (when before-unwind
-      (funcall before-unwind)))
-  (throw scope signal))
-
-(defun %check-evaluation-scope (scope)
-  (let ((count (interrupt-request-count)))
-    (when (/= count (evaluation-scope-seen scope))
-      ;; Seen before the THROW, so a check in a cleanup form that the THROW
-      ;; runs does not leave for the same request.
-      (setf (evaluation-scope-seen scope) count)
-      (%unwind-evaluation-scope scope sb-unix:sigint))))
-
-(declaim (inline check-evaluation-interrupt))
-(defun check-evaluation-interrupt ()
-  "Leave the current scope when it has a request it has not acted on."
-  (let ((scope *evaluation-scope*))
-    (when scope
-      (%check-evaluation-scope scope))))
-
-(defun call-with-evaluation-scope (thunk interrupted
-                                   &key keep-pending before-unwind on-end)
-  "Call THUNK, on the REPL thread, inside a new scope and return its values.
-When a check leaves the scope, return instead the values of INTERRUPTED, a
-function of the signal number. Inside an existing scope, just call THUNK.
-
-At the end of the scope the REPL forgets every request made so far, so none
-stops a later command. When THUNK returns normally and KEEP-PENDING, a
-function of no arguments, returns true, pending requests stay for the next
-reader instead. ON-END is called with true when the scope was left or
-a request was still pending. BEFORE-UNWIND runs where a check decides to
-leave, while the dynamic bindings of that place still hold."
-  (if *evaluation-scope*
-      (funcall thunk)
-      (let ((scope (make-evaluation-scope
-                    :seen *interrupt-requests-seen-by-repl*
-                    :before-unwind before-unwind))
-            (completed-p nil))
-        (unwind-protect
-             (funcall interrupted
-                      (catch scope
-                        (return-from call-with-evaluation-scope
-                          (let ((*evaluation-scope* scope))
-                            (multiple-value-prog1 (funcall thunk)
-                              (setf completed-p t))))))
-          (when on-end
-            (funcall on-end
-                     (or (evaluation-scope-unwinding-p scope)
-                         (/= (interrupt-request-count)
-                             (evaluation-scope-seen scope)))))
-          (unless (and completed-p keep-pending (funcall keep-pending))
-            (setf *interrupt-requests-seen-by-repl*
-                  (interrupt-request-count)))))))
 
 ;;;; Termination: SIGHUP, SIGTERM or a lost terminal.
 
@@ -201,3 +74,155 @@ handlers run on whichever thread is at hand.")
                           sent
                           (cons target sent)))
             (return t)))))
+
+(defun interrupt-request-count ()
+  (car *interrupt-requests*))
+
+(defun request-evaluation-interrupt ()
+  "Record one Ctrl-C request. Safe to call from a signal handler."
+  (sb-ext:atomic-incf (car *interrupt-requests*)))
+
+(defun consume-sigint-received-p ()
+  "Return true when an interrupt request is pending for the caller, the current
+scope or else the REPL, and mark it as acted on."
+  (let ((count (interrupt-request-count))
+        (scope *evaluation-scope*))
+    (if scope
+        (prog1 (/= count (evaluation-scope-seen scope))
+          (setf (evaluation-scope-seen scope) count))
+        (prog1 (/= count *interrupt-requests-seen-by-repl*)
+          (setf *interrupt-requests-seen-by-repl* count)))))
+
+(defun note-child-interrupt ()
+  "Count the death by SIGINT of a child that owned the terminal as one request,
+unless a request is already pending. Does nothing outside a scope."
+  (let ((scope *evaluation-scope*))
+    (when (and scope (= (interrupt-request-count) (evaluation-scope-seen scope)))
+      (request-evaluation-interrupt))))
+
+(defun forward-pending-interrupt (pgid)
+  "Send SIGINT to PGID, which Ctrl-C now reaches, when the current scope has a
+request it has not acted on: that one arrived before PGID was there to take it,
+and a wait for it would otherwise last until it ends by itself."
+  (let ((scope *evaluation-scope*))
+    (when (and scope
+               (/= (interrupt-request-count) (evaluation-scope-seen scope)))
+      (ignore-errors (sb-posix:killpg pgid sb-unix:sigint)))))
+
+(defun evaluation-unwinding-p ()
+  "Return true while the current scope is being left."
+  (let ((scope *evaluation-scope*))
+    (and scope (evaluation-scope-unwinding-p scope))))
+
+(defun make-stage-evaluation-scope-caller ()
+  "Return a function of THUNK and INTERRUPTED for a thread that evaluates on
+behalf of the current scope. It calls THUNK in a scope of its own that starts
+from what the current scope has acted on, so a request the caller leaves for
+first still reaches the thread. When a check leaves that scope, it returns the
+values of INTERRUPTED, a function of the signal number. Without a current scope
+it just calls THUNK."
+  (let* ((parent *evaluation-scope*)
+         (seen (and parent (evaluation-scope-seen parent)))
+         (termination-seen-p (and parent
+                                  (evaluation-scope-termination-seen-p parent))))
+    (lambda (thunk interrupted)
+      (if seen
+          (let ((scope (make-evaluation-scope
+                        :seen seen
+                        :termination-seen-p termination-seen-p)))
+            (block returned
+              (funcall interrupted
+                       (catch scope
+                         (return-from returned
+                           (let ((*evaluation-scope* scope))
+                             (funcall thunk)))))))
+          (funcall thunk)))))
+
+(defun make-interrupt-forwarder (pgid)
+  "Return a function to call while waiting for the process group PGID, which the
+terminal's Ctrl-C does not reach, or NIL outside a scope. Each call that finds a
+new request sends SIGINT and then SIGCONT: a child stopped by reading the
+terminal acts on a caught SIGINT only once it is continued."
+  (let ((scope *evaluation-scope*))
+    (when scope
+      (let ((forwarded (evaluation-scope-seen scope)))
+        (lambda ()
+          (let ((count (interrupt-request-count)))
+            (when (/= count forwarded)
+              (setf forwarded count)
+              (ignore-errors (sb-posix:killpg pgid sb-unix:sigint))
+              (ignore-errors (sb-posix:killpg pgid sb-unix:sigcont)))))))))
+
+(defun %unwind-evaluation-scope (scope signal)
+  (setf (evaluation-scope-unwinding-p scope) t)
+  (let ((before-unwind (evaluation-scope-before-unwind scope)))
+    (when before-unwind
+      (funcall before-unwind)))
+  (throw scope signal))
+
+(defun %check-evaluation-scope-termination (scope)
+  (let ((monitor *termination-monitor*))
+    (when monitor
+      (let ((record (termination-monitor-record monitor)))
+        (when (and record (not (evaluation-scope-termination-seen-p scope)))
+          (setf (evaluation-scope-termination-seen-p scope) t)
+          (%unwind-evaluation-scope scope (car record)))))))
+
+(defun %check-evaluation-scope (scope)
+  (%check-evaluation-scope-termination scope)
+  (let ((count (interrupt-request-count)))
+    (when (/= count (evaluation-scope-seen scope))
+      ;; Seen before the THROW, so a check in a cleanup form that the THROW
+      ;; runs does not leave for the same request.
+      (setf (evaluation-scope-seen scope) count)
+      (%unwind-evaluation-scope scope sb-unix:sigint))))
+
+(defun check-evaluation-termination ()
+  "Leave the current scope when the session has been asked to end and this scope
+has not been left for that. Ctrl-C does not count: this is the check for waits
+on a child that owns it."
+  (let ((scope *evaluation-scope*))
+    (when scope
+      (%check-evaluation-scope-termination scope))))
+
+(declaim (inline check-evaluation-interrupt))
+(defun check-evaluation-interrupt ()
+  "Leave the current scope when it has a Ctrl-C it has not acted on, or the
+session has been asked to end."
+  (let ((scope *evaluation-scope*))
+    (when scope
+      (%check-evaluation-scope scope))))
+
+(defun call-with-evaluation-scope (thunk interrupted
+                                   &key keep-pending before-unwind on-end)
+  "Call THUNK, on the REPL thread, inside a new scope and return its values.
+When a check leaves the scope, return instead the values of INTERRUPTED, a
+function of the signal number. Inside an existing scope, just call THUNK.
+
+At the end of the scope the REPL forgets every request made so far, so none
+stops a later command. When THUNK returns normally and KEEP-PENDING, a
+function of no arguments, returns true, pending requests stay for the next
+reader instead. ON-END is called with true when the scope was left or
+a request was still pending. BEFORE-UNWIND runs where a check decides to
+leave, while the dynamic bindings of that place still hold."
+  (if *evaluation-scope*
+      (funcall thunk)
+      (let ((scope (make-evaluation-scope
+                    :seen *interrupt-requests-seen-by-repl*
+                    :before-unwind before-unwind))
+            (completed-p nil))
+        (unwind-protect
+             (funcall interrupted
+                      (catch scope
+                        (return-from call-with-evaluation-scope
+                          (let ((*evaluation-scope* scope))
+                            (multiple-value-prog1 (funcall thunk)
+                              (setf completed-p t))))))
+          (when on-end
+            (funcall on-end
+                     (or (evaluation-scope-unwinding-p scope)
+                         (/= (interrupt-request-count)
+                             (evaluation-scope-seen scope)))))
+          (unless (and completed-p keep-pending (funcall keep-pending))
+            (setf *interrupt-requests-seen-by-repl*
+                  (interrupt-request-count)))))))

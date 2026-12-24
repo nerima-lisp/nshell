@@ -9,7 +9,8 @@
               (every (lambda (state) (member state '(:exited :signaled :stopped)))
                      states))
       return :stopped
-    do (sleep 0.01)))
+    do (nshell.infrastructure.acl:check-evaluation-termination)
+       (sleep 0.01)))
 
 (defun %wait-registered-foreground-job (job job-id monitor registry processes)
   (if (eq :stopped (%wait-terminal-processes processes))

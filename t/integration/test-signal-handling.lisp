@@ -18,7 +18,9 @@
            (nshell.infrastructure.acl::*native-process-registry*
              (make-hash-table :synchronized t))
            (processes nil) (failure nil) (result nil))
-      (with-output-to-string (*error-output*)
+      ;; The output copiers of a child outlive this form, so its stream must not
+      ;; be one WITH-OUTPUT-TO-STRING may allocate on the stack.
+      (let ((*error-output* (make-string-output-stream)))
         (unwind-protect
              (progn
                (expect 0 :to-equal
@@ -182,7 +184,7 @@
                                      append (nshell.infrastructure.acl:pipeline-stage-processes
                                              entry))))
                       (first (set-difference new processes)))))
-             (with-output-to-string (*error-output*)
+             (let ((*error-output* (make-string-output-stream)))
                (push (spawn) processes)
                (push (spawn) processes))
              (destructuring-bind (disowned kept) processes

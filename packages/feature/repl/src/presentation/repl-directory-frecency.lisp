@@ -32,25 +32,28 @@
   "Reorder the :directory candidates among their own positions so that those
 named in SCORES (an alist of absolute directory and score) come first, highest
 score first. Other candidates and unscored directories keep their order."
-  (let* ((table (make-hash-table :test #'equal))
-         (directories
-           (remove-if-not (lambda (candidate)
-                            (eq :directory
-                                (nshell.domain.completion:candidate-kind
-                                 candidate)))
-                          candidates)))
+  (let ((table (make-hash-table :test #'equal))
+        (scored nil)
+        (unscored nil))
     (loop for (path . score) in scores
           do (setf (gethash (%frecency-normalize-path path) table) score))
-    (flet ((score-of (candidate)
-             (gethash (%frecency-candidate-path
-                       (nshell.domain.completion:candidate-text candidate)
-                       directory home)
-                      table)))
-      (let* ((scored (stable-sort (copy-list (remove-if-not #'score-of directories))
-                                  #'> :key #'score-of))
-             (ranked (append scored (remove-if #'score-of directories))))
+    (flet ((directory-p (candidate)
+             (eq :directory
+                 (nshell.domain.completion:candidate-kind candidate))))
+      (dolist (candidate candidates)
+        (when (directory-p candidate)
+          (let ((score (gethash (%frecency-candidate-path
+                                 (nshell.domain.completion:candidate-text candidate)
+                                 directory home)
+                                table)))
+            (if score
+                (push (cons score candidate) scored)
+                (push candidate unscored)))))
+      (let ((ranked (nconc (mapcar #'cdr (stable-sort (nreverse scored)
+                                                      #'> :key #'car))
+                           (nreverse unscored))))
         (mapcar (lambda (candidate)
-                  (if (member candidate directories :test #'eq)
+                  (if (directory-p candidate)
                       (pop ranked)
                       candidate))
                 candidates)))))

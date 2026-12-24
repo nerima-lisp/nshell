@@ -397,10 +397,10 @@ than a long line.")
     ((:vi-command "" 0 (#\k #\k #\2 #\j)) ("" 0 :vi-command))
     ;; Completion before other words: accepted, cancelled, cancelled after the
     ;; common prefix was added, and with the cursor inside the word.
-    ((:plain "alp tail" 3 (:tab :tab :enter)) ("alpha tail" 5 :insert))
+    ((:plain "alp tail" 3 (:tab :tab :enter)) ("alpha tail" 6 :insert))
     ((:plain "alp tail" 3 (:tab :tab :escape)) ("alp tail" 3 :insert))
     ((:plain "a tail" 1 (:tab :tab :escape)) ("al tail" 2 :insert))
-    ((:plain "ech tail" 2 (:tab)) ("echo tail" 4 :insert))
+    ((:plain "ech tail" 2 (:tab)) ("echo tail" 5 :insert))
     ;; Counts that a loop over the count cannot finish.
     ,@(loop for count in *pbt-line-editor-huge-counts*
             append (loop for keys in '((#\k) (#\l) (#\h) (#\w) (#\b) (#\e) (#\g #\e)
@@ -536,7 +536,7 @@ quotes and escapes that word cannot contain a blank, whatever the editor says.
 
 Completion keeps the text after the cursor, except the rest of the word when the
 cursor is inside the word or at its start.  fish 4.9.3 replaces the whole word
-there and moves to its end: with the candidate echo, Tab turns 'zz ech tail' into
+there and moves to its end, past a space that already follows it: with the candidate echo, Tab turns 'zz ech tail' into
 'zz echo tail' with the cursor at 3, 5 or 6, and 'zz eo tail' and 'zz ECH tail'
 also become 'zz echo tail'."
   (let* ((buffer (nshell.presentation:input-state-buffer state))

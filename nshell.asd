@@ -584,6 +584,7 @@
     (:file "unit/test-completion-grammar")
     (:file "unit/test-completion-value-pipeline")
     (:file "unit/test-completion-properties")
+    (:file "unit/test-completion-ranking-equivalence")
     (:file "unit/test-completion-context")
     (:file "unit/test-filesystem-file-completion")
    (:file "unit/test-repl")

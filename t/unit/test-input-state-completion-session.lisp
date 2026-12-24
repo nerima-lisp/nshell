@@ -807,11 +807,12 @@
 (describe "completion-list-editing-keys"
   (flet ((open-list (&rest initargs)
            (apply #'input-state
-                  :buffer "cat al" :cursor-pos 6
-                  :completion-base-buffer "cat al" :completion-base-cursor 6
-                  :last-candidates (list "alpha.txt" "alpine.txt")
-                  :completion-pager (list :fish t :phase :list :query "" :index -1)
-                  initargs))
+                  (append initargs
+                          (list :buffer "cat al" :cursor-pos 6
+                                :completion-base-buffer "cat al" :completion-base-cursor 6
+                                :last-candidates (list "alpha.txt" "alpine.txt")
+                                :completion-pager
+                                (list :fish t :phase :list :query "" :index -1)))))
          (press (state &rest keys)
            (dolist (key keys state)
              (setf state (nth-value 0 (if (characterp key)
@@ -892,7 +893,7 @@
           (loop for (mode . keys)
                   in '((:vi-command :home :end :delete :ctrl-d :ctrl-y :ctrl-k :ctrl-left
                         :ctrl-right :alt-f :alt-b :alt-d)
-                       (:vi-visual :home :ctrl-d :alt-f))
+                       (:vi-visual :home :end :ctrl-d :alt-f))
                 for chosen = (press (open-list :mode mode :vi-visual-anchor 4) :tab)
                 do (dolist (key keys)
                      (expect (list key nil) :to-equal

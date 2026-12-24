@@ -333,12 +333,12 @@ default binding in place, or NIL."
       (input-dispatch-action-for-key-event key-event)))
 
 (defparameter +vi-completion-list-closing-key-event-types+
-  '(:ctrl-d :ctrl-k :ctrl-u :ctrl-w :ctrl-y
+  '(:home :end :ctrl-d :ctrl-k :ctrl-u :ctrl-w :ctrl-y
     :ctrl-left :ctrl-right :shift-left :shift-right
     :alt-left :alt-right :alt-up :alt-down
     :alt-b :alt-d :alt-e :alt-f :alt-l :alt-p :alt-s :alt-w :alt-y
     :alt-dot :alt-hash)
-  "Keys fish binds in normal and visual mode that the vi reducer leaves alone.")
+  "Keys fish binds in normal and visual mode that the vi reducer can leave alone.")
 
 (defun %completion-list-ignores-key-p (state key-event)
   "True when fish keeps an open completion list, unchanged, on KEY-EVENT."
@@ -352,6 +352,7 @@ default binding in place, or NIL."
                          '(:history-prev :history-next :file-picker))))))
       (otherwise
        (and (not (member type +vi-completion-list-closing-key-event-types+))
+            (or (not (eq type :delete)) (eq (input-state-mode state) :vi-visual))
             (eq :none (nth-value 1 (reduce-vi-input-state state key-event))))))))
 
 (defun %reduce-insert-input-state-editing (state key-event)

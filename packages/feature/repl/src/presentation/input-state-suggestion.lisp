@@ -162,7 +162,7 @@ fish-style autosuggestion word acceptance for tails such as \" status --short\".
       (if (and suggestion (input-state-at-eol-p state))
           (values (append-suggestion-to-input-state state suggestion)
                   :suggest-update)
-          (move-cursor-clearing-suggestion state 1)))))
+          (move-cursor-by state 1)))))
 
 (defun accept-suggestion-only-at-eol (state)
   "Accept the whole suggestion at the end of the line; do nothing otherwise."

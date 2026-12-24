@@ -209,17 +209,20 @@
       (expect (nshell.presentation:input-state-suggestion
                (%vi-parity-suggested '(#\x)))
               :to-be nil)))
-  (it "asks the REPL for a new suggestion after a normal-mode edit"
-    (with-repl-test-state
-      (let ((nshell.presentation::*vi-mode-enabled* t)
-            (nshell.presentation::*input-state*
-              (input-state :buffer "echo al" :cursor-pos 6 :mode :vi-command))
-            (events nil))
-        (with-temporary-function
-            ('nshell.presentation::process-output-event
-             (lambda (event) (push event events) nil))
-          (nshell.presentation::%process-input-event (input-key-event :char #\x)))
-        (expect '(:suggest-update) :to-equal events)))))
+  (it "asks the REPL for a new suggestion after a normal-mode edit, not a deletion"
+    (loop for (key . expected) in '((#\~ :suggest-update) (#\x :redraw))
+          do (with-repl-test-state
+               (let ((nshell.presentation::*vi-mode-enabled* t)
+                     (nshell.presentation::*input-state*
+                       (input-state :buffer "echo al" :cursor-pos 6
+                                    :mode :vi-command))
+                     (events nil))
+                 (with-temporary-function
+                     ('nshell.presentation::process-output-event
+                      (lambda (event) (push event events) nil))
+                   (nshell.presentation::%process-input-event
+                    (input-key-event :char key)))
+                 (expect expected :to-equal events))))))
 
 (describe "vi normal mode shows recomputed suggestions"
   (it "applies a worker result that arrives in normal, visual or replace mode"

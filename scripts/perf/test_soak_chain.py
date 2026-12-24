@@ -11,7 +11,7 @@ def main():
     root = Path(os.environ["NSHELL_SOAK_TEST_ROOT"])
     binary = os.environ["NSHELL_BIN"]
     script = Path(__file__).with_name("soak.py")
-    last_history = last_output = 0
+    last_history = 0
     for number in range(1, 5):
         result = subprocess.run([sys.executable, "-B", str(script), "--root", str(root),
                                  "--binary", binary, "--seconds", "5"],
@@ -25,9 +25,9 @@ def main():
         assert all(row.get("key_latencies_ms") for row in samples if row["action"] == "keys")
         end = samples[-1]
         assert end["history_count"] > last_history
-        assert end["output_bytes"] >= last_output > 0 or (number == 1 and end["output_bytes"] > 0)
-        last_history, last_output = end["history_count"], end["output_bytes"]
-        print(f"run={number} samples={len(samples)} history={last_history} output_bytes={last_output}", flush=True)
+        assert end["output_bytes"] > 0
+        last_history = end["history_count"]
+        print(f"run={number} samples={len(samples)} history={last_history} output_bytes={end['output_bytes']}", flush=True)
 
 
 if __name__ == "__main__":

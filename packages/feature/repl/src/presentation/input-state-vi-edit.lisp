@@ -487,11 +487,11 @@ on the last character, as after x; D keeps it where it was, as fish does."
                     output)))))
 
   (defun %vi-delete-before (state count)
-    "X: delete up to COUNT characters before the cursor on its line."
+    "X: delete up to COUNT characters before the cursor, joining lines at a line
+start, as fish does."
     (let* ((buffer (input-state-buffer state))
            (position (input-state-cursor-pos state))
-           (start (max (%vi-line-start buffer position)
-                       (%vi-counted-previous-position buffer position count))))
+           (start (%vi-counted-previous-position buffer position count)))
       (if (= start position)
           (values state :none)
           (%vi-commit-operator-range state start position start :d nil))))
@@ -1262,10 +1262,8 @@ operator itself, so they count only before any other key, a count included."
         ((char= ch #\g)
          (values (%vi-set-pending state :g) :redraw))
         ((char= ch #\G)
-         (let ((target (if (input-state-vi-count state)
-                           (%vi-counted-line-position state count)
-                           (%vi-last-column state))))
-           (values (%vi-command-state state :cursor-pos target) :redraw)))
+         (values (%vi-command-state state :cursor-pos (%vi-last-column state))
+                 :redraw))
         ((char= ch #\u) (%vi-undo state))
         ((char= ch #\.) (%vi-repeat-change state count))
         ((char= ch #\r)
@@ -1624,6 +1622,51 @@ character under the cursor and steps back."
          (t (%vi-values-clearing-count
              (%vi-session-with state :pending nil) output))))))
 
+  (defun %vi-shared-edit (state key-event)
+    "Run the insert-mode action of KEY-EVENT. A move is clamped to the last
+character, and in normal mode a yank leaves the cursor on the last character it
+put in, as fish does."
+    (let* ((type (nshell.domain.input:key-event-type key-event))
+           (on-yanked-p (and (member type '(:ctrl-y :alt-y))
+                             (eq (input-state-mode state) :vi-command)))
+           (ready (if (and on-yanked-p
+                           (eq type :alt-y)
+                           (eql (input-state-last-yank-end state)
+                                (1+ (input-state-cursor-pos state))))
+                      (copy-input-state-with
+                       state :cursor-pos (input-state-last-yank-end state))
+                      state)))
+      (multiple-value-bind (edited output)
+          (reduce-insert-input-state-action
+           ready (input-dispatch-action-for-key-event key-event))
+        (let ((buffer (input-state-buffer edited))
+              (cursor (input-state-cursor-pos edited)))
+          (values (copy-input-state-with
+                   edited
+                   :cursor-pos
+                   (cond ((string= (input-state-buffer state) buffer)
+                          (%vi-clamp-to-last-character buffer cursor))
+                         (on-yanked-p (max 0 (1- cursor)))
+                         (t cursor)))
+                  output)))))
+
+  (defun %vi-shared-editing-key (state key-event)
+    "fish binds these keys in normal and visual mode to the same commands as in
+insert mode. The mode and the count stay."
+    (case (%vi-pending-kind state)
+      (:replace (%vi-abandon-replace state))
+      ((nil :g)
+       (let ((ready (%vi-session-with state :pending nil)))
+         (if (and (member (nshell.domain.input:key-event-type key-event)
+                          '(:alt-f :alt-right))
+                  (input-state-suggestion ready)
+                  (%vi-suggestion-acceptance-kind
+                   ready (nshell.domain.input:make-key-event :char #\w)))
+             (%vi-accept-suggestion
+              ready :word (nshell.domain.input:make-key-event :char #\e))
+             (%vi-shared-edit ready key-event))))
+      (otherwise (values state :none))))
+
   (defun reduce-vi-input-state (state key-event)
     (let ((type (nshell.domain.input:key-event-type key-event))
           (mode (input-state-mode state)))
@@ -1634,6 +1677,9 @@ character under the cursor and steps back."
         (return-from reduce-vi-input-state (%vi-ignore-operator-key state)))
       (case type
         (:ctrl-right-bracket (%start-ask-input-state state))
+        ((:ctrl-u :ctrl-k :ctrl-w :ctrl-y :alt-y :alt-d :alt-b :alt-f
+          :alt-left :alt-right :ctrl-left :ctrl-right :alt-backspace)
+         (%vi-shared-editing-key state key-event))
         (:enter (%vi-enter-key state))
         (:ctrl-c (%vi-interrupt-key state))
         (:ctrl-l (%vi-values-clearing-count state :clear-screen))
@@ -1853,7 +1899,11 @@ the cursor, Backspace moves left without restoring text, and Escape returns to n
                           (moved (%vi-previous-position buffer position))))
           ;; fish binds every other key of replace mode to delete-char followed
           ;; by self-insert, which inserts nothing for a named key.
-          ((:left :right :up :down :home :end :delete)
+          (:escape (values (%vi-command-state state :cursor-pos (%vi-clamp-to-last-character buffer position)) :redraw))
+          (:enter (%enter-input-state (%vi-insert-state state)))
+          (:ctrl-c (%vi-delete-under-interrupt state))
+          (:paste (values state :none))
+          (otherwise
            (if (< position (length buffer))
                (values (copy-input-state-clearing-completion
                         (%vi-session-with
@@ -1868,11 +1918,7 @@ the cursor, Backspace moves left without restoring text, and Escape returns to n
                                  (subseq buffer (%vi-next-position buffer position)))
                         :cursor-pos position)
                        :redraw)
-               (values state :none)))
-          (:escape (values (%vi-command-state state :cursor-pos (%vi-clamp-to-last-character buffer position)) :redraw))
-          (:enter (%enter-input-state (%vi-insert-state state)))
-          (:ctrl-c (%vi-delete-under-interrupt state))
-          (otherwise (values state :none))))))
+               (values state :none)))))))
 
   (defun %vi-normal-key-motion (state mode motion-character)
     "Home, End and Backspace in normal mode act as the motions 0, $ and h."

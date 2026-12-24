@@ -95,10 +95,7 @@ and history outputs it produced on the way."
         (fish-vi-field row "mode_after")))
 
 (defparameter +fish-vi-pending+
-  '(("Alt and Ctrl editing chords do nothing in normal mode"
-     "kd-n-alt-d" "kd-n-alt-b" "kd-n-ctrl-u" "kd-n-ctrl-w" "kd-n-ctrl-k-multi"
-     "kd-n-ctrl-left")
-    ("Home and Ctrl-U work on the whole buffer, not on the current line"
+  '(("Home and Ctrl-U work on the whole buffer, not on the current line"
      "kd-multi-ins-home" "kd-multi-ins-ctrl-u")
     ("g followed by an unbound key swallows that key" "kd-g-i")
     ("Cursor or text differs after a vi command"

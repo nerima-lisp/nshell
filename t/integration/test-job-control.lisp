@@ -292,6 +292,17 @@ MEMBER-P the process that stops is not the leader of the group."
 
 #+darwin
 (describe "job-control-immediate-continue-tests"
+  (it "does not wait for a child held at its start barrier"
+    (expect 0 :to-equal
+            (loop repeat 50
+                  for process = (nshell.infrastructure.acl:%spawn-terminal-command
+                                 "/bin/sh" (list "-c" "exit 0"))
+                  count (nshell.infrastructure.acl::%stop-in-progress-p
+                         (nshell.infrastructure.acl:process-pid process))
+                  do (nshell.infrastructure.acl:process-continue process)
+                     (nshell.infrastructure.acl:process-wait process)
+                     (nshell.infrastructure.acl:process-close process))))
+
   (it "process-continue resumes a child that has just stopped"
     (:tags '(:slow))
     (expect 3000 :to-equal

@@ -84,3 +84,39 @@
                        #'nshell.domain.completion::%merge-candidates)
                     (equivalence-completion line listing variable-names))))
             (expect fast :to-equal reference)))))))
+
+(defun reference-terminal-safe-text-p (text)
+  (every (lambda (char)
+           (let ((code (char-code char)))
+             (and (>= code 32)
+                  (not (<= 127 code 159))
+                  (not (member code '(#x061c #x200e #x200f #x2028 #x2029)))
+                  (not (<= #x202a code #x202e))
+                  (not (<= #x2066 code #x2069)))))
+         text))
+
+(defun terminal-safe-text-p (text)
+  (nshell.presentation::%terminal-safe-candidate-p
+   (nshell.domain.completion:make-candidate text)))
+
+(describe "completion-terminal-safety-equivalence"
+  (it "rejects the same code points as the list-based check"
+    (expect (loop for code below #x2100
+                  for text = (string (code-char code))
+                  unless (eq (not (terminal-safe-text-p text))
+                             (not (reference-terminal-safe-text-p text)))
+                    collect code)
+            :to-equal nil))
+
+  (it "checks every character of each string representation"
+    (dolist (tail (list #\a (code-char 10) (code-char #x202e) (code-char #x1f600)))
+      (let ((wide (coerce (list #\o #\k tail) '(simple-array character (*)))))
+        (dolist (text (list wide
+                            (make-array 3 :element-type 'character :fill-pointer 3
+                                          :initial-contents wide)))
+          (expect (not (terminal-safe-text-p text))
+                  :to-equal (not (reference-terminal-safe-text-p text))))))
+    (expect (terminal-safe-text-p (coerce "ok" 'simple-base-string)) :to-be-truthy)
+    (expect (terminal-safe-text-p (coerce (list #\a (code-char 9)) 'simple-base-string))
+            :to-be-falsy)
+    (expect (terminal-safe-text-p "") :to-be-truthy)))

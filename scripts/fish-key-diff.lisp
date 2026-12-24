@@ -129,7 +129,7 @@
                  (nshell.presentation:input-state-cursor-pos state)
                  (%key-diff-mode-name
                   (nshell.presentation:input-state-mode state)
-                  (nshell.presentation::%vi-pending-kind state))))))))))
+                  (nshell.presentation::%vi-pending-kind state)))))))))
 
 (defun %key-diff-json (object)
   (json-kit:stringify object))

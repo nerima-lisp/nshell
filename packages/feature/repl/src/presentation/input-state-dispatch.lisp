@@ -340,7 +340,7 @@ default binding in place, or NIL."
        (or (eq type :alt-backspace)
            (let ((action (%insert-key-event-action key-event)))
              (or (member (input-dispatch-action-kind action) '(:none :redraw))
-                 (member (input-dispatch-action-output action)
+                 (member (input-dispatch-action-value action)
                          '(:history-prev :history-next :file-picker))))))
       (:vi-visual
        (member type '(:ctrl-f :ctrl-n :ctrl-p :page-up :page-down :delete)))

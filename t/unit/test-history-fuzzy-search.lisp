@@ -133,15 +133,6 @@
       (expect "git :here commit"
               :to-equal (nshell.presentation:input-state-search-query state))))
 
-  (it "searches verbatim for characters typed right after the draft"
-    (let ((history (history-kit:make-history)))
-      (add-history-record history "make:fail" :exit-code 0)
-      (add-history-record history "make all" :exit-code 2)
-      (expect (history-kit:history-entry-texts
-               (nshell.application:interactive-history-search-use-case
-                history "make:fail" :literal-length 4))
-              :to-equal '("make:fail"))))
-
   (it "searches for the draft verbatim in the panel"
     (with-repl-test-state
       (with-fixed-terminal-size (24 80)

@@ -38,11 +38,38 @@
     (expect (auto-pair-result (auto-pair-type ")" :buffer "(a b" :cursor 2))
             :to-equal '("(a) b" 3)))
 
-  (it "does not pair in a bare-line"
+  (it "pairs a parenthesis in a bare-line, because the user's fish does"
     (expect (auto-pair-result (auto-pair-type "echo (a"))
-            :to-equal '("echo (a" 7))
+            :to-equal '("echo (a)" 7))
     (expect (auto-pair-result (auto-pair-type "("  :buffer "echo "))
-            :to-equal '("echo (" 6)))
+            :to-equal '("echo ()" 6)))
+
+  (it "pairs a bare-line parenthesis where the autopair plugin does"
+    (loop for (buffer cursor expected)
+            in `(("ab" 1 ("a(b" 2))
+                 ("ab" 0 ("(ab" 1))
+                 ("a b" 1 ("a() b" 2))
+                 ("echo ]" 5 ("echo ()]" 6))
+                 ("echo \"a " 8 ("echo \"a ()" 9))
+                 ("echo \"a\"" 7 ("echo \"a()\"" 8))
+                 ("# x" 3 ("# x()" 4))
+                 ("echo $" 6 ("echo $()" 7))
+                 (,(format nil "a~%b") 1 (,(format nil "a()~%b") 2)))
+          do (expect (list buffer cursor
+                           (auto-pair-result
+                            (auto-pair-type "(" :buffer buffer :cursor cursor)))
+                     :to-equal (list buffer cursor expected))))
+
+  (it "steps over any following ) in a bare-line, as the autopair plugin does"
+    (loop for (buffer cursor expected)
+            in '(("echo )" 5 ("echo )" 6))
+                 ("echo x)" 6 ("echo x)" 7))
+                 ("echo \")\"" 6 ("echo \")\"" 7))
+                 ("echo " 5 ("echo )" 6)))
+          do (expect (list buffer cursor
+                           (auto-pair-result
+                            (auto-pair-type ")" :buffer buffer :cursor cursor)))
+                     :to-equal (list buffer cursor expected))))
 
   (it "does not pair inside a string"
     (expect (auto-pair-result (auto-pair-type "(echo \"a("))

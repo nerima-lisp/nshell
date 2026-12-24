@@ -139,7 +139,7 @@ error string. Single-quoted and backslash-escaped exclamation marks remain liter
                                  (progn
                                    (write-string replacement output)
                                    (dotimes (index (length replacement))
-                                     (declare (ignore index))
+                                     (declare (ignorable index))
                                      (push (list position next-position) origins))
                                    (setf position next-position)))
                              (progn

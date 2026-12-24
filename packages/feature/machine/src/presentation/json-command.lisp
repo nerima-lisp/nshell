@@ -418,12 +418,8 @@ did."
        (let* ((map (nshell.domain.parsing:sexp-reader-error-source-map condition))
               (span (nshell.domain.parsing:source-map-span
                      map (nshell.domain.parsing:sexp-reader-error-source-span condition)))
-              (word-span (nshell.domain.parsing:source-map-span
-                          map (nshell.domain.parsing:mid-word-bar-error-word-span condition)))
               (start (first span))
-              (end (second span))
-              (word-start (first word-span))
-              (word-end (second word-span)))
+              (end (second span)))
          (values code nil (%condition-line condition)
                  (and start end (%input-span input start (- end start)))
                  (mapcar (lambda (fix) (make-envelope-fix :input (nshell.domain.diagnostics:diagnostic-fix-input fix) :why (nshell.domain.diagnostics:diagnostic-fix-why fix) :rule (nshell.domain.diagnostics:diagnostic-fix-rule fix))) (nshell.presentation::condition-diagnostic-fixes condition input)))))

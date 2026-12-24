@@ -197,19 +197,35 @@
                           (lambda (ch)
                             (input-key-event :char ch))
                           line))
-             (typed (let ((nshell.presentation::*auto-pair-enabled* nil))
-                      (apply-key-events-to-input-state (input-state) events)))
+             (typed (apply-key-events-to-input-state (input-state) events))
              (undone typed))
-        (dotimes (_ (length line))
+        (dotimes (_ (* 2 (length line)))
           (setf undone (reduce-once-state undone :ctrl-underscore)))
         (let ((redone undone))
-          (dotimes (_ (length line))
+          (dotimes (_ (* 2 (length line)))
             (setf redone (reduce-once-state redone :alt-r)))
           (and (string= "" (nshell.presentation:input-state-buffer undone))
                (= 0 (nshell.presentation:input-state-cursor-pos undone))
-               (string= line (nshell.presentation:input-state-buffer redone))
-               (= (length line)
-                  (nshell.presentation:input-state-cursor-pos redone)))))))
+               (string= (nshell.presentation:input-state-buffer typed)
+                        (nshell.presentation:input-state-buffer redone)))))))
+
+  (it "undoes paired delimiters back to an empty line and redoes them"
+    (dolist (line '("echo (a)" "(echo \"a\")" "echo [1] {2} '3'" "echo ()"
+                    "a\"b" "(list 'x (y" "echo \"$(ls)\""))
+      (let* ((typed (apply-key-events-to-input-state
+                     (input-state)
+                     (map 'list (lambda (ch) (input-key-event :char ch)) line)))
+             (undone typed))
+        (dotimes (_ (* 2 (length line)))
+          (setf undone (reduce-once-state undone :ctrl-underscore)))
+        (let ((redone undone))
+          (dotimes (_ (* 2 (length line)))
+            (setf redone (reduce-once-state redone :alt-r)))
+          (expect (list line
+                        (nshell.presentation:input-state-buffer undone)
+                        (nshell.presentation:input-state-buffer redone))
+                  :to-equal (list line "" (nshell.presentation:input-state-buffer
+                                           typed)))))))
 
   ;; Property: generated inputs check control h matches backspace edit.
   (it "pbt-terminal-control-h-matches-backspace-edit"

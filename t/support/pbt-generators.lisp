@@ -520,15 +520,17 @@ shrinks keep that guarantee."
   "Characters that are commands in vi normal or visual mode.")
 
 (defparameter *pbt-line-editor-text-keys*
-  "abcelprst -./_$~'\"\\()|;&#あ"
+  "abcelprst -./_$~'\"\\()[]{}|;&#あ"
   "Characters typed as text, with the ones that open quotes, forms and comments.")
 
 (defparameter *pbt-line-editor-named-keys*
   '(:escape :enter :tab :shift-tab :ctrl-r :ctrl-c :ctrl-s :ctrl-g
     :backspace :delete :home :end :ctrl-a :ctrl-b :ctrl-e :ctrl-f :ctrl-k
     :ctrl-u :ctrl-w :ctrl-y :ctrl-underscore :alt-hash :alt-y :alt-t :alt-u
-    :alt-l :alt-c :alt-s :alt-r)
-  "Named keys other than the arrows.")
+    :alt-l :alt-c :alt-s :alt-r :alt-d :alt-b :alt-f :alt-backspace
+    :alt-left :alt-right :ctrl-left :ctrl-right :alt-up :alt-down :ctrl-up
+    :ctrl-down :shift-left :shift-right :paste-word :paste-pairs :paste-lines)
+  "Named keys other than the arrows.  A :PASTE- name is a bracketed paste.")
 
 (defparameter *pbt-line-editor-huge-counts*
   (list "999999999" (make-string 25 :initial-element #\9))

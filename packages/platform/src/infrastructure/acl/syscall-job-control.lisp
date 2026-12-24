@@ -76,6 +76,7 @@
                (setf *foreground-pgid* pgid)
                (when handoff-p
                  (setf handed-off-p (ignore-errors (set-foreground-pgroup pgid) t)))
+               (forward-pending-interrupt pgid)
                (funcall thunk))
           (setf *foreground-pgid* 0)
           (when handed-off-p

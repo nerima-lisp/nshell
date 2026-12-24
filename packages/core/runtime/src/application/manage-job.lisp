@@ -44,6 +44,7 @@
                  (symbol-function
                   'nshell.infrastructure.acl:set-foreground-pgroup)
                  ,pgid))
+              (nshell.infrastructure.acl:forward-pending-interrupt ,pgid)
               ,@body)
          (ignore-errors
            (funcall
@@ -75,8 +76,10 @@
                      (%store-shell-process-registry-entry context id process)
                      (nshell.domain.job-control:suspend-job monitor id nil)
                      (values nil (+ 128 sb-unix:sigtstp)))
-                   (values nil (nshell.infrastructure.acl:process-exit-status-code
-                                process)))))
+                   (progn
+                     (nshell.infrastructure.acl:note-child-interrupt-death process)
+                     (values nil (nshell.infrastructure.acl:process-exit-status-code
+                                  process))))))
         (setf *foreground-job-pgid* nil)
         (%set-acl-foreground-pgid nil)))))
 
@@ -125,6 +128,8 @@
                    (let ((statuses
                            (mapcar #'nshell.infrastructure.acl:pipeline-stage-status
                                    stage-results)))
+                     (nshell.infrastructure.acl:note-child-interrupt-death
+                      (car (last processes)))
                      (values nil
                              (if (shell-context-pipefail-p context)
                                  (or (find-if-not #'zerop statuses) 0)

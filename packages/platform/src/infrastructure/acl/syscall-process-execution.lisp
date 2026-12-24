@@ -42,13 +42,15 @@ drained under the normal foreground timeout policy."
                      (timeout (%foreground-external-command-timeout)))
                 (%with-foreground-process-group-if (pgid)
                   (values
-                   (%wait-process-with-output
-                    proc *standard-output* timeout
-                    (lambda ()
-                      (format *error-output* "~a"
-                              (%external-command-timeout-message cmd timeout))
-                      124)
-                    *error-output*))))
+                   (multiple-value-prog1
+                       (%wait-process-with-output
+                        proc *standard-output* timeout
+                        (lambda ()
+                          (format *error-output* "~a"
+                                  (%external-command-timeout-message cmd timeout))
+                          124)
+                        *error-output*)
+                     (note-child-interrupt-death proc)))))
               1)))
     (error (err)
       (format *error-output* "exec: ~a: ~a~%" cmd err)
@@ -73,13 +75,15 @@ drained under the normal foreground timeout policy."
                      (pgid (and (integerp pid) (plusp pid) pid))
                      (timeout (%foreground-external-command-timeout)))
                 (%with-foreground-process-group-if (pgid)
-                  (%wait-process-with-output
-                   proc *standard-output* timeout
-                   (lambda ()
-                     (format *error-output* "~a"
-                             (%external-command-timeout-message cmd timeout))
-                     124)
-                   *error-output*)))
+                  (multiple-value-prog1
+                      (%wait-process-with-output
+                       proc *standard-output* timeout
+                       (lambda ()
+                         (format *error-output* "~a"
+                                 (%external-command-timeout-message cmd timeout))
+                         124)
+                       *error-output*)
+                    (note-child-interrupt-death proc))))
               1)))
     (error (err)
       (format *error-output* "nshell: ~a: ~a~%" cmd err)

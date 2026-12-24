@@ -291,7 +291,7 @@ to -1, no selection, and no selection leads to the end of the last column."
         (:tab (move 1))
         (:shift-tab (move -1))
         (:left (move-horizontally -1))
-        (:right (move-horizontally 1))
+        ((:right :ctrl-f) (move-horizontally 1))
         (:up (move-vertically #'%completion-index-above))
         (:down (move-vertically #'%completion-index-below))
         (:char
@@ -329,7 +329,12 @@ to -1, no selection, and no selection leads to the end of the last column."
         ((:escape :ctrl-g) (values (close-base) :redraw))
         (:ctrl-c (clear-input-state state))
         (:ctrl-l (values state :clear-screen))
-        (otherwise (if (and (eq phase :list) (member type (list :ctrl-w :ctrl-u))) (reduce-input-state (close-base t) key-event) (values state :none)))))))
+        (otherwise
+         (if (or (eq phase :search) (%unassigned-insert-key-p state key-event))
+             (values state :none)
+             (multiple-value-bind (edited output)
+                 (reduce-input-state (close-base t) key-event)
+               (values edited (if (eq output :none) :redraw output)))))))))
 
 (defun reduce-completion-pager-input-state (state key-event)
   (ecase (completion-pager-kind (input-state-completion-pager state))

@@ -143,3 +143,102 @@
                       (nshell.infrastructure.persistence:load-history-file)))
       (expect t :to-be (nshell.infrastructure.persistence:clear-history-file))
       (expect nil :to-be (nshell.infrastructure.persistence:load-history-file)))))
+
+(defun %history-record-fields (record)
+  "Every field of RECORD, with the element type of each string."
+  (and record
+       (mapcar (lambda (value)
+                 (if (stringp value)
+                     (list (array-element-type value) value)
+                     value))
+               (list (nshell.infrastructure.persistence:history-record-text record)
+                     (nshell.infrastructure.persistence::history-record-timestamp record)
+                     (nshell.infrastructure.persistence::history-record-cwd record)
+                     (nshell.infrastructure.persistence::history-record-exit-code record)
+                     (nshell.infrastructure.persistence::history-record-duration-ms record)
+                     (nshell.infrastructure.persistence::history-record-origin record)
+                     (nshell.infrastructure.persistence::history-record-host record)))))
+
+(defun %history-test-string (element-type &rest parts)
+  (let ((value (apply #'concatenate 'string parts)))
+    (coerce value (list 'simple-array element-type '(*)))))
+
+(defun %written-history-payloads ()
+  "Payloads as this shell writes them, covering each field form."
+  (let ((quoted (%history-test-string
+                 'character "echo \"a\\b\" " (string #\Newline) "x" (string #\Tab)))
+        (long (make-string 200 :initial-element #\a)))
+    (mapcar
+     (lambda (initargs)
+       (nshell.infrastructure.persistence::%history-record-payload
+        (apply #'nshell.infrastructure.persistence::%make-history-record-from-values
+               initargs)))
+     (list (list :text "")
+           (list :text quoted :timestamp 1700000000 :cwd "/tmp/x" :exit-code 0
+                 :duration-ms 1 :origin :typed :host "h")
+           (list :text (%history-test-string 'character "echo 日本語")
+                 :exit-code -1 :origin :proposal)
+           (list :text (%history-test-string 'base-char "ls \"q\"")
+                 :cwd (%history-test-string 'base-char "/tmp")
+                 :host (%history-test-string 'base-char "") :origin :agent)
+           (list :text long :cwd long :timestamp (expt 10 30) :origin :ai)))))
+
+(defun %fast-parse-agrees-p (payload)
+  "True when the fast parser declines PAYLOAD or builds what the reader builds."
+  (let ((fast (nshell.infrastructure.persistence::%parse-written-history-payload
+               payload)))
+    (or (null fast)
+        (equal (%history-record-fields fast)
+               (%history-record-fields
+                (nshell.infrastructure.persistence::%read-history-record-payload
+                 payload))))))
+
+(describe "history-written-payload-parser-tests"
+  (it "reads-every-written-form-without-the-lisp-reader"
+    (dolist (payload (%written-history-payloads))
+      (let ((fast (nshell.infrastructure.persistence::%parse-written-history-payload
+                   payload)))
+        (expect t :to-be (not (null fast)))
+        (expect (%history-record-fields
+                 (nshell.infrastructure.persistence::%read-history-record-payload
+                  payload))
+                :to-equal
+                (%history-record-fields fast)))))
+  (it "agrees-with-the-reader-on-every-one-character-change"
+    (let ((disagreements nil))
+      (dolist (payload (%written-history-payloads))
+        (dotimes (index (1+ (length payload)))
+          (let ((head (subseq payload 0 index))
+                (tail (subseq payload index)))
+            (dolist (changed
+                     (cons head
+                           (cons (concatenate 'string head
+                                              (subseq tail (min 1 (length tail))))
+                                 (map 'list
+                                      (lambda (character)
+                                        (concatenate 'string head
+                                                     (string character) tail))
+                                      " \"\\()#.:;'|+-0aN"))))
+              (unless (%fast-parse-agrees-p changed)
+                (push changed disagreements))))))
+      (expect nil :to-equal disagreements)))
+  (it "leaves-other-syntax-to-the-reader"
+    (dolist (payload '("(:text \"lower\")"
+                       "(:TEXT \"a\" :TEXT \"b\")"
+                       "(:TEXT NIL)"
+                       "(:TIMESTAMP 1)"
+                       "(:TEXT \"a\" :ORIGIN :OTHER)"
+                       "(:TEXT \"a\" :TIMESTAMP 5.)"
+                       "(:TEXT \"a\" :TIMESTAMP +5)"
+                       "(:TEXT \"a\" :UNKNOWN 1)"
+                       "(:TEXT \"a\") x"))
+      (expect nil :to-be
+              (nshell.infrastructure.persistence::%parse-written-history-payload
+               payload))))
+  (it "uses-the-reader-when-read-base-is-not-ten"
+    (let* ((payload "(:TEXT \"a\" :TIMESTAMP 10)")
+           (*read-base* 16))
+      (expect 16 :to-equal
+              (nshell.infrastructure.persistence::history-record-timestamp
+               (nshell.infrastructure.persistence::%history-record-payload-value
+                payload))))))

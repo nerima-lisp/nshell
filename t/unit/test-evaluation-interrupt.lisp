@@ -109,3 +109,133 @@
                    (nshell.infrastructure.acl:check-evaluation-interrupt)
                    :completed)
                  (lambda (signal) signal)))))))
+
+(defun %leaves-at-check-p (count function)
+  "Return true when FUNCTION, given a check, calls it at least COUNT times and is
+left at that call."
+  (let ((calls 0)
+        (tag (list nil)))
+    (eq tag
+        (catch tag
+          (funcall function
+                   (lambda ()
+                     (when (= (incf calls) count)
+                       (throw tag tag))))
+          nil))))
+
+(defun %result-with-pending-interrupt (thunk)
+  "Return the result of THUNK in a scope that has a Ctrl-C to act on."
+  (with-fresh-interrupt-state
+    (nshell.infrastructure.acl:request-evaluation-interrupt)
+    (nshell.infrastructure.acl:call-with-evaluation-scope
+     thunk
+     (lambda (signal) (list :interrupted signal)))))
+
+(describe "expansion-interrupt-tests"
+  (it-each (("1..1000") ("1000..1"))
+      "the brace range ~A checks at every element"
+      (range)
+    (expect (%leaves-at-check-p
+             1000
+             (lambda (check)
+               (nshell.domain.expansion::%brace-range-expansion range check)))
+            :to-be-truthy))
+
+  (it "a product of brace groups checks at every word"
+    ;; The two ranges alone account for 60 calls.
+    (expect (%leaves-at-check-p
+             900
+             (lambda (check)
+               (nshell.domain.expansion:expand-braces "{1..30}{1..30}" check)))
+            :to-be-truthy))
+
+  (it "a power checks at every squaring"
+    (expect (%leaves-at-check-p
+             15
+             (lambda (check)
+               (nshell.domain.expansion:evaluate-arithmetic
+                "1 ** 30000" (arith-env) check)))
+            :to-be-truthy))
+
+  (it "a long multiplication checks between its parts"
+    (let ((factor (ash 1 200000)))
+      (expect (%leaves-at-check-p
+               4
+               (lambda (check)
+                 (nshell.domain.expansion::%arith-multiply factor factor check)))
+              :to-be-truthy)))
+
+  (it "the decimal text of a long number checks between chunks"
+    ;; 2^100000 has 30103 digits.
+    (expect (%leaves-at-check-p
+             60
+             (lambda (check)
+               (nshell.domain.expansion:expand-arithmetic
+                "$((1 << 100000))" (arith-env) check)))
+            :to-be-truthy))
+
+  (it "a check that never leaves does not change the arithmetic"
+    (flet ((bits (count) (1+ (random (ash 1 count)))))
+      (dolist (size '(1 64 65535 65537 100000 200000))
+        (dolist (other '(1 64 65537 200000))
+          (dolist (sign '(1 -1))
+            (let ((a (* sign (bits size)))
+                  (b (bits other)))
+              (expect (= (* a b)
+                         (nshell.domain.expansion::%arith-multiply
+                          a b #'nshell.domain.expansion::no-interrupt-check))
+                      :to-be-truthy))))
+        (dolist (number (list (bits size) (- (bits size))))
+          (expect (string= (princ-to-string number)
+                           (nshell.domain.expansion::%arith-decimal-text
+                            number #'nshell.domain.expansion::no-interrupt-check))
+                  :to-be-truthy))))
+    (dolist (base '(0 1 -1 2 -3 9 12345678901234567890))
+      (dolist (exponent '(0 1 2 3 17 64 5001))
+        (expect (= (expt base exponent)
+                   (nshell.domain.expansion::%arith-power
+                    base exponent #'nshell.domain.expansion::no-interrupt-check))
+                :to-be-truthy))))
+
+  (it "the decimal text keeps the zeros inside a long number"
+    (dolist (number (list (expt 10 20000) (1- (expt 10 20000)) (- (expt 10 20001))))
+      (expect (string= (princ-to-string number)
+                       (nshell.domain.expansion::%arith-decimal-text
+                        number #'nshell.domain.expansion::no-interrupt-check))
+              :to-be-truthy))))
+
+(describe "builtin-amount-interrupt-tests"
+  (it "string repeat leaves while it builds the text"
+    (dolist (max-length '(nil 5))
+      (expect (list :interrupted sb-unix:sigint) :to-equal
+              (%result-with-pending-interrupt
+               (lambda ()
+                 (nshell.application::%string-repeat-text "ab" 9 max-length))))))
+
+  (it "printf leaves while it builds the padding"
+    (with-builtins-context (context)
+      (dolist (format '("%9d" "%-9s" "%09d" "%.9d" "%9.2f"))
+        (expect (list :interrupted sb-unix:sigint) :to-equal
+                (%result-with-pending-interrupt
+                 (lambda ()
+                   (call-builtin context "printf" (list format "1"))))))))
+
+  (it "the padding has the asked length on both sides of a chunk"
+    (dolist (length '(0 1 4095 4096 4097 10000))
+      (expect (string= (make-string length :initial-element #\0)
+                       (nshell.application::%printf-padding length #\0))
+              :to-be-truthy)))
+
+  (it "string repeat -q decides its status without building the text"
+    (with-temporary-function
+        ('nshell.application::%string-repeat-text
+         (lambda (&rest arguments)
+           (declare (ignore arguments))
+           (error "string repeat -q must not build the text")))
+      (with-builtins-context (context)
+        (assert-builtin-call (context "string" '("repeat" "-q" "-n" "9" "x"))
+          :code 0
+          :output "")
+        (assert-builtin-call (context "string" '("repeat" "-q" "-n" "0" "x"))
+          :code 1
+          :output "")))))

@@ -498,6 +498,13 @@ ENVIRONMENT entries are added to the child's environment."
     (%e2e-pty-write-line fd "echo after=$status")
     (%e2e-interrupt-read fd pid "after=0"))
 
+  (define-interrupt-pty-test "Ctrl-C leaves a command that asks for a huge amount" (fd pid)
+    (dolist (line '("echo {1..999999999}"
+                    "string repeat -n 999999999 x"
+                    "echo $((9**999999999))"
+                    "echo $((1<<999999999))"))
+      (%e2e-interrupt-and-expect fd pid line 130)))
+
   (define-interrupt-pty-test "Ctrl-C leaves a command loop" (fd pid)
     (%e2e-interrupt-and-expect fd pid "(loop (true))" 130))
 

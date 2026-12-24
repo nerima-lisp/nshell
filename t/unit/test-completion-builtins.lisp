@@ -1610,8 +1610,7 @@
               (let ((listed nshell.presentation::*input-state*))
                 (expect "" :to-equal (nshell.presentation:input-state-buffer listed))
                 (expect -1 :to-equal
-                        (getf (nshell.presentation::input-state-completion-pager listed)
-                              :index))
+                        (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager listed)))
                 (assert-completion-texts-include
                     (nshell.presentation:input-state-last-candidates listed)
                   "adir/" "bdir/")

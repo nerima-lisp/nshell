@@ -994,7 +994,7 @@
               (input-state :buffer "echo " :cursor-pos 5
                            :completion-base-buffer "echo " :completion-base-cursor 5
                            :last-candidates (list "alpha" "beta")
-                           :completion-pager (list :fish t :phase :list :query "" :index 1))))
+                           :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index 1))))
         (with-fixed-terminal-size (24 80)
           (let ((output (capture-standard-output
                           (nshell.presentation::%render-current-completion-results))))
@@ -1020,7 +1020,7 @@
               (input-state :buffer "echo " :cursor-pos 5
                            :completion-base-buffer "echo " :completion-base-cursor 5
                            :last-candidates (list "alpha" "beta")
-                           :completion-pager (list :fish t :phase :search :query "zz" :index -1))))
+                           :completion-pager (nshell.presentation::make-completion-pager :tab :phase :search :query "zz" :index -1))))
         (with-fixed-terminal-size (24 80)
           (let ((output (capture-standard-output (nshell.presentation::%render-current-completion-results))))
             (expect (search "search: zz" output) :to-be-truthy)

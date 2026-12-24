@@ -1132,7 +1132,7 @@ three"
                     :completion-base-buffer (nshell.presentation:input-state-buffer typed)
                     :completion-base-cursor (nshell.presentation:input-state-cursor-pos typed)
                     :last-candidates (list "aa1" "ab2")
-                    :completion-pager (list :fish t :phase :list :query "" :index -1)))
+                    :completion-pager (nshell.presentation::make-completion-pager :tab :phase :list :query "" :index -1)))
            (closed (reduce-once-state listed :escape))
            (normal (reduce-once-state closed :escape))
            (repeated (reduce-once-state normal :char #\.)))

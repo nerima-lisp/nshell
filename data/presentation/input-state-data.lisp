@@ -27,6 +27,34 @@ overwrites characters as they are typed (R)."
     :insert-last-argument :edit-command
     :clear-screen :none :quit :copy :apply-diagnostic-fix)))
 
+;; The open completion list. A list is the one Tab opens or the file picker, and
+;; its stage is the list itself or, for the Tab list, its search field.
+(defstruct (saved-completion-listing (:copier nil))
+  "What Ctrl-S leaves behind so that Ctrl-R can put the Tab list back."
+  (index -1 :type integer :read-only t)
+  (buffer "" :type string :read-only t)
+  (cursor 0 :type integer :read-only t)
+  (moved-cursor nil :type (or null integer) :read-only t)
+  (anchor nil :type (or null integer) :read-only t)
+  (scroll 0 :type (or null integer) :read-only t))
+
+(defstruct (completion-pager
+            (:constructor make-completion-pager
+                (kind &key (phase :list) (query "") (index 0)
+                           base-anchor restore-cursor))
+            (:copier %copy-completion-pager))
+  "The state of the open completion list. An INDEX of -1 selects nothing. A
+SCROLL of NIL centres the selected row."
+  (kind :tab :type (member :tab :file-picker) :read-only t)
+  (phase :list :type (member :list :search))
+  (query "" :type string)
+  (index 0 :type integer)
+  (scroll 0 :type (or null integer))
+  (moved-cursor nil :type (or null integer))
+  (restore-cursor nil :type (or null integer) :read-only t)
+  (base-anchor nil :type (or null integer) :read-only t)
+  (saved nil :type (or null saved-completion-listing)))
+
 (defstruct (input-state (:constructor %make-input-state
                                       (&key (buffer "")
                                             (cursor-pos 0)
@@ -90,7 +118,7 @@ COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
   (completion-base-buffer nil :type (or null string))
   (completion-base-cursor nil :type (or null integer))
   (last-candidates nil :type list)
-  (completion-pager nil :type (or null list))
+  (completion-pager nil :type (or null completion-pager))
   (suggestion nil :type (or null string))
   (mode :insert :type input-mode)
   (vi-count nil :type (or null integer))

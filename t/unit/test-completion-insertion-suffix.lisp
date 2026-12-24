@@ -28,6 +28,35 @@
              (nshell.domain.completion::*git-dynamic-cache* (make-hash-table :test #'equal)))
          ,@body))))
 
+(describe "completion-history-trailing-space"
+  (it "records an executed line without the space a completion left, as fish does"
+    (with-repl-test-state
+      (let ((nshell.presentation::*history-persistence-enabled-p* t)
+            (appended '()))
+        (with-temporary-functions
+            (('nshell.presentation::execute-ast
+              (lambda (ast) (declare (ignore ast)) 0))
+             ('nshell.infrastructure.persistence:append-history-entry
+              (lambda (text) (push text appended)))
+             ('nshell.presentation::render-prompt-cont
+              (lambda () nil)))
+          (dolist (input (list "git status " "git status" "echo a\\  " "echo b \\\\ "
+                               (format nil "echo c  ~%~%") (format nil "echo d~C" #\Tab)
+                               (format nil "echo e \\~%") (format nil "~%")))
+            (with-repl-input-state (:mode :insert
+                                    :buffer input
+                                    :cursor-pos (length input))
+              (capture-process-output-event :execute))))
+        (expect (list "git status" "git status" "echo a\\ " "echo b \\\\"
+                      "echo c" (format nil "echo d~C" #\Tab) (format nil "echo e \\~%"))
+                :to-equal
+                (reverse appended))
+        (expect (find "git status "
+                      (history-kit:history-entry-texts
+                       (history-kit:history-entries nshell.presentation::*history*))
+                      :test #'string=)
+                :to-be-falsy)))))
+
 (describe "completion-insertion-suffix"
   (it "separates a sole completion from what is typed next"
     (%with-suffix-git-repl

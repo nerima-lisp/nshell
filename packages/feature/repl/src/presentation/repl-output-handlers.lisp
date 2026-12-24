@@ -1002,6 +1002,15 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
         (%render-ai-panel)
         (lambda () (read-key-cont)))))
 
+(defun %history-command-text (text)
+  "TEXT as history keeps it: without trailing spaces and newlines, as in fish,
+except one that a backslash escapes."
+  (let ((end (length (string-right-trim '(#\Space #\Newline) text))))
+    (if (and (< end (length text))
+             (oddp (- end (length (string-right-trim "\\" (subseq text 0 end))))))
+        (subseq text 0 (1+ end))
+        (subseq text 0 end))))
+
 (defun %execute-complete-command (ast text &optional evaluator)
   (with-reset-rendered-prompt-state-and-prompt-cont
    (progn
@@ -1115,21 +1124,22 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
            (when (and *history-persistence-enabled-p*
                       (not (and (plusp (length text))
                                 (char= (char text 0) #\Space))))
-             (multiple-value-bind (history record)
-                 (nshell.infrastructure.persistence:history-record-add
-                  *history* text
-                  :timestamp timestamp
-                  :cwd cwd
-                  :exit-code recorded-exit-code
-                  :duration-ms duration-ms
-                  :origin origin
-                  :host host)
-               (declare (ignore history))
-               (setf *history-walk* nil)
-               (let ((nshell.infrastructure.persistence:*history-record-to-append*
-                      record))
-                 (nshell.infrastructure.persistence:append-history-entry text)))
-             (setf (gethash text *history-seen-command-texts*) t))
+             (let ((history-text (%history-command-text text)))
+               (multiple-value-bind (history record)
+                   (nshell.infrastructure.persistence:history-record-add
+                    *history* history-text
+                    :timestamp timestamp
+                    :cwd cwd
+                    :exit-code recorded-exit-code
+                    :duration-ms duration-ms
+                    :origin origin
+                    :host host)
+                 (declare (ignore history))
+                 (setf *history-walk* nil)
+                 (let ((nshell.infrastructure.persistence:*history-record-to-append*
+                        record))
+                   (nshell.infrastructure.persistence:append-history-entry history-text)))
+               (setf (gethash history-text *history-seen-command-texts*) t)))
            (setf *last-command-text* text
                  *assistant-pending-transcript*
                  (list :session-id *assistant-session-id*

@@ -493,10 +493,10 @@ git status --short")
                   :last-candidates
                   (list (nshell.domain.completion:make-candidate "-rf" :kind :file)
                         (nshell.domain.completion:make-candidate "plain" :kind :file))
-                  :completion-pager (list :query "" :index 0))))
+                  :completion-pager (nshell.presentation::make-completion-pager :tab :index -1))))
       (expect (nshell.presentation:input-state-buffer
                (nth-value 0 (nshell.presentation:reduce-input-state
-                             state (input-key-event :enter))))
+                             state (input-key-event :tab))))
               :to-equal "rm ./-rf ")))
   (it "leaves options and values attached to options as they are"
     (dolist (row '(("ls -" "--all" :option "ls --all ")

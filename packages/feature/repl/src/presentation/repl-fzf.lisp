@@ -74,7 +74,7 @@
 (defun %poll-file-picker-event ()
   (when *file-picker-worker*
     (unless (and *input-state*
-                 (getf (input-state-completion-pager *input-state*) :file-picker))
+                 (%file-picker-pager-p (input-state-completion-pager *input-state*)))
       (%cancel-file-picker-worker))
     (let ((done (sb-thread:with-mutex ((%file-picker-worker-mutex *file-picker-worker*))
                   (%file-picker-worker-done *file-picker-worker*))))
@@ -83,7 +83,7 @@
           (setf *file-picker-worker* nil)
           (sb-thread:join-thread (%file-picker-worker-thread worker))
           (when (and (not (%file-picker-worker-cancelled worker)) *input-state*
-                     (getf (input-state-completion-pager *input-state*) :file-picker))
+                     (%file-picker-pager-p (input-state-completion-pager *input-state*)))
             (setf *input-state*
                   (copy-input-state-with *input-state* :last-candidates
                                          (%file-picker-worker-files worker)))

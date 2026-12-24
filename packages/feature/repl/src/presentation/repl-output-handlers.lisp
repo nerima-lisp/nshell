@@ -1399,8 +1399,8 @@ except one that a backslash escapes."
                                            :last-candidates candidates
                                            :completion-base-buffer (input-state-buffer base-state)
                                            :completion-base-cursor (input-state-cursor-pos base-state)
-                                           :completion-pager (list :fish t :phase :list :query "" :index 0
-                                                                   :base-anchor (input-state-vi-visual-anchor base-state)))))
+                                           :completion-pager (make-completion-pager
+                                                              :tab :base-anchor (input-state-vi-visual-anchor base-state)))))
                              (clear-completion-session-state
                               (%fish-completion-preview seed (input-state-completion-pager seed))))
                            (clear-completion-session-state refreshed)))
@@ -1425,10 +1425,9 @@ except one that a backslash escapes."
                                           :last-candidates candidates
                                           :completion-base-buffer (input-state-buffer refreshed)
                                           :completion-base-cursor new-cursor
-                                          :completion-pager (list* :fish t :phase :list :query "" :index -1
-                                                                   :base-anchor anchor
-                                                                   (when backward-p
-                                                                     (list :restore-cursor old-cursor)))
+                                          :completion-pager (make-completion-pager
+                                                              :tab :index -1 :base-anchor anchor
+                                                              :restore-cursor (and backward-p old-cursor))
                                           :suggestion :clear)))
                            (if *completion-start-search-p*
                                (nth-value 0 (%reduce-fish-completion-pager

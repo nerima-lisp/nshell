@@ -1,6 +1,13 @@
 ;;; Shell expansion engine
 (in-package #:nshell.domain.expansion)
 
+(defun no-interrupt-check ()
+  "The CHECK of an expansion nobody can interrupt.
+Expansions that can produce an amount the input asks for take a CHECK, a
+function of no arguments. They call it between bounded pieces of work, and it
+may leave the expansion with a non-local exit."
+  nil)
+
 (defvar *fragment-escape-context* nil)
 
 (defstruct (fragment-escape-context (:constructor %make-fragment-escape-context))

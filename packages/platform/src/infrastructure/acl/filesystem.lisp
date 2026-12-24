@@ -214,7 +214,7 @@ unavailable."
     (loop for index from start below end
           do (setf crc (logxor crc (aref bytes index)))
              (dotimes (bit 8)
-               (declare (ignore bit))
+               (declare (ignorable bit))
                (setf crc (if (oddp crc)
                              (logxor (ash crc -1) #xedb88320)
                              (ash crc -1)))))

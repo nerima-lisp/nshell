@@ -241,6 +241,7 @@
                                           direction
                                           &key
                                           container-fallback-p)
+  (declare (ignore tokens))
   (let* ((container (%sexp-innermost-list-containing expressions position))
          (siblings
           (if container
@@ -258,7 +259,6 @@
                  (lambda (expression)
                    (<= (%sexp-structural-expression-end expression) position))
                  siblings))))))
-    (declare (ignore tokens))
     (or neighbor (and container-fallback-p container))))
 
 (defun %sexp-select-expression (expressions tokens

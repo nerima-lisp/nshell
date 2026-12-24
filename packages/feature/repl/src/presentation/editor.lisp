@@ -71,7 +71,7 @@
   (nshell.infrastructure.terminal:ansi-disable-sgr-mouse)
   (nshell.infrastructure.terminal:ansi-disable-bracketed-paste)
   (nshell.infrastructure.terminal:ansi-disable-focus-reporting)
-  (nshell.infrastructure.terminal:restore-terminal-mode)
+  (nshell.infrastructure.terminal:restore-terminal-mode 0)
   (unwind-protect
        (progn
          (finish-output)

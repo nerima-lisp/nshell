@@ -234,7 +234,7 @@ exec uses it; the default quits the process instead."
   (funcall *exec-exit-function*
            (lambda () (nshell.infrastructure.acl:run-external-exec command args))))
 
-(define-builtin %builtin-exec (context args) (context)
+(define-builtin %builtin-exec (context args) ()
   (if args
       (let* ((node (%assistant-command-stage-node
                     (nshell.domain.parsing:make-command-node (first args) (rest args))))

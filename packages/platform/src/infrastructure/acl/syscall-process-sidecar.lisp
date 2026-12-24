@@ -11,7 +11,8 @@
   input
   output
   error
-  cleanup-state)
+  cleanup-state
+  (lock (sb-thread:make-mutex :name "nshell sidecar handle")))
 
 (defun spawn-sidecar (command arguments &rest options)
   (let ((input (getf options :input))
@@ -59,21 +60,35 @@
   (when (streamp stream)
     (ignore-errors (close stream))))
 
-(defun stop-sidecar (handle)
-  (if (or (not (sidecar-handle-p handle))
-          (eq :stopped (sidecar-handle-cleanup-state handle)))
-      nil
-      (progn
+(defun %call-with-unstopped-sidecar (handle thunk)
+  "Terminate HANDLE's process, call THUNK and return true, all under HANDLE's
+lock. Return NIL without doing either when HANDLE is stopped."
+  (when (sidecar-handle-p handle)
+    (sb-thread:with-mutex ((sidecar-handle-lock handle))
+      (unless (eq :stopped (sidecar-handle-cleanup-state handle))
         (setf (sidecar-handle-cleanup-state handle) :stopping)
         (%terminate-process (sidecar-handle-process handle)
                             (sidecar-handle-pgid handle))
-        (%close-sidecar-stream (sidecar-handle-input handle))
-        (%close-sidecar-stream (sidecar-handle-output handle))
-        (%close-sidecar-stream (sidecar-handle-error handle))
-        (ignore-errors
-         (process-close (sidecar-handle-process handle)))
-        (setf (sidecar-handle-cleanup-state handle) :stopped)
-        t)))
+        (funcall thunk)
+        t))))
+
+(defun terminate-sidecar (handle)
+  "End HANDLE's process and leave its streams open for the threads that use
+them. STOP-SIDECAR closes the streams."
+  (%call-with-unstopped-sidecar handle (constantly nil)))
+
+(defun stop-sidecar (handle)
+  "End HANDLE's process and close its streams. Return true when this call closed
+them, and NIL, once they are closed, when another call did."
+  (%call-with-unstopped-sidecar
+   handle
+   (lambda ()
+     (%close-sidecar-stream (sidecar-handle-input handle))
+     (%close-sidecar-stream (sidecar-handle-output handle))
+     (%close-sidecar-stream (sidecar-handle-error handle))
+     (ignore-errors
+      (process-close (sidecar-handle-process handle)))
+     (setf (sidecar-handle-cleanup-state handle) :stopped))))
 
 (defun sidecar-exit-status (handle)
   (if (and (sidecar-handle-p handle)

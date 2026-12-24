@@ -145,43 +145,49 @@
               (values nil nil (%process-substitution-error (princ-to-string condition))))))))))
 
 (defun %expand-command-args-in-context (context command-node)
+  "Return the expanded arguments, the process substitutions they started and an
+error. The caller owns the substitutions once they are returned."
   (let ((args nil)
         (resources nil)
-        (here-doc-target-p nil))
-    (handler-case
-        (progn
-          (dolist (arg (nshell.domain.parsing:command-node-args command-node))
-            (let* ((value (nshell.domain.parsing:arg-value arg))
-                   (literal-p (nshell.domain.parsing:arg-here-doc-literal-p arg)))
-              (cond
-                ((and here-doc-target-p (not literal-p))
-                 (push
-                  (nshell.domain.parsing:make-command-arg
-                   (%expand-here-doc-body-in-context context value))
-                  args))
-                ((and (not literal-p)
-                      (null (nshell.domain.parsing:arg-quote-style arg))
-                      (%process-substitution-spec-p value))
-                 (multiple-value-bind (path resource error)
-                     (%materialize-process-substitution-in-context context value)
-                   (when error
-                     (%abort-process-substitution-resources resources)
-                     (return-from %expand-command-args-in-context
-                       (values nil nil error)))
-                   (push (nshell.domain.parsing:make-command-arg path) args)
-                   (push resource resources)))
-                (t
-                 (dolist (expanded-value
-                           (%expand-source-arg-in-context context arg))
-                   (push (nshell.domain.parsing:make-command-arg expanded-value)
-                         args))))
-              (setf here-doc-target-p
-                    (not (null (member value '("<<" "<<-") :test #'string=))))))
-          (values (nreverse args) (nreverse resources) nil))
-      (nshell.domain.expansion:parameter-expansion-error (condition)
-        (%abort-process-substitution-resources resources)
-        (values nil nil
-                (format nil "nshell: ~a~%" condition))))))
+        (here-doc-target-p nil)
+        (handed-over-p nil))
+    (unwind-protect
+         (handler-case
+             (progn
+               (dolist (arg (nshell.domain.parsing:command-node-args command-node))
+                 (let* ((value (nshell.domain.parsing:arg-value arg))
+                        (literal-p (nshell.domain.parsing:arg-here-doc-literal-p arg)))
+                   (cond
+                     ((and here-doc-target-p (not literal-p))
+                      (push
+                       (nshell.domain.parsing:make-command-arg
+                        (%expand-here-doc-body-in-context context value))
+                       args))
+                     ((and (not literal-p)
+                           (null (nshell.domain.parsing:arg-quote-style arg))
+                           (%process-substitution-spec-p value))
+                      (multiple-value-bind (path resource error)
+                          (%materialize-process-substitution-in-context context value)
+                        (when error
+                          (return-from %expand-command-args-in-context
+                            (values nil nil error)))
+                        (push resource resources)
+                        (push (nshell.domain.parsing:make-command-arg path) args)))
+                     (t
+                      (dolist (expanded-value
+                                (%expand-source-arg-in-context context arg))
+                        (push (nshell.domain.parsing:make-command-arg expanded-value)
+                              args))))
+                   (setf here-doc-target-p
+                         (not (null (member value '("<<" "<<-") :test #'string=))))))
+               (multiple-value-prog1
+                   (values (nreverse args) (reverse resources) nil)
+                 (setf handed-over-p t)))
+           (nshell.domain.expansion:parameter-expansion-error (condition)
+             (values nil nil
+                     (format nil "nshell: ~a~%" condition))))
+      (unless handed-over-p
+        (%abort-process-substitution-resources resources)))))
 
 ;; -- Command name expansion (fixes unexpanded $VAR in command position) --------
 
@@ -213,18 +219,24 @@ command name expands to zero or multiple fields (ambiguous)."
       (values nil (format nil "nshell: ~a~%" condition) nil))))
 
 (defun %expand-command-nodes-in-context (context commands)
-  "Expand all COMMANDS; return (expanded-list nil) or (nil error-string) on first error."
+  "Expand all COMMANDS; return (expanded-list nil resources) or (nil error-string)
+on first error. The caller owns the process substitutions in RESOURCES once they
+are returned."
   (let ((expanded-commands nil)
-        (resources nil))
-    (dolist (command commands)
-      (multiple-value-bind (expanded error command-resources)
-          (%expand-command-node-in-context context command)
-        (if error
-            (progn
-              (%abort-process-substitution-resources resources)
-              (return-from %expand-command-nodes-in-context
-                (values nil error nil)))
-            (progn
-              (push expanded expanded-commands)
-              (setf resources (nconc resources command-resources))))))
-    (values (nreverse expanded-commands) nil resources)))
+        (resources nil)
+        (handed-over-p nil))
+    (unwind-protect
+         (progn
+           (dolist (command commands)
+             (multiple-value-bind (expanded error command-resources)
+                 (%expand-command-node-in-context context command)
+               (when error
+                 (return-from %expand-command-nodes-in-context
+                   (values nil error nil)))
+               (setf resources (nconc resources command-resources))
+               (push expanded expanded-commands)))
+           (multiple-value-prog1
+               (values (nreverse expanded-commands) nil resources)
+             (setf handed-over-p t)))
+      (unless handed-over-p
+        (%abort-process-substitution-resources resources)))))

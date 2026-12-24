@@ -196,7 +196,8 @@
                  (<= position
                      (%sexp-structural-expression-close-start expression))))
           expressions)))
-    (car (stable-sort matches #'< :key #'%sexp-expression-span-length))))
+    ;; MATCHES may share its tail with EXPRESSIONS, which callers keep using.
+    (car (stable-sort (copy-list matches) #'< :key #'%sexp-expression-span-length))))
 
 (defun %sexp-command-island-position-p (expressions position)
   (some

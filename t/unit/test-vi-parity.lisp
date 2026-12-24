@@ -253,7 +253,8 @@
 
 (defun %vi-parity-keys (buffer cursor keys)
   "Press KEYS in normal mode; return the state and the outputs they produced.
-A string is typed as characters, a keyword is a named key."
+A string is typed as characters, a keyword is a named key and (:paste TEXT) is
+a bracketed paste."
   (let ((nshell.presentation::*vi-mode-enabled* t)
         (state (input-state :buffer buffer :cursor-pos cursor :mode :vi-command))
         (outputs '()))
@@ -262,9 +263,14 @@ A string is typed as characters, a keyword is a named key."
                (setf state next)
                (push output outputs))))
       (dolist (key keys)
-        (if (stringp key)
-            (loop for char across key do (press :char char))
-            (press key))))
+        (cond ((stringp key) (loop for char across key do (press :char char)))
+              ((consp key)
+               (multiple-value-bind (next output)
+                   (reduce-once state :paste nil nil
+                                (list :protocol :bracketed :text (second key)))
+                 (setf state next)
+                 (push output outputs)))
+              (t (press key)))))
     (values state (nreverse outputs))))
 
 (defun %vi-parity-line (state)
@@ -1020,3 +1026,55 @@ make xy" 13 :vi-command)))))
     (multiple-value-bind (state outputs) (%vi-parity-keys "echo" 0 '("g#"))
       (expect '("echo" 0 :vi-command) :to-equal (%vi-parity-line state))
       (expect (member :execute outputs) :to-be nil))))
+
+(defun %vi-parity-expect-rows (rows)
+  "Each row is (KEYS BUFFER CURSOR EXPECTED), observed in fish 4.9.3."
+  (loop for (keys buffer cursor expected) in rows
+        do (expect (list keys cursor
+                         (%vi-parity-line (%vi-parity-keys buffer cursor keys)))
+                   :to-equal (list keys cursor expected))))
+
+(describe "vi replace mode Tab"
+  (it "puts a tab over the character, as fish does"
+    (%vi-parity-expect-rows
+     `((("R" :tab) "foo bar baz" 4
+        (,(format nil "foo ~Car baz" #\Tab) 5 :vi-replace))
+       (("R" :tab) "foo bar baz" 10
+        (,(format nil "foo bar ba~C" #\Tab) 11 :vi-replace))
+       (("r" :tab) "foo bar baz" 4
+        (,(format nil "foo ~Car baz" #\Tab) 4 :vi-command))
+       (("R" :tab :escape "u") "foo bar baz" 4 ("foo ar baz" 4 :vi-command))))))
+
+(describe "vi paste outside insert mode"
+  (it "inserts in normal mode and keeps a waiting count, as fish does"
+    (%vi-parity-expect-rows
+     `((((:paste "XY")) "foo bar baz" 4 ("foo XYbar baz" 6 :vi-command))
+       (((:paste "XY")) "foo bar baz" 10 ("foo bar baXYz" 12 :vi-command))
+       (((:paste "XY")) "" 0 ("XY" 1 :vi-command))
+       (((:paste ,(format nil "a~%b"))) "foo bar baz" 4
+        (,(format nil "foo a~%bbar baz") 7 :vi-command))
+       (((:paste "XY") "u") "foo bar baz" 4 ("foo bar baz" 4 :vi-command))
+       (("3" (:paste "XY") "l") "foo bar baz" 4
+        ("foo XYbar baz" 9 :vi-command)))))
+  (it "inserts in visual and operator modes and keeps them, as fish does"
+    (%vi-parity-expect-rows
+     '((("vl" (:paste "XY")) "foo bar baz" 4 ("foo bXYar baz" 7 :vi-visual))
+       (("d" (:paste "XY")) "foo bar baz" 4 ("foo XYbar baz" 6 :vi-d))
+       (("d" (:paste "XY") "w") "foo bar baz" 4 ("foo XYbaz" 6 :vi-command))
+       (("c" (:paste "XY")) "foo bar baz" 4 ("foo XYbar baz" 6 :vi-c)))))
+  (it "inserts without overwriting in replace mode, as fish does"
+    (%vi-parity-expect-rows
+     '((("R" (:paste "XY")) "foo bar baz" 4 ("foo XYbar baz" 6 :vi-replace))
+       (("R" (:paste "XY")) "foo bar baz" 10 ("foo bar baXYz" 12 :vi-replace))
+       (("R" (:paste "XY") :escape "u") "foo bar baz" 4
+        ("foo bar baz" 4 :vi-command))
+       (("RQ" (:paste "XY") "Z") "foo bar baz" 4
+        ("foo QXYZr baz" 8 :vi-replace)))))
+  (it "inserts while r or g waits, and after the target of a find, as fish does"
+    (%vi-parity-expect-rows
+     '((("r" (:paste "XY") "Q") "foo bar baz" 4 ("foo XYQar baz" 6 :vi-command))
+       (("g" (:paste "XY") "e") "foo bar baz" 0 ("XYfoo bar baz" 0 :vi-command))
+       (("f" (:paste "ab") "r") "foo bar baz" 0 ("foo baabr baz" 8 :vi-command))
+       (("f" (:paste "ab") "ox") "foo bar baz" 0 ("fabo bar baz" 3 :vi-command))
+       (("df" (:paste "ab") "r") "foo bar baz" 4
+        ("foo ab baz" 6 :vi-command))))))

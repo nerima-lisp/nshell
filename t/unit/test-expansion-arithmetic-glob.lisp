@@ -561,6 +561,18 @@ survives the fix and is not accidentally stripped too."
                 (nshell.domain.expansion::%make-fragment-escape-context)))
           (glob-match-agrees-with-reference-p pattern text)))))
 
+  (it "glob-open-bracket-before-a-character-ending-in-the-close-bracket-byte"
+    "A character whose low byte is that of ] does not close a bracket."
+    (loop for code in '(#x305d #xe15d)
+          for pattern = (coerce (list #\[ (code-char code)) 'string)
+          do (let ((nshell.domain.expansion::*fragment-escape-context*
+                     (nshell.domain.expansion::%make-fragment-escape-context)))
+               (expect (nshell.domain.expansion:glob-match-p pattern "x")
+                       :to-be-falsy)
+               (expect (nshell.domain.expansion:glob-match-p
+                        pattern (coerce (list #\[ (code-char code)) 'string))
+                       :to-be-truthy))))
+
   (it "glob-escaped-star-matches-only-a-star"
     "An escaped * inside an expansion is a literal character."
     (let ((nshell.domain.expansion::*fragment-escape-context*

@@ -7,6 +7,17 @@
       #-sbcl nil
       "sbcl"))
 
+(defmacro with-fresh-repl-state-tables (&body body)
+  `(multiple-value-bind (nshell.presentation::*aliases*
+                         nshell.presentation::*abbreviations*
+                         nshell.presentation::*functions*
+                         nshell.presentation::*function-sources*
+                         nshell.presentation::*proc-registry*)
+       (nshell.presentation::%make-repl-state-tables)
+     (let ((nshell.presentation::*completion-help-cache*
+             (make-hash-table :test #'equal)))
+       ,@body)))
+
 (defmacro with-repl-test-state (&body body)
   `(let ((nshell.presentation::*running* t)
          (nshell.presentation::*vi-mode-enabled* nil)
@@ -57,7 +68,7 @@
          (nshell.presentation::*prompt-rendered-prompt-width* 0)
          (nshell.presentation::*interactive-terminal-installed-p* nil)
          (nshell.presentation::*environment* (nshell.domain.environment:make-environment)))
-     (nshell.presentation::with-fresh-repl-state-tables
+     (with-fresh-repl-state-tables
        (unwind-protect
             (progn
               (nshell.feature.assistant:reset-assistant-usage)
@@ -200,9 +211,14 @@
   (let ((builtin-p nil)
         (code nil))
     (let ((output (capture-standard-output
-                    (multiple-value-setq (builtin-p code)
-                      (nshell.presentation::execute-builtin
-                       (nshell.domain.parsing:make-command-node command args))))))
+                    (let ((handler (nshell.application:lookup-builtin command)))
+                      (when handler
+                        (setf builtin-p t
+                              code
+                              (nth-value
+                               1
+                               (nshell.presentation::%with-repl-shell-context (context)
+                                 (funcall handler context args)))))))))
       (values output builtin-p code))))
 
 (defun call-repl-execute-ast (ast)

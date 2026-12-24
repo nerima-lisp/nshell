@@ -7,8 +7,6 @@
      (role :normal :type keyword)))
 
 ;; -- Highlight roles (fish-inspired) ----------------------
-(defun builtin-command-p (name)
-  (find name *builtin-commands* :test #'string=))
 
 (defvar *highlight-command-resolver* nil
   "Function (NAME) -> :builtin :function :alias :abbreviation :keyword

@@ -1183,14 +1183,6 @@ except one that a backslash escapes."
         (setf *assistant-command-approval* nil)
         (unless *agent-session* (setf *input-state* (copy-input-state-with (make-repl-input-state) :pending-fix pending-diagnostic-fix))))))))
 
-(defun %execute-parse-error (result)
-  (with-reset-rendered-prompt-state-and-prompt-cont
-    (progn
-      (%commit-rendered-input)
-      (setf *osc133-state* :none))
-    (report-parse-diagnostics result *error-output*)
-    (%set-command-failure-state 2)))
-
 (defun %execute-incomplete-command (result &optional explicit-indent)
   (%commit-rendered-input)
   (reset-rendered-prompt-state)

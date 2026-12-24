@@ -309,7 +309,7 @@
       (is-input-state committed
                       :buffer "abcdef"
                       :cursor-pos 6
-                      :suggestion nil))
+                      :suggestion "def"))
     (let* ((family "👨‍👩‍👧‍👦")
            (buffer (concatenate 'string "a" family "b"))
            (state (input-state :buffer buffer :cursor-pos 0))

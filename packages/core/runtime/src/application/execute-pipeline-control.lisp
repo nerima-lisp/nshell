@@ -403,7 +403,9 @@ when an enclosing loop must handle the remaining count."
          (expanded (nshell.domain.expansion:expand-all
                     raw-value
                     (shell-context-environment context)
-                    (shell-context-filesystem context)))
+                    (shell-context-filesystem context)
+                    t
+                    #'nshell.infrastructure.acl:check-evaluation-interrupt))
          (value (or (first expanded) raw-value)))
     (loop for clause in (nshell.domain.parsing:case-node-clauses ast)
           for pattern = (nshell.domain.parsing:case-clause-pattern clause)

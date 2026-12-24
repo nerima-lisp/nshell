@@ -31,12 +31,14 @@
 (defun %append-expanded-fragment-fields (prefixes fields)
   (loop for prefix in prefixes
         append (loop for field in (or fields (list ""))
+                     do (nshell.infrastructure.acl:check-evaluation-interrupt)
                      collect (concatenate 'string prefix field))))
 
 (defun %protect-quoted-fragment-globs (fields style)
   (if (null style)
       fields
       (mapcar (lambda (field)
+                (nshell.infrastructure.acl:check-evaluation-interrupt)
                 (map 'string
                      (lambda (character)
                        (if (nshell.domain.expansion::glob-char-p character)
@@ -50,6 +52,7 @@
   ;; Globbing sees the complete word, but quoted metacharacters remain protected.
   (loop for field in fields
         append (progn
+                 (nshell.infrastructure.acl:check-evaluation-interrupt)
                  (when no-match
                    (multiple-value-bind (prefix suffix)
                        (nshell.domain.expansion::%glob-assignment-prefix-parts field)
@@ -72,11 +75,14 @@
     (nshell.domain.expansion:expand-by-quote-style
      (nshell.domain.parsing:command-fragment-quote-style fragment)
      (if environment
-         (nshell.domain.expansion:expand-all protected environment filesystem glob-p)
+         (nshell.domain.expansion:expand-all
+          protected environment filesystem glob-p
+          #'nshell.infrastructure.acl:check-evaluation-interrupt)
          (list protected))
      (list protected)
      (if environment
          (list
            (nshell.domain.expansion:expand-double-quoted
-            protected environment))
+            protected environment
+            #'nshell.infrastructure.acl:check-evaluation-interrupt))
          (list protected)))))

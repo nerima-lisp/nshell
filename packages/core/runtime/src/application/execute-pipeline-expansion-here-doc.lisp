@@ -54,5 +54,7 @@
     (%restore-here-doc-escapes
      (with-output-to-string (out)
        (dolist (part parts)
-         (write-string (nshell.domain.expansion:expand-double-quoted part environment)
+         (write-string (nshell.domain.expansion:expand-double-quoted
+                        part environment
+                        #'nshell.infrastructure.acl:check-evaluation-interrupt)
                        out))))))

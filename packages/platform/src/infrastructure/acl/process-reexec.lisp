@@ -22,7 +22,7 @@ runtime are the same file."
 child processes receive. Returns only by signalling an error."
   (%with-pty-exec-vectors (argv envp program arguments
                                 (external-command-environment))
-    ;; As in %PTY-CHILD-EXEC: an ignored disposition would survive execve.
+    ;; An ignored disposition would survive execve.
     (sb-sys:enable-interrupt sb-unix:sigpipe :default)
     (%execve program argv envp)
     (error "execve ~a failed (errno ~d)" program (sb-alien:get-errno))))

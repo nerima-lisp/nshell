@@ -130,7 +130,11 @@ after it is a literal character."
   "True when PATTERN matches all of TEXT.
 Each pair of a PATTERN index and a TEXT index is examined at most once."
   (let* ((pattern-length (length pattern))
-         (last-close (or (position #\] pattern :from-end t) 0))
+         ;; SBCL up to 2.6.9 on x86-64 compares only the low byte of each
+         ;; character in (POSITION item string :FROM-END T).
+         (last-close (or (position-if (lambda (character) (char= character #\]))
+                                      pattern :from-end t)
+                         0))
          (current (make-array (1+ pattern-length)
                               :element-type 'bit :initial-element 0))
          (next (make-array (1+ pattern-length)

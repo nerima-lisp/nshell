@@ -206,7 +206,8 @@
      (search-query nil)
      (selection-marker-p nil)
      (scroll-row nil)
-     (preview-lines nil))
+     (preview-lines nil)
+     (common-prefix nil))
   :keyword-constructor t)
 
 (defun %unpaged-completion-view (state candidates)
@@ -214,6 +215,7 @@
         (count (length candidates)))
     (%make-completion-view
      :candidates candidates
+     :common-prefix (completion-common-prefix candidates)
      :selected-index (cond ((< -1 index count) index)
                            ((plusp count) 0)))))
 
@@ -222,6 +224,7 @@
          (index (completion-pager-index pager)))
     (%make-completion-view
      :candidates visible
+     :common-prefix (completion-pager-common-prefix state)
      :selected-index (and (< -1 index (length visible)) index)
      :empty-message "(no matches)"
      :search-query (and (eq (completion-pager-phase pager) :search)
@@ -239,6 +242,7 @@
          (candidate (nth selected visible)))
     (%make-completion-view
      :candidates visible
+     :common-prefix (completion-pager-common-prefix state)
      :selected-index selected
      :footer (format nil "~a~d/~d  arrows move, Enter accepts, Esc/Ctrl-C cancels"
                      (if (string= query "") "" (format nil "Filter: ~a | " query))
@@ -318,6 +322,7 @@
                     :footer (completion-view-footer view)
                     :empty-message (completion-view-empty-message view)
                     :preview-lines preview-lines
+                    :common-prefix (completion-view-common-prefix view)
                     :theme (nshell.domain.configuration:config-theme *config*))
                  (when (%tab-pager-p pager)
                    (%remember-completion-scroll pager scroll))

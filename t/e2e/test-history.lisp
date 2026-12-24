@@ -355,7 +355,7 @@ the latest insert-mode prompt row, which an executed line would have left behind
                    (expect (search "H02_READER_READY" (%e2e-pty-read-until rfd "H02_READER_READY")) :to-be-truthy)
                    (nshell.infrastructure.acl:pty-write rfd (string (code-char 18)))
                    (nshell.infrastructure.acl:pty-write rfd "SCENARIO_READER_ONLY")
-                   (nshell.infrastructure.acl:pty-write rfd (format nil "~c[C~c" #\Escape #\Return))
+                   (nshell.infrastructure.acl:pty-write rfd (format nil "~c~c" #\Return #\Return))
                    (expect (search "H02_READER_VALUE" (%e2e-pty-read-until rfd "H02_READER_VALUE")) :to-be-truthy)
                    (%e2e-pty-write-line rfd "echo \"$SCENARIO_READER_DONE\"")
                    (expect (search "H02_READER_DONE" (%e2e-pty-read-until rfd "H02_READER_DONE")) :to-be-truthy)
@@ -631,7 +631,7 @@ the latest insert-mode prompt row, which an executed line would have left behind
                    (expect (search "H09_REPLAY_READY_1" (%e2e-pty-read-until fd "H09_REPLAY_READY_1" :process-id pid)) :to-be-truthy)
                    (%e2e-pty-write-line fd "echo \"H09_DECOY_$((1+1)) echo H09_PREFIX_INTERNAL\"")
                    (expect (search "H09_DECOY_2" (%e2e-pty-read-until fd "H09_DECOY_2" :process-id pid)) :to-be-truthy)
-                   (nshell.infrastructure.acl:pty-write fd (format nil "echo H09_PREFIX_~c[A~c[A~c"
+                   (nshell.infrastructure.acl:pty-write fd (format nil "H09_PREFIX_~c[A~c[A~c"
                                                                       #\Escape #\Escape #\Return))
                    (expect (search "H09_REPLAY_READY_2" (%e2e-pty-read-until fd "H09_REPLAY_READY_2" :process-id pid)) :to-be-truthy)
                    (%e2e-pty-write-line fd "sed -n '2p' prefix-results.txt; echo H09_REPLAY_READBACK_$((1+1))")

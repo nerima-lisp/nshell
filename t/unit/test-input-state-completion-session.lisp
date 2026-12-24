@@ -435,11 +435,14 @@
 
 (describe "completion-pager-type"
   (it "rejects an unknown kind or phase when the pager is built"
-    (expect (lambda () (nshell.presentation::make-completion-pager :grid))
-            :to-throw 'type-error)
-    (expect (lambda ()
-              (nshell.presentation::make-completion-pager :tab :phase :filter))
-            :to-throw 'type-error)))
+    ;; Called through FDEFINITION: COMPILE-FILE warns on a constant of the wrong
+    ;; type, and the coverage build fails on that warning.
+    (let ((constructor
+            (fdefinition 'nshell.presentation::make-completion-pager)))
+      (expect (lambda () (funcall constructor :grid))
+              :to-throw 'type-error)
+      (expect (lambda () (funcall constructor :tab :phase :filter))
+              :to-throw 'type-error))))
 
 (describe "fish-completion-search"
   (it "opens the same unselected list for two candidates"

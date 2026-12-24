@@ -59,6 +59,46 @@ and a wait for it would otherwise last until it ends by itself."
                (/= (interrupt-request-count) (evaluation-scope-seen scope)))
       (ignore-errors (sb-posix:killpg pgid sb-unix:sigint)))))
 
+(defun evaluation-unwinding-p ()
+  "Return true while the current scope is being left."
+  (let ((scope *evaluation-scope*))
+    (and scope (evaluation-scope-unwinding-p scope))))
+
+(defun make-stage-evaluation-scope-caller ()
+  "Return a function of THUNK and INTERRUPTED for a thread that evaluates on
+behalf of the current scope. It calls THUNK in a scope of its own that starts
+from what the current scope has acted on, so a request the caller leaves for
+first still reaches the thread. When a check leaves that scope, it returns the
+values of INTERRUPTED, a function of the signal number. Without a current scope
+it just calls THUNK."
+  (let ((seen (and *evaluation-scope*
+                   (evaluation-scope-seen *evaluation-scope*))))
+    (lambda (thunk interrupted)
+      (if seen
+          (let ((scope (make-evaluation-scope :seen seen)))
+            (block returned
+              (funcall interrupted
+                       (catch scope
+                         (return-from returned
+                           (let ((*evaluation-scope* scope))
+                             (funcall thunk)))))))
+          (funcall thunk)))))
+
+(defun make-interrupt-forwarder (pgid)
+  "Return a function to call while waiting for the process group PGID, which the
+terminal's Ctrl-C does not reach, or NIL outside a scope. Each call that finds a
+new request sends SIGINT and then SIGCONT: a child stopped by reading the
+terminal acts on a caught SIGINT only once it is continued."
+  (let ((scope *evaluation-scope*))
+    (when scope
+      (let ((forwarded (evaluation-scope-seen scope)))
+        (lambda ()
+          (let ((count (interrupt-request-count)))
+            (when (/= count forwarded)
+              (setf forwarded count)
+              (ignore-errors (sb-posix:killpg pgid sb-unix:sigint))
+              (ignore-errors (sb-posix:killpg pgid sb-unix:sigcont)))))))))
+
 (defun %unwind-evaluation-scope (scope signal)
   (setf (evaluation-scope-unwinding-p scope) t)
   (let ((before-unwind (evaluation-scope-before-unwind scope)))

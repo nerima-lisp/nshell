@@ -208,6 +208,16 @@
         (ignore-errors
           (nshell.infrastructure.acl::%terminate-pipeline-processes
            (reverse processes))))
+      (when (nshell.infrastructure.acl:evaluation-unwinding-p)
+        ;; TERMINATE-THREAD can cut a stage's own cleanup short, so give the
+        ;; stages time to leave by their own checks first.
+        (let ((deadline (+ (get-internal-real-time)
+                           (floor internal-time-units-per-second 2))))
+          (loop while (and (some (lambda (thread)
+                                   (and thread (sb-thread:thread-alive-p thread)))
+                                 (%byte-stream-execution-state-threads state))
+                           (< (get-internal-real-time) deadline))
+                do (sleep 0.01))))
       (loop for thread across (%byte-stream-execution-state-threads state)
             when (and thread (sb-thread:thread-alive-p thread))
               do (ignore-errors (sb-thread:terminate-thread thread)))
@@ -256,6 +266,8 @@ execution errors that wrap it on the way out."
         (detach-child-standard-input
           nshell.infrastructure.acl:*detach-child-standard-input*)
         (process-output-watch nshell.infrastructure.acl:*process-output-watch*)
+        (call-in-stage-scope
+          (nshell.infrastructure.acl:make-stage-evaluation-scope-caller))
         (positional-args
           (copy-list nshell.domain.expansion:*positional-args*))
         (upstream-stage-p
@@ -287,42 +299,52 @@ execution errors that wrap it on the way out."
                      detach-child-standard-input)
                    (nshell.infrastructure.acl:*process-output-watch* process-output-watch))
                (unwind-protect
-                    (handler-case
-                        (let ((*standard-input*
-                                (%byte-stream-standard-stream
-                                 0 stage-io *standard-input*))
-                              (*standard-output*
-                                (%byte-stream-standard-stream
-                                 1 stage-io *standard-output*))
-                              (*error-output*
-                                (%byte-stream-standard-stream
-                                 2 stage-io *error-output*)))
-                          (call-with-subshell-exit
-                           thunk
-                           (lambda (status)
-                             (setf (aref (%byte-stream-execution-state-statuses state)
-                                         index)
-                                   status
-                                   (aref (%byte-stream-execution-state-signals state)
-                                         index)
-                                   nil))))
-                      ;; A forked shell stage dies of SIGPIPE when its reader
-                      ;; exits first. SBCL ignores SIGPIPE, so an in-process
-                      ;; upstream stage sees EPIPE instead and gets the same
-                      ;; 128+SIGPIPE status; the last stage keeps failing.
-                      (error (condition)
-                        (if (and upstream-stage-p
-                                 (%broken-pipe-failure-p condition))
-                            (setf broken-pipe-p t
-                                  (aref (%byte-stream-execution-state-statuses state)
-                                        index)
-                                  (+ 128 sb-unix:sigpipe)
-                                  (aref (%byte-stream-execution-state-signals state)
-                                        index)
-                                  sb-unix:sigpipe)
-                            (setf (aref (%byte-stream-execution-state-failures state)
-                                        index)
-                                  condition))))
+                    (funcall
+                     call-in-stage-scope
+                     (lambda ()
+                       (handler-case
+                           (let ((*standard-input*
+                                   (%byte-stream-standard-stream
+                                    0 stage-io *standard-input*))
+                                 (*standard-output*
+                                   (%byte-stream-standard-stream
+                                    1 stage-io *standard-output*))
+                                 (*error-output*
+                                   (%byte-stream-standard-stream
+                                    2 stage-io *error-output*)))
+                             (call-with-subshell-exit
+                              thunk
+                              (lambda (status)
+                                (setf (aref (%byte-stream-execution-state-statuses state)
+                                            index)
+                                      status
+                                      (aref (%byte-stream-execution-state-signals state)
+                                            index)
+                                      nil))))
+                         ;; A forked shell stage dies of SIGPIPE when its reader
+                         ;; exits first. SBCL ignores SIGPIPE, so an in-process
+                         ;; upstream stage sees EPIPE instead and gets the same
+                         ;; 128+SIGPIPE status; the last stage keeps failing.
+                         (error (condition)
+                           (if (and upstream-stage-p
+                                    (%broken-pipe-failure-p condition))
+                               (setf broken-pipe-p t
+                                     (aref (%byte-stream-execution-state-statuses state)
+                                           index)
+                                     (+ 128 sb-unix:sigpipe)
+                                     (aref (%byte-stream-execution-state-signals state)
+                                           index)
+                                     sb-unix:sigpipe)
+                               (setf (aref (%byte-stream-execution-state-failures state)
+                                           index)
+                                     condition)))))
+                     ;; Ctrl-C took this stage: its status is that of the
+                     ;; signal, and output it has not flushed is dropped.
+                     (lambda (signal)
+                       (setf broken-pipe-p t
+                             (aref (%byte-stream-execution-state-statuses state)
+                                   index)
+                             (+ 128 signal))))
                  (handler-case
                      ;; Output left unwritten by EPIPE would fail again on flush.
                      (%close-pipeline-stage-stream-cache cache broken-pipe-p)
@@ -476,54 +498,82 @@ execution errors that wrap it on the way out."
               (nshell.infrastructure.acl:process-status process))
       (nshell.infrastructure.acl::native-process-exit-code process)))
 
+  (defun %join-byte-stream-stage-thread (thread)
+    "Join THREAD, leaving the wait for a pending interrupt."
+    (loop (sb-thread:join-thread thread :timeout 0.01 :default nil)
+          (unless (sb-thread:thread-alive-p thread)
+            (return (sb-thread:join-thread thread)))
+          (nshell.infrastructure.acl:check-evaluation-interrupt)))
+
+  (defun %call-cleaning-up-interrupted-byte-stream (state thunk)
+    "Call THUNK and clean STATE up when an interrupt leaves it."
+    (let ((completed-p nil))
+      (unwind-protect
+           (multiple-value-prog1 (funcall thunk)
+             (setf completed-p t))
+        (when (and (not completed-p)
+                   (nshell.infrastructure.acl:evaluation-unwinding-p))
+          (%cleanup-byte-stream-execution state)))))
+
   (defun wait-byte-stream-execution (handle)
     (let ((state (pipeline-execution-handle-token handle)))
-      (handler-case
-          (progn
-            (loop for process across (%byte-stream-execution-state-processes state)
-                  for index from 0
-                  when process
-                    do (nshell.infrastructure.acl:process-wait process)
-                       (setf (aref (%byte-stream-execution-state-statuses state)
-                                   index)
-                             (nshell.infrastructure.acl:process-exit-status-code
-                              process)
-                             (aref (%byte-stream-execution-state-signals state)
-                                   index)
-                             (%byte-stream-process-signal process)))
-            (loop for thread across (%byte-stream-execution-state-threads state)
-                  when thread
-                    do (sb-thread:join-thread thread))
-            (let ((failure
-                    (find-if #'identity
-                             (coerce (%byte-stream-execution-state-failures state)
-                                     'list))))
-              (when failure
-                (error failure)))
-            (let ((stage-statuses
-                    (coerce (%byte-stream-execution-state-statuses state) 'list))
-                  (stage-signals
-                    (coerce (%byte-stream-execution-state-signals state) 'list)))
-              (unless (every #'integerp stage-statuses)
-                (error "Pipeline stages completed without integer statuses: ~s"
-                       stage-statuses))
-              (loop for process across (%byte-stream-execution-state-processes state)
-                    when process
-                      do (nshell.infrastructure.acl:process-close process))
-              (loop for cache across (%byte-stream-execution-state-stream-caches state)
-                    when cache
-                      do (%close-pipeline-stage-stream-cache cache))
-              (make-pipeline-execution-result
-               (if (shell-context-pipefail-p
-                    (%byte-stream-execution-state-context state))
-                   (or (find-if (lambda (status) (not (zerop status)))
-                                stage-statuses)
-                       0)
-                   (or (car (last stage-statuses)) 0))
-               stage-statuses
-               stage-signals)))
-        (error (condition)
-          (%cleanup-byte-stream-execution state)
-          (error 'byte-stream-execution-error
-                 :operation :wait
-                 :cause condition)))))))
+      (%call-cleaning-up-interrupted-byte-stream
+       state
+       (lambda ()
+         (handler-case
+             (let* ((leader (find-if #'identity
+                                     (%byte-stream-execution-state-processes state)))
+                    (forward-interrupt
+                      (and leader
+                           (nshell.infrastructure.acl:make-interrupt-forwarder
+                            (nshell.infrastructure.acl:process-pid leader)))))
+               (loop for process across (%byte-stream-execution-state-processes state)
+                     for index from 0
+                     when process
+                       do (nshell.infrastructure.acl:process-wait
+                           process nil forward-interrupt)
+                          (setf (aref (%byte-stream-execution-state-statuses state)
+                                      index)
+                                (nshell.infrastructure.acl:process-exit-status-code
+                                 process)
+                                (aref (%byte-stream-execution-state-signals state)
+                                      index)
+                                (%byte-stream-process-signal process)))
+               (loop for thread across (%byte-stream-execution-state-threads state)
+                     when thread
+                       do (%join-byte-stream-stage-thread thread))
+               ;; The stages may all have ended before the waits above looked.
+               (nshell.infrastructure.acl:check-evaluation-interrupt)
+               (let ((failure
+                       (find-if #'identity
+                                (coerce (%byte-stream-execution-state-failures state)
+                                        'list))))
+                 (when failure
+                   (error failure)))
+               (let ((stage-statuses
+                       (coerce (%byte-stream-execution-state-statuses state) 'list))
+                     (stage-signals
+                       (coerce (%byte-stream-execution-state-signals state) 'list)))
+                 (unless (every #'integerp stage-statuses)
+                   (error "Pipeline stages completed without integer statuses: ~s"
+                          stage-statuses))
+                 (loop for process across (%byte-stream-execution-state-processes state)
+                       when process
+                         do (nshell.infrastructure.acl:process-close process))
+                 (loop for cache across (%byte-stream-execution-state-stream-caches state)
+                       when cache
+                         do (%close-pipeline-stage-stream-cache cache))
+                 (make-pipeline-execution-result
+                  (if (shell-context-pipefail-p
+                       (%byte-stream-execution-state-context state))
+                      (or (find-if (lambda (status) (not (zerop status)))
+                                   stage-statuses)
+                          0)
+                      (or (car (last stage-statuses)) 0))
+                  stage-statuses
+                  stage-signals)))
+           (error (condition)
+             (%cleanup-byte-stream-execution state)
+             (error 'byte-stream-execution-error
+                    :operation :wait
+                    :cause condition)))))))))

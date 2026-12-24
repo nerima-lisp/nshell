@@ -368,7 +368,7 @@ first, as (SOURCE ORIGIN APPROVAL)."
                                         :search-query "rm"
                                         :search-original-buffer ""
                                         :search-original-cursor 0)))
-                     (%approval-send-keys (input-key-event :right))
+                     (%approval-send-keys (input-key-event :enter))
                      (and (equal entry (%approval-buffer))
                           (eq :insert
                               (nshell.presentation:input-state-mode

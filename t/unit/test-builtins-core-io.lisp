@@ -168,7 +168,7 @@
                context
                (host-kit:temporary-directory))
               :to-be-truthy))
-    (with-test-source-file (source nil)
+    (with-test-source-file (source)
       (write-test-lines source '("runtime fallback"))
       (let ((context (make-test-shell-context)))
         (expect (nshell.application::%path-file-p context source)
@@ -176,7 +176,7 @@
 
   (it "runtime-boundary-distinguishes-files-and-directories"
     "Runtime path helpers classify actual host filesystem entries."
-    (with-test-source-file (source nil)
+    (with-test-source-file (source)
       (write-test-lines source '("runtime fallback"))
       (let ((context (make-test-shell-context)))
         (expect (nshell.application::%path-file-p context source)

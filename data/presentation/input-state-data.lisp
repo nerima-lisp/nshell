@@ -27,8 +27,6 @@ overwrites characters as they are typed (R)."
     :insert-last-argument :edit-command
     :clear-screen :none :quit :copy :apply-diagnostic-fix)))
 
-;; The open completion list. A list is the one Tab opens or the file picker, and
-;; its stage is the list itself or, for the Tab list, its search field.
 (defstruct (saved-completion-listing (:copier nil))
   "What Ctrl-S leaves behind so that Ctrl-R can put the Tab list back."
   (index -1 :type integer :read-only t)
@@ -38,20 +36,21 @@ overwrites characters as they are typed (R)."
   (anchor nil :type (or null integer) :read-only t)
   (scroll 0 :type (or null integer) :read-only t))
 
-;; The one saved filtering result. It answers only for the very candidate list and
-;; the query it was computed from.
 (defstruct (completion-filter-result (:copier nil))
+  "A saved filtering. It answers only for the very candidate list and the query
+it was computed from."
   (candidates nil :type list :read-only t)
   (query "" :type string :read-only t)
   (matches nil :type list :read-only t)
   (common-prefix :unknown :type (or (eql :unknown) null string)))
 
 (defstruct (completion-filter-cache (:copier nil))
+  "Shared by every copy of a pager, so a result outlives the copy that made it."
   (result nil :type (or null completion-filter-result)))
 
 (defstruct (completion-pager
             (:constructor make-completion-pager
-                (kind &key (phase :list) (query "") (index 0)
+                (kind &key (phase :list) (query "") (index 0) (scroll 0)
                            base-anchor restore-cursor))
             (:copier %copy-completion-pager))
   "The state of the open completion list. An INDEX of -1 selects nothing. A
@@ -65,7 +64,6 @@ SCROLL of NIL centres the selected row."
   (restore-cursor nil :type (or null integer) :read-only t)
   (base-anchor nil :type (or null integer) :read-only t)
   (saved nil :type (or null saved-completion-listing))
-  ;; Shared by every copy of the pager, so a result outlives the copy that made it.
   (filter-cache (make-completion-filter-cache)
                 :type completion-filter-cache :read-only t))
 

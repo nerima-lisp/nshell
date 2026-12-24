@@ -24,7 +24,7 @@
   (let ((candidates (nshell.presentation:input-state-last-candidates state)))
     (multiple-value-bind (next-state next-output) (reduce-once state :shift-tab)
       (and (eq :complete next-output)
-           (string= (car (last candidates))
+           (string= (%fish-completed-word (car (last candidates)))
                     (nshell.presentation:input-state-buffer next-state))
            (= (1- (length candidates))
               (nshell.presentation:input-state-completion-index next-state))
@@ -70,13 +70,13 @@
       (expect (fboundp 'nshell.presentation::make-completion-cycle-edit) :to-be-falsy)
       (expect (fboundp 'nshell.presentation::completion-cycle-edit-p) :to-be-falsy)
       (expect "git checkout --dry-run" :to-equal (nshell.presentation::completion-cycle-edit-buffer edit))
-      (expect 12 :to-equal (nshell.presentation::completion-cycle-edit-cursor-pos edit))
+      (expect 13 :to-equal (nshell.presentation::completion-cycle-edit-cursor-pos edit))
       (expect 0 :to-equal (nshell.presentation::completion-cycle-edit-index edit))
       (expect "git ch --dry-run" :to-equal (nshell.presentation::completion-cycle-edit-base-buffer edit))
       (expect 6 :to-equal (nshell.presentation::completion-cycle-edit-base-cursor edit))
       (is-input-state committed
                       :buffer "git checkout --dry-run"
-                      :cursor-pos 12
+                      :cursor-pos 13
                       :suggestion nil
                       :completion-index 0
                       :completion-base-buffer "git ch --dry-run"
@@ -93,14 +93,14 @@
              ((second-state) :tab)
              ((reverse-state reverse-output) :shift-tab))
           (is-input-state first-state
-                          :buffer "git"
+                          :buffer "git "
                           :completion-index 0)
           (expect :complete :to-be first-output)
           (is-input-state second-state
-                          :buffer "grep"
+                          :buffer "grep "
                           :completion-index 1)
           (is-input-state reverse-state
-                          :buffer "git"
+                          :buffer "git "
                           :completion-index 0)
           (expect :complete :to-be reverse-output)))))
 
@@ -116,8 +116,10 @@
         (with-reduced-input-states state
             (((first-state) :tab)
              ((second-state) :tab))
-          (and (string= first-candidate (nshell.presentation:input-state-buffer first-state))
-               (string= second-candidate (nshell.presentation:input-state-buffer second-state))
+          (and (string= (%fish-completed-word first-candidate)
+                        (nshell.presentation:input-state-buffer first-state))
+               (string= (%fish-completed-word second-candidate)
+                        (nshell.presentation:input-state-buffer second-state))
                (string= prefix (nshell.presentation:input-state-completion-base-buffer first-state))
                (string= prefix
                         (nshell.presentation:input-state-completion-base-buffer
@@ -139,7 +141,7 @@
              (with-reduced-input-state (forward-state forward-output)
                  (reduce-once state :tab)
                (and (eq forward-output :complete)
-                    (string= first-candidate
+                    (string= (%fish-completed-word first-candidate)
                              (nshell.presentation:input-state-buffer forward-state))
                     (= 0 (nshell.presentation:input-state-completion-index
                           forward-state)))))))))
@@ -165,15 +167,15 @@
              ((second-state) :tab)
              ((reverse-state reverse-output) :shift-tab))
           (is-input-state first-state
-                          :buffer "git checkout"
-                          :cursor-pos 12
+                          :buffer "git checkout "
+                          :cursor-pos 13
                           :completion-base-buffer "git ch")
           (expect :complete :to-be first-output)
           (is-input-state second-state
-                          :buffer "git cherry-pick"
-                          :cursor-pos 15)
+                          :buffer "git cherry-pick "
+                          :cursor-pos 16)
           (is-input-state reverse-state
-                          :buffer "git checkout"
+                          :buffer "git checkout "
                           :completion-index 0)
           (expect :complete :to-be reverse-output)))))
 
@@ -188,13 +190,13 @@
              ((second-state) :tab))
           (is-input-state first-state
                           :buffer "git checkout --dry-run"
-                          :cursor-pos 12
+                          :cursor-pos 13
                           :completion-base-buffer "git ch --dry-run"
                           :completion-base-cursor 6)
           (expect :complete :to-be first-output)
           (is-input-state second-state
                           :buffer "git cherry-pick --dry-run"
-                          :cursor-pos 15)))))
+                          :cursor-pos 16)))))
 
   ;; Property: Quoted completion preserves the delimiter and inserts spaces literally.
   (it "pbt-input-state-completion-preserves-opening-quotes" (with-explicit-completion-cycle-bindings (check-property (:trials 50)
@@ -205,7 +207,10 @@
       (let ((candidate (format nil "~a ~a" left right)))
         (every (lambda (quote-char)
                  (let* ((buffer (format nil "~a ~c~a" command quote-char prefix))
-                        (expected (format nil "~a ~c~a" command quote-char candidate))
+                        (expected (let ((word (format nil "~a ~c~a" command quote-char candidate)))
+                                    (if (string= candidate (%fish-completed-word candidate))
+                                        word
+                                        (format nil "~a~c " word quote-char))))
                         (state (input-state :buffer buffer :cursor-pos (length buffer)
                                             :completion-index -1
                                             :last-candidates (list candidate))))
@@ -226,8 +231,8 @@
                   :last-candidates '("hello world" "hello there"))))
       (multiple-value-bind (new-state output) (reduce-once state :tab)
         (is-input-state new-state
-                        :buffer "echo \"hello world"
-                        :cursor-pos 17
+                        :buffer "echo \"hello world\" "
+                        :cursor-pos 19
                         :completion-base-buffer "echo \"he"
                         :completion-base-cursor 8)
         (expect :complete :to-be output)))))
@@ -240,8 +245,8 @@
                   :last-candidates '("hello world" "hello there"))))
       (multiple-value-bind (new-state output) (reduce-once state :tab)
         (is-input-state new-state
-                        :buffer "echo \"hello world\""
-                        :cursor-pos 17
+                        :buffer "echo \"hello world\" "
+                        :cursor-pos 19
                         :completion-base-buffer "echo \"he\""
                         :completion-base-cursor 9)
         (expect :complete :to-be output)))))
@@ -254,8 +259,8 @@
                   :last-candidates '("hello world" "hello there"))))
       (multiple-value-bind (new-state output) (reduce-once state :tab)
         (is-input-state new-state
-                        :buffer "echo 'hello world"
-                        :cursor-pos 17
+                        :buffer "echo 'hello world' "
+                        :cursor-pos 19
                         :completion-base-buffer "echo 'he"
                         :completion-base-cursor 8)
         (expect :complete :to-be output)))))
@@ -282,19 +287,19 @@
              ((second-state second-output) :tab)
              ((reverse-state reverse-output) :shift-tab))
           (is-input-state first-state
-                          :buffer "git status"
-                          :cursor-pos 10)
+                          :buffer "git status "
+                          :cursor-pos 11)
           (expect :complete :to-be first-output)
           (expect candidates :to-be (nshell.presentation:input-state-last-candidates first-state))
           (expect "show working tree status" :to-equal (nshell.domain.completion:candidate-description
                         (first (nshell.presentation:input-state-last-candidates first-state))))
           (is-input-state second-state
-                          :buffer "git stash"
-                          :cursor-pos 9)
+                          :buffer "git stash "
+                          :cursor-pos 10)
           (expect :complete :to-be second-output)
           (expect candidates :to-be (nshell.presentation:input-state-last-candidates second-state))
           (is-input-state reverse-state
-                          :buffer "git status"
+                          :buffer "git status "
                           :completion-index 0)
           (expect :complete :to-be reverse-output)))))
 
@@ -306,15 +311,15 @@
                   :last-candidates '("my file.txt" "my#script"))))
       (multiple-value-bind (first-state first-output) (reduce-once state :tab)
         (is-input-state first-state
-                        :buffer "cat my\\ file.txt"
-                        :cursor-pos 16
+                        :buffer "cat my\\ file.txt "
+                        :cursor-pos 17
                         :completion-base-buffer "cat my"
                         :completion-base-cursor 6)
         (expect :complete :to-be first-output)
         (multiple-value-bind (second-state) (reduce-once first-state :tab)
           (is-input-state second-state
-                          :buffer "cat my\\#script"
-                          :cursor-pos 14))))))
+                          :buffer "cat my\\#script "
+                          :cursor-pos 15))))))
 
   ;; Retained: pins a pre-escaped '\ ' in the token; gen-prompt-text's alphabet excludes backslash.
   (it "input-state-tab-replaces-token-with-escaped-space" (with-explicit-completion-cycle-bindings (let ((state (input-state
@@ -324,8 +329,8 @@
                   :last-candidates '("my file.txt" "my file.md"))))
       (multiple-value-bind (new-state output) (reduce-once state :tab)
         (is-input-state new-state
-                        :buffer "cat my\\ file.txt"
-                        :cursor-pos 16
+                        :buffer "cat my\\ file.txt "
+                        :cursor-pos 17
                         :completion-base-buffer "cat my\\ file"
                         :completion-base-cursor 12)
         (expect :complete :to-be output))))))

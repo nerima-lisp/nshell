@@ -25,6 +25,9 @@ grow it without bound.")
 ;; worker both read and write it.
 (defvar *directory-listing-cache* (make-hash-table :test #'equal :synchronized t))
 
+(defun existing-directory-p (path)
+  (ignore-errors (sb-posix:s-isdir (sb-posix:stat-mode (sb-posix:stat path)))))
+
 (defun directory-file-records (directory)
   (let ((root (probe-file directory)))
     (when root
@@ -430,7 +433,8 @@ unavailable."
    :subdirectories #'cached-completion-subdirectories
    :completion-entries #'cached-completion-entries
    :executable-p #'executable-file-p
-   :directory-map #'map-path-command-directories)))
+   :directory-map #'map-path-command-directories
+   :directory-p #'existing-directory-p)))
 (progn
   (defun %filesystem-completion-entry-batch-valid-p (entry-batch)
     (every (lambda (target)

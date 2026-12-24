@@ -231,6 +231,20 @@ candidate that keeps all of its characters in order."
                               t)))
                 (values state nil)))))))
 
+(defun %completion-separator (candidate)
+  "What follows CANDIDATE once it is the whole word, as in fish: a space, the
+\"/\" of a variable holding a directory, or NIL when the word is meant to go on."
+  (let ((text (%candidate-text candidate)))
+    (case (%candidate-kind candidate)
+      (:file " ")
+      (:directory nil)
+      (:variable (cond ((and (< 1 (length text)) (char= (char text 1) #\{)) nil)
+                       ((nshell.domain.completion:candidate-directory-p candidate) "/")
+                       (t " ")))
+      (otherwise (unless (and (plusp (length text))
+                              (find (char text (1- (length text))) "/=@:.,-"))
+                   " ")))))
+
 (defun apply-completion (input candidate &key (cursor (length input)))
   (let* ((context (%completion-token-context input cursor))
          (text
@@ -247,20 +261,25 @@ candidate that keeps all of its characters in order."
              (quote-context (completion-token-context-quote-context context))
              (quote-char (and quote-context (char input start)))
              (closed-p (and quote-char (> end (1+ start))
-                            (char= (char input (1- end)) quote-char))))
-        (if (eq (%candidate-kind candidate) :file)
-            (let* ((with-quote (if (and quote-char (not closed-p))
-                                   (concatenate 'string (subseq completed 0 position)
-                                                (string quote-char) (subseq completed position))
+                            (char= (char input (1- end)) quote-char)))
+             (separator (%completion-separator candidate)))
+        (flet ((insert (line string index)
+                 (concatenate 'string (subseq line 0 index) string (subseq line index))))
+          (cond
+            ((null separator) (values completed position))
+            ((string= separator "/")
+             (values (insert completed separator position) (1+ position)))
+            (t
+             (let ((with-quote (if (and quote-char (not closed-p))
+                                   (insert completed (string quote-char) position)
                                    completed))
                    (word-end (+ position (if quote-char 1 0))))
-              (if (and (< word-end (length with-quote))
-                       (find (char with-quote word-end) '(#\Space #\Tab #\Newline)))
-                  (values with-quote word-end)
-                  (values (concatenate 'string (subseq with-quote 0 word-end) " "
-                                       (subseq with-quote word-end))
-                          (1+ word-end))))
-            (values completed position))))))
+               (values (if (and (< word-end (length with-quote))
+                                (char= (char with-quote word-end) #\Space))
+                           with-quote
+                           (insert with-quote separator word-end))
+                       (1+ word-end))))))))))
+
 (defun format-file-preview-lines (octets &key max-lines max-width)
   (when (and (typep octets (quote (vector (unsigned-byte 8))))
              (integerp max-lines)

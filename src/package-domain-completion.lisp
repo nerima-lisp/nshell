@@ -10,7 +10,7 @@ exported predicates below are goals callers may query directly.")
     (:use #:cl)
     (:import-from #:nshell.util #:define-value-struct #:string-prefix-p)
     (:export #:make-candidate #:candidate-text #:candidate-kind
-             #:candidate-description #:candidate-score
+             #:candidate-description #:candidate-score #:candidate-directory-p
              #:make-empty-knowledge-base #:kb-add-command #:kb-add-command-from-help
              #:kb-add-option
              #:kb-remove-command #:kb-command-present-p

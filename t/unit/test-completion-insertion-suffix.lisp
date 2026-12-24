@@ -1,0 +1,117 @@
+(in-package #:nshell/test)
+
+(defun %suffix-press (&rest keys)
+  "Feed KEYS to the line editor. A string is typed, a keyword is one key."
+  (dolist (key keys)
+    (dolist (event (if (stringp key)
+                       (map 'list (lambda (char) (input-key-event :char char)) key)
+                       (list (input-key-event key))))
+      (multiple-value-bind (state output)
+          (nshell.presentation:reduce-input-state nshell.presentation::*input-state* event)
+        (setf nshell.presentation::*input-state* state)
+        (when (member output '(:complete :complete-search))
+          (capture-process-output-event output))))))
+
+(defun %suffix-applied (input cursor kind text)
+  (multiple-value-list
+   (nshell.presentation:apply-completion
+    input (nshell.domain.completion:make-candidate text :kind kind) :cursor cursor)))
+
+(defmacro %with-suffix-git-repl (&body body)
+  `(with-test-file-filesystem ((lambda (directory) (declare (ignore directory)) nil)
+                               (lambda (directory) (declare (ignore directory)) nil))
+     (with-repl-test-state
+       (nshell.presentation::seed-repl-completion-knowledge-base nshell.presentation::*kb*)
+       (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+       (let ((nshell.domain.completion::*git-branch-lister*
+               (lambda (directory) (declare (ignore directory)) (list "feature-one")))
+             (nshell.domain.completion::*git-dynamic-cache* (make-hash-table :test #'equal)))
+         ,@body))))
+
+(describe "completion-insertion-suffix"
+  (it "separates a sole completion from what is typed next"
+    (%with-suffix-git-repl
+      (dolist (row '((("git chec" :tab "main") "git checkout main")
+                     (("git commit --am" :tab "x") "git commit --amend x")
+                     (("git checkout feat" :tab "x") "git checkout feature-one x")))
+        (destructuring-bind (keys expected) row
+          (with-repl-input-state ()
+            (apply #'%suffix-press keys)
+            (expect (list keys (nshell.presentation:input-state-buffer
+                                nshell.presentation::*input-state*))
+                    :to-equal (list keys expected)))))))
+
+  (it "inserts a sole candidate once from Shift-Tab"
+    (%with-suffix-git-repl
+      (with-repl-input-state ()
+        (%suffix-press "git chec" :shift-tab)
+        (expect "git checkout "
+                :to-equal (nshell.presentation:input-state-buffer
+                           nshell.presentation::*input-state*))
+        (expect (nshell.presentation::input-state-completion-pager
+                 nshell.presentation::*input-state*)
+                :to-be-null))))
+
+  (it "keeps the cursor on a word the candidate expects more of"
+    (dolist (row '((:option "eq=" "zz eq=")
+                   (:command "colon:" "zz colon:")
+                   (:command "at@" "zz at@")
+                   (:command "dot." "zz dot.")
+                   (:command "comma," "zz comma,")
+                   (:option "dash-" "zz dash-")
+                   (:command "slash/" "zz slash/")
+                   (:directory "src/" "zz src/")
+                   (:command "plus+" "zz plus+ ")
+                   (:command "under_" "zz under_ ")
+                   (:file "trail=" "zz trail= ")))
+      (destructuring-bind (kind text expected) row
+        (expect (list text (%suffix-applied "zz " 3 kind text))
+                :to-equal (list text (list expected (length expected)))))))
+
+  (it "moves past an existing space instead of adding another"
+    (dolist (row '(("mkdi foo" 4 :command "mkdir" "mkdir foo" 6)
+                   ("cat filea foo" 9 :file "filea.txt" "cat filea.txt foo" 14)
+                   ("echo $MYPL foo" 10 :variable "$MYPLAIN" "echo $MYPLAIN foo" 14)
+                   ("zz eq foo" 5 :option "eq=" "zz eq= foo" 6)))
+      (destructuring-bind (input cursor kind text expected position) row
+        (expect (list input (%suffix-applied input cursor kind text))
+                :to-equal (list input (list expected position))))))
+
+  (it "separates before a newline, a tab or an operator"
+    (dolist (next (list #\Newline #\Tab #\; #\| #\> #\< #\& #\)))
+      (expect (list next (%suffix-applied (format nil "mkdi~Cx" next) 4 :command "mkdir"))
+              :to-equal (list next (list (format nil "mkdir ~Cx" next) 6)))))
+
+  (it "closes an open quote only when a space follows it"
+    (dolist (row '(("echo \"plu" 9 :command "plus+" "echo \"plus+\" " 13)
+                   ("echo 'plu" 9 :command "plus+" "echo 'plus+' " 13)
+                   ("echo \"e" 7 :option "eq=" "echo \"eq=" 9)
+                   ("echo \"$MYPL" 11 :variable "$MYPLAIN" "echo \"$MYPLAIN\" " 16)
+                   ("echo \"plu\" x" 9 :command "plus+" "echo \"plus+\" x" 13)))
+      (destructuring-bind (input cursor kind text expected position) row
+        (expect (list input (%suffix-applied input cursor kind text))
+                :to-equal (list input (list expected position))))))
+
+  (it "ends a variable with a slash when its value names a directory"
+    (host-kit:with-temporary-directory (root)
+      (ensure-directories-exist (merge-pathnames "src/" root))
+      (with-repl-test-state
+        (with-temporary-function
+            ('nshell.presentation::repl-completion-environment-arguments
+             (lambda ()
+               (list :variable-names (list (cons "MYDIRVAR" (namestring root))
+                                           (cons "MYREL" "src")
+                                           (cons "MYPLAIN" "hello")
+                                           (cons "MYEMPTY" ""))
+                     :directory (namestring root))))
+          (dolist (row '((("echo $MYD" :tab "x") "echo $MYDIRVAR/x")
+                         (("echo $MYR" :tab "x") "echo $MYREL/x")
+                         (("echo $MYP" :tab "x") "echo $MYPLAIN x")
+                         (("echo $MYE" :tab "x") "echo $MYEMPTY x")
+                         (("echo ${MYP" :tab "}") "echo ${MYPLAIN}")))
+            (destructuring-bind (keys expected) row
+              (with-repl-input-state ()
+                (apply #'%suffix-press keys)
+                (expect (list keys (nshell.presentation:input-state-buffer
+                                    nshell.presentation::*input-state*))
+                        :to-equal (list keys expected))))))))))

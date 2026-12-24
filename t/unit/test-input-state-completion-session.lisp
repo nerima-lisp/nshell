@@ -186,8 +186,8 @@
   ;; Retained: valid-p true, then false after buffer replace; gen-input-state has no base slot.
   (it "completion-output-helper-validates-rendered-completion-session"
     (let ((state (completion-session-state
-                  :buffer "git status"
-                  :cursor-pos 10
+                  :buffer "git status "
+                  :cursor-pos 11
                   :completion-index 0
                   :completion-base-buffer "git st"
                   :completion-base-cursor 6
@@ -421,7 +421,7 @@
       (dolist (state (list selected search))
         (multiple-value-bind (accepted output) (reduce-once state :enter)
           (expect :suggest-update :to-be output)
-          (expect "echo alpha" :to-equal (nshell.presentation:input-state-buffer accepted))
+          (expect "echo alpha " :to-equal (nshell.presentation:input-state-buffer accepted))
           (expect nil :to-be (nshell.presentation::input-state-completion-pager accepted)))))))
 
 (describe "fish-completion-search selection"

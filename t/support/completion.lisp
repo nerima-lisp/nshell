@@ -9,6 +9,14 @@
 (defun completion-texts (candidates)
   (mapcar #'nshell.domain.completion:candidate-text candidates))
 
+(defun %fish-completed-word (word)
+  "WORD as fish leaves it once completed: followed by a space unless it ends in a
+character that means the word goes on."
+  (if (and (plusp (length word))
+           (find (char word (1- (length word))) "/=@:.,-"))
+      word
+      (concatenate 'string word " ")))
+
 (defvar *completion-test-filesystem* nil)
 
 (defun make-test-filesystem

@@ -636,6 +636,7 @@
    (:file "unit/test-input-state-case-undo")
    (:file "unit/test-input-state-completion")
    (:file "unit/test-input-state-completion-rendering")
+   (:file "unit/test-completion-insertion-suffix")
    (:file "unit/test-input-state-completion-session")
    (:file "unit/test-input-state-suggestion")
    (:file "unit/test-input-state-vi")

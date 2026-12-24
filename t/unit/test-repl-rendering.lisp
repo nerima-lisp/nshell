@@ -454,8 +454,8 @@
     (with-repl-test-state
       (with-stable-repl-prompt ()
         (with-fixed-terminal-size (24 80)
-          (with-repl-input-state (:buffer "git"
-                                  :cursor-pos 3
+          (with-repl-input-state (:buffer "git "
+                                  :cursor-pos 4
                                   :completion-index 0
                                   :completion-base-buffer "g"
                                   :completion-base-cursor 1
@@ -724,7 +724,7 @@
         (capture-process-output-event :execute))
       (with-repl-input-state (:buffer "scenario-search stt" :cursor-pos 19)
         (capture-process-output-event :complete)
-        (expect "scenario-search status" :to-equal
+        (expect "scenario-search status " :to-equal
                 (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
         (let ((output (capture-process-output-event :execute)))
           (expect (search "J14_SEARCH_LINE status" output) :to-be-truthy)))))
@@ -735,7 +735,7 @@
         (let ((nshell.presentation::*repl-filesystem* *completion-test-filesystem*))
           (with-repl-input-state (:buffer "(progn (git st" :cursor-pos 14)
             (capture-process-output-event :complete)
-            (expect "(progn (git status" :to-equal
+            (expect "(progn (git status " :to-equal
                     (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))))))
   (it "renders registered completion and clears it on ctrl-c"
     (with-repl-test-state
@@ -744,7 +744,7 @@
         (let ((nshell.presentation::*repl-filesystem* *completion-test-filesystem*))
           (with-repl-input-state (:buffer "local-tool n" :cursor-pos 12)
             (capture-process-output-event :complete)
-            (expect "local-tool north" :to-equal
+            (expect "local-tool north " :to-equal
                     (nshell.presentation:input-state-buffer nshell.presentation::*input-state*))
             (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :ctrl-c))
             (setf nshell.presentation::*input-state* (reduce-once-state nshell.presentation::*input-state* :ctrl-c))

@@ -17,14 +17,28 @@
       (subseq value 0 limit)
       value))
 
-(defun %variable-candidate (lead-in name value)
+(defun %variable-directory-p (value filesystem directory)
+  (and filesystem
+       (plusp (length value))
+       (funcall (nshell.domain.filesystem:filesystem-directory-p filesystem)
+                (if (or (char= (char value 0) #\/) (null directory))
+                    value
+                    (format nil "~A/~A"
+                            (string-right-trim "/" (if (pathnamep directory)
+                                                       (namestring directory)
+                                                       directory))
+                            value)))))
+
+(defun %variable-candidate (lead-in name value filesystem directory)
   (make-candidate (concatenate 'string lead-in name)
                   :kind :variable
-                  :description (%truncate-variable-value (or value ""))))
+                  :description (%truncate-variable-value (or value ""))
+                  :directory-p (%variable-directory-p (or value "") filesystem directory)))
 
-(defun %variable-completion-candidates (word variable-names)
+(defun %variable-completion-candidates (word variable-names &key filesystem directory)
   "Return :VARIABLE candidates for WORD (a token starting with $ or ${)
-against VARIABLE-NAMES, an alist of (NAME . VALUE) shell bindings."
+against VARIABLE-NAMES, an alist of (NAME . VALUE) shell bindings. A value that
+FILESYSTEM reports as a directory, relative to DIRECTORY, marks the candidate."
   (let ((lead-in (%variable-completion-word-prefix word)))
     (when lead-in
       (let ((name-prefix (subseq word (length lead-in))))
@@ -34,7 +48,7 @@ against VARIABLE-NAMES, an alist of (NAME . VALUE) shell bindings."
                for value = (cdr entry)
                when (and (stringp name)
                          (%candidate-match-stage name-prefix name))
-                 collect (%variable-candidate lead-in name value))
+                 collect (%variable-candidate lead-in name value filesystem directory))
          (function string<)
          :key (function candidate-text))))))
 

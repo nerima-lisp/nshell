@@ -833,7 +833,7 @@
     "A $VAR candidate must stay an expansion after insertion, not a literal."
     (let ((candidate (nshell.domain.completion:make-candidate
                       "$HOME" :kind :variable :description "/home/tester")))
-      (expect "echo $HOME"
+      (expect "echo $HOME "
               :to-equal
               (nshell.presentation:apply-completion "echo $HO" candidate))))
 
@@ -1091,16 +1091,16 @@
       (expect (list buffer cursor) :to-equal (list "ls alx yz" 5))))
   (it "treats a cursor right before a delimiter as the end of the word"
     (dolist (row (quote (("ec x" 2 "echo x")
-                         ("ec~x" 2 "echo~x")
-                         ("ec%x" 2 "echo%x")
-                         ("(ec)" 3 "(echo)")
-                         ("(ec" 3 "(echo")
-                         ("ec(x)" 2 "echo(x)")
-                         ("ec|wc" 2 "echo|wc")
-                         ("ec;x" 2 "echo;x")
-                         ("ec&" 2 "echo&")
-                         ("ec<f" 2 "echo<f")
-                         ("ec>f" 2 "echo>f")
+                         ("ec~x" 2 "echo ~x")
+                         ("ec%x" 2 "echo %x")
+                         ("(ec)" 3 "(echo )")
+                         ("(ec" 3 "(echo ")
+                         ("ec(x)" 2 "echo (x)")
+                         ("ec|wc" 2 "echo |wc")
+                         ("ec;x" 2 "echo ;x")
+                         ("ec&" 2 "echo &")
+                         ("ec<f" 2 "echo <f")
+                         ("ec>f" 2 "echo >f")
                          ("ec\\)x" 2 "ec\\)x"))))
       (destructuring-bind (input cursor expected) row
         (flet ((decode (line)
@@ -1137,13 +1137,13 @@
         (dolist (row (quote (("cd sub" 3 "cd sub/" 7)
                              ("cd su" 3 "cd sub/" 7)
                              ("cd xyz" 3 "cd xyz" 3)
-                             ("git status" 4 "git status" 10)
+                             ("git status" 4 "git status " 11)
                              ("ls src/" 3 "ls src/" 3)
                              ("cat alp" 4 "cat alpha.txt " 14)
                              ("cat src/a" 4 "cat src/a.txt " 14)
                              ("cat \"alp\"" 4 "cat \"alpha.txt\" " 16)
                              ("echo hi > out" 10 "echo hi > out.log " 18)
-                             ("(ech)" 1 "(echo)" 5)
+                             ("(ech)" 1 "(echo )" 6)
                              ("cat  alpha.txt" 4 "cat  alpha.txt" 4))))
           (destructuring-bind (input cursor expected expected-cursor) row
             (with-repl-input-state (:buffer input :cursor-pos cursor)

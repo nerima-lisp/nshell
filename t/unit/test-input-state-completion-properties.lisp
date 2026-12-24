@@ -136,9 +136,9 @@
         (with-reduced-input-states state
             (((first-state) :tab)
              ((second-state) :tab))
-          (and (string= (format nil "~a ~a" command first-candidate)
+          (and (string= (format nil "~a ~a" command (%fish-completed-word first-candidate))
                         (nshell.presentation:input-state-buffer first-state))
-               (string= (format nil "~a ~a" command second-candidate)
+               (string= (format nil "~a ~a" command (%fish-completed-word second-candidate))
                         (nshell.presentation:input-state-buffer second-state))
                (= (length (nshell.presentation:input-state-buffer second-state))
                   (nshell.presentation:input-state-cursor-pos second-state))))))))
@@ -150,7 +150,7 @@
          (prefix (gen-shell-word :min-length 1 :max-length 6))
          (tail (gen-shell-word :min-length 1 :max-length 10)))
       (let* ((candidate (format nil "~a ~a#~a" prefix tail tail))
-             (escaped (format nil "~a\\ ~a\\#~a" prefix tail tail))
+             (escaped (%fish-completed-word (format nil "~a\\ ~a\\#~a" prefix tail tail)))
              (state (input-state
                      :buffer (format nil "~a ~a" command prefix)
                      :cursor-pos (+ (length command) 1 (length prefix))
@@ -172,7 +172,7 @@
       (let* ((typed-raw (format nil "~a ~a" prefix tail))
              (typed-escaped (format nil "~a\\ ~a" prefix tail))
              (candidate (concatenate 'string typed-raw suffix))
-             (escaped-candidate (format nil "~a\\ ~a~a" prefix tail suffix))
+             (escaped-candidate (%fish-completed-word (format nil "~a\\ ~a~a" prefix tail suffix)))
              (buffer (format nil "~a ~a" command typed-escaped))
              (state (input-state
                      :buffer buffer

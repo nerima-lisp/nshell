@@ -176,7 +176,8 @@ data object; infrastructure constructs it from host operations.")
            #:filesystem-completion-entry-name
            #:filesystem-completion-entry-kind
            #:filesystem-completion-entry-target-kind
-           #:filesystem-executable-p #:filesystem-directory-map))
+           #:filesystem-executable-p #:filesystem-directory-map
+           #:filesystem-directory-p))
 
 (defpackage #:nshell.domain.expansion
   (:documentation

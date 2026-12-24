@@ -463,7 +463,7 @@ expanded rather than listed literally."
   ;; Retained: pins apply-completion's whole-token replacement for the subsequence token "stt", which becomes "status" in "git status" instead of being extended; the generated subsequence property only checks candidate membership and never applies a candidate to a buffer.
   (it "replaces-input-token-when-inserting-a-subsequence-match"
     (let ((candidate (nshell.domain.completion:make-candidate "status" :kind :command)))
-      (expect "git status"
+      (expect "git status "
               :to-equal
               (nshell.presentation:apply-completion "git stt" candidate)))))
 

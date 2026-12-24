@@ -1373,7 +1373,7 @@ TEXT itself still classifies as safe (D-P1-5 3.1)."
         (multiple-value-bind (refreshed candidates) (%refresh-completion-session-state base-state)
           (setf *input-state*
                 (cond ((null candidates) refreshed)
-                      ((and (= (length candidates) 1) (not *completion-start-search-p*))
+                      ((= (length candidates) 1)
                        (if (and (eq (input-state-mode base-state) :vi-visual)
                                 (input-state-vi-visual-anchor base-state))
                            (let* ((seed (copy-input-state-with base-state

@@ -55,7 +55,7 @@
                (string= (format nil "~a ~a ~a"
                                  command second-candidate suffix)
                         (nshell.presentation:input-state-buffer second-state))
-               (= (+ (length command) 1 (length second-candidate))
+               (= (+ (length command) 1 (length (%fish-completed-word second-candidate)))
                   (nshell.presentation:input-state-cursor-pos second-state))))))))
 
   ;; Property: Cycling preserves candidate metadata across successive candidates.
@@ -91,9 +91,9 @@
              ((second-state) :tab))
           (let ((stored (nshell.presentation:input-state-last-candidates second-state)))
             (and (eq candidates stored)
-                 (string= (format nil "~a ~a" command first-candidate-text)
+                 (string= (format nil "~a ~a" command (%fish-completed-word first-candidate-text))
                           (nshell.presentation:input-state-buffer first-state))
-                 (string= (format nil "~a ~a" command second-candidate-text)
+                 (string= (format nil "~a ~a" command (%fish-completed-word second-candidate-text))
                           (nshell.presentation:input-state-buffer second-state))
                  (string= first-description
                           (nshell.domain.completion:candidate-description (first stored)))

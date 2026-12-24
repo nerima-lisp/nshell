@@ -36,16 +36,6 @@
       (%close-owned-redirect-stream stream))
     (setf *redirected-stdout-owned* nil)))
 
-(defun %release-owned-stderr ()
-  (let ((stream *redirected-stderr-owned*))
-    (when (and stream (not (eq stream *redirected-stdout-owned*)))
-      (%close-owned-redirect-stream stream))
-    (setf *redirected-stderr-owned* nil)))
-
-(defun %release-owned-stdin ()
-  (%close-owned-redirect-stream *redirected-stdin-owned*)
-  (setf *redirected-stdin-owned* nil))
-
 (defun redirect-output (filename mode)
   "Redirect *STANDARD-OUTPUT* to FILENAME until RESTORE-REDIRECTS runs.
 MODE is a CL :IF-EXISTS value -- :SUPERSEDE for shell `>`, :APPEND for `>>`."

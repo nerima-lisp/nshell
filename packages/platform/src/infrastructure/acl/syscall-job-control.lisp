@@ -51,36 +51,49 @@
     (buffer sb-sys:system-area-pointer)
     (size sb-alien:int))
 
+  (sb-alien:define-alien-routine ("task_name_for_pid" %task-name-for-pid) sb-alien:int
+    (self sb-alien:unsigned-int)
+    (pid sb-alien:int)
+    (task (* sb-alien:unsigned-int)))
+
+  (sb-alien:define-alien-routine ("task_info" %task-info) sb-alien:int
+    (task sb-alien:unsigned-int)
+    (flavor sb-alien:unsigned-int)
+    (info sb-sys:system-area-pointer)
+    (count (* sb-alien:unsigned-int)))
+
+  (sb-alien:define-alien-routine ("mach_port_deallocate" %mach-port-deallocate) sb-alien:int
+    (self sb-alien:unsigned-int)
+    (port sb-alien:unsigned-int))
+
   (defconstant +proc-pgrp-only+ 2)
-  (defconstant +proc-pid-thread-info+ 5)
-  (defconstant +proc-pid-list-threads+ 6)
   (defconstant +proc-pid-short-bsd-info+ 13)
   (defconstant +sstop+ 4)
-  (defconstant +th-state-stopped+ 2)
-  (defconstant +th-state-waiting+ 3)
+  (defconstant +mach-task-basic-info+ 20)
+
+  (defun %task-suspend-count (pid)
+    "The number of suspensions in force on the task of PID, or NIL when the
+kernel does not tell."
+    (let ((self (sb-alien:extern-alien "mach_task_self_" sb-alien:unsigned-int)))
+      (sb-alien:with-alien ((task sb-alien:unsigned-int 0)
+                            (count sb-alien:unsigned-int 12)
+                            (info (array (sb-alien:unsigned 32) 12)))
+        (sb-sys:without-interrupts
+          (when (zerop (%task-name-for-pid self pid (sb-alien:addr task)))
+            (let ((result (%task-info task +mach-task-basic-info+
+                                      (sb-alien:alien-sap info)
+                                      (sb-alien:addr count))))
+              (%mach-port-deallocate self task)
+              (when (zerop result)
+                (sb-alien:deref info 11))))))))
 
   (defun %stop-in-progress-p (pid)
-    "True while XNU reports PID as stopped but has not suspended its threads yet.
-A thread without user time belongs to a process created suspended, which has no
-such interval."
-    (sb-alien:with-alien ((info (array (sb-alien:unsigned 32) 28))
-                          (threads (array (sb-alien:unsigned 64) 512)))
-      (let ((info-pointer (sb-alien:alien-sap info))
-            (threads-pointer (sb-alien:alien-sap threads)))
-        (and (= 64 (%proc-pidinfo pid +proc-pid-short-bsd-info+ 0 info-pointer 64))
-             (= +sstop+ (sb-alien:deref info 3))
-             (loop for index below (floor (max 0 (%proc-pidinfo
-                                                  pid +proc-pid-list-threads+ 0
-                                                  threads-pointer 4096))
-                                          8)
-                   thereis (and (= 112 (%proc-pidinfo
-                                        pid +proc-pid-thread-info+
-                                        (sb-alien:deref threads index)
-                                        info-pointer 112))
-                                (plusp (logior (sb-alien:deref info 0)
-                                               (sb-alien:deref info 1)))
-                                (/= +th-state-stopped+ (sb-alien:deref info 6))
-                                (/= +th-state-waiting+ (sb-alien:deref info 6))))))))
+    "True while XNU reports PID as stopped but has not suspended its task yet."
+    (sb-alien:with-alien ((info (array (sb-alien:unsigned 32) 16)))
+      (and (= 64 (%proc-pidinfo pid +proc-pid-short-bsd-info+ 0
+                                (sb-alien:alien-sap info) 64))
+           (= +sstop+ (sb-alien:deref info 3))
+           (eql 0 (%task-suspend-count pid)))))
 
   (defun %signal-target-pids (target)
     "The processes that kill(2) would signal for TARGET, a PID or a negated PGID."

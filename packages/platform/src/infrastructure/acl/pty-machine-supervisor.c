@@ -9,6 +9,9 @@
 #include <libproc.h>
 #endif
 #include <limits.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,30 +52,24 @@ static void wait_for_group(void)
 }
 
 #ifdef __APPLE__
-/* True while XNU reports the process as stopped but has not suspended its
-   threads yet. A thread without user time belongs to a process created
-   suspended, which has no such interval. */
+/* True while XNU reports the process as stopped but has not suspended its task
+   yet. */
 static int stop_in_progress(pid_t pid)
 {
     struct proc_bsdshortinfo process;
-    struct proc_threadinfo thread;
-    uint64_t threads[512];
-    int index, count;
+    mach_task_basic_info_data_t info;
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    mach_port_t task;
+    kern_return_t result;
 
     if (proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &process,
                      sizeof process) != (int)sizeof process ||
-        process.pbsi_status != SSTOP)
+        process.pbsi_status != SSTOP ||
+        task_name_for_pid(mach_task_self(), pid, &task) != KERN_SUCCESS)
         return 0;
-    count = proc_pidinfo(pid, PROC_PIDLISTTHREADS, 0, threads, sizeof threads) /
-            (int)sizeof threads[0];
-    for (index = 0; index < count; index++)
-        if (proc_pidinfo(pid, PROC_PIDTHREADINFO, threads[index], &thread,
-                         sizeof thread) == (int)sizeof thread &&
-            thread.pth_user_time > 0 &&
-            thread.pth_run_state != TH_STATE_STOPPED &&
-            thread.pth_run_state != TH_STATE_WAITING)
-            return 1;
-    return 0;
+    result = task_info(task, MACH_TASK_BASIC_INFO, (task_info_t)&info, &count);
+    mach_port_deallocate(mach_task_self(), task);
+    return result == KERN_SUCCESS && info.suspend_count == 0;
 }
 
 /* XNU reports a stop before it suspends the task, and a SIGCONT sent in between

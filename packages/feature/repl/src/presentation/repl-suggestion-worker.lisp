@@ -504,9 +504,15 @@ open(2) or read(2), and is abandoned if it still does not end."
           *suggestion-shown-full-text* nil)
     nil))
 
-(defun %request-current-input-state-suggestion (&optional text)
-  (if *interactive-terminal-installed-p*
-      (%schedule-current-input-state-suggestion text)
-      (if text
-          (refresh-current-input-state-suggestion text)
-          (refresh-current-input-state-suggestion))))
+(defun %request-current-input-state-suggestion ()
+  "Suggest for the current line, or show nothing when a deletion turned the
+suggestion off for it. Every request for a suggestion goes through here."
+  (cond ((and *suggestion-suppressed-line*
+              (string= *suggestion-suppressed-line*
+                       (input-state-buffer *input-state*)))
+         (%invalidate-current-input-suggestion)
+         (%show-suggestion nil))
+        (*interactive-terminal-installed-p*
+         (%schedule-current-input-state-suggestion))
+        (t
+         (refresh-current-input-state-suggestion))))

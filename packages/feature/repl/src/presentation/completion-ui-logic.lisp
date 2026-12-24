@@ -23,16 +23,18 @@
           do (incf index))
     (subseq left 0 index)))
 
+(defun %terminal-safe-text-p (text)
+  "True when TEXT holds no control or bidirectional control character."
+  (macrolet ((scan ()
+               '(loop for char across text
+                      never (nshell.infrastructure.terminal:terminal-control-char-p char))))
+    (typecase text
+      ((simple-array character (*)) (scan))
+      (simple-base-string (scan))
+      (t (scan)))))
+
 (defun %terminal-safe-candidate-p (candidate)
-  "True when CANDIDATE's text holds no control or bidirectional control character."
-  (let ((text (nshell.domain.completion:candidate-text candidate)))
-    (macrolet ((scan ()
-                 '(loop for char across text
-                        never (nshell.infrastructure.terminal:terminal-control-char-p char))))
-      (typecase text
-        ((simple-array character (*)) (scan))
-        (simple-base-string (scan))
-        (t (scan))))))
+  (%terminal-safe-text-p (nshell.domain.completion:candidate-text candidate)))
 
 (defun %ui-completion-candidates (complete &rest arguments)
   "Apply the completion function COMPLETE to ARGUMENTS and keep the candidates

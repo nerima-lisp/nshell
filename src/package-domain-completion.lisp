@@ -48,6 +48,7 @@ exported predicates below are goals callers may query directly.")
              #:completion-empty-word-suggests-path-p
              #:filesystem-candidates-for-value-kind
              #:command-path-candidates
+             #:wildcard-pattern #:wildcard-paths #:+wildcard-path-limit+
              ;; Cross-layer completion sources used by application/presentation.
              #:%command-candidates-from-path
              #:%first-command-path-candidate

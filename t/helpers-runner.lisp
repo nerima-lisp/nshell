@@ -16,9 +16,10 @@
     (finish-output stream)))
 
 (cl-weave:around-each (next)
-  "Isolate subprocess exports and report failures wrapped by HOST-KIT.
+  "Isolate subprocess exports and the fzf probe result, and report failures wrapped by HOST-KIT.
 The handler declines, so the runner still receives the original condition."
   (let ((nshell.infrastructure.acl:*exported-environment* nil)
+        (nshell.presentation::*fzf-available-p* nil)
         (output *standard-output*))
     (handler-bind ((host-kit:host-operation-failed
                      (lambda (condition)

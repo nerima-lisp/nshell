@@ -63,7 +63,7 @@ file, as the removed fish `function' builtin did."
 
 (defmacro with-called-source ((output code context lines) &body body)
   (let ((source (gensym "SOURCE")))
-    `(with-test-source-file (,source nil)
+    `(with-test-source-file (,source)
        (write-test-lines ,source ,lines)
        (multiple-value-bind (,output ,code)
            (call-source-file ,context ,source)

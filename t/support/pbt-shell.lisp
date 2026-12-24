@@ -129,16 +129,6 @@
        (push (make-test-monitor-entry job-id job) entries)))
     (nreverse entries)))
 
-(defun test-source-path (prefix)
-  (merge-pathnames
-   (make-pathname :name prefix :type "lisp")
-   (host-kit:temporary-directory)))
-
-(defun test-source-root (prefix)
-  (merge-pathnames
-   (make-pathname :directory `(:relative ,prefix))
-   (host-kit:temporary-directory)))
-
 (defun write-test-lines (path lines)
   (with-open-file (stream path
                           :direction :output
@@ -151,20 +141,16 @@
   (with-open-file (stream path :direction :input)
     (read-line stream nil nil)))
 
-(defmacro with-test-source-file ((name path &key (prefix "nshell-test-source")) &body body)
-  `(let ((,name (or ,path (test-source-path ,prefix))))
-     (unwind-protect
-          (progn ,@body)
-       (when (probe-file ,name)
-         (delete-file ,name)))))
-
 (defmacro with-test-source-tree ((root path &key (prefix "nshell-test-source")) &body body)
-  `(let* ((,root (test-source-root ,prefix))
-          (,path (merge-pathnames
-                  (make-pathname :name ,prefix :type "lisp")
-                  ,root)))
-     (ensure-directories-exist ,path)
-     (unwind-protect
-          (progn ,@body)
-       (when (host-kit:directory-exists-p ,root)
-         (host-kit:delete-directory-tree ,root :validate t)))))
+  "Bind ROOT to a fresh directory and PATH to a Lisp file name in it; delete the directory after BODY."
+  `(host-kit:with-temporary-directory (,root :prefix ,prefix)
+     (let ((,path (merge-pathnames
+                   (make-pathname :name ,prefix :type "lisp")
+                   ,root)))
+       ,@body)))
+
+(defmacro with-test-source-file ((path &key (prefix "nshell-test-source")) &body body)
+  "Bind PATH to a Lisp file name in a fresh directory and delete the directory after BODY."
+  (let ((root (gensym "ROOT")))
+    `(with-test-source-tree (,root ,path :prefix ,prefix)
+       ,@body)))

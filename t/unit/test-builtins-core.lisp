@@ -372,7 +372,7 @@
   (it "type-p-returns-source-path-or-builtin-status-for-sourced-functions"
     "type -p returns the source path for sourced functions, builtin status for builtins, and no output for inline shadowed names."
     (with-builtins-context (context)
-      (with-test-source-file (source nil)
+      (with-test-source-file (source)
         (write-test-lines source
                           '("(define-shell-function sourced-hi () (echo hello))"))
         (multiple-value-bind (output code)

@@ -66,3 +66,34 @@
              (setf cleaned t)))
          (lambda (signal) signal))
         (expect t :to-be cleaned)))))
+
+(describe "evaluation-interrupt-deferral-tests"
+  (it "a deferred scope leaves Ctrl-C to the reader that follows it"
+    (with-fresh-interrupt-state
+      (let ((ended :not-called))
+        (expect :completed :to-equal
+                (nshell.infrastructure.acl:call-with-evaluation-scope
+                 (lambda ()
+                   (nshell.infrastructure.acl:defer-evaluation-interrupt)
+                   (nshell.infrastructure.acl:request-evaluation-interrupt)
+                   (nshell.infrastructure.acl:check-evaluation-interrupt)
+                   :completed)
+                 (lambda (signal) signal)
+                 :keep-pending (constantly t)
+                 :on-end (lambda (interrupted-p) (setf ended interrupted-p))))
+        (expect ended :to-be-null)
+        (expect (nshell.infrastructure.acl:consume-sigint-received-p)
+                :to-be-truthy))))
+
+  (it "a deferred scope still leaves for a request to end the session"
+    (with-fresh-interrupt-state
+      (let ((nshell.infrastructure.acl:*termination-monitor*
+              (nshell.infrastructure.acl:make-termination-monitor)))
+        (expect sb-unix:sigterm :to-equal
+                (nshell.infrastructure.acl:call-with-evaluation-scope
+                 (lambda ()
+                   (nshell.infrastructure.acl:defer-evaluation-interrupt)
+                   (nshell.infrastructure.acl:record-termination sb-unix:sigterm)
+                   (nshell.infrastructure.acl:check-evaluation-interrupt)
+                   :completed)
+                 (lambda (signal) signal)))))))

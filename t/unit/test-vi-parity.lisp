@@ -1001,3 +1001,22 @@ make xy" 13 :vi-command)))))
        ("echo hello" 9 ("v3gh") "echo hello" 8 :vi-visual)
        ("echo hello" 9 ("v3ggh") "echo hello" 8 :vi-visual)
        ("echo hello" 9 ("vg2h") "echo hello" 8 :vi-visual)))))
+
+(describe "vi editing keys while a target character is awaited"
+  (it "runs Home, Ctrl-Left and Ctrl-W after the find"
+    (loop for (buffer cursor keys expected)
+            in `((,(format nil "one two~%three four") 5 ("t" :home "g")
+                  (,(format nil "one two~%three four") 0 :vi-command))
+                 ("foo bar baz" 8 ("f" :ctrl-left "y")
+                  ("foo bar baz" 4 :vi-command))
+                 (,(format nil "one two~%three four") 14 ("T" :ctrl-w "j")
+                  (,(format nil "one two~%four") 8 :vi-command)))
+          do (expect (list keys (%vi-parity-line
+                                 (%vi-parity-keys buffer cursor keys)))
+                     :to-equal (list keys expected)))))
+
+(describe "vi # after an unbound g"
+  (it "does not run the line"
+    (multiple-value-bind (state outputs) (%vi-parity-keys "echo" 0 '("g#"))
+      (expect '("echo" 0 :vi-command) :to-equal (%vi-parity-line state))
+      (expect (member :execute outputs) :to-be nil))))

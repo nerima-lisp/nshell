@@ -1061,6 +1061,8 @@ then acts as if typed alone, except 1 to 9, which are lost with them."
 count. While an operator waits it drops both."
     (let ((ready (%vi-session-with state :pending nil)))
       (cond
+        ;; # runs the line, so a stray g before it keeps it from running.
+        ((char= ch #\#) (values (%vi-command-state state) :redraw))
         ((not (%vi-operator-mode-p state))
          (reduce-vi-input-state
           ready (nshell.domain.input:make-key-event :char ch)))
@@ -1690,6 +1692,7 @@ put in, as fish does."
 insert mode. The mode and the count stay."
     (case (%vi-pending-kind state)
       (:replace (%vi-abandon-replace state))
+      (:find (%vi-arrow-during-find state key-event))
       ((nil :g)
        (let ((ready (%vi-session-with state :pending nil)))
          (if (and (member (nshell.domain.input:key-event-type key-event)
@@ -1710,6 +1713,11 @@ insert mode. The mode and the count stay."
                  (not (member type '(:char :escape :enter :ctrl-c :ctrl-right-bracket)))
                  (not (gethash type *input-dispatch-user-keys*)))
         (return-from reduce-vi-input-state (%vi-ignore-operator-key state)))
+      ;; fish runs Home and End after the find, as it does the arrows.
+      (when (and (eq (%vi-pending-kind state) :find)
+                 (member type '(:home :end)))
+        (return-from reduce-vi-input-state
+          (%vi-arrow-during-find state key-event)))
       (case type
         (:ctrl-right-bracket (%start-ask-input-state state))
         ((:ctrl-u :ctrl-k :ctrl-w :ctrl-y :alt-y :alt-d :alt-b :alt-f

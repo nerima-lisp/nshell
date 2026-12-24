@@ -312,4 +312,4 @@ belongs to another process group, only INTERRUPT-PREDICATE is called."
            (let ((idle-event (and idle-predicate (funcall idle-predicate))))
              (when idle-event
                (return idle-event)))
-           (sleep 0.001)))))))
+           (sleep 0.001))))))

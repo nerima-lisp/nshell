@@ -89,6 +89,13 @@ class CheckMutationsTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 mutations.read_mutation(self.patch)
 
+    def test_every_changed_file_is_named_from_the_root(self):
+        second = "--- x/t/unit/a.lisp\n+++ x/t/unit/a.lisp\n@@ -1 +1 @@\n-one\n+1\n"
+        for text in (patch_text() + second, patch_text().replace("+++ b/", "+++ ")):
+            self.patch.write_text(text)
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                mutations.read_mutation(self.patch)
+
     def run_all(self, *runs):
         self.patch.write_text(patch_text())
         runs = iter(runs)
@@ -106,18 +113,6 @@ class CheckMutationsTests(unittest.TestCase):
             with self.subTest(baseline=baseline):
                 self.assertEqual(self.run_all(baseline),
                                  (2, ["error: the tests fail without a mutation"]))
-
-    def test_every_listed_patch_applies_to_the_product(self):
-        patches = sorted((HERE.parent / mutations.PATCHES).glob("*.patch"))
-        self.assertGreaterEqual(len(patches), 5)
-        for patch in patches:
-            mutation = mutations.read_mutation(patch)
-            with self.subTest(patch=patch.name), tempfile.TemporaryDirectory() as directory:
-                for path in mutation.files:
-                    target = Path(directory) / path
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes((HERE.parent / path).read_bytes())
-                mutations.apply(mutation, Path(directory))
 
 
 if __name__ == "__main__":

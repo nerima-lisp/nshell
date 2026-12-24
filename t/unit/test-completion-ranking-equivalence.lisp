@@ -30,6 +30,48 @@
            :filesystem (equivalence-filesystem listing)
            :variable-names variable-names)))
 
+(defun gen-ranking-candidate-spec ()
+  (make-pbt-generator
+   (lambda (rng)
+     (list (%pbt-choose rng '("" "a" "A" "ab" "aB" "Ab" "a-b" "a/" "ba" "bab" "xax" "b"))
+           (%pbt-choose rng '(nil "" "d"))
+           (%pbt-choose rng '(nil 0 60 70 1000 100000))))
+   :name :ranking-candidate-spec))
+
+(defun reference-rank-candidates (prefix candidates)
+  (let* ((stages (loop for candidate in candidates
+                       for stage = (nshell.domain.completion::%candidate-match-stage
+                                    prefix
+                                    (nshell.domain.completion:candidate-text candidate))
+                       when stage collect (cons stage candidate)))
+         (best (and stages (reduce #'min stages :key #'car))))
+    (flet ((score (candidate)
+             (nshell.domain.completion::%completion-rank-score prefix candidate)))
+      (stable-sort (loop for (stage . candidate) in stages
+                         when (= stage best) collect candidate)
+                   (lambda (left right)
+                     (if (/= (score left) (score right))
+                         (> (score left) (score right))
+                         (string< (nshell.domain.completion:candidate-text left)
+                                  (nshell.domain.completion:candidate-text right))))))))
+
+(describe "completion-ranking-equivalence"
+  (it "pbt-ranks-the-same-objects-in-the-same-order-as-scoring-per-comparison"
+    (check-property (:trials 300)
+        ((specs (%pbt-list-of (pbt-weave-generator (gen-ranking-candidate-spec))
+                              :max-length 24))
+         (prefix (make-pbt-generator
+                  (lambda (rng) (%pbt-choose rng '("" "a" "A" "ab" "b" "zz")))
+                  :name :ranking-prefix)))
+      (let* ((candidates
+               (loop for (text description score) in specs
+                     collect (nshell.domain.completion:make-candidate
+                              text :description description :score score)))
+             (ranked (nshell.domain.completion::%rank-candidates prefix candidates))
+             (reference (reference-rank-candidates prefix candidates)))
+        (and (= (length ranked) (length reference))
+             (every #'eq ranked reference))))))
+
 (describe "completion-merge-equivalence"
   (it "gives the same candidates as merging through the text table"
     (dolist (listing *equivalence-listings*)

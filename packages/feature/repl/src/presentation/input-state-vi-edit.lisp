@@ -437,10 +437,16 @@ past the end, as normal mode requires."
                   line-start))
           (if (eq operator :c) :insert :vi-command)))
         ((member ch (list #\j #\k)) (let ((target (%vi-counted-vertical-position buffer position count (if (char= ch #\j) 1 -1)))) (when target (let ((start (min position target)) (end (%vi-next-position buffer (max position target)))) (%make-vi-operator-edit start end start (if (eq operator :c) :insert :vi-command))))))
-        ((char= ch #\0)
-         (%make-vi-operator-edit line-start position line-start
-                                 (if (eq operator :c) :insert :vi-command)))
-        ((char= ch #\^) (%make-vi-operator-edit line-start position line-start (if (eq operator :c) :insert :vi-command)))
+        ((member ch '(#\0 #\^))
+         (%make-vi-operator-edit
+          line-start position
+          ;; fish's y steps one character back, not to the start it yanked from.
+          (if (eq operator :y)
+              (if (> position line-start)
+                  (%vi-previous-position buffer position)
+                  line-start)
+              line-start)
+          (if (eq operator :c) :insert :vi-command)))
         (t nil))))
 
   (defun %vi-start-operator (state operator)
@@ -749,9 +755,8 @@ apply, dropping what that replay did."
            (line-end (%vi-line-end buffer position))
            (target
              (case ch
-               (#\h (max line-start
-                         (%vi-counted-previous-position buffer position count)))
-               (#\l (min (if (< line-end (length buffer)) line-end (%vi-previous-position buffer line-end)) (%vi-counted-next-position buffer position count)))
+               (#\h (%vi-counted-previous-position buffer position count))
+               (#\l (%vi-counted-next-position buffer position count))
                (#\0 line-start)
                ((#\^ #\_) line-start)
                (#\$ (if (< line-end (length buffer)) line-end (if (> line-end line-start) (%vi-previous-position buffer line-end) line-start)))
@@ -1234,9 +1239,9 @@ operator itself, so they count only before any other key, a count included."
                (multiple-value-bind (new-state output)
                    (%vi-apply-operator-edit
                     state edit operator self-p)
-                 ;; fish clamps the cursor after dl, dh and db, but not after the
-                 ;; other deletes (dw, d$), which may leave it past the end.
-                 (if (and (eq operator :d) (member ch '(#\h #\l #\b #\B)))
+                 ;; fish clamps the cursor after dl, dh, db and de, but not after
+                 ;; the other deletes (dw, d$), which may leave it past the end.
+                 (if (and (eq operator :d) (member ch '(#\h #\l #\b #\B #\e #\E)))
                      (values (copy-input-state-with
                               new-state
                               :cursor-pos (%vi-clamp-to-last-character

@@ -166,13 +166,28 @@ left at that call."
               :to-be-truthy)))
 
   (it "the decimal text of a long number checks between chunks"
-    ;; 2^100000 has 30103 digits.
+    ;; 2^100000 has 30103 digits: 60 chunks to divide off, then 60 to print.
     (expect (%leaves-at-check-p
-             60
+             120
              (lambda (check)
                (nshell.domain.expansion:expand-arithmetic
                 "$((1 << 100000))" (arith-env) check)))
             :to-be-truthy))
+
+  (it "a division of a huge number checks between its parts"
+    (let ((dividend (+ (ash 3 10000000) 12345))
+          (divisor (expt 10 500)))
+      (expect (%leaves-at-check-p
+               7
+               (lambda (check)
+                 (nshell.domain.expansion::%arith-divide dividend divisor check)))
+              :to-be-truthy)
+      (expect (equal (multiple-value-list (truncate dividend divisor))
+                     (multiple-value-list
+                      (nshell.domain.expansion::%arith-divide
+                       dividend divisor
+                       #'nshell.domain.expansion::no-interrupt-check)))
+              :to-be-truthy)))
 
   (it "a check that never leaves does not change the arithmetic"
     (flet ((bits (count) (1+ (random (ash 1 count)))))
@@ -190,7 +205,7 @@ left at that call."
                            (nshell.domain.expansion::%arith-decimal-text
                             number #'nshell.domain.expansion::no-interrupt-check))
                   :to-be-truthy))))
-    (dolist (base '(0 1 -1 2 -3 9 12345678901234567890))
+    (dolist (base '(0 1 -1 2 -2 -3 9 -12 12345678901234567890))
       (dolist (exponent '(0 1 2 3 17 64 5001))
         (expect (= (expt base exponent)
                    (nshell.domain.expansion::%arith-power
@@ -205,6 +220,20 @@ left at that call."
               :to-be-truthy))))
 
 (describe "builtin-amount-interrupt-tests"
+  (it "arithmetic in a double-quoted word and in a here-document leaves"
+    (let ((context (make-test-shell-context))
+          (text "$((2 ** 5))"))
+      (expect (list :interrupted sb-unix:sigint) :to-equal
+              (%result-with-pending-interrupt
+               (lambda ()
+                 (nshell.application::%expand-double-quoted-source-arg-in-context
+                  context text (arith-env)))))
+      (expect (list :interrupted sb-unix:sigint) :to-equal
+              (%result-with-pending-interrupt
+               (lambda ()
+                 (nshell.application::%expand-here-doc-body-in-context
+                  context text))))))
+
   (it "string repeat leaves while it builds the text"
     (dolist (max-length '(nil 5))
       (expect (list :interrupted sb-unix:sigint) :to-equal

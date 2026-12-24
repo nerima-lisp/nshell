@@ -1704,6 +1704,23 @@
       "mode_after": "replace"
     },
     {
+      "id": "R-delete-then-insert-undo",
+      "mode": "normal",
+      "buffer": "abyz",
+      "cursor": 2,
+      "keys": [
+        "R",
+        "q",
+        "Right",
+        "w",
+        "Escape",
+        "u"
+      ],
+      "buffer_after": "abq",
+      "cursor_after": 2,
+      "mode_after": "default"
+    },
+    {
       "id": "R-escape",
       "mode": "normal",
       "buffer": "abcdef",

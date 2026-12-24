@@ -148,7 +148,10 @@ takes milliseconds, runs without a check.")
 
 (defun %arith-power (base exponent check)
   "Return BASE to the non-negative EXPONENT by repeated squaring.
-The factors of two in BASE become one shift."
+The factors of two in BASE become one shift. EXPT takes an exponent that is not
+a fixnum: it answers for the bases 0, 1 and -1 and rejects any other at once."
+  (unless (typep exponent 'fixnum)
+    (return-from %arith-power (expt base exponent)))
   (let* ((twos (if (zerop base)
                    0
                    (1- (integer-length (logand base (- base))))))

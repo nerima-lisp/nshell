@@ -5,11 +5,17 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
+#ifdef __APPLE__
+#include <sys/proc.h>
+#endif
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -41,6 +47,56 @@ static void wait_for_group(void)
         nanosleep(&interval, NULL);
     alarm(0);
 }
+
+#ifdef __APPLE__
+/* True while XNU reports the process as stopped but has not suspended its
+   threads yet. A thread without user time belongs to a process created
+   suspended, which has no such interval. */
+static int stop_in_progress(pid_t pid)
+{
+    struct proc_bsdshortinfo process;
+    struct proc_threadinfo thread;
+    uint64_t threads[512];
+    int index, count;
+
+    if (proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &process,
+                     sizeof process) != (int)sizeof process ||
+        process.pbsi_status != SSTOP)
+        return 0;
+    count = proc_pidinfo(pid, PROC_PIDLISTTHREADS, 0, threads, sizeof threads) /
+            (int)sizeof threads[0];
+    for (index = 0; index < count; index++)
+        if (proc_pidinfo(pid, PROC_PIDTHREADINFO, threads[index], &thread,
+                         sizeof thread) == (int)sizeof thread &&
+            thread.pth_user_time > 0 &&
+            thread.pth_run_state != TH_STATE_STOPPED &&
+            thread.pth_run_state != TH_STATE_WAITING)
+            return 1;
+    return 0;
+}
+
+/* XNU reports a stop before it suspends the task, and a SIGCONT sent in between
+   leaves the task suspended for good. Wait up to one second for the group. */
+static void await_stop_completion(pid_t group)
+{
+    const struct timespec interval = {0, 500000};
+    struct timespec start, now;
+    pid_t pids[1024];
+    int index, count;
+
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    do {
+        count = proc_listpids(PROC_PGRP_ONLY, (uint32_t)group, pids,
+                              sizeof pids) / (int)sizeof pids[0];
+        for (index = 0; index < count && !stop_in_progress(pids[index]); index++) {}
+        if (index >= count)
+            return;
+        nanosleep(&interval, NULL);
+        clock_gettime(CLOCK_MONOTONIC, &now);
+    } while ((now.tv_sec - start.tv_sec) * 1000000000LL +
+                 (now.tv_nsec - start.tv_nsec) < 1000000000LL);
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -153,6 +209,9 @@ int main(int argc, char **argv)
                 while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
                 return 5;
             }
+#ifdef __APPLE__
+            await_stop_completion(child);
+#endif
             kill(-child, SIGCONT);
         } else if (WIFEXITED(status)) {
             wait_for_group();

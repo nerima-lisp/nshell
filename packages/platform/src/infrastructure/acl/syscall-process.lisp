@@ -39,6 +39,9 @@
     (t (%wait-sbcl-process process check-for-stopped))))
 
 (defun process-continue (process)
+  #+darwin
+  (unless (pty-process-p process)
+    (%await-stop-completion (process-pid process)))
   (cond
     ((pty-process-p process) (pty-process-continue process))
     ((native-process-p process)
@@ -101,6 +104,12 @@
 
 (defun process-continue-group (pgid processes)
   "Continue an owned process group and refresh its registered process statuses."
+  ;; Wait before taking the lock, which other threads need to observe a stop.
+  #+darwin
+  (apply #'%await-stop-completion
+         (append (when (and (integerp pgid) (plusp pgid))
+                   (list (- pgid)))
+                 (mapcar #'process-pid processes)))
   (sb-sys:without-interrupts
     (sb-thread:with-mutex (sb-impl::*active-processes-lock*)
       (if (%registered-process-group-owned-p pgid processes)

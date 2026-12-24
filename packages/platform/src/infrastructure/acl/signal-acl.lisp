@@ -58,7 +58,11 @@
 
 (defun kill-process (pid signal)
   "Send SIGNAL to PID. Negative PID values target process groups."
-  (sb-posix:kill pid (%signal-number signal)))
+  (let ((number (%signal-number signal)))
+    #+darwin
+    (when (= number sb-unix:sigcont)
+      (%await-stop-completion pid))
+    (sb-posix:kill pid number)))
 
 (defun process-stop-signal-p (signal)
   "Return T when SIGNAL stops a process rather than terminating it."

@@ -1,7 +1,8 @@
 (in-package #:nshell.presentation)
 
 (defun %input-physical-line-start (buffer position)
-  (1+ (or (position #\Newline buffer :end position :from-end t)
+  (1+ (or (position-if (lambda (character) (char= character #\Newline))
+                       buffer :end position :from-end t)
           -1)))
 
 (defun %input-physical-line-end (buffer position)
@@ -52,9 +53,8 @@
                     (%input-visual-column buffer line-start cursor)))
               (target-start
                 (if (eq direction :up)
-                    (1+ (or (position #\Newline buffer
-                                     :end (1- line-start)
-                                     :from-end t)
+                    (1+ (or (position-if (lambda (character) (char= character #\Newline))
+                                         buffer :end (1- line-start) :from-end t)
                             -1))
                     (1+ line-end)))
               (target-end (%input-physical-line-end buffer target-start))

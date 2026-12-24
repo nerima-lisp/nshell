@@ -46,7 +46,7 @@ new provisional tail."
                                   (background-sink-provisional sink))
     (setf (background-sink-provisional sink) 0))
   (let* ((text (concatenate 'string (background-sink-tail sink) text))
-         (cut (position #\Newline text :from-end t))
+         (cut (position-if (lambda (character) (char= character #\Newline)) text :from-end t))
          (tail (if cut (subseq text (1+ cut)) text)))
     (setf (background-sink-tail sink) tail)
     (when cut

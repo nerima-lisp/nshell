@@ -302,7 +302,8 @@ process's directory, the physical directory otherwise."
 (defun %input-span (input start length)
   "Return the span of the LENGTH characters at START in INPUT: 1-based line and
 column, END one past its last column."
-  (let* ((line-start (let ((newline (position #\Newline input :end start :from-end t)))
+  (let* ((line-start (let ((newline (position-if (lambda (character) (char= character #\Newline))
+                                                 input :end start :from-end t)))
                        (if newline (1+ newline) 0)))
          (column (1+ (- start line-start))))
     (make-envelope-span

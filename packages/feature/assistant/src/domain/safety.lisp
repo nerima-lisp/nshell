@@ -16,7 +16,8 @@
   reasons)
 
 (defun %assistant-command-basename (command)
-  (let ((separator (position (code-char 47) command :from-end t)))
+  (let ((separator (position-if (lambda (character) (char= character (code-char 47)))
+                                command :from-end t)))
     (if separator (subseq command (1+ separator)) command)))
 
 (defvar *assistant-subject-visitor* nil

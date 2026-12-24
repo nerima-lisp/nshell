@@ -55,6 +55,8 @@ tests rebind these boundary functions when they need deterministic behavior.")
             #:install-signal-handlers #:consume-children-changed-p #:consume-sigint-received-p
             #:*evaluation-scope* #:check-evaluation-interrupt
             #:call-with-evaluation-scope #:note-child-interrupt #:note-child-interrupt-death #:forward-pending-interrupt
+   #:evaluation-unwinding-p #:make-stage-evaluation-scope-caller
+   #:make-interrupt-forwarder
             #:request-evaluation-interrupt #:interrupt-request-count
             #:consume-terminal-resize-p
             #:consume-shell-termination-status

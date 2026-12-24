@@ -590,6 +590,49 @@ ENVIRONMENT entries are added to the child's environment."
         (%e2e-pty-write-line fd "echo status=$status")
         (%e2e-interrupt-read fd pid "status=3"))))
 
+  (define-interrupt-pty-test "Ctrl-C leaves a pipeline stage that keeps looping" (fd pid)
+    (%e2e-pty-write-line fd "(defun spin () (dotimes (i 1000000000000)))")
+    ;; The marks are formatted at run time, so the echo of the typed line
+    ;; does not match them.
+    (flet ((thread-count (label)
+             (%e2e-pty-write-line
+              fd (format nil "(printf \"n%s=%s;\" \"~a\" (length (sb-thread:list-all-threads)))"
+                         label))
+             (let* ((mark (format nil "n~a=" label))
+                    (output (%e2e-interrupt-read fd pid mark :timeout 15.0)))
+               (parse-integer output
+                              :start (+ (search mark output :from-end t)
+                                        (length mark))
+                              :junk-allowed t))))
+      (let ((threads (thread-count "before")))
+        (sleep 1)
+        (%e2e-interrupt-and-expect fd pid "spin | cat" 130)
+        (expect threads :to-equal (thread-count "after")))))
+
+  (define-interrupt-pty-test "Ctrl-C ends the children of a mixed pipeline" (fd pid)
+    (%e2e-interrupt-and-expect fd pid "sleep 30 | string upper" 130)
+    (%e2e-interrupt-and-expect fd pid "echo hi | sleep 30" 130)
+    (%e2e-interrupt-and-expect
+     fd pid "(dotimes (i 100) (builtin eval \"sleep 30 | string upper\"))" 130))
+
+  ;; A child that reads the terminal without owning it is stopped, and acts on
+  ;; a caught SIGINT only once it is continued.
+  (define-interrupt-pty-test "Ctrl-C ends a mixed pipeline that reads the terminal" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (let ((pid-file (namestring (merge-pathnames "pid" directory))))
+        (loop for (name . lines) in '(("plain" "exec cat")
+                                      ("trapping" "trap 'exit 3' INT" "cat"))
+              for script = (apply #'%e2e-interrupt-script directory name
+                                  (format nil "echo $$ > '~a'" pid-file)
+                                  lines)
+              do (%e2e-interrupt-and-expect
+                  fd pid (format nil "~a | string upper" script) 130)
+                 (let ((child (with-open-file (in pid-file)
+                                (parse-integer (read-line in)))))
+                   (expect nil :to-be
+                           (handler-case (zerop (sb-posix:kill child 0))
+                             (sb-posix:syscall-error () nil))))))))
+
   (it "an editor that dies of SIGINT leaves the typed line"
     #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
     #+(or darwin linux)

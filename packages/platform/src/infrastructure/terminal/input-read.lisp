@@ -109,7 +109,8 @@ this stream."
                               :adjustable t :fill-pointer 0))
         (report-start nil)
         (fd (%input-fd *standard-input*)))
-    (when (terminal-input-cursor-reports-unsupported-p state)
+    (when (or (terminal-input-cursor-reports-unsupported-p state)
+              (and fd (%background-of-terminal-p fd)))
       (return-from query-cursor-position (values nil nil)))
     (ansi-request-cursor-position)
     (finish-output)
@@ -249,6 +250,26 @@ every editing mode, so vi mode also reads ESC plus a fast character as Alt.")
                (push-back-input (list prefix))
                (make-key-event :escape)))))))
 
+;;; Every screen that reads keys waits in READ-KEY-EVENT, so what a stop and a
+;;; resume by the parent shell ask of the reader is done there.
+
+(defvar *raw-mode-checked-at* 0)
+
+(defun %attend-input-terminal ()
+  "Return :BACKGROUND when another process group holds the input terminal, which
+a read would then fail on.  Otherwise put it back into raw mode after a stop,
+checking ten times a second, and return NIL."
+  (let ((fd (%input-fd *standard-input*)))
+    (cond
+      ((null fd) nil)
+      ((%background-of-terminal-p fd) :background)
+      (t (let ((now (get-internal-real-time)))
+           (when (>= (- now *raw-mode-checked-at*)
+                     (floor internal-time-units-per-second 10))
+             (setf *raw-mode-checked-at* now)
+             (reassert-raw-mode fd)))
+         nil))))
+
 (defun read-key-event (&key interrupt-predicate idle-predicate)
   "Read and decode one terminal key event from standard input.
 When INTERRUPT-PREDICATE is supplied, poll the stream so a pending signal can
@@ -257,34 +278,38 @@ READ-CHAR.  Recheck after reading a character and leave it unread when an
 interrupt arrived during the read.  A predicate may return a decoded event to
 deliver it through the same polling path.  IDLE-PREDICATE is called only when
 no terminal input is ready, so buffered keys always take priority over idle
-events; its returned event is delivered through the same path."
+events; its returned event is delivered through the same path.  While the terminal
+belongs to another process group, only INTERRUPT-PREDICATE is called."
   (if (and (null interrupt-predicate)
            (null idle-predicate))
       (let ((ch (next-input-char)))
         (when ch
           (decode-character-key ch)))
       (loop
-        for interrupt = (and interrupt-predicate
-                             (funcall interrupt-predicate))
-        when interrupt
-          return (if (eq t interrupt)
-                     (make-key-event :ctrl-c)
-                     interrupt)
-        when (input-ready-p)
-          return (let ((ch (next-input-char)))
-                   (when ch
-                     (let ((interrupt
-                             (and interrupt-predicate
-                                  (funcall interrupt-predicate))))
-                       (if interrupt
-                           (progn
-                             (push-back-input (list ch))
-                             (if (eq t interrupt)
-                                 (make-key-event :ctrl-c)
-                                 interrupt))
-                           (decode-character-key ch)))))
-        do (let ((idle-event
-                   (and idle-predicate (funcall idle-predicate))))
+        (let ((interrupt (and interrupt-predicate
+                              (funcall interrupt-predicate))))
+          (when interrupt
+            (return (if (eq t interrupt)
+                        (make-key-event :ctrl-c)
+                        interrupt))))
+        (cond
+          ((%attend-input-terminal)
+           (sleep 0.05))
+          ((input-ready-p)
+           (return
+             (let ((ch (next-input-char)))
+               (when ch
+                 (let ((interrupt (and interrupt-predicate
+                                       (funcall interrupt-predicate))))
+                   (if interrupt
+                       (progn
+                         (push-back-input (list ch))
+                         (if (eq t interrupt)
+                             (make-key-event :ctrl-c)
+                             interrupt))
+                       (decode-character-key ch)))))))
+          (t
+           (let ((idle-event (and idle-predicate (funcall idle-predicate))))
              (when idle-event
                (return idle-event)))
-        do (sleep 0.001))))
+           (sleep 0.001)))))))

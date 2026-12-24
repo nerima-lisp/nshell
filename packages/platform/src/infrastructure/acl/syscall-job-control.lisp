@@ -36,6 +36,73 @@
            (funcall thunk)
         (%job-pthread-sigmask #+darwin 3 #+linux 2 previous-ptr (sb-sys:int-sap 0))))))
 
+#+darwin
+(progn
+  (sb-alien:define-alien-routine ("proc_pidinfo" %proc-pidinfo) sb-alien:int
+    (pid sb-alien:int)
+    (flavor sb-alien:int)
+    (argument sb-alien:unsigned-long-long)
+    (buffer sb-sys:system-area-pointer)
+    (size sb-alien:int))
+
+  (sb-alien:define-alien-routine ("proc_listpids" %proc-listpids) sb-alien:int
+    (type sb-alien:unsigned-int)
+    (argument sb-alien:unsigned-int)
+    (buffer sb-sys:system-area-pointer)
+    (size sb-alien:int))
+
+  (defconstant +proc-pgrp-only+ 2)
+  (defconstant +proc-pid-thread-info+ 5)
+  (defconstant +proc-pid-list-threads+ 6)
+  (defconstant +proc-pid-short-bsd-info+ 13)
+  (defconstant +sstop+ 4)
+  (defconstant +th-state-stopped+ 2)
+  (defconstant +th-state-waiting+ 3)
+
+  (defun %stop-in-progress-p (pid)
+    "True while XNU reports PID as stopped but has not suspended its threads yet.
+A thread without user time belongs to a process created suspended, which has no
+such interval."
+    (sb-alien:with-alien ((info (array (sb-alien:unsigned 32) 28))
+                          (threads (array (sb-alien:unsigned 64) 512)))
+      (let ((info-pointer (sb-alien:alien-sap info))
+            (threads-pointer (sb-alien:alien-sap threads)))
+        (and (= 64 (%proc-pidinfo pid +proc-pid-short-bsd-info+ 0 info-pointer 64))
+             (= +sstop+ (sb-alien:deref info 3))
+             (loop for index below (floor (max 0 (%proc-pidinfo
+                                                  pid +proc-pid-list-threads+ 0
+                                                  threads-pointer 4096))
+                                          8)
+                   thereis (and (= 112 (%proc-pidinfo
+                                        pid +proc-pid-thread-info+
+                                        (sb-alien:deref threads index)
+                                        info-pointer 112))
+                                (plusp (logior (sb-alien:deref info 0)
+                                               (sb-alien:deref info 1)))
+                                (/= +th-state-stopped+ (sb-alien:deref info 6))
+                                (/= +th-state-waiting+ (sb-alien:deref info 6))))))))
+
+  (defun %signal-target-pids (target)
+    "The processes that kill(2) would signal for TARGET, a PID or a negated PGID."
+    (if (plusp target)
+        (list target)
+        (sb-alien:with-alien ((pids (array sb-alien:int 1024)))
+          (loop for index below (floor (max 0 (%proc-listpids
+                                               +proc-pgrp-only+ (- target)
+                                               (sb-alien:alien-sap pids) 4096))
+                                       4)
+                collect (sb-alien:deref pids index)))))
+
+  (defun %await-stop-completion (&rest targets)
+    "Wait up to one second until no process in TARGETS is part way into a stop.
+XNU reports a stop before it suspends the task, and a SIGCONT sent in between
+leaves the task suspended for good."
+    (loop with deadline = (+ (get-internal-real-time) internal-time-units-per-second)
+          while (and (some #'%stop-in-progress-p
+                           (mapcan #'%signal-target-pids targets))
+                     (< (get-internal-real-time) deadline))
+          do (sleep 0.0005))))
+
 (defun set-process-group (pid pgid)
   "Set PID's process group to PGID."
   (sb-posix:setpgid pid pgid))

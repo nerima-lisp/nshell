@@ -248,7 +248,7 @@ git status --short")
     (expect "git checkout" :to-equal (nshell.presentation:accept-suggestion "git " "checkout"))
     (expect "git " :to-equal (nshell.presentation:accept-suggestion "git " "")))
   (it "autosuggest-preserves-cwd-ranked-branch-suggestions"
-    (nshell.domain.completion::%invalidate-git-dynamic-cache)
+    (clear-git-dynamic-cache)
     (let ((nshell.domain.completion::*git-branch-lister*
             (lambda (directory)
               (expect "/repo" :to-equal directory)
@@ -260,7 +260,7 @@ git status --short")
                :knowledge-base
                (nshell.domain.completion:make-empty-knowledge-base)
                :directory "/repo")))
-    (nshell.domain.completion::%invalidate-git-dynamic-cache))
+    (clear-git-dynamic-cache))
   (it "autosuggest-forwards-directory-to-history-ranking"
     (let ((history (history-kit:make-history))
           (knowledge-base (nshell.domain.completion:make-empty-knowledge-base)))

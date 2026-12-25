@@ -46,6 +46,10 @@
     (motion) :selection :motion motion)
 (define-history-search-edit make-history-search-backspace-edit
     () :backspace)
+(define-history-search-edit make-history-search-kill-word-edit
+    () :kill-word)
+(define-history-search-edit make-history-search-kill-query-edit
+    () :kill-query)
 
 (defun history-search-query-insertion-for-text (query text)
   (let ((remaining (- +max-input-buffer-size+ (length query))))
@@ -90,7 +94,7 @@
          :search-index 0))))
 
 (defparameter +history-search-filter-cycle+ '(nil ":here" ":fail" ":ai")
-  "The shorthand filters Tab steps through in Ctrl-R, in order.")
+  "The shorthand filters Shift-Tab steps through in Ctrl-R, in order.")
 
 (defun history-search-query-with-next-filter (query &optional (literal-length 0))
   "QUERY with its shorthand filter (:here, :fail or :ai) replaced by the next
@@ -159,15 +163,17 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
                   (input-state-search-index state)
                   (input-state-search-match-count state))))
 
-(defun %commit-history-search-backspace-edit (state)
+(defun %history-search-shorten-query (state length)
+  "Cut the search term to its first LENGTH characters. A term that is already
+that short leaves the search as it is."
   (let ((query (input-state-search-query state)))
-    (if (zerop (length query))
-        (%history-search-abort state)
+    (if (= length (length query))
+        (values state :none)
         (%history-search-update
          state
-         :search-query (subseq query 0 (1- (length query)))
+         :search-query (subseq query 0 length)
          :search-literal-length (min (input-state-search-literal-length state)
-                                     (1- (length query)))
+                                     length)
          :search-index 0))))
 
 (defun commit-history-search-edit (state edit)
@@ -179,7 +185,14 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
         (:selection
          (%commit-history-search-selection-edit state plan))
         (:backspace
-         (%commit-history-search-backspace-edit state))))))
+         (%history-search-shorten-query
+          state (max 0 (1- (length (input-state-search-query state))))))
+        (:kill-word
+         (let ((query (input-state-search-query state)))
+           (%history-search-shorten-query
+            state (previous-kill-word-start query (length query)))))
+        (:kill-query
+         (%history-search-shorten-query state 0))))))
 
 (defun %history-search-finished-state (state)
   (copy-input-state-with
@@ -242,7 +255,7 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
      (%make-history-search-key-command :kind :selection :motion :page-end))
     (:page-up
      (%make-history-search-key-command :kind :selection :motion :page-start))
-    ((:down :ctrl-n :right :ctrl-f)
+    ((:down :ctrl-n :right :ctrl-f :tab)
      (%make-history-search-key-command :kind :selection :motion :forward))
     ((:up :ctrl-p)
      (%make-history-search-key-command :kind :selection :motion :backward))
@@ -250,12 +263,16 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
      (%make-history-search-key-command :kind :selection :motion :wrap-backward))
     (:ctrl-s
      (%make-history-search-key-command :kind :selection :motion :newer))
-    (:enter
+    ((:enter :ctrl-d)
      (%make-history-search-key-command :kind :finish :output :suggest-update))
     ((:escape :ctrl-g)
      (%make-history-search-key-command :kind :abort))
-    (:tab
+    (:shift-tab
      (%make-history-search-key-command :kind :cycle-filter))
+    (:ctrl-w
+     (%make-history-search-key-command :kind :kill-word))
+    (:ctrl-u
+     (%make-history-search-key-command :kind :kill-query))
     (:ctrl-l
      (%make-history-search-key-command :kind :output :output :clear-screen))
     (:ctrl-c
@@ -275,6 +292,12 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
       (history-search-key-command-motion command)))
     (:backspace
      (%backspace-history-search-query state))
+    ((:kill-word :kill-query)
+     (commit-history-search-edit
+      state
+      (if (eq (history-search-key-command-kind command) :kill-word)
+          (make-history-search-kill-word-edit)
+          (make-history-search-kill-query-edit))))
     (:cycle-filter
      (%history-search-update
       state

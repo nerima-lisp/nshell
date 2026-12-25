@@ -66,7 +66,7 @@
       (add-history-record history "second")
       (expect (fuzzy-search-texts history "") :to-equal (list "second" "first")))))
 
-(describe "Ctrl-R Tab filter cycle"
+(describe "Ctrl-R Shift-Tab filter cycle"
   (it "steps through :here, :fail, :ai and back to no filter"
     (let ((query "make"))
       (dolist (expected '(":here make" ":fail make" ":ai make" "make"))
@@ -78,9 +78,9 @@
   (it "starts from :here on an empty query"
     (expect ":here " :to-equal
             (nshell.presentation::history-search-query-with-next-filter "")))
-  (it "Tab in search mode rewrites the query and restarts at the newest match"
+  (it "Shift-Tab in search mode rewrites the query and restarts at the newest match"
     (let ((state (input-state :mode :search :search-query "git" :search-index 3)))
-      (multiple-value-bind (next output) (reduce-once state :tab)
+      (multiple-value-bind (next output) (reduce-once state :shift-tab)
         (expect ":here git" :to-equal (nshell.presentation:input-state-search-query next))
         (expect 0 :to-be (nshell.presentation:input-state-search-index next))
         (expect :search-update :to-be output)))))
@@ -109,7 +109,7 @@
                 history "git  gm" :literal-length 5))
               :to-equal nil)))
 
-  (it "Tab puts the filter after the literal start and removes it again"
+  (it "Shift-Tab puts the filter after the literal start and removes it again"
     (let ((query "a :fail"))
       (dolist (expected '("a :fail :here " "a :fail :fail " "a :fail :ai " "a :fail"))
         (setf query (nshell.presentation::history-search-query-with-next-filter
@@ -125,9 +125,9 @@
                          history query :literal-length literal))
                        :to-equal '("echo git commit -m x")))))
 
-  (it "keeps characters typed after Tab apart from the filter"
+  (it "keeps characters typed after Shift-Tab apart from the filter"
     (let ((state (reduce-once (input-state :buffer "git" :cursor-pos 3) :ctrl-r)))
-      (setf state (reduce-once state :tab))
+      (setf state (reduce-once state :shift-tab))
       (loop for character across "commit"
             do (setf state (reduce-once state :char character)))
       (expect "git :here commit"

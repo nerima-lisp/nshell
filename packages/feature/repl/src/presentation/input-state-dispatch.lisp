@@ -299,6 +299,7 @@ presentation package."
       (:transpose-chars (from (transpose-chars-around-cursor state)))
       (:kill-to-bol (from (%kill-to-bol state)))
       (:backward-kill-word (from (backward-kill-word state)))
+      (:backward-kill-path-component (from (backward-kill-path-component state)))
       (:yank-last-kill (from (yank-last-kill state)))
       (:undo (from (undo-input-state state)))
       (:redo (from (redo-input-state state)))

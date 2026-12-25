@@ -4,6 +4,9 @@
 (defconstant +history-search-max-visible-matches+ 8
   "Number of history matches shown below the prompt during Ctrl-R search.")
 
+(defconstant +history-search-default-height+ 24
+  "Terminal rows assumed for the match rows when the caller gives none.")
+
 (defvar *search-rendered-lines* 0)
 
 (defun reset-rendered-search-state ()
@@ -79,18 +82,26 @@ edit buffer, or NIL."
              (%repl-input-scan-result text (length text) reader-context)))
     (error () nil)))
 
-(defun %write-search-result-text (line line-start scan visible-text query theme)
-  "Write VISIBLE-TEXT, a prefix of LINE, in syntax colors with the leftmost
-occurrence of QUERY in the search-match role. LINE starts at LINE-START of the
-history entry whose scan is SCAN. Syntax that would look the same as the match,
+(defun %search-result-spans (text end)
+  "Highlight spans for the first END characters of the history entry TEXT, which
+is read once as a whole, so that a construct may continue over its lines."
+  (handler-case
+      (let* ((source (subseq text 0 end))
+             (cut-p (< end (length text)))
+             (scan (%search-result-scan source)))
+        (cond
+          ((zerop end) nil)
+          (scan (highlight-line-from-scanner source scan nil 0 :cut-p cut-p))
+          (t (highlight-bare-source source :cut-p cut-p))))
+    (error () nil)))
+
+(defun %write-search-result-text (visible-text spans query theme)
+  "Write VISIBLE-TEXT in the colors of SPANS with the leftmost occurrence of
+QUERY in the search-match role. Syntax that would look the same as the match,
 such as a bold command without colors, stays plain."
   (let* ((end (length visible-text))
          (match-ansi (theme-color->ansi theme :search-match))
-         (spans (remove match-ansi
-                        (handler-case
-                            (highlight-line line :scan-result scan
-                                                 :absolute-start line-start)
-                          (error () nil))
+         (spans (remove match-ansi spans
                         :key (lambda (span) (%highlight-span-ansi theme span))
                         :test #'string=))
          (match-start (or (and (plusp (length query))
@@ -108,57 +119,85 @@ such as a bold command without colors, stays plain."
                        :search-match theme))
       (write-part match-end end))))
 
-(defun %search-result-row (match query selected-p width theme)
+(defun %search-result-lines (text marker badges width)
+  "The rows of the history entry TEXT, each as its prefix, the part of the line
+that fits in WIDTH, the start of the line in TEXT and its badges."
+  (loop with start = 0
+        for end = (position #\Newline text :start start)
+        for prefix = marker then (%truncate-string-to-width "↳ " width)
+        for line-badges = badges then nil
+        for badge-width = (reduce #'+ line-badges
+                                  :key (lambda (badge)
+                                         (nshell.infrastructure.terminal:string-display-width
+                                          (first badge)))
+                                  :initial-value 0)
+        collect (list prefix
+                      (%truncate-string-to-width
+                       (subseq text start end)
+                       (max 0 (- width
+                                 (nshell.infrastructure.terminal:string-display-width
+                                  prefix)
+                                 badge-width)))
+                      start
+                      line-badges)
+        while end
+        do (setf start (1+ end))))
+
+(defun %search-result-highlight-end (lines width height)
+  "End of the part of a history entry with the rows LINES that is worth reading
+for colors: no further than the text shown in HEIGHT rows, and never more than
+WIDTH by HEIGHT characters."
+  (if (plusp height)
+      (destructuring-bind (prefix visible-text start badges)
+          (nth (1- (min height (length lines))) lines)
+        (declare (ignore prefix badges))
+        (min (+ start (length visible-text)) (* width height)))
+      0))
+
+(defun %search-result-row (match query selected-p width theme
+                           &optional (height +history-search-default-height+))
+  "Write the rows of MATCH and return their number. Rows past HEIGHT, which the
+screen cannot hold, are written without syntax colors."
   (let* ((metadata (%search-result-metadata match))
          (text (getf metadata :text))
-         (lines (loop with start = 0
-                      for end = (position #\Newline text :start start)
-                      collect (subseq text start end)
-                      do (if end
-                             (setf start (1+ end))
-                             (loop-finish))))
-         (scan (unless selected-p (%search-result-scan text)))
          (marker (%truncate-string-to-width (%search-result-marker selected-p)
                                            width))
          (badges (%search-result-badges-within-width
                   (%search-result-badges metadata)
-                  (- width (nshell.infrastructure.terminal:string-display-width marker)))))
-    (loop for line in lines
-          for line-index from 0
-          for line-start = 0 then next-line-start
-          for next-line-start = (+ line-start (length line) 1)
-          do (when (plusp line-index)
+                  (- width (nshell.infrastructure.terminal:string-display-width marker))))
+         (lines (%search-result-lines text marker badges width))
+         (highlight-end (if selected-p
+                            0
+                            (%search-result-highlight-end lines width height)))
+         (spans (%search-result-spans text highlight-end)))
+    (loop for (prefix visible-text line-start line-badges) in lines
+          for first-p = t then nil
+          do (unless first-p
                (format t "~%"))
-             (let* ((prefix (if (zerop line-index)
-                                marker
-                                (%truncate-string-to-width "↳ " width)))
-                    (line-badges (if (zerop line-index) badges nil))
-                    (badge-width (reduce #'+ line-badges
-                                         :key (lambda (badge)
-                                                (nshell.infrastructure.terminal:string-display-width (first badge)))
-                                         :initial-value 0))
-                    (text-width (max 0 (- width
-                                         (nshell.infrastructure.terminal:string-display-width prefix)
-                                         badge-width)))
-                    (visible-text (%truncate-string-to-width line text-width))
-                    (text-visible (concatenate (quote string) prefix visible-text)))
-               (if selected-p
-                   (%write-styled text-visible :completion-selected theme)
-                   (progn
-                     (write-string prefix)
-                     (%write-search-result-text line line-start scan
-                                                visible-text query theme)))
-               (dolist (badge line-badges)
-                 (%write-styled (first badge) (second badge) theme))))
+             (if selected-p
+                 (%write-styled (concatenate 'string prefix visible-text)
+                                :completion-selected theme)
+                 (progn
+                   (write-string prefix)
+                   (%write-search-result-text
+                    visible-text
+                    (when (< line-start highlight-end)
+                      (%clip-highlight-spans
+                       spans line-start (+ line-start (length visible-text))))
+                    query theme)))
+             (dolist (badge line-badges)
+               (%write-styled (first badge) (second badge) theme)))
     (length lines)))
 
 (defun render-search-results (query matches selected-index
                               &key (terminal-width (terminal-width))
+                                   (height +history-search-default-height+)
                                    (theme (nshell.domain.configuration:default-theme)))
   "Render the Ctrl-R match picker: a `:comment`-styled header line above up to
 +HISTORY-SEARCH-MAX-VISIBLE-MATCHES+ rows of MATCHES (newest first), the row at
-SELECTED-INDEX marked and styled `:completion-selected`. Returns the number of
-lines written, for the caller to clear on the next redraw."
+SELECTED-INDEX marked and styled `:completion-selected`. HEIGHT is the number of
+match rows the screen can show. Returns the number of lines written, for the
+caller to clear on the next redraw."
   (let* ((count (length matches))
          (visible-matches
            (subseq matches 0 (min +history-search-max-visible-matches+ count)))
@@ -173,7 +212,7 @@ lines written, for the caller to clear on the next redraw."
           for index from 0
           do (incf rendered-match-lines
                    (%search-result-row match query (eql index selected-index)
-                                       terminal-width theme))
+                                       terminal-width theme height))
              (format t "~%"))
     (1+ rendered-match-lines)))
 
@@ -196,17 +235,18 @@ rows that holds the whole selected match, or its start when it is taller."
 
 (defun render-search-results-below-prompt (query matches selected-index)
   "Draw the picker in the rows below the input, cut to what the screen holds."
-  (let* ((panel
+  (let* ((available (max 0 (- (%transient-panel-terminal-rows)
+                              *prompt-rendered-lines*
+                              (if *status-line-rendered-p* 1 0))))
+         (panel
            (with-output-to-string (*standard-output*)
              (render-search-results
               query matches selected-index
+              :height (max 0 (1- available))
               :theme (nshell.domain.configuration:config-theme *config*))))
          ;; The panel starts and ends with a newline.
          (lines (butlast (rest (uiop:split-string panel
                                                   :separator '(#\Newline)))))
-         (available (max 0 (- (%transient-panel-terminal-rows)
-                              *prompt-rendered-lines*
-                              (if *status-line-rendered-p* 1 0))))
          (visible (%search-panel-window lines matches selected-index available)))
     (when visible
       (%reserve-rows-below-input (length visible))

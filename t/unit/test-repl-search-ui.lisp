@@ -14,6 +14,13 @@
                        (write-char character output)))
                  (write-char character output)))))
 
+(defun %replace-newlines (text replacement)
+  (with-output-to-string (output)
+    (loop for character across text
+          do (if (char= character #\Newline)
+                 (write-string replacement output)
+                 (write-char character output)))))
+
 (describe "repl-search-ui-tests"
   (it "keeps the originating vi indicator during search and ask"
     (:tags '(:fish-ab-vi))
@@ -186,6 +193,81 @@
                           output)
                   :to-be-truthy)
           (expect (search (paint :quote "\"x\"") output) :to-be-truthy)))))
+
+  (it "render-search-results-reads-an-entry-once-and-only-as-far-as-it-shows"
+    (let ((nshell.presentation::*highlight-command-resolver* nil)
+          (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil))
+          (tokenizer #'nshell.domain.parsing::%tokenize-here-doc-aware)
+          (scanner #'nshell.presentation::%repl-input-scan-result)
+          (lengths nil)
+          (words (loop for index below 1000 collect index))
+          (width 40)
+          (height 5))
+      (with-temporary-functions
+          (('nshell.domain.parsing::%tokenize-here-doc-aware
+            (lambda (input cursor)
+              (push (length input) lengths)
+              (funcall tokenizer input cursor)))
+           ('nshell.presentation::%repl-input-scan-result
+            (lambda (source &rest arguments)
+              (push (length source) lengths)
+              (apply scanner source arguments))))
+        (dolist (entry (list (format nil "echo~{ w~d~}" words)
+                             (format nil "echo start~{~%echo w~d~}" words)
+                             (format nil "(echo~{ w~d~})" words)
+                             (format nil "(echo~{~%  w~d~})" words)))
+          (setf lengths nil)
+          (let ((output (make-string-output-stream)))
+            (expect (+ 2 1 (count #\Newline entry)) :to-equal
+                    (let ((*standard-output* output))
+                      (nshell.presentation::render-search-results
+                       "w" (list "pwd" entry) 0
+                       :terminal-width width :height height
+                       :theme (nshell.domain.configuration:default-theme)))))
+          (expect 1 :to-equal (length lengths))
+          (expect (<= 1 (first lengths) (* width height)) :to-be-truthy)))))
+
+  (it "render-search-results-marks-no-error-in-a-valid-multi-line-entry"
+    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+          (nshell.presentation::*highlight-command-resolver*
+            (lambda (word)
+              (and (member word '("docker" "cat" "git" "echo") :test #'string=)
+                   :external)))
+          (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil))
+          (theme (nshell.domain.configuration:default-theme)))
+      (flet ((render (entry width height)
+               (capture-standard-output
+                 (nshell.presentation::render-search-results
+                  "" (list "pwd" entry) 0
+                  :terminal-width width :height height :theme theme)))
+             (lines (&rest lines)
+               (format nil "~{~a~^~%~}" lines))
+             (error-p (output)
+               (not (null (search (nshell.presentation::theme-color->ansi theme :error)
+                                  output)))))
+        (dolist (entry (list (lines "docker run \\" "  --rm \\" "  alpine")
+                             (lines "cat <<EOF" "hello world" "EOF")
+                             (lines "git commit -m \"subject" "body line\"")
+                             (lines "cat a && \\" "  git log")
+                             (lines "git add ." "git log")
+                             (lines "(echo \"first" "second\"" "  third)")))
+          (dolist (size '((80 24) (80 2) (12 2) (4 1)))
+            (expect (list entry size nil) :to-equal
+                    (list entry size
+                          (error-p (render entry (first size) (second size))))))
+          (expect (search (format nil "~%  ~a~%"
+                                  (%replace-newlines entry (format nil "~%↳ ")))
+                          (%strip-sgr-sequences (render entry 80 24)))
+                  :to-be-truthy))
+        (dolist (entry (list "nosuch x" (lines "git add ." "nosuch x") "echo a\\"))
+          (expect (list entry t) :to-equal
+                  (list entry (error-p (render entry 80 24)))))
+        (expect (search (format nil "~%  echo a\\~%")
+                        (%strip-sgr-sequences (render "echo a\\" 80 24)))
+                :to-be-truthy)
+        (expect :error :to-be
+                (nshell.presentation:highlight-span-role
+                 (first (last (nshell.presentation:highlight-line "docker run \\"))))))))
 
   (it "render-search-results-keeps-the-match-distinct-without-colors"
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :none)

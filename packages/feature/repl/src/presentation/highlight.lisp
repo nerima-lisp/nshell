@@ -272,7 +272,11 @@ when reading past a comment #."
       ((:line-comment :block-comment) :comment)
       (:invalid :error)
       (otherwise :normal))))
-(defun highlight-line-from-scanner (input scan-result cursor-position absolute-start)
+(defun highlight-line-from-scanner (input scan-result cursor-position absolute-start
+                                    &key cut-p)
+  "Highlight spans for INPUT from SCAN-RESULT. With CUT-P the scanned source is
+the start of a longer one, and errors that the missing rest could explain are
+not marked."
   (let ((line-end (+ absolute-start (length input)))
         (matching-spans (make-hash-table :test #'equal))
         (unmatched-spans (make-hash-table :test #'equal))
@@ -289,11 +293,12 @@ when reading past a comment #."
                     (= cursor-position (second close-span)))
             (setf (gethash open-span matching-spans) t
                   (gethash close-span matching-spans) t)))))
-    (dolist (frame (nshell.domain.parsing:scan-result-open-delimiters scan-result))
-      (setf (gethash
-             (nshell.domain.parsing:delimiter-frame-opener-span frame)
-             unmatched-spans)
-            t))
+    (unless cut-p
+      (dolist (frame (nshell.domain.parsing:scan-result-open-delimiters scan-result))
+        (setf (gethash
+               (nshell.domain.parsing:delimiter-frame-opener-span frame)
+               unmatched-spans)
+              t)))
     (dolist (token (nshell.domain.parsing:scan-result-tokens scan-result))
       (let* ((token-span (nshell.domain.parsing:scan-token-span token))
              (start (max absolute-start (first token-span)))
@@ -309,10 +314,16 @@ when reading past a comment #."
           (push (%make-highlight-span
                  (- start absolute-start)
                  (- end absolute-start)
-                 (if (member kind '(:delimiter-open :delimiter-close) :test #'eq)
-                     (%scanner-delimiter-role
-                      token matching-spans unmatched-spans token-depth)
-                   (%scanner-token-highlight-role token)))
+                 (cond
+                   ((member kind '(:delimiter-open :delimiter-close) :test #'eq)
+                    (%scanner-delimiter-role
+                     token matching-spans unmatched-spans token-depth))
+                   ((and cut-p (eq kind :invalid))
+                    (if (char= (char input (- start absolute-start)) #\")
+                        :quote
+                        :normal))
+                   ((and cut-p (eq kind :command-head) (= end line-end)) :normal)
+                   (t (%scanner-token-highlight-role token))))
                 spans))))
     (sort spans #'< :key #'highlight-span-start)))
 (defun highlight-line
@@ -328,60 +339,117 @@ when reading past a comment #."
          (let ((last (char operator (1- (length operator)))))
            (or (digit-char-p last) (char= last #\-))))))
 
-(defun %highlight-line-legacy (input)
-  "Parse INPUT and return highlight spans for fish-style syntax coloring."
-  (let* ((tokenization (nshell.domain.parsing:tokenize input))
-         (tokens (nshell.domain.parsing:tokenization-result-tokens tokenization))
-         (first-word t)
+(defun %cut-token-role (type quote-style first-word-p)
+  "Role of a token that the end of a cut source may have shortened, or NIL when
+its own role still holds."
+  (cond
+    ((eq type :error) (if quote-style :quote :argument))
+    ((and first-word-p (eq type :word) (null quote-style)) :normal)))
+
+(defun %opening-quote-style (ch)
+  (case ch
+    (#\" :double)
+    (#\' :single)))
+
+(defun %highlight-tokens (input tokens diagnostics &key multiline-p cut-p)
+  "Highlight spans for the TOKENS of INPUT. With MULTILINE-P a newline starts a
+command and an escaped newline only joins two lines. With CUT-P INPUT is the
+start of a longer source, so its last token may be incomplete."
+  (let* ((first-word t)
          (target-expected nil)
+         (here-doc-target-p nil)
          (command nil)
          (word-index 0)
-         (diagnostics (nshell.domain.parsing:parse-errors
-                       (nshell.domain.parsing:parse-command-line input)))
          (token-spans
-           (mapcan (lambda (tok)
-                     (let* ((type (nshell.domain.parsing:token-type tok))
-                            (value (nshell.domain.parsing:token-value tok))
-                            (quote-style (nshell.domain.parsing:token-quote-style tok))
-                            (quoted-p (not (null quote-style)))
-                            (role (if (some (lambda (diagnostic)
-                                              (diagnostic-overlaps-token-p diagnostic tok))
-                                            diagnostics)
-                                      :error
-                                      (classify-token-role type value
-                                                            (and first-word (not target-expected))
-                                                            :quoted-p quoted-p))))
-                       (when (and (eq type :word) (not target-expected))
-                         (if first-word
-                             (setf command (and (eq role :keyword) value)
-                                   word-index 0)
-                             (incf word-index))
-                         (when (and (eq role :argument)
-                                    (not quoted-p)
-                                    (= word-index 2)
-                                    (equal command "for")
-                                    (string= value "in"))
-                           (setf role :keyword)))
-                       (when (and (eq type :word)
-                                  (not target-expected)
-                                  (not (and first-word
-                                            (not quoted-p)
-                                            (nshell.domain.parsing:shell-assignment-word-p value))))
-                         (setf first-word nil))
-                       (when (and (member type +operator-token-types+ :test #'eq)
-                                  (not (eq type :redirect)))
-                         (setf first-word t))
-                       (setf target-expected
-                             (and (eq type :redirect)
-                                  (not (%descriptor-duplication-p value))))
-                       (%highlight-word-spans
-                        input
-                        (nshell.domain.parsing:token-start tok)
-                        (nshell.domain.parsing:token-end tok)
-                        role quote-style)))
-                   tokens)))
+           (mapcan
+            (lambda (tok)
+              (let* ((type (nshell.domain.parsing:token-type tok))
+                     (start (nshell.domain.parsing:token-start tok))
+                     (end (nshell.domain.parsing:token-end tok))
+                     (cut-token-p (and cut-p (< start end) (= end (length input))))
+                     (quote-style
+                       (or (nshell.domain.parsing:token-quote-style tok)
+                           (and cut-token-p (eq type :error)
+                                (%opening-quote-style (char input start)))))
+                     (quoted-p (not (null quote-style)))
+                     (raw-value (nshell.domain.parsing:token-value tok))
+                     (value (cond
+                              ((not (and multiline-p (eq type :word))) raw-value)
+                              (here-doc-target-p (subseq input start end))
+                              (quoted-p raw-value)
+                              (t (remove #\Newline raw-value))))
+                     (line-join-p (and multiline-p (eq type :word) (not quoted-p)
+                                       (zerop (length value))))
+                     (command-word-p (and first-word (not target-expected)))
+                     (role (cond
+                             ((some (lambda (diagnostic)
+                                      (diagnostic-overlaps-token-p diagnostic tok))
+                                    diagnostics)
+                              :error)
+                             (line-join-p :argument)
+                             ((and cut-token-p
+                                   (%cut-token-role type quote-style command-word-p)))
+                             (t (classify-token-role type value command-word-p
+                                                     :quoted-p quoted-p)))))
+                (unless line-join-p
+                  (when (and (eq type :word) (not target-expected))
+                    (if first-word
+                        (setf command (and (eq role :keyword) value)
+                              word-index 0)
+                        (incf word-index))
+                    (when (and (eq role :argument)
+                               (not quoted-p)
+                               (= word-index 2)
+                               (equal command "for")
+                               (string= value "in"))
+                      (setf role :keyword)))
+                  (when (and (eq type :word)
+                             (not target-expected)
+                             (not (and first-word
+                                       (not quoted-p)
+                                       (nshell.domain.parsing:shell-assignment-word-p value))))
+                    (setf first-word nil))
+                  (when (or (and (member type +operator-token-types+ :test #'eq)
+                                 (not (eq type :redirect)))
+                            (and multiline-p (eq type :newline)))
+                    (setf first-word t))
+                  (setf target-expected
+                        (and (eq type :redirect)
+                             (not (%descriptor-duplication-p value)))
+                        here-doc-target-p
+                        (and (eq type :redirect)
+                             (not (null (member value '("<<" "<<-")
+                                                :test #'string=))))))
+                (%highlight-word-spans input start end role quote-style)))
+            tokens)))
     (sort (append token-spans (%highlight-comment-spans input tokens))
           #'< :key #'highlight-span-start)))
+
+(defun %highlight-line-legacy (input)
+  "Parse INPUT and return highlight spans for fish-style syntax coloring."
+  (%highlight-tokens
+   input
+   (nshell.domain.parsing:tokenization-result-tokens
+    (nshell.domain.parsing:tokenize input))
+   (nshell.domain.parsing:parse-errors
+    (nshell.domain.parsing:parse-command-line input))))
+
+(defun highlight-bare-source (source &key cut-p)
+  "Highlight spans for the bare-line SOURCE of one or more lines, read once as a
+whole in the way Enter reads it. With CUT-P SOURCE is the start of a longer
+source, and errors that the missing rest could explain are not marked."
+  (let* ((tokenization
+           (nshell.domain.parsing::%tokenize-here-doc-aware source nil))
+         (tokens (nshell.domain.parsing:tokenization-result-tokens tokenization)))
+    (%highlight-tokens
+     source tokens
+     (when (and tokens (not cut-p))
+       (nshell.domain.parsing:parse-errors
+        (nshell.domain.parsing::parse-tokens
+         tokens
+         (nshell.domain.parsing:tokenization-result-incomplete-p tokenization)
+         :input-length (length source))))
+     :multiline-p t :cut-p cut-p)))
 
 ;; Rendering helpers for highlight spans.
 (defun fallback-highlight-control (role)

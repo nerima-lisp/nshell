@@ -145,7 +145,7 @@ that short leaves the search as it is."
         (:kill-word
          (let ((query (input-state-search-query state)))
            (%history-search-shorten-query
-            state (previous-kill-word-start query (length query)))))
+            state (previous-path-component-start query (length query)))))
         (:kill-query
          (%history-search-shorten-query state 0))))))
 

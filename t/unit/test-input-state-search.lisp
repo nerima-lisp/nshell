@@ -569,11 +569,13 @@ after each one, as the REPL does."
           (expect 0 :to-equal
                   (nshell.presentation:input-state-search-index next)))))
 
-    (it "deletes the last word of the search term on Ctrl-W"
-      (let ((state (history-search-state :query "echo b" :index 0)))
-        (expect "echo " :to-equal
-                (nshell.presentation:input-state-search-query
-                 (reduce-once state :ctrl-w)))))
+    (it "deletes the last path component of the search term on Ctrl-W"
+      (flet ((after-ctrl-w (query)
+               (nshell.presentation:input-state-search-query
+                (reduce-once (history-search-state :query query :index 0)
+                             :ctrl-w))))
+        (expect "echo " :to-equal (after-ctrl-w "echo b"))
+        (expect "cat a/" :to-equal (after-ctrl-w "cat a/b"))))
 
     (it "stays open on Backspace with an empty search term"
       (let ((state (history-search-state :query "" :original-buffer "")))

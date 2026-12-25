@@ -24,10 +24,10 @@
   (it "autosuggest-completes-argument-from-rules"
     (let ((history (history-kit:make-history))
           (kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command kb "git" :flags '("status"))
+      (nshell.domain.completion:kb-add-command kb "tool" :flags '("status"))
       (expect "atus" :to-equal (nshell.presentation:compute-suggestion
                     history
-                    "git st"
+                    "tool st"
                     :knowledge-base kb))))
 
   (it "autosuggest-extends-command-prefix-across-multiple-candidates"
@@ -222,25 +222,25 @@ git status --short")
 
   (it "autosuggest-respects-scanner-context-boundaries"
     (let ((kb (nshell.domain.completion:make-empty-knowledge-base)))
-      (nshell.domain.completion:kb-add-command kb "git" :subcommands '("status"))
-      (with-history (history "git # comment")
-        (dolist (input '("git # co" "git #"))
+      (nshell.domain.completion:kb-add-command kb "tool" :subcommands '("status"))
+      (with-history (history "tool # comment")
+        (dolist (input '("tool # co" "tool #"))
           (expect (nshell.presentation:compute-suggestion
                    history
                    input
                    :knowledge-base kb)
                   :to-be-null)))
-      (with-history (history "(git status")
+      (with-history (history "(tool status")
         (expect (nshell.presentation:compute-suggestion
                  history
-                 "(git st"
+                 "(tool st"
                  :knowledge-base kb)
                 :to-be-null))
       (let ((history (history-kit:make-history)))
         (expect "atus" :to-equal
                 (nshell.presentation:compute-suggestion
                  history
-                 "git st"
+                 "tool st"
                  :knowledge-base kb)))))
 
   (it "accept-suggestion-appends-suggestion-to-input"

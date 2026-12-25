@@ -137,6 +137,18 @@ Synchronized because Tab completion and the autosuggestion worker share it.")
        "git" (%argument-words-without-value-prefix argument-words prefix))
     (not (or positionals value-expected-p))))
 
+(defun completion-git-subcommand-word-p (partial-input)
+  "True where the last word of PARTIAL-INPUT names git's subcommand."
+  (let* ((context (%unwrap-completion-context (completion-context-for partial-input)))
+         (prefix (completion-context-argument-prefix context)))
+    (and (not (completion-context-command-position-p context))
+         (not (completion-context-redirection-target-p context))
+         (string= (completion-context-command context) "git")
+         (not (find #\/ prefix))
+         (not (and (plusp (length prefix)) (char= (char prefix 0) #\-)))
+         (%git-subcommand-position-p (completion-context-argument-words context)
+                                     prefix))))
+
 (defun %git-described-subcommands (command argument-words prefix candidates)
   "The CANDIDATES that name a catalogued git subcommand, with its description.
 The knowledge base holds those names without one."

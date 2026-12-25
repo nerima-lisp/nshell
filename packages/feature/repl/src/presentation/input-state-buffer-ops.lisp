@@ -199,10 +199,12 @@ it. S-expression input keeps its quotes and indentation."
                (getf (nshell.domain.input:key-event-data event) :text))))
     (insert-string-at-cursor
      state
-     (and text
-          (prepare-paste-text
-           (subseq (input-state-buffer state) 0 (input-state-cursor-pos state))
-           text)))))
+     ;; The ask prompt holds prose, so the shell's paste rules do not apply.
+     (if (and text (not (eq (input-state-mode state) :ask)))
+         (prepare-paste-text
+          (subseq (input-state-buffer state) 0 (input-state-cursor-pos state))
+          text)
+         text))))
 
 (defun insert-newline-at-cursor (state &key (indent 0))
   "Insert a logical continuation newline at the cursor."

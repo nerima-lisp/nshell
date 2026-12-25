@@ -498,6 +498,14 @@
                                                 :buffer (format nil "echo hello~%world done")
                                                 :cursor-pos 16))))
 
+  (it "input-state-paste-into-the-ask-prompt-stays-verbatim"
+    (let ((state (input-state :buffer "why don't " :cursor-pos 10 :mode :ask)))
+      (with-reduced-input-state (pasted)
+          (reduce-once state :paste nil nil
+                       (list :protocol :bracketed :text "  it's broken"))
+        (expect "why don't   it's broken"
+                :to-equal (nshell.presentation:input-state-buffer pasted)))))
+
   ;; Retained: CR and CRLF in one paste; gen-key-sequence paste text has no control characters.
   (it "input-state-paste-normalizes-crlf-and-cr-newlines"
     (let* ((paste-text (format nil "git status~C~Cpwd~Cls"

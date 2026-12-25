@@ -1567,7 +1567,16 @@ history search there even though the cursor may not move."
 fish's u leaves the cursor there, not where the operator began."
     (let* ((before (getf origin :buffer))
            (after (input-state-buffer new-state))
-           (start (mismatch before after)))
+           (latest (mismatch before after))
+           (suffix-end (mismatch before after :from-end t))
+           (cursor (input-state-cursor-pos new-state))
+           ;; When the deleted text repeats its neighbours, several starts give
+           ;; the same line; the new cursor tells which one it was.
+           (start (if (and latest suffix-end
+                           (<= (- suffix-end (- (length before) (length after)))
+                               cursor latest))
+                      cursor
+                      latest)))
       (if (and (eq (input-state-mode new-state) :vi-command)
                (not (eq (input-state-mode old-state) :insert))
                (< (length after) (length before))
@@ -1859,8 +1868,8 @@ keeps it there through a motion that cannot move forward."
                           (input-state-vi-count state)))
                  (values (%vi-accumulate-count state ch) :redraw)
                  (%vi-reduce-visual state ch)))
-             ((member ch '(#\l #\$ #\w #\e #\W #\E #\% #\j #\k #\~ #\D #\J
-                           #\+ #\; #\f))
+             ;; Only keys that never move backward: k and ; can, legitimately.
+             ((member ch '(#\l #\$ #\w #\e #\W #\E #\~ #\D #\J))
               (multiple-value-call #'%vi-keep-past-end
                 state (%vi-reduce-normal state ch)))
              (t (%vi-reduce-normal state ch)))))
@@ -2062,7 +2071,8 @@ character of the line rather than on its newline."
         (multiple-value-bind (moved output)
             (if (eq (input-state-mode state) :vi-visual)
                 (%vi-reduce-visual state motion-character)
-                (%vi-reduce-normal state motion-character))
+                ;; Not %vi-reduce-normal: it would read Home's 0 as a count digit.
+                (%vi-common-motion state motion-character (%vi-count state)))
           (let ((buffer (input-state-buffer moved))
                 (cursor (input-state-cursor-pos moved)))
             (values (if (and (< 0 cursor (length buffer))

@@ -79,14 +79,15 @@ key is pending."
                      (input-state-search-original-buffer state-before)))))
 
 (defun %suggestion-suppressing-key-p (event before after)
-  "True for the deletions after which fish suggests nothing: Backspace, Delete,
-Ctrl-D, Ctrl-W and Alt-D in insert mode, and Delete, s, dw, dW, diw and diW in
-normal mode."
+  "True for the deletions after which fish suggests nothing: Ctrl-U, Ctrl-W and
+Alt-D in insert, normal and visual mode, Backspace, Delete and Ctrl-D in insert
+mode, and Delete, s, dw, dW, diw and diW in normal mode."
   (let ((type (nshell.domain.input:key-event-type event))
         (char (nshell.domain.input:key-event-char event)))
     (case (input-state-mode before)
-      (:insert (member type '(:backspace :delete :ctrl-d :ctrl-w :alt-d)))
-      (:vi-command (or (eq type :delete)
+      (:insert (member type '(:backspace :delete :ctrl-d :ctrl-u :ctrl-w :alt-d)))
+      (:vi-visual (member type '(:ctrl-u :ctrl-w :alt-d)))
+      (:vi-command (or (member type '(:delete :ctrl-u :ctrl-w :alt-d))
                        (and (eq type :char)
                             (eql #\s char)
                             (eq :insert (input-state-mode after)))))

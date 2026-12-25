@@ -107,6 +107,29 @@ named key."
      (("echo fir" :backspace :escape "x") "echo f" 5 nil)
      (("echo fi" :backspace :up) "echo first one" 14 nil)
      (("echo fi" :backspace "i") "echo fi" 7 "rst one")))
+  (it "suggests nothing after Ctrl-W in normal and visual mode"
+    (expect-fish-suggestions
+     (("echo first xxo" :escape :ctrl-w) "echo first o" 11 nil)
+     (("echo first xxo" :escape :ctrl-w "A" :right) "echo first o" 12 nil)
+     (("echo first xxo" :escape "v" :ctrl-w) "echo first o" 11 nil)))
+  (it "suggests nothing after Alt-D in normal and visual mode"
+    (expect-fish-suggestions
+     (("echo first zz" :escape "b" :alt-d "A") "echo first " 11 nil)
+     (("echo first zz" :escape "bv" :alt-d :escape "A") "echo first " 11 nil)))
+  (it "suggests nothing after Ctrl-U in insert mode"
+    (expect-fish-suggestions
+     (("zz echo f" :left :left :left :left :left :left :ctrl-u) "echo f" 0 nil)
+     (("zz echo f" :left :left :left :left :left :left :ctrl-u :end :right)
+      "echo f" 6 nil)))
+  (it "suggests nothing after Ctrl-U in normal and visual mode"
+    (expect-fish-suggestions
+     (("zz echo f" :escape "0w" :ctrl-u) "echo f" 0 nil)
+     (("zz echo f" :escape "0w" :ctrl-u "A" :right) "echo f" 6 nil)
+     (("zz echo f" :escape "0wv" :ctrl-u) "echo f" 0 nil)))
+  (it "suggests again after Ctrl-K in normal and visual mode"
+    (expect-fish-suggestions
+     (("echo fzz" :escape :left :ctrl-k "A") "echo f" 6 "irst one")
+     (("echo fzz" :escape :left "v" :ctrl-k :escape "A") "echo f" 6 "irst one")))
   (it "suggests nothing after dW"
     (expect-fish-suggestions
      (("echo first zz" :escape "bdWA") "echo first " 11 nil)))

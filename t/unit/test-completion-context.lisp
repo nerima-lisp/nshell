@@ -156,6 +156,64 @@
       (let ((expected (format nil "~a\\ ~a" left right)))
         (quoted-space-context-p (format nil "git \"~a" expected) expected)))))
 
+(describe "completion after a trailing backslash"
+  (it "completes the word before the backslash"
+    (dolist (row '(("cat My\\" "cat" "My" ("My"))
+                   ("ls My\\" "ls" "My" ("My"))
+                   ("cd My\\" "cd" "My" ("My"))
+                   ("cat My\\ n\\" "cat" "My n" ("My n"))
+                   ("cat x && ls My\\" "ls" "My" ("My"))))
+      (destructuring-bind (input command prefix words) row
+        (let ((context (nshell.domain.completion:completion-context-for input)))
+          (expect (list input command prefix words nil) :to-equal
+                  (list input
+                        (nshell.domain.completion:completion-context-command context)
+                        (nshell.domain.completion:completion-context-argument-prefix context)
+                        (nshell.domain.completion:completion-context-argument-words context)
+                        (nshell.domain.completion:completion-context-command-position-p
+                         context)))))))
+
+  (it "keeps a backslash that follows a blank or a quote as the prefix"
+    (dolist (row '(("cat \\" "\\") ("cat My \\" "\\") ("cat \"My\\" "My\\")))
+      (expect (second row) :to-equal
+              (nshell.domain.completion:completion-context-argument-prefix
+               (nshell.domain.completion:completion-context-for (first row))))))
+
+  (it "offers the files that match the word before the backslash"
+    (host-kit:with-temporary-directory (directory)
+      (let ((base (namestring (host-kit:ensure-directory-pathname directory))))
+        (dolist (name '("My Documents/" "My Music/"))
+          (host-kit:ensure-directory-tree
+           (sb-ext:parse-native-namestring (concatenate 'string base name))))
+        (host-kit:write-file-string
+         "note" (sb-ext:parse-native-namestring
+                 (concatenate 'string base "My notes.txt")))
+        (nshell.infrastructure.acl:clear-directory-listing-cache)
+        (unwind-protect
+             (with-repl-test-state
+               (flet ((names (command word)
+                        (let ((text (concatenate 'string command base word)))
+                          (multiple-value-bind (state candidates)
+                              (nshell.presentation::%refresh-completion-session-state
+                               (nshell.presentation:make-input-state
+                                :buffer text :cursor-pos (length text)))
+                            (declare (ignore state))
+                            (sort (mapcar #'nshell.domain.completion:candidate-text
+                                          candidates)
+                                  #'string<))))
+                      (paths (&rest names)
+                        (mapcar (lambda (name) (concatenate 'string base name))
+                                names)))
+                 (let ((all (paths "My Documents/" "My Music/" "My notes.txt")))
+                   (expect all :to-equal (names "cat " "My\\"))
+                   (expect all :to-equal (names "ls " "My\\"))
+                   (expect all :to-equal (names "cat x && ls " "My\\")))
+                 (expect (paths "My Documents/" "My Music/") :to-equal
+                         (names "cd " "My\\"))
+                 (expect (paths "My notes.txt") :to-equal
+                         (names "cat " "My\\ n\\"))))
+          (nshell.infrastructure.acl:clear-directory-listing-cache))))))
+
 (describe "completion-rules-tests"
   ;; Retained: pins the FOO=bar gi shape, where the cursor sits on the partial command after an assignment, so command-position stays true with an empty argument-words list and a nil redirection flag; the generated assignment property always appends an argument and asserts non-command position.
   (it "completion-context-for-leading-assignment-command-prefix-stays-command-position"

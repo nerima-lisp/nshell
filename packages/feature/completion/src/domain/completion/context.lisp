@@ -61,13 +61,21 @@
         (subseq tokens (1+ last-separator))
         tokens)))
 
+(defun %trailing-backslash-token-p (token)
+  "True for the lone backslash that ends an input in the middle of an escape."
+  (and (eq :error (nshell.domain.parsing:token-type token))
+       (string= "\\" (nshell.domain.parsing:token-value token))
+       (= 1 (- (nshell.domain.parsing:token-end token)
+               (nshell.domain.parsing:token-start token)))))
+
 (defun %shell-completion-words (tokens)
   "Coalesce adjacent parser word tokens into shell words.
 
 The tokenizer already emits escaped-space words as single tokens, but quoted
 fragments can still be split across adjacent word-like tokens. Completion wants
 the logical shell word at the cursor, so adjacent word-like tokens with no
-intervening whitespace are merged."
+intervening whitespace are merged. A backslash that ends the input right after a
+word extends the word without adding to its value."
   (let ((words nil)
         (current-value nil)
         (current-start 0)
@@ -90,8 +98,10 @@ intervening whitespace are merged."
                        current-start start
                        current-end end))
                 ((= start current-end)
-                 (setf current-value (concatenate 'string current-value value)
-                       current-end end))
+                 (unless (%trailing-backslash-token-p token)
+                   (setf current-value
+                         (concatenate 'string current-value value)))
+                 (setf current-end end))
                 (t
                  (flush-current)
                  (setf current-value value

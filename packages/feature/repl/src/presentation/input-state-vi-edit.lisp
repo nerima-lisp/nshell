@@ -1758,7 +1758,7 @@ the count and whatever is waiting.  A find takes its target first."
         (:ctrl-right-bracket (%start-ask-input-state state))
         ((:ctrl-u :ctrl-k :ctrl-w :ctrl-y :alt-y :alt-d :alt-b :alt-f
           :alt-left :alt-right :ctrl-left :ctrl-right :alt-backspace
-          :ctrl-d :alt-e :alt-s)
+          :ctrl-d :alt-e :alt-s :ctrl-v)
          (%vi-shared-editing-key state key-event))
         ;; Not a shared key: removing the comment marks must leave normal mode.
         (:alt-hash

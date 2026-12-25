@@ -26,6 +26,7 @@
   (19 . :ctrl-s)
   (20 . :ctrl-t)
   (21 . :ctrl-u)
+  (22 . :ctrl-v)
   (23 . :ctrl-w)
   (24 . :ctrl-x)
   (25 . :ctrl-y)

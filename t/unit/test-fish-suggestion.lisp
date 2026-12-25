@@ -176,3 +176,46 @@ named key."
           (expect (nshell.presentation::%redraw-keeps-pending-suggestion-p
                    before after output)
                   :to-be-truthy))))))
+
+(defun %fish-clipboard-after (keys &optional (clipboard ""))
+  "Type KEYS as %FISH-SUGGESTION-AFTER does, with the clipboard holding
+CLIPBOARD. Returns the line, the cursor, the mode, the search query and the
+texts copied, oldest first."
+  (let ((copies '()))
+    (let ((nshell.infrastructure.terminal::*clipboard-host-reader*
+            (lambda () clipboard))
+          (nshell.infrastructure.terminal::*clipboard-host-writer*
+            (lambda (text) (push text copies) t)))
+      (destructuring-bind (buffer cursor suggestion)
+          (%fish-suggestion-after keys)
+        (declare (ignore suggestion))
+        (list buffer cursor (nreverse copies))))))
+
+(describe "fish clipboard keys"
+  (it "pastes the clipboard before the cursor with Ctrl-V"
+    (loop for (keys clipboard line cursor)
+            in '((("echo hi" :left :left :ctrl-v) "XY" "echo XYhi" 7)
+                 (("echo hi" :escape "0" :ctrl-v) "XY" "XYecho hi" 2)
+                 (("echo hi" :escape "0vl" :ctrl-v) "XY" "eXYcho hi" 3)
+                 (("echo hi" :escape :ctrl-v "u") "XY" "echo hi" 6)
+                 (("echo hi" :escape "0d" :ctrl-v "w") "XY" "hi" 0))
+          do (expect (list keys line cursor nil)
+                     :to-equal
+                     (cons keys (%fish-clipboard-after keys clipboard)))))
+  (it "drops the final newline of the clipboard"
+    (expect '("echo abc" 8 nil)
+            :to-equal
+            (%fish-clipboard-after '("echo " :ctrl-v) (format nil "abc~%"))))
+  (it "adds the clipboard to the history search"
+    (expect "echo second two"
+            :to-equal
+            (first (%fish-clipboard-after '(:ctrl-r "ec" :ctrl-v) "ho s"))))
+  (it "copies the line or the selection with Ctrl-X"
+    (loop for (keys line cursor copies)
+            in '((("echo hi" :left :ctrl-x) "echo hi" 6 ("echo hi"))
+                 (("echo hi" :escape "0vll" :ctrl-x) "echo hi" 2 ("ech"))
+                 ((:ctrl-x) "" 0 nil)
+                 (("echo 7" :escape :ctrl-x) "echo 6" 5 nil))
+          do (expect (list keys line cursor copies)
+                     :to-equal
+                     (cons keys (%fish-clipboard-after keys))))))

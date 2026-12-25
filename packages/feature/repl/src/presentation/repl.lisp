@@ -135,10 +135,50 @@ unfinished command keeps it until a find runs or the line or the cursor changes.
            (string/= (input-state-buffer before) (input-state-buffer after))
            (/= (input-state-cursor-pos before) (input-state-cursor-pos after)))))
 
+(defun %clipboard-key-p (event type state modes pending)
+  "True when EVENT is the unbound clipboard key TYPE, pressed in one of MODES
+while STATE waits for one of PENDING."
+  (and (eq type (nshell.domain.input:key-event-type event))
+       (not (gethash type *input-dispatch-user-keys*))
+       (member (input-state-mode state) modes)
+       (member (%vi-pending-kind state) pending)))
+
+(defun %clipboard-paste-event (event state)
+  "Return the paste that Ctrl-V stands for in STATE, or EVENT itself. Only the
+final newlines of the clipboard are dropped."
+  (if (%clipboard-key-p event :ctrl-v state
+                        '(:insert :search :vi-command :vi-visual)
+                        '(nil :g :find))
+      (let ((text (string-right-trim
+                   '(#\Newline #\Return)
+                   (or (nshell.infrastructure.terminal:read-host-clipboard) ""))))
+        (if (plusp (length text))
+            (nshell.domain.input:make-key-event :paste nil nil (list :text text))
+            event))
+      event))
+
+(defun %copy-input-line (state)
+  "Copy the selection of STATE, or its whole line, to the clipboard. An empty
+text leaves the clipboard alone. The kill ring and STATE do not change."
+  (let ((text (if (eq :vi-visual (input-state-mode state))
+                  (multiple-value-bind (start end) (%vi-visual-range state)
+                    (subseq (input-state-buffer state) start end))
+                  (input-state-buffer state))))
+    (when (plusp (length text))
+      (nshell.infrastructure.terminal:copy-to-clipboard text)))
+  (process-output-event :none))
+
 (defun %process-input-event (event)
+  (unless (eq (nshell.domain.input:key-event-type event) :enter)
+    (setf *human-block-confirmation* nil))
+  (if (%clipboard-key-p event :ctrl-x *input-state*
+                        '(:insert :search :vi-visual)
+                        '(nil))
+      (%copy-input-line *input-state*)
+      (%reduce-input-event (%clipboard-paste-event event *input-state*))))
+
+(defun %reduce-input-event (event)
   (let ((input-state-before *input-state*))
-    (unless (eq (nshell.domain.input:key-event-type event) :enter)
-      (setf *human-block-confirmation* nil))
     (call-with-crash-capture
      (lambda ()
           (when (%suggestion-acceptance-key-event-p event)

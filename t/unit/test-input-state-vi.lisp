@@ -1238,6 +1238,11 @@ is not checked."
      ("echo ab" (:escape :alt-s) "sudo echo ab" 11 :vi-command :any)
      ("echo ab" (:escape "0vl" :alt-s) "sudo echo ab" 6 :vi-visual :any)
      ("echo ab" (:escape :alt-e) "echo ab" 6 :vi-command :edit-command)))
+  (it "searches the history with / in normal mode only"
+    (expect-vi-presses
+     ("ls" (:escape "/") "ls" 1 :search :search-start)
+     ("" (:escape "/") "" 0 :search :search-start)
+     ("ls" (:escape "v/") "ls" 1 :vi-visual :any)))
   (it "toggles the comment with Alt-#"
     (expect-vi-presses
      ("echo hi" (:escape :alt-hash) "#echo hi" 8 :insert :execute)

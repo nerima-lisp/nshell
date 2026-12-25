@@ -942,17 +942,16 @@
                         (lambda ()
                           (nshell.application::%run-terminal-command
                            context "/bin/sh" '("-c" "kill -STOP $$")))))
-               (expect (format nil "nshell: Job 2, '/bin/sh -c kill -STOP 0 | /bin/~c' has stopped~%"
+               (expect (format nil "nshell: Job 2, '/bin/sh -c kill -STOP $$ | /bin~c' has stopped~%"
                                (code-char #x2026))
                        :to-equal
                        (notice
                         (lambda ()
                           (nshell.application::%run-terminal-pipeline
                            context
-                           (list (nshell.domain.parsing:make-command-node
-                                  "/bin/sh" '("-c" "kill -STOP 0"))
-                                 (nshell.domain.parsing:make-command-node
-                                  "/bin/cat" nil))
+                           (loop repeat 2
+                                 collect (nshell.domain.parsing:make-command-node
+                                          "/bin/sh" '("-c" "kill -STOP $$")))
                            nil)))))
           (maphash (lambda (id entry)
                      (declare (ignore id))

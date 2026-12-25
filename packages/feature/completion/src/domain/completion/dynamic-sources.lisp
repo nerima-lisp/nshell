@@ -138,14 +138,14 @@ Synchronized because Tab completion and the autosuggestion worker share it.")
     (not (or positionals value-expected-p))))
 
 (defun completion-git-subcommand-word-p (partial-input)
-  "True where the last word of PARTIAL-INPUT names git's subcommand."
+  "True where the last word of PARTIAL-INPUT names git's subcommand, or an
+option before it."
   (let* ((context (%unwrap-completion-context (completion-context-for partial-input)))
          (prefix (completion-context-argument-prefix context)))
     (and (not (completion-context-command-position-p context))
          (not (completion-context-redirection-target-p context))
          (string= (completion-context-command context) "git")
          (not (find #\/ prefix))
-         (not (and (plusp (length prefix)) (char= (char prefix 0) #\-)))
          (%git-subcommand-position-p (completion-context-argument-words context)
                                      prefix))))
 

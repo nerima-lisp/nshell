@@ -356,11 +356,10 @@
 
   (it "repl-command-kind-finds-an-executable-on-path"
     "A name resolvable through the session's PATH classifies as :external."
-    (let ((directory (format nil "/tmp/nshell-highlight-path-test-~d" (get-universal-time))))
+    (let ((directory (%highlight-temp-directory "path")))
       (unwind-protect
            (progn
-             (ensure-directories-exist (concatenate 'string directory "/"))
-             (let ((program-path (concatenate 'string directory "/mytool")))
+             (let ((program-path (concatenate 'string directory "mytool")))
                (with-open-file (stream program-path :direction :output
                                        :if-exists :supersede :if-does-not-exist :create)
                  (write-line "#!/bin/sh" stream))
@@ -377,7 +376,9 @@
 ;;; searches and stamp calls through injected hooks, not through the classifier.
 
 (defun %highlight-temp-directory (label)
-  (let ((directory (format nil "/tmp/nshell-highlight-~a-~36r/" label
+  (let ((directory (format nil "~anshell-highlight-~a-~36r/"
+                           (namestring (uiop:temporary-directory))
+                           label
                            (random most-positive-fixnum (make-random-state t)))))
     (ensure-directories-exist directory)
     directory))

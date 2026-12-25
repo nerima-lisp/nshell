@@ -125,7 +125,7 @@
                          history query :literal-length literal))
                        :to-equal '("echo git commit -m x")))))
 
-  (it "keeps characters typed after Shift-Tab apart from the filter"
+  (it "keeps characters typed after Tab apart from the filter"
     (let ((state (reduce-once (input-state :buffer "git" :cursor-pos 3) :ctrl-r)))
       (setf state (reduce-once state :shift-tab))
       (loop for character across "commit"

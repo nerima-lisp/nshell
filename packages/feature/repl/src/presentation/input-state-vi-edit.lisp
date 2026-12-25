@@ -1310,6 +1310,7 @@ operator itself, so they count only before any other key, a count included."
                     :cursor-pos cursor)
                    :redraw)))
         ((char= ch #\#) (%vi-toggle-comment state))
+        ((char= ch #\/) (%start-history-search state))
         ((char= ch #\~)
          (let* ((buffer (input-state-buffer state))
                 (end (min (%vi-line-end buffer position)

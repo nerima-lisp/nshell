@@ -136,6 +136,42 @@
           (shell-token-range-start range)
           pos))))
 
+(defun %path-component-blank-p (character)
+  (member character '(#\Space #\Tab #\Newline)))
+
+(defun %path-component-separator-p (character)
+  (find character "/={},'\":@|;&<>#"))
+
+(defun %escaped-character-p (buffer position)
+  "True when an odd number of backslashes stands before POSITION."
+  (oddp (- position
+           (1+ (or (position #\\ buffer :end position :from-end t :test-not #'char=)
+                   -1)))))
+
+(defun previous-path-component-start (buffer cursor)
+  "Where Ctrl-W stops, as fish does: to the left of CURSOR it takes blanks, then
+separators, then the characters of one component. With both blanks and
+separators taken it stops before the component."
+  (let ((position cursor))
+    (flet ((skip (predicate)
+             (let ((start position))
+               (loop while (and (plusp position)
+                                (funcall predicate (1- position)))
+                     do (decf position))
+               (< position start))))
+      (let* ((blanks-p (skip (lambda (at)
+                               (and (%path-component-blank-p (char buffer at))
+                                    (not (%escaped-character-p buffer at))))))
+             (separators-p (skip (lambda (at)
+                                   (and (%path-component-separator-p (char buffer at))
+                                        (not (%escaped-character-p buffer at)))))))
+        (unless (and blanks-p separators-p)
+          (skip (lambda (at)
+                  (or (%escaped-character-p buffer at)
+                      (not (or (%path-component-blank-p (char buffer at))
+                               (%path-component-separator-p (char buffer at))))))))
+      position))))
+
 (defun next-kill-word-end (buffer cursor)
   (let ((pos cursor)
         (end (length buffer)))

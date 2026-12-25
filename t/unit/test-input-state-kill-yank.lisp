@@ -156,6 +156,36 @@
          :kill-ring '("my\\ file.txt "))
         (expect :suggest-update :to-be output))))
 
+  ;; Expected buffers are fish 4.9.3's after one Ctrl-W at the end of the line.
+  (it "input-state-ctrl-w-kills-one-path-component"
+    (loop for (buffer expected)
+          in '(("echo a/b/c.txt" "echo a/b/")
+               ("echo a/b/" "echo a/")
+               ("echo a/" "echo ")
+               ("cd /usr/local/" "cd /usr/")
+               ("cd /" "cd ")
+               ("echo 'a b'" "echo 'a ")
+               ("echo 'a " "echo '")
+               ("a=b:c@d" "a=b:c@")
+               ("a=" "")
+               ("ls -la  " "ls ")
+               ("a; " "a")
+               ("a | " "a ")
+               ("a/b/ " "a/b")
+               ("x a//  " "x a")
+               ("x =a" "x =")
+               ("x a=/" "x ")
+               ("x a\\ b" "x ")
+               ("x a\\;b" "x ")
+               ("x a } " "x a "))
+          do (let ((result (reduce-once (input-state :buffer buffer
+                                                     :cursor-pos (length buffer))
+                                        :ctrl-w)))
+               (expect (list buffer expected)
+                       :to-equal
+                       (list buffer
+                             (nshell.presentation:input-state-buffer result))))))
+
   ;; Retained: alt-backspace on "echo \"hello world\" tail" keeps the quoted space.
   (it "input-state-alt-backspace-treats-quoted-space-as-token-content"
     (let ((state (input-state
@@ -354,8 +384,9 @@
   (it "pbt-ctrl-w-kills-final-word"
     (check-property (:trials 50)
         ((first (gen-shell-word :min-length 1 :max-length 12))
-         (last (gen-shell-word :min-length 1 :max-length 12)))
-      (let* ((prefix (concatenate 'string first " "))
+         (word (gen-shell-word :min-length 1 :max-length 12)))
+      (let* ((last (substitute #\_ #\/ word))
+             (prefix (concatenate 'string first " "))
              (buffer (concatenate 'string prefix last))
              (state (input-state :buffer buffer :cursor-pos (length buffer))))
         (multiple-value-bind (result output) (reduce-once state :ctrl-w)

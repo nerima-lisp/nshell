@@ -65,6 +65,12 @@
                    cursor
                    start))))
 
+(defun backward-kill-path-component (state)
+  (with-normalized-cleared-completion-state (state state)
+    (let* ((cursor (input-state-cursor-pos state))
+           (start (previous-path-component-start (input-state-buffer state) cursor)))
+      (%kill-range state start cursor start))))
+
 (defun forward-kill-word (state)
   (with-normalized-cleared-completion-state (state state)
     (let ((cursor (input-state-cursor-pos state)))

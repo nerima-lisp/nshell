@@ -72,7 +72,19 @@ leading ~ as the one that names HOME."
 (defun %starts-with-tilde-p (pattern)
   (and (plusp (length pattern)) (char= (char pattern 0) #\~)))
 
-(defun %wildcard-word-paths (word filesystem home-directory)
+(defun %wildcard-operand-paths (matches word-text option-terminated-p)
+  "MATCHES, each that a command would read as an option given a leading ./,
+unless OPTION-TERMINATED-P says the word follows --."
+  (flet ((option-like-p (path)
+           (%completion-option-like-name-p path :file word-text)))
+    (if (and (some #'option-like-p matches)
+             (not (funcall option-terminated-p)))
+        (mapcar (lambda (path)
+                  (if (option-like-p path) (concatenate 'string "./" path) path))
+                matches)
+        matches)))
+
+(defun %wildcard-word-paths (word filesystem home-directory option-terminated-p)
   "The paths WORD names. The second value is true when they cannot be shown.
 There are none when a brace holds a ~, which may name HOME in that word alone."
   (let* ((nshell.domain.expansion::*fragment-escape-context*
@@ -98,7 +110,9 @@ There are none when a brace holds a ~, which may name HOME in that word alone."
               (when too-many-p
                 (return-from %wildcard-word-paths (values nil t)))
               (decf visits-left visited)
-              (setf paths (revappend found paths)))
+              (setf paths (revappend (%wildcard-operand-paths
+                                      found (wildcard-word-text word) option-terminated-p)
+                                     paths)))
             (push (nshell.domain.expansion::%decode-fragment-data alternative) paths))))
     (cond
       ((or (> (length paths) limit) (notevery #'%terminal-safe-text-p paths))
@@ -140,7 +154,9 @@ LET* and stays as it is."
                  (%read-wildcard-word source (- cursor start)))))
     (when word
       (multiple-value-bind (paths refused-p)
-          (%wildcard-word-paths word filesystem (and home-p home-directory))
+          (%wildcard-word-paths word filesystem (and home-p home-directory)
+                                (lambda ()
+                                  (%completion-after-option-terminator-p buffer start)))
         (cond
           (refused-p state)
           (paths

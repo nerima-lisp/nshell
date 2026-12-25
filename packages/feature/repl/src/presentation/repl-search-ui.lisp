@@ -1,9 +1,6 @@
 ;;; Interactive history-search rendering.
 (in-package #:nshell.presentation)
 
-(defconstant +history-search-max-visible-matches+ 8
-  "Number of history matches shown below the prompt during Ctrl-R search.")
-
 (defconstant +history-search-default-height+ 24
   "Terminal rows assumed for the match rows when the caller gives none.")
 
@@ -204,22 +201,21 @@ without syntax colors."
     (length lines)))
 
 (defun %search-visible-matches (matches selected-index)
-  "The at most +HISTORY-SEARCH-MAX-VISIBLE-MATCHES+ consecutive MATCHES that hold
-the one at SELECTED-INDEX, and that match's index among them."
+  "The page of MATCHES that holds the one at SELECTED-INDEX, and that match's
+index within it. An index of -1 shows the first page with nothing selected."
   (let* ((count (length matches))
-         (start (max 0 (min (- (1+ selected-index)
-                               +history-search-max-visible-matches+)
-                            (- count +history-search-max-visible-matches+)))))
+         (start (* +history-search-page-size+
+                   (floor (max 0 selected-index) +history-search-page-size+))))
     (values (subseq matches start
-                    (min count (+ start +history-search-max-visible-matches+)))
-            (- selected-index start))))
+                    (min count (+ start +history-search-page-size+)))
+            (if (minusp selected-index) -1 (- selected-index start)))))
 
 (defun render-search-results (query matches selected-index
                               &key (terminal-width (terminal-width))
                                    (height +history-search-default-height+)
                                    (theme (nshell.domain.configuration:default-theme)))
   "Render the Ctrl-R match picker: a `:comment`-styled header line above up to
-+HISTORY-SEARCH-MAX-VISIBLE-MATCHES+ of MATCHES (newest first), the one at
++HISTORY-SEARCH-PAGE-SIZE+ of MATCHES (newest first), the one at
 SELECTED-INDEX marked and styled `:completion-selected`. HEIGHT is the number of
 match rows the screen can show. Returns the number of lines written, the matches
 shown, and the selected index among those."
@@ -251,7 +247,9 @@ rows that holds the whole selected match, or its start when it is taller."
                (start (loop for match in matches
                             repeat selected-index
                             sum (match-height match)))
-               (end (+ start (match-height (nth selected-index matches))))
+               (end (if (minusp selected-index)
+                        start
+                        (+ start (match-height (nth selected-index matches)))))
                (offset (max 0 (min start (- end room)
                                    (- (length body) room)))))
           (cons (first lines) (subseq body offset (+ offset room)))))))

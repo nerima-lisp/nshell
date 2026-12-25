@@ -393,18 +393,18 @@
         (expect 3 :to-equal (count #\Newline output)))))
 
   ;; Retained: this fixed input covers a display boundary or multiline layout.
-  (it "render-search-results-limits-to-eight-visible-matches"
+  (it "render-search-results-limits-to-twelve-visible-matches"
     (let* ((theme (nshell.domain.configuration:default-theme))
-           (matches (loop for i from 1 to 12 collect (format nil "git cmd~d" i))))
-      (expect 9 :to-equal (nshell.presentation::render-search-results
-                            "git" matches 0
-                            :terminal-width 80 :theme theme))
+           (matches (loop for i from 1 to 20 collect (format nil "git cmd~2,'0d" i))))
+      (expect 13 :to-equal (nshell.presentation::render-search-results
+                             "git" matches 0
+                             :terminal-width 80 :theme theme))
       (let ((output (capture-standard-output
                       (nshell.presentation::render-search-results
                        "git" matches 0
                        :terminal-width 80 :theme theme))))
-        (expect (search "cmd8" output) :to-be-truthy)
-        (expect (search "cmd9" output) :to-be-falsy))))
+        (expect (search "cmd12" output) :to-be-truthy)
+        (expect (search "cmd13" output) :to-be-falsy))))
 
   ;; Retained: this fixed input covers a display boundary or multiline layout.
   (it "render-search-results-returns-line-count-for-no-matches"

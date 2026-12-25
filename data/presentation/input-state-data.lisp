@@ -5,6 +5,9 @@
 (defconstant +max-input-buffer-size+ 65536
   "Maximum editable input buffer length accepted by `reduce-input-state'.")
 
+(defconstant +history-search-page-size+ 12
+  "History matches on one page of the Ctrl-R list.")
+
 (defvar *vi-mode-enabled* nil
   "When true, the line editor uses vi key bindings: ESC leaves insert mode for
 vi normal mode. Interactive sessions enable it by default.")
@@ -94,6 +97,7 @@ SCROLL of NIL centres the selected row."
                                             (search-original-cursor nil)
                                             (search-original-mode :insert)
                                             (search-index 0)
+                                            (search-match-count 0)
                                             (ask-original-buffer "")
                                             (ask-original-cursor nil)
                                             (ask-original-mode :insert)
@@ -118,8 +122,9 @@ COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
   the last Alt-. history insertion so repeated Alt-. can replace it with older
   arguments. SEARCH-QUERY, SEARCH-LITERAL-LENGTH (how much of its start came
   from the line and is searched verbatim), SEARCH-ORIGINAL-BUFFER, SEARCH-ORIGINAL-CURSOR,
-  SEARCH-ORIGINAL-MODE and SEARCH-INDEX model an effect-free history search;
-  the outer REPL supplies matching rows and index -1 means no match. UNDO-STACK and REDO-STACK store
+  SEARCH-ORIGINAL-MODE, SEARCH-INDEX and SEARCH-MATCH-COUNT model an effect-free
+  history search; the outer REPL supplies matching rows and their count, and
+  index -1 means no row is selected. UNDO-STACK and REDO-STACK store
   snapshots for fish/readline-style local editing undo. PROPOSAL-ORIGIN is true
   while the buffer holds text that came from an AI proposal; PROPOSAL-KILLS
   lists the KILL-RING strings (compared with EQ) killed from such a buffer."
@@ -149,6 +154,7 @@ COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
   (search-original-cursor nil :type (or null integer))
   (search-original-mode :insert :type (member :insert :vi-command))
   (search-index 0 :type integer)
+  (search-match-count 0 :type (integer 0))
   (ask-original-buffer "" :type string)
   (ask-original-cursor nil :type (or null integer))
   (ask-original-mode :insert :type input-mode)

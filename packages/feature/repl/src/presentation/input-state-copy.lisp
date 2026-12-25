@@ -44,6 +44,8 @@
                                       search-original-buffer
                                       search-original-cursor search-original-mode
                                       (search-index nil search-index-supplied-p)
+                                      (search-match-count nil
+                                                          search-match-count-supplied-p)
                                       ask-original-buffer ask-original-cursor ask-original-mode
                                       (undo-stack nil undo-stack-supplied-p)
                                       (redo-stack nil redo-stack-supplied-p)
@@ -92,6 +94,7 @@
              search-query search-literal-length-supplied-p search-literal-length
              search-original-buffer search-original-cursor search-original-mode
              search-index-supplied-p search-index
+             search-match-count-supplied-p search-match-count
              ask-original-buffer ask-original-cursor ask-original-mode
              undo-stack-supplied-p undo-stack
              redo-stack-supplied-p redo-stack)))))

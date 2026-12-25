@@ -162,6 +162,8 @@ current value). Same NAME/STATE contract as %INPUT-STATE-COPY-ARGS."
                                            search-original-mode
                                            search-index-supplied-p
                                            search-index
+                                           search-match-count-supplied-p
+                                           search-match-count
                                            ask-original-buffer
                                            ask-original-cursor
                                            ask-original-mode
@@ -202,7 +204,8 @@ current value). Same NAME/STATE contract as %INPUT-STATE-COPY-ARGS."
                         (input-state-ask-original-mode state)
                         :clear-value :insert))
    (%input-state-copy-supplied-args state
-     search-literal-length search-index undo-stack redo-stack)))
+     search-literal-length search-index search-match-count
+     undo-stack redo-stack)))
 
 (defun %copy-input-state-origin-initargs (state
                                           proposal-origin-supplied-p

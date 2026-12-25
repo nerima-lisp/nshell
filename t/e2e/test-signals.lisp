@@ -757,7 +757,8 @@ ENVIRONMENT entries are added to the child's environment."
 
   (define-interrupt-pty-test "Ctrl-C leaves wait and keeps the job" (fd pid)
     (%e2e-pty-write-line fd "sleep 30 &")
-    (%e2e-interrupt-read fd pid "interrupt-ready>")
+    (%e2e-pty-write-line fd "echo bg-started-$status")
+    (%e2e-interrupt-read fd pid "bg-started-0")
     (%e2e-interrupt-and-expect fd pid "wait" 130)
     (%e2e-pty-write-line fd "jobs")
     (%e2e-interrupt-read fd pid "sleep 30")

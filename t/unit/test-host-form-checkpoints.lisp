@@ -81,7 +81,7 @@
     (handler-case (loop (error "stop")) (error () :caught))
     (handler-bind ((warning #'muffle-warning)) (warn "quiet") :after)
     (restart-case (invoke-restart 'again 3) (again (x) (list x)))
-    (ignore-errors (error "ignored"))
+    (values (ignore-errors (error "ignored")))
     (with-output-to-string (s) (dotimes (i 2) (princ i s)))
     (with-input-from-string (s "a b") (list (read-char s) (read-char s)))
     (macrolet ((twice (form) `(progn ,form ,form))) (twice (dotimes (i 2) (princ i))))
@@ -121,9 +121,10 @@
     (macrolet ((noisy () (warn "from a macro") '(loop repeat 1 collect 1))) (noisy)))
   "Forms that must mean the same with interrupt checks and without.")
 
-(defun %checkpoint-form-outcome (form)
-  "Evaluate FORM and return its values or the type of its error, its output and
-the types of the warnings and compiler notes it gives."
+(defun %checkpoint-form-outcome (form transform)
+  "Evaluate what TRANSFORM makes of FORM. Return its values or the type of its
+error, the output of both steps, and the types of their warnings and compiler
+notes."
   (let ((notices nil)
         (result nil))
     (let ((output
@@ -139,7 +140,8 @@ the types of the warnings and compiler notes it gives."
                                  (lambda (condition)
                                    (push (type-of condition) notices)
                                    (muffle-warning condition))))
-                            (cons :values (multiple-value-list (eval form))))
+                            (cons :values (multiple-value-list
+                                           (eval (funcall transform form)))))
                         (error (condition) (list :error (type-of condition)))))))))
       (list result output (reverse notices)))))
 
@@ -176,12 +178,12 @@ the types of the warnings and compiler notes it gives."
             (loop for form in *checkpointed-forms*
                   ;; A checked form reports no unreachable code.
                   for before = (destructuring-bind (result output notices)
-                                   (%checkpoint-form-outcome (copy-tree form))
+                                   (%checkpoint-form-outcome (copy-tree form) #'identity)
                                  (list result output
                                        (remove 'sb-ext:code-deletion-note notices)))
                   for after = (%checkpoint-form-outcome
-                               (nshell.application::insert-evaluation-checkpoints
-                                (copy-tree form)))
+                               (copy-tree form)
+                               #'nshell.application::insert-evaluation-checkpoints)
                   unless (equal before after)
                     collect (list form before after))))
       (expect nil :to-equal differences)))

@@ -47,8 +47,7 @@
 (define-value-struct evaluated-command-stage
     ((command-node nil)
      (dispatch-kind :external
-                    :type (member :external :builtin :shell-function
-                                  :source-function))
+                    :type (member :external :builtin :shell-function))
      (binding nil)
      (arguments nil :type list :copy :list)
      (redirect-target-values nil :type list :copy :list)

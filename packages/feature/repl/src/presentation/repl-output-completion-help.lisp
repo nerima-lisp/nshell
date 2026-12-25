@@ -680,12 +680,12 @@
          (user-package (find-package "NSHELL.USER"))
          (user-symbol (and user-package
                            (find-symbol head-source user-package)))
-         (common-lisp-symbol (find-symbol symbol-name "COMMON-LISP"))
-         (function-table
-           (nshell.application:shell-context-function-table context)))
+         (common-lisp-symbol (find-symbol symbol-name "COMMON-LISP")))
     (cond
       (package-name :host-form)
-      ((nth-value 1 (gethash head-source function-table))
+      ((nth-value 1 (nshell.application:peek-shell-function
+                     (nshell.application:context-shell-function-registry context)
+                     head-source))
        :command-island)
       ((or (and common-lisp-symbol
                 (or (special-operator-p common-lisp-symbol)
@@ -764,7 +764,9 @@
                        :path completion-path
                        :filesystem filesystem
                        :alias-table *aliases*
-                       :function-table *functions*
+                       :function-table
+                       (nshell.application:shell-function-name-table
+                        *function-registry*)
                        (repl-completion-environment-arguments)))))
         (setf candidates
               (frecency-ranked-completion-candidates

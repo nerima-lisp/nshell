@@ -14,8 +14,6 @@
                                   (job-monitor (nshell.domain.job-control:make-job-monitor))
                                   (alias-table (make-hash-table :test #'equal))
                                   (abbreviation-table (make-hash-table :test #'equal))
-                                  (function-table (make-hash-table :test #'equal))
-                                  (function-source-table (make-hash-table :test #'equal))
                                   filesystem
                                   (execution-strategy :cps)
                                   (running nil))
@@ -28,8 +26,6 @@
    :job-monitor job-monitor
    :alias-table alias-table
    :abbreviation-table abbreviation-table
-   :function-table function-table
-   :function-source-table function-source-table
    :execution-strategy execution-strategy
    :running running))
 

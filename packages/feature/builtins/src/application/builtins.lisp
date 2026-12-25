@@ -135,13 +135,16 @@ NAME resolved to a builtin or an executable, NIL when it was not found."
           (and args (plusp (length (first args))) (char= (char (first args) 0) #\-)))
       (values nil 2)
       (let ((rows nil) (found nil))
-        (maphash (lambda (name body)
+        (maphash (lambda (name binding)
                    (when (or (null args) (string= name (first args)))
                      (setf found t)
                      (push (list :name name
-                                 :definition (%format-function-definition name body))
+                                 :definition (or (shell-function-binding-definition
+                                                  binding)
+                                                 ""))
                            rows)))
-                 (shell-context-function-table context))
+                 (shell-function-name-table
+                  (context-shell-function-registry context)))
         (values (sort rows #'string< :key (lambda (row) (getf row :name)))
                 (if (or (null args) found) 0 1)))))
 

@@ -50,7 +50,8 @@ gap as the NIL history in builtin-commands-history.lisp."
                         :path path
                         :filesystem (shell-context-filesystem context)
                         :alias-table (shell-context-alias-table context)
-                        :function-table (shell-context-function-table context)
+                        :function-table (shell-function-name-table
+                                        (context-shell-function-registry context))
                         :variable-names variable-names
                         :directory directory
                         :home-directory home-directory
@@ -63,7 +64,8 @@ gap as the NIL history in builtin-commands-history.lisp."
                   :path path
                   :filesystem (shell-context-filesystem context)
                   :alias-table (shell-context-alias-table context)
-                  :function-table (shell-context-function-table context)
+                  :function-table (shell-function-name-table
+                                        (context-shell-function-registry context))
                   :variable-names variable-names
                   :directory directory
                   :home-directory home-directory

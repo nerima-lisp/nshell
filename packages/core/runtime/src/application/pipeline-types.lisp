@@ -190,7 +190,7 @@
     (loop for stage in stages
           for index from 0
           for kind = (evaluated-command-stage-dispatch-kind stage)
-          when (or (member kind '(:external :source-function) :test #'eq)
+          when (or (eq kind :external)
                    (and (eq kind :builtin)
                         (eq :argv
                             (builtin-binding-argument-mode
@@ -422,7 +422,7 @@ execution errors that wrap it on the way out."
                 for index from 0
                 for kind = (evaluated-command-stage-dispatch-kind stage)
                 when (or (member kind
-                                 '(:builtin :shell-function :source-function)
+                                 '(:builtin :shell-function)
                                  :test #'eq)
                          (and (eq kind :external)
                               (null (aref resolved-commands index))))
@@ -472,7 +472,7 @@ execution errors that wrap it on the way out."
                                       (nshell.infrastructure.acl::%external-command-not-found-message
                                        command)
                                       *error-output*)))))))))
-                     ((:builtin :shell-function :source-function)
+                     ((:builtin :shell-function)
                       (let ((stage-to-dispatch stage)
                             (stage-io-to-dispatch stage-io)
                             (stage-index index))

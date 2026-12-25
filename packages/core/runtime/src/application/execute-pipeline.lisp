@@ -13,7 +13,9 @@ spawns, so a stage's assignment reaches that stage's process alone.")
 (defun %shell-internal-command-p (context command-node)
   (let ((command (nshell.domain.parsing:command-node-command command-node)))
     (or (lookup-builtin command)
-        (nth-value 1 (gethash command (shell-context-function-table context))))))
+        (nth-value 1 (peek-shell-function
+                      (context-shell-function-registry context) command
+                      :scope (active-shell-function-scope))))))
 
 (defun %source-pipeline-required-p (context commands)
   "Return true when COMMANDS must use the source/CPS execution path."

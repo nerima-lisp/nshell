@@ -181,7 +181,8 @@ rebuilt on demand."
      :path (and path (copy-seq path))
      :filesystem *repl-filesystem*
      :alias-table (%snapshot-suggestion-table *aliases*)
-     :function-table (%snapshot-suggestion-table *functions*)
+     :function-table (nshell.application:shell-function-name-table
+                      *function-registry*)
      :environment-arguments environment-arguments)))
 
 (defun %compute-suggestion-worker-request (request)

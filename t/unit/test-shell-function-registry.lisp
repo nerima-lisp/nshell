@@ -270,3 +270,55 @@
           (expect condition :to-be-truthy)
           (when condition
             (expect "E_UNSUPPORTED_SYNTAX" :to-equal (nshell.domain.error-codes:condition-error-code condition))))))))
+
+(defun %evaluate-function-registry-repl-source (source)
+  (let ((code nil))
+    (values (capture-standard-output
+              (setf code
+                    (nshell.presentation::%evaluate-repl-reader-submission
+                     source
+                     (nshell.presentation::%repl-reader-context-for-source source))))
+            code)))
+
+(defmacro %with-defined-greet-function (&body body)
+  `(with-repl-test-state
+     (repl-test-set-env "PATH" "")
+     (nshell.presentation::seed-repl-completion-knowledge-base
+      nshell.presentation::*kb*)
+     (%evaluate-function-registry-repl-source "(defun greet () (format t \"hi~%\"))")
+     ,@body))
+
+(defun %function-registry-completion-texts (buffer)
+  (multiple-value-bind (state candidates)
+      (nshell.presentation::%refresh-completion-session-state
+       (nshell.presentation::make-input-state :buffer buffer
+                                              :cursor-pos (length buffer)))
+    (values (mapcar #'nshell.domain.completion:candidate-text candidates)
+            (nshell.presentation::input-state-buffer state))))
+
+(describe "defun-function-visibility"
+  (it "highlights a defun function as a function"
+    (%with-defined-greet-function
+      (expect :function :to-be (nshell.presentation::%repl-command-kind "greet"))))
+
+  (it "completes a defun function name"
+    (%with-defined-greet-function
+      (multiple-value-bind (texts buffer)
+          (%function-registry-completion-texts "gree")
+        (expect (or (and (member "greet" texts :test #'string=) t)
+                    (eql 0 (search "greet" buffer)))
+                :to-be-truthy))))
+
+  (it "lists and shows a defun function with functions"
+    (%with-defined-greet-function
+      (expect (format nil "greet~%")
+              :to-equal (%evaluate-function-registry-repl-source "functions"))
+      (expect (search "(defun greet ()"
+                      (%evaluate-function-registry-repl-source "functions greet"))
+              :to-be-truthy)))
+
+  (it "forgets a defun function erased with functions -e"
+    (%with-defined-greet-function
+      (expect :function :to-be (nshell.presentation::%repl-command-kind "greet"))
+      (%evaluate-function-registry-repl-source "functions -e greet")
+      (expect nil :to-be (nshell.presentation::%repl-command-kind "greet")))))

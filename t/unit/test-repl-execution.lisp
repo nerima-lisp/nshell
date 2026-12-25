@@ -147,10 +147,11 @@
       (expect :process :to-equal (gethash 7 process-table))
       (expect nil :to-be (gethash "7" process-table))))
   (it "repl-state-tables-provide-independent-name-and-process-tables"
-    "The REPL state starts with four name tables and one process registry."
-    (multiple-value-bind (aliases functions variables completions processes)
+    "The REPL state starts with name tables, a function registry and a process registry."
+    (multiple-value-bind (aliases abbreviations registry warnings processes)
         (nshell.presentation::%make-repl-state-tables)
-      (dolist (table (list aliases functions variables completions))
+      (expect (nshell.application:shell-function-registry-p registry) :to-be-truthy)
+      (dolist (table (list aliases abbreviations (cdr warnings)))
         (expect 'equal :to-equal (hash-table-test table)))
       (expect 'eql :to-equal (hash-table-test processes))))
 

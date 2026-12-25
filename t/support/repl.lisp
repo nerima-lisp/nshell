@@ -10,8 +10,8 @@
 (defmacro with-fresh-repl-state-tables (&body body)
   `(multiple-value-bind (nshell.presentation::*aliases*
                          nshell.presentation::*abbreviations*
-                         nshell.presentation::*functions*
-                         nshell.presentation::*function-sources*
+                         nshell.presentation::*function-registry*
+                         nshell.presentation::*migration-warning-state*
                          nshell.presentation::*proc-registry*)
        (nshell.presentation::%make-repl-state-tables)
      (let ((nshell.presentation::*completion-help-cache*
@@ -96,10 +96,12 @@
   (gethash name nshell.presentation::*abbreviations*))
 
 (defun repl-test-define-function (name body-lines)
-  (setf (gethash name nshell.presentation::*functions*) body-lines))
+  (register-source-line-function
+   nshell.presentation::*function-registry* name body-lines))
 
 (defun repl-test-function (name)
-  (gethash name nshell.presentation::*functions*))
+  (nshell.application:peek-shell-function
+   nshell.presentation::*function-registry* name))
 
 (defun repl-test-register-process-entry (job-id entry)
   (setf (gethash job-id nshell.presentation::*proc-registry*) entry))

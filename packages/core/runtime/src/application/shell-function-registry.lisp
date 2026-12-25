@@ -85,6 +85,25 @@
                         (%shell-function-canonical-key name escaped-p)
                         scope))
 
+(defun shell-function-name-table (registry)
+  "Return a fresh EQUAL table from the name each global function of REGISTRY
+was defined with to its binding.  Function files not loaded yet are absent."
+  (%check-shell-function-registry registry)
+  (let ((table (make-hash-table :test #'equal)))
+    (loop for binding being the hash-values
+            of (shell-function-registry-global-table registry)
+          do (setf (gethash (shell-function-binding-display-name binding) table)
+                   binding))
+    table))
+
+(defun remove-shell-function (registry name)
+  "Remove the global functions NAME calls, unescaped and escaped."
+  (%check-shell-function-registry registry)
+  (check-type name string)
+  (dolist (escaped-p '(nil t))
+    (remhash (%shell-function-canonical-key name escaped-p)
+             (shell-function-registry-global-table registry))))
+
 (defun lookup-shell-function (registry name &key scope escaped-p)
   (%check-shell-function-registry registry)
   (check-type name (or string symbol))

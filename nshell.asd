@@ -299,7 +299,6 @@
      (:file "application/builtin-jobs" :pathname "../packages/feature/builtins/src/application/builtin-jobs")
    (:file "application/builtin-state-env" :pathname "../packages/feature/builtins/src/application/builtin-state-env")
    (:file "application/builtin-state-tables" :pathname "../packages/feature/builtins/src/application/builtin-state-tables")
-   (:file "application/builtin-state-functions" :pathname "../packages/feature/builtins/src/application/builtin-state-functions")
    (:file "application/builtin-complete-args" :pathname "../packages/feature/builtins/src/application/builtin-complete-args")
    (:file "application/builtin-complete" :pathname "../packages/feature/builtins/src/application/builtin-complete")
    (:file "application/builtin-test" :pathname "../packages/feature/builtins/src/application/builtin-test")

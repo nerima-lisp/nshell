@@ -4,28 +4,35 @@
 ;;; (bypass functions and aliases, run a builtin directly).
 
 (defun %builtin-functions-names (context)
-  (let ((names nil))
-    (maphash (lambda (name body) (declare (ignore body)) (push name names))
-             (shell-context-function-table context))
+  (let ((names (loop for name being the hash-keys
+                       of (shell-function-name-table
+                           (context-shell-function-registry context))
+                     collect name)))
     (values (format nil "~{~a~%~}" (sort names #'string<)) 0)))
 
 (defun %builtin-functions-source (context name)
-  (multiple-value-bind (body-lines defined-p)
-      (gethash name (shell-context-function-table context))
-    (if (not defined-p)
+  (multiple-value-bind (binding found-p)
+      (peek-shell-function (context-shell-function-registry context) name)
+    (if (not found-p)
         (values (format nil "functions: ~a: not a function~%" name) 1)
-        (let ((source-path (gethash name (shell-context-function-source-table context))))
+        (let ((source-path (shell-function-binding-source-path binding))
+              (definition (shell-function-binding-definition binding)))
           (values
            (with-output-to-string (out)
              (when source-path
                (format out "# Defined in ~a~%" source-path))
-             (write-string (%format-function-definition name body-lines) out))
+             (if definition
+                 (format out "~a~%" definition)
+                 (format out "~a is a function~%" name)))
            0)))))
 
 (defun %builtin-functions-erase (context args)
   (if args
       (progn
-        (dolist (name args) (%remove-shell-function-definition context name))
+        (dolist (name args)
+          (remove-shell-function (context-shell-function-registry context) name)
+          (dolist (kind '(:function :shell-function :command))
+            (%forget-user-definition context name kind)))
         (values nil 0))
       (values (%required-argument-error "functions" "-e" "a name") 2)))
 

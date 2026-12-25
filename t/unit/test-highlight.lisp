@@ -349,8 +349,7 @@
 
   (it "repl-command-kind-tolerates-nil-tables"
     "A NIL session table is treated as empty rather than signalling."
-    (let ((nshell.presentation::*functions* nil)
-          (nshell.presentation::*aliases* nil)
+    (let ((nshell.presentation::*aliases* nil)
           (nshell.presentation::*abbreviations* nil)
           (nshell.presentation::*environment* nil))
       (expect nil :to-be (nshell.presentation::%repl-command-kind "nosuchcmd"))))
@@ -605,8 +604,7 @@ not by key handling."
               :to-be-truthy)))
 
   (it "command-corrections-stay-empty-far-from-any-command"
-    (let ((nshell.presentation::*functions* nil)
-          (nshell.presentation::*aliases* nil)
+    (let ((nshell.presentation::*aliases* nil)
           (nshell.presentation::*abbreviations* nil)
           (nshell.presentation::*environment* nil))
       (expect (nshell.presentation::%repl-command-corrections "zzqqxxjj") :to-be-null)

@@ -5,14 +5,16 @@
                       (lambda-list nil :type list :copy :list)
                       (display-name "" :type string)
                       (source-path nil :type (or null pathname string))
-                      (source-span nil :type (or null list)))
+                      (source-span nil :type (or null list))
+                      (definition nil :type (or null string)))
                      :keyword-constructor
                      t)
 
 (defun make-shell-function-binding (callable lambda-list
                                              display-name
                                              source-path
-                                             source-span)
+                                             source-span
+                                             &optional definition)
   (%make-shell-function-binding :callable
                                 callable
                                 :lambda-list
@@ -22,7 +24,9 @@
                                 :source-path
                                 source-path
                                 :source-span
-                                source-span))
+                                source-span
+                                :definition
+                                definition))
 
 (defun call-shell-function-status (binding context arguments position)
   (let ((status (nth-value 1 (funcall (shell-function-binding-callable binding)

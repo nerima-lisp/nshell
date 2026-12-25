@@ -88,21 +88,17 @@
 
 (defun %resolve-command-in-context (context command)
   "Return the command resolution kind and detail used by COMMAND."
-  (multiple-value-bind (function-body function-present-p)
-      (gethash command (shell-context-function-table context))
-    (if function-present-p
-        (values :function function-body)
-        (multiple-value-bind (binding registered-p)
-            (lookup-shell-function
-             (context-shell-function-registry context) command)
-          (cond
-            (registered-p (values :function binding))
-            ((lookup-builtin command) (values :builtin command))
-            (t
-             (let ((candidates
-                     (%resolve-command-path-candidates context command)))
-               (when candidates
-                 (values :path (first candidates))))))))))
+  (multiple-value-bind (binding registered-p)
+      (lookup-shell-function
+       (context-shell-function-registry context) command)
+    (cond
+      (registered-p (values :function binding))
+      ((lookup-builtin command) (values :builtin command))
+      (t
+       (let ((candidates
+               (%resolve-command-path-candidates context command)))
+         (when candidates
+           (values :path (first candidates))))))))
 
 (defun %parse-command-options (args)
   (let ((mode :execute)
@@ -265,55 +261,32 @@ afterwards with any global write the callee made."
             (nshell.domain.environment:env-restore-scopes
              (shell-context-environment context) caller)))))
 
-(defun %execute-function-command-in-context (context function-body args
-                                                     &key (output-mode :return))
-  ;; Expose the call arguments to the function body as $argv / $argv[N]. The
-  ;; call scope is restored via unwind-protect (not %update-shell-environment,
-  ;; which is not yet loaded at this point in the ASDF build) so a `return` or a
-  ;; signalled error inside the body cannot leak a local into the caller.
-  (when (>= *function-call-depth* 128)
-    (error "function recursion limit exceeded"))
-  (let ((nshell.domain.expansion:*positional-args* args)
-        (*function-call-depth* (1+ *function-call-depth*)))
-    (%call-with-function-scope
-     context
-     (lambda ()
-       (ecase output-mode
-         (:return (source-lines context function-body))
-         (:stream (source-lines-to-stream context function-body)))))))
-
 (defun %resolve-command-by-name (context command &key (autoload t))
   "Return how %execute-command-by-name-in-context runs COMMAND, and the
-binding it runs: :SOURCE-FUNCTION (the function table), :SHELL-FUNCTION (the
-shell function registry), :BUILTIN, or :EXTERNAL.  The AI execution gate and
+binding it runs: :SHELL-FUNCTION (the shell function registry), :BUILTIN, or
+:EXTERNAL.  The AI execution gate and
 the safety classifier resolve a command by this function too, with AUTOLOAD
 NIL: then a function file the registry would load makes COMMAND a
 :SHELL-FUNCTION without a binding, and nothing is loaded."
-  (multiple-value-bind (function-body function-present-p)
-      (gethash command (shell-context-function-table context))
-    (if function-present-p
-        (values :source-function function-body)
-        (multiple-value-bind (binding registered-p)
-            ;; peek-shell-function searches the same registry without the
-            ;; lookup-miss hook that loads a function file.
-            (if autoload
-                (lookup-shell-function (context-shell-function-registry context) command)
-                (peek-shell-function (context-shell-function-registry context) command))
-          (let ((handler (lookup-builtin command)))
-            (cond
-              (registered-p (values :shell-function binding))
-              ((and (not autoload)
-                    (%autoload-function-file
-                     context (%shell-function-canonical-key command nil)))
-               (values :shell-function nil))
-              (handler (values :builtin handler))
-              (t (values :external nil))))))))
+  (multiple-value-bind (binding registered-p)
+      ;; peek-shell-function searches the same registry without the
+      ;; lookup-miss hook that loads a function file.
+      (if autoload
+          (lookup-shell-function (context-shell-function-registry context) command)
+          (peek-shell-function (context-shell-function-registry context) command))
+    (let ((handler (lookup-builtin command)))
+      (cond
+        (registered-p (values :shell-function binding))
+        ((and (not autoload)
+              (%autoload-function-file
+               context (%shell-function-canonical-key command nil)))
+         (values :shell-function nil))
+        (handler (values :builtin handler))
+        (t (values :external nil))))))
 
 (defun %execute-command-by-name-in-context (context command args)
   (multiple-value-bind (kind binding) (%resolve-command-by-name context command)
     (ecase kind
-      (:source-function
-       (%execute-function-command-in-context context binding args))
       (:shell-function
        (when (>= *function-call-depth* 128)
          (error "function recursion limit exceeded"))

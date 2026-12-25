@@ -9,8 +9,6 @@
         :job-monitor :job-monitor
         :alias-table (make-hash-table :test #'equal)
         :abbreviation-table (make-hash-table :test #'equal)
-        :function-table (make-hash-table :test #'equal)
-        :function-source-table (make-hash-table :test #'equal)
         :process-registry (make-hash-table)))
 
 (describe "shell-context-tests"
@@ -101,9 +99,7 @@
                 (funcall (intern (symbol-name (second spec)) :nshell.application)
                          context)))
       (dolist (spec '((:alias-table shell-context-alias-table)
-                      (:abbreviation-table shell-context-abbreviation-table)
-                      (:function-table shell-context-function-table)
-                      (:function-source-table shell-context-function-source-table)))
+                      (:abbreviation-table shell-context-abbreviation-table)))
         (expect (getf fixtures (first spec)) :to-be
                 (funcall (intern (symbol-name (second spec)) :nshell.application)
                          context)))
@@ -133,17 +129,12 @@
                                       :nshell.application)))))
 
   (it "shell-context-manages-functions"
-  "Runtime function metadata stays behind the context boundary."
+  "Runtime function definitions stay behind the context boundary."
   (let ((context (make-test-shell-context)))
-    (setf (gethash "demo" (nshell.application:shell-context-function-table context))
-          (list "echo one")
-          (gethash "demo" (nshell.application:shell-context-function-source-table context))
-          "demo.ns")
-    (nshell.application::%remove-shell-function-definition context "demo")
-    (expect (gethash "demo" (nshell.application:shell-context-function-table context))
-            :to-be-null)
-    (expect (gethash "demo" (nshell.application:shell-context-function-source-table context))
-            :to-be-null)
+    (define-test-shell-function context "demo" "echo one")
+    (nshell.application::remove-shell-function
+     (nshell.application:context-shell-function-registry context) "demo")
+    (expect (find-test-shell-function context "demo") :to-be-null)
     (setf (nshell.application:shell-context-running context) t)
     (expect context :to-be (nshell.application::%stop-shell-context context))
     (expect (nshell.application:shell-context-running context) :to-be-falsy)))

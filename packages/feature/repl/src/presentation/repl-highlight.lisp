@@ -152,7 +152,7 @@ abbreviations, and finally PATH."
   (cond
     ((member name +repl-highlight-keywords+ :test #'string=) :keyword)
     ((nshell.application:lookup-builtin name) :builtin)
-    ((%repl-table-member-p name *functions*) :function)
+    ((%repl-function-p name) :function)
     ((%repl-table-member-p name *aliases*) :alias)
     ((%repl-table-member-p name *abbreviations*) :abbreviation)
     ((%repl-command-on-path-p name) :external)
@@ -210,7 +210,8 @@ directory listing so a correction never walks PATH itself."
   (append +repl-highlight-keywords+
           (loop for name being the hash-keys of nshell.application:*builtin-registry*
                 collect name)
-          (%repl-table-names *functions*)
+          (%repl-table-names
+           (nshell.application:shell-function-name-table *function-registry*))
           (%repl-table-names *aliases*)
           (%repl-table-names *abbreviations*)
           (when *kb*

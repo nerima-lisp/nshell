@@ -184,6 +184,12 @@ macro, as the symbol INTERN would create does not."
       (and (eq form (nshell.domain.parsing:reader-result-form reader-result))
            (nshell.domain.parsing:reader-result-source-span reader-result))))
 
+(defun %source-form-text (form reader-result)
+  (let ((span (%source-form-span form reader-result))
+        (source (nshell.domain.parsing:reader-result-source reader-result)))
+    (when (and span source (<= (second span) (length source)))
+      (subseq source (first span) (second span)))))
+
 (defun %copy-form-origins (source-form target-form reader-result)
   (let ((visited (make-hash-table :test #'eq)))
     (labels ((walk (source target)
@@ -1193,25 +1199,21 @@ name: an unknown name resolves to an uninterned symbol instead."
                                        t))))
                   (if shell-found-p
                       (values :shell-function shell-binding command-node)
-                      (multiple-value-bind (function-body function-found-p)
-                          (gethash name (shell-context-function-table context))
-                        (if function-found-p
-                            (values :source-function function-body command-node)
-                            (multiple-value-bind (builtin-binding builtin-found-p)
-                                (lookup-builtin-binding name)
-                              (cond
-                                (builtin-found-p
-                                 (values
-                                  :builtin
-                                  (if (string= name "alias")
-                                      (%make-sexp-alias-builtin-binding
-                                       command-node builtin-binding)
-                                      builtin-binding)
-                                  command-node))
-                                ((%command-path-candidate-p context name)
-                                 (values :external nil command-node))
-                                (t
-                                 (values :external nil command-node))))))))))))))
+                      (multiple-value-bind (builtin-binding builtin-found-p)
+                          (lookup-builtin-binding name)
+                        (cond
+                          (builtin-found-p
+                           (values
+                            :builtin
+                            (if (string= name "alias")
+                                (%make-sexp-alias-builtin-binding
+                                 command-node builtin-binding)
+                                builtin-binding)
+                            command-node))
+                          ((%command-path-candidate-p context name)
+                           (values :external nil command-node))
+                          (t
+                           (values :external nil command-node))))))))))))
 
 (defun evaluate-command-stage-in-context (context command-node)
   (multiple-value-bind (dispatch-kind binding command-node)
@@ -1854,7 +1856,8 @@ name: an unknown name resolves to an uninterned symbol instead."
           materialized-lambda-list
           shell-function-name
           (nshell.domain.parsing:reader-result-source-path reader-result)
-          (%source-form-span form reader-result))
+          (%source-form-span form reader-result)
+          (%source-form-text form reader-result))
          :escaped-p escaped-p)
         (%record-user-definition context shell-function-name :function reader-result (%source-form-span form reader-result) escaped-p)
         function-name))))
@@ -2509,7 +2512,8 @@ reports what evaluation would do."
                                            function-name
                                            (nshell.domain.parsing:reader-result-source-path
                                             reader-result)
-                                           (%source-form-span form reader-result))))
+                                           (%source-form-span form reader-result)
+                                           (%source-form-text form reader-result))))
         (register-shell-function (context-shell-function-registry context)
                                  function-name
                                  binding

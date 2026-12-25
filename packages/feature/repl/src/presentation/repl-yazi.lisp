@@ -33,7 +33,7 @@
 
 (defun %yazi-prompt-hook (directory status)
   (declare (ignore directory status))
-  (let* ((registry (%repl-shell-function-registry))
+  (let* ((registry *function-registry*)
          (binding (nshell.application:peek-shell-function registry "y"))
          (available (%repl-external-command-available-p "yazi")))
     (cond

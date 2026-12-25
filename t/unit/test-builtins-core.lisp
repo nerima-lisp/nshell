@@ -20,7 +20,7 @@
         :contains '("echo is a shell builtin"
                     "ll is an alias for ls -l"
                     "hi is a function"
-                    "function hi"
+                    "(defun hi ()"
                     "echo hello"
                     "gs is an abbreviation for git status"
                     "/bin/echo is /bin/echo"
@@ -397,7 +397,6 @@
     "type -f still reports PATH entries when a shell function shadows the command, while type -P prints only the path."
     (let ((context (make-test-builtins-context
                     :path "/opt/bin"
-                    :function-table (make-hash-table :test #'equal)
                     :filesystem
                     (make-test-filesystem
                      :executable-p

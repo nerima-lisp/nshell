@@ -7,14 +7,12 @@
 
 (defun make-test-builtins-context (&key
                                      (path "/bin:/usr/bin")
-                                     function-table
                                      (filesystem (%make-test-builtins-filesystem))
                                      (running t))
   (make-test-shell-context
    :environment (nshell.domain.environment:env-set
                  (nshell.domain.environment:make-default-environment)
                  "PATH" path t)
-   :function-table (or function-table (make-hash-table :test #'equal))
    :filesystem filesystem
    :running running))
 
@@ -50,13 +48,30 @@
 (defun call-builtin (context name args)
   (funcall (nshell.application:lookup-builtin name) context args))
 
+(defun register-source-line-function (registry name body-lines)
+  "Register the shell function NAME in REGISTRY.  A call runs BODY-LINES as
+source, so a test can mock what a function stage runs."
+  (nshell.application:register-shell-function
+   registry name
+   (nshell.application:make-shell-function-binding
+    (lambda (context arguments position)
+      (declare (ignore arguments position))
+      (multiple-value-bind (output status)
+          (nshell.application:source-lines-to-stream context body-lines)
+        (when output
+          (write-string output))
+        (values nil status)))
+    nil name nil nil
+    (format nil "(defun ~a ()~{ (~a)~})" name body-lines))))
+
 (defun define-test-shell-function (context name &rest body-lines)
-  "Define the shell function NAME in CONTEXT with BODY-LINES and no source
-file, as the removed fish `function' builtin did."
-  (setf (gethash name (nshell.application:shell-context-function-table context))
-        body-lines)
-  (remhash name (nshell.application:shell-context-function-source-table context))
-  body-lines)
+  "Define the shell function NAME in CONTEXT with BODY-LINES and no source file."
+  (register-source-line-function
+   (nshell.application:context-shell-function-registry context) name body-lines))
+
+(defun find-test-shell-function (context name)
+  (nshell.application:peek-shell-function
+   (nshell.application:context-shell-function-registry context) name))
 
 (defun call-string-builtin (context args)
   (call-builtin context "string" args))

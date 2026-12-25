@@ -388,9 +388,6 @@
                   :sexp-alias-table (shell-context-sexp-alias-table context)
                   :abbreviation-table
                   (shell-context-abbreviation-table context)
-                  :function-table (shell-context-function-table context)
-                  :function-source-table
-                  (shell-context-function-source-table context)
                   :shell-function-registry
                   (make-shell-function-registry
                    (shell-function-registry-global-table
@@ -414,8 +411,7 @@
            ;; Function stages must not replace a sibling stage's context.
            (context
              (stage-context
-             (and (or (eq dispatch-kind :source-function)
-                  (eq dispatch-kind :shell-function))
+             (and (eq dispatch-kind :shell-function)
                   (not single-stage-p))))
            (nshell.infrastructure.acl:*exported-environment*
              (%context-exported-environment-strings context))
@@ -455,17 +451,7 @@
                        nil)
              (command-failed (condition)
                (values (command-failed-status condition)
-                       (command-failed-signal condition))))))
-        (:source-function
-         (handler-case
-             (multiple-value-bind (output status)
-                 (%execute-function-command-in-context context binding argv-strings :output-mode :stream)
-               (when output
-                 (nshell.infrastructure.acl:write-string-with-raw-bytes output *standard-output*))
-               (values status nil))
-           (command-failed (condition)
-             (values (command-failed-status condition)
-                     (command-failed-signal condition)))))))))
+                       (command-failed-signal condition))))))))))
 
 (defun %reader-rewrite-process-substitution-arguments
     (state stage-index evaluated-stage)
@@ -660,7 +646,7 @@
              (member
               (nshell.application:evaluated-command-stage-dispatch-kind
                (first evaluated-stages))
-              '(:builtin :shell-function :source-function)
+              '(:builtin :shell-function)
               :test #'eq))
     (let* ((stage (first evaluated-stages))
            (stage-io (first stage-io-list))

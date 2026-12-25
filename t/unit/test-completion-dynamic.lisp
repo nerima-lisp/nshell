@@ -522,7 +522,8 @@ expanded rather than listed literally."
       (with-seeded-completion-knowledge-base (kb)
         (dolist (line '("git che" "git co" "git sta" "git st" "git a" "git b"
                         "git m" "git l" "git cl" "git checko" "sudo git st"
-                        "git -C folder st"))
+                        "git -C folder st" "git --n" "git --no-p" "git --vers"
+                        "git --no-r"))
           (expect (list line
                         (nshell.presentation:compute-suggestion
                          (history-kit:make-history) line

@@ -6,7 +6,7 @@
     history query :cwd cwd)))
 
 (describe "history-fuzzy-search"
-  (it "ranks prefix, then substring, then subsequence matches"
+  (it "ranks prefix, then substring matches"
     (let ((history (history-kit:make-history)))
       (add-history-record history "grep -r gst src")
       (add-history-record history "git status --short")
@@ -14,8 +14,22 @@
       (add-history-record history "gst")
       (add-history-record history "ls")
       (expect (fuzzy-search-texts history "gst")
-              :to-equal '("gst" "echo gst" "grep -r gst src"
-                          "git status --short"))))
+              :to-equal '("gst" "echo gst" "grep -r gst src"))))
+
+  (it "matches in order only when no line contains the query"
+    (let ((history (history-kit:make-history)))
+      (add-history-record history "git status --short")
+      (expect (fuzzy-search-texts history "gst")
+              :to-equal '("git status --short"))
+      (add-history-record history "echo gst")
+      (expect (fuzzy-search-texts history "gst") :to-equal '("echo gst"))))
+
+  (it "matches in order when the filters leave no line containing the query"
+    (let ((history (history-kit:make-history)))
+      (add-history-record history "git status" :exit-code 2)
+      (add-history-record history "echo gst" :exit-code 0)
+      (expect (fuzzy-search-texts history ":fail gst")
+              :to-equal '("git status"))))
 
   (it "matches the characters in order across the line"
     (let ((history (history-kit:make-history)))

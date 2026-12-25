@@ -6,6 +6,7 @@
 (declaim (ftype function %variable-completion-word-prefix
                 %variable-completion-candidates
                 %git-branch-argument-position-p
+                %git-described-subcommands
                 %git-dynamic-candidates
                 %ssh-host-candidates
                 %make-target-candidates
@@ -297,6 +298,9 @@ directories, as in fish."
                    (candidates
                      (%merge-candidates
                       candidates
+                      (%git-described-subcommands command
+                                                  (completion-query-argument-words query)
+                                                  arg-prefix candidates)
                       (%git-dynamic-candidates command
                                                (completion-query-argument-words query)
                                                arg-prefix directory)

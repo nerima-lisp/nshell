@@ -473,3 +473,43 @@ expanded rather than listed literally."
      (nshell.domain.completion:complete
       (nshell.domain.completion:make-empty-knowledge-base) "kill -")
      "-TERM" "-KILL")))
+
+(describe "completion-git-subcommands-and-revisions"
+  (it "offers the common git subcommands, each with a description"
+    (with-seeded-completion-knowledge-base (kb)
+      (flet ((candidates (line)
+               (nshell.domain.completion:complete kb line :path "")))
+        (let ((all (candidates "git ")))
+          (assert-completion-texts-include
+           all "stash" "reset" "revert" "cherry-pick" "remote" "blame" "bisect" "show"
+           "reflog" "apply" "grep" "mv" "config" "describe" "clean" "submodule")
+          (expect (loop for candidate in all
+                        for text = (nshell.domain.completion:candidate-text candidate)
+                        when (and (char/= (char text 0) #\-)
+                                  (string= "" (nshell.domain.completion:candidate-description
+                                               candidate)))
+                          collect text)
+                  :to-be-null))
+        (assert-completion-texts-include (candidates "git -C folder ") "stash")
+        (assert-completion-texts-include (candidates "sudo git sta") "stash" "status")
+        (assert-completion-texts-exclude (candidates "git stash ") "cherry-pick" "stash")
+        (assert-completion-texts-exclude (candidates "git -") "stash" "cherry-pick")
+        (assert-completion-texts-include
+         (candidates "git --no-") "--no-pager" "--no-replace-objects"
+         "--no-optional-locks" "--no-lazy-fetch" "--no-advice"))))
+
+  (it "offers branches and modified paths to git diff, and no branch after --"
+    (clear-git-dynamic-cache)
+    (let ((nshell.domain.completion::*git-branch-lister*
+            (lambda (directory) (declare (ignore directory)) (list "main")))
+          (nshell.domain.completion::*git-modified-path-lister*
+            (lambda (directory) (declare (ignore directory)) (list "changed.txt"))))
+      (flet ((candidates (line)
+               (nshell.domain.completion:complete
+                (nshell.domain.completion:make-empty-knowledge-base)
+                line :directory "/repo")))
+        (assert-completion-texts-include (candidates "git diff ") "main" "changed.txt")
+        (assert-completion-texts-include (candidates "git diff --cached ma") "main")
+        (assert-completion-texts-exclude (candidates "git diff -- ") "main")
+        (assert-completion-texts-exclude (candidates "git add ") "main"))
+      (clear-git-dynamic-cache))))

@@ -66,25 +66,6 @@
       (add-history-record history "second")
       (expect (fuzzy-search-texts history "") :to-equal (list "second" "first")))))
 
-(describe "Ctrl-R Shift-Tab filter cycle"
-  (it "steps through :here, :fail, :ai and back to no filter"
-    (let ((query "make"))
-      (dolist (expected '(":here make" ":fail make" ":ai make" "make"))
-        (setf query (nshell.presentation::history-search-query-with-next-filter query))
-        (expect expected :to-equal query))))
-  (it "replaces a filter typed anywhere in the query"
-    (expect ":fail make test" :to-equal
-            (nshell.presentation::history-search-query-with-next-filter "make :here test")))
-  (it "starts from :here on an empty query"
-    (expect ":here " :to-equal
-            (nshell.presentation::history-search-query-with-next-filter "")))
-  (it "Shift-Tab in search mode rewrites the query and restarts at the newest match"
-    (let ((state (input-state :mode :search :search-query "git" :search-index 3)))
-      (multiple-value-bind (next output) (reduce-once state :shift-tab)
-        (expect ":here git" :to-equal (nshell.presentation:input-state-search-query next))
-        (expect 0 :to-be (nshell.presentation:input-state-search-index next))
-        (expect :search-update :to-be output)))))
-
 (describe "history-search-literal-draft"
   (it "keeps the literal start verbatim and reads filters typed after it"
     (let ((history (history-kit:make-history)))
@@ -109,13 +90,6 @@
                 history "git  gm" :literal-length 5))
               :to-equal nil)))
 
-  (it "Shift-Tab puts the filter after the literal start and removes it again"
-    (let ((query "a :fail"))
-      (dolist (expected '("a :fail :here " "a :fail :fail " "a :fail :ai " "a :fail"))
-        (setf query (nshell.presentation::history-search-query-with-next-filter
-                     query 7))
-        (expect expected :to-equal query))))
-
   (it "matches a draft fuzzily, as typed characters are matched"
     (let ((history (history-kit:make-history)))
       (add-history-record history "echo git commit -m x")
@@ -124,14 +98,6 @@
                         (nshell.application:interactive-history-search-use-case
                          history query :literal-length literal))
                        :to-equal '("echo git commit -m x")))))
-
-  (it "keeps characters typed after Tab apart from the filter"
-    (let ((state (reduce-once (input-state :buffer "git" :cursor-pos 3) :ctrl-r)))
-      (setf state (reduce-once state :shift-tab))
-      (loop for character across "commit"
-            do (setf state (reduce-once state :char character)))
-      (expect "git :here commit"
-              :to-equal (nshell.presentation:input-state-search-query state))))
 
   (it "searches verbatim for characters typed right after the draft"
     (let ((history (history-kit:make-history)))

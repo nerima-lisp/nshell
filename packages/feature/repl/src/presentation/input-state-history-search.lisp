@@ -93,51 +93,6 @@
          :search-query (history-search-query-insertion-query insertion)
          :search-index 0))))
 
-(defparameter +history-search-filter-cycle+ '(nil ":here" ":fail" ":ai")
-  "The shorthand filters Shift-Tab steps through in Ctrl-R, in order.")
-
-(defun history-search-query-with-next-filter (query &optional (literal-length 0))
-  "QUERY with its shorthand filter (:here, :fail or :ai) replaced by the next
-one in the cycle; the last step removes the filter. The verbatim start of
-QUERY, given by LITERAL-LENGTH, is kept as it is."
-  (let* ((head-length (nshell.application:interactive-history-query-head-length
-                       query literal-length))
-         (head (subseq query 0 head-length))
-         (suffix (subseq query head-length))
-         (parts (let ((words nil) (start nil))
-                  (dotimes (index (1+ (length suffix)))
-                    (let ((blank-p (or (= index (length suffix))
-                                       (member (char suffix index)
-                                               '(#\Space #\Tab #\Newline)))))
-                      (cond ((and blank-p start)
-                             (push (subseq suffix start index) words)
-                             (setf start nil))
-                            ((and (not blank-p) (null start))
-                             (setf start index)))))
-                  (nreverse words)))
-         (current (find-if (lambda (part)
-                             (member part (rest +history-search-filter-cycle+)
-                                     :test #'string=))
-                           parts))
-         (rest-parts (remove-if (lambda (part)
-                                  (member part (rest +history-search-filter-cycle+)
-                                          :test #'string=))
-                                parts))
-         (next (nth (mod (1+ (or (position current +history-search-filter-cycle+
-                                           :test #'equal)
-                                 0))
-                         (length +history-search-filter-cycle+))
-                    +history-search-filter-cycle+)))
-    ;; A filter left last gets a blank so typing starts a new word.
-    (let ((tail (format nil "~{~a~^ ~}~:[~; ~]"
-                        (if next (cons next rest-parts) rest-parts)
-                        (and next (null rest-parts)))))
-      (if (or (zerop head-length)
-              (zerop (length tail))
-              (member (char head (1- head-length)) '(#\Space #\Tab #\Newline)))
-          (concatenate 'string head tail)
-          (concatenate 'string head " " tail)))))
-
 (defun history-search-next-index (motion index count)
   "The selection MOTION moves INDEX to among COUNT matches; -1 selects none."
   (if (zerop count)
@@ -259,7 +214,7 @@ that short leaves the search as it is."
      (%make-history-search-key-command :kind :selection :motion :forward))
     ((:up :ctrl-p)
      (%make-history-search-key-command :kind :selection :motion :backward))
-    (:left
+    ((:left :shift-tab)
      (%make-history-search-key-command :kind :selection :motion :wrap-backward))
     (:ctrl-s
      (%make-history-search-key-command :kind :selection :motion :newer))
@@ -267,8 +222,6 @@ that short leaves the search as it is."
      (%make-history-search-key-command :kind :finish :output :suggest-update))
     ((:escape :ctrl-g)
      (%make-history-search-key-command :kind :abort))
-    (:shift-tab
-     (%make-history-search-key-command :kind :cycle-filter))
     (:ctrl-w
      (%make-history-search-key-command :kind :kill-word))
     (:ctrl-u
@@ -298,13 +251,6 @@ that short leaves the search as it is."
       (if (eq (history-search-key-command-kind command) :kill-word)
           (make-history-search-kill-word-edit)
           (make-history-search-kill-query-edit))))
-    (:cycle-filter
-     (%history-search-update
-      state
-      :search-query (history-search-query-with-next-filter
-                     (input-state-search-query state)
-                     (input-state-search-literal-length state))
-      :search-index 0))
     (:finish
      (%history-search-finish state
                              (history-search-key-command-output command)))

@@ -700,7 +700,8 @@ must not be stat-ed twice in a row."
   (it "keeps spans ordered, adjacent within words, and lossless"
     (let ((nshell.presentation::*highlight-command-resolver* nil)
           (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil)))
-      (dolist (input '("echo \"$" "echo \"$\"" "echo \"${x\"" "echo ~ * ? \\\\"
+      (dolist (input '("echo \"$" "echo \"$\"" "echo \"${x\"" "echo a\\"
+                       "echo ~ * ? \\\\"
                        "echo \"\\\\\" '' \"\"" "a && b || c | d; e & # *"))
         (let ((spans (nshell.presentation:highlight-line input)))
           (loop for (left right) on spans

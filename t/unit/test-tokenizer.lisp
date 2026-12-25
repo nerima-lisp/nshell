@@ -371,6 +371,19 @@ letting word-reading stop on an unconsumed terminator."
       (expect 5 :to-equal (nshell.domain.parsing:token-start (second tokens)))
       (expect 6 :to-equal (nshell.domain.parsing:token-end (second tokens)))))
 
+  (it "reads a word before a trailing backslash once"
+    (with-tokenized-input (tokens cursor incomplete) "echo a\\"
+      (declare (ignore cursor))
+      (expect (null incomplete) :to-be-falsy)
+      (expect '((:word 0 4 "echo") (:word 5 6 "a") (:error 6 7 "\\"))
+              :to-equal
+              (mapcar (lambda (token)
+                        (list (nshell.domain.parsing:token-type token)
+                              (nshell.domain.parsing:token-start token)
+                              (nshell.domain.parsing:token-end token)
+                              (nshell.domain.parsing:token-value token)))
+                      tokens))))
+
   (it "tokenizer-balanced-token-boundary-projects-prefixed-substitution-extent"
     "Prefixed substitution readers should consume a projected token boundary."
     (flet ((boundary-facts (input)

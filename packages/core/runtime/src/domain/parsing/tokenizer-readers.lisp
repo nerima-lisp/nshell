@@ -122,7 +122,8 @@
                              start
                              escape-start
                              nil
-                             escaped-positions))
+                             escaped-positions)
+                            (setf chars nil))
                           (%tokenizer-state-push-token state
                                                        :error
                                                        (string (code-char 92))

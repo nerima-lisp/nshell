@@ -57,7 +57,9 @@ tests rebind these boundary functions when they need deterministic behavior.")
             #:call-with-evaluation-scope #:note-child-interrupt #:note-child-interrupt-death #:forward-pending-interrupt
    #:evaluation-unwinding-p #:make-stage-evaluation-scope-caller
    #:make-interrupt-forwarder #:check-evaluation-termination
-   #:defer-evaluation-interrupt
+   #:defer-evaluation-interrupt #:evaluation-interrupt-held-p
+   #:enter-evaluation-cleanup #:leave-evaluation-cleanup
+   #:evaluation-scope-finishing-cleanup-p
    #:*termination-monitor* #:make-termination-monitor
    #:termination-monitor-record #:record-termination #:hangup-recorded-p
    #:send-hangup-to-children #:request-shell-termination

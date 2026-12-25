@@ -76,7 +76,9 @@
     statuses
     signals
     failures
-    stream-caches)
+    stream-caches
+    ;; The evaluation scopes of the stage threads.
+    (scopes nil :type list))
 
   (defun %close-pipeline-stage-stream-cache (cache &optional abort)
     (let ((failure nil))
@@ -210,14 +212,20 @@
            (reverse processes))))
       (when (nshell.infrastructure.acl:evaluation-unwinding-p)
         ;; TERMINATE-THREAD can cut a stage's own cleanup short, so give the
-        ;; stages time to leave by their own checks first.
-        (let ((deadline (+ (get-internal-real-time)
-                           (floor internal-time-units-per-second 2))))
-          (loop while (and (some (lambda (thread)
+        ;; stages time to leave by their own checks first. A cleanup form of the
+        ;; user takes as long as it needs until a second Ctrl-C.
+        (flet ((deadline ()
+                 (+ (get-internal-real-time)
+                    (floor internal-time-units-per-second 2))))
+          (loop with deadline = (deadline)
+                while (and (some (lambda (thread)
                                    (and thread (sb-thread:thread-alive-p thread)))
                                  (%byte-stream-execution-state-threads state))
                            (< (get-internal-real-time) deadline))
-                do (sleep 0.01))))
+                do (sleep 0.01)
+                   (when (some #'nshell.infrastructure.acl:evaluation-scope-finishing-cleanup-p
+                               (%byte-stream-execution-state-scopes state))
+                     (setf deadline (deadline))))))
       (loop for thread across (%byte-stream-execution-state-threads state)
             when (and thread (sb-thread:thread-alive-p thread))
               do (ignore-errors (sb-thread:terminate-thread thread)))
@@ -267,7 +275,11 @@ execution errors that wrap it on the way out."
           nshell.infrastructure.acl:*detach-child-standard-input*)
         (process-output-watch nshell.infrastructure.acl:*process-output-watch*)
         (call-in-stage-scope
-          (nshell.infrastructure.acl:make-stage-evaluation-scope-caller))
+          (multiple-value-bind (caller scope)
+              (nshell.infrastructure.acl:make-stage-evaluation-scope-caller)
+            (when scope
+              (push scope (%byte-stream-execution-state-scopes state)))
+            caller))
         (positional-args
           (copy-list nshell.domain.expansion:*positional-args*))
         (upstream-stage-p

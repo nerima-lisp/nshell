@@ -110,6 +110,198 @@
                    :completed)
                  (lambda (signal) signal)))))))
 
+(defmacro %with-cleanup-form (&body body)
+  "Run BODY as the evaluator runs a cleanup form of the user."
+  (let ((outer (gensym "OUTER")))
+    `(progn
+       (let ((,outer (nshell.infrastructure.acl:enter-evaluation-cleanup)))
+         (unwind-protect (progn ,@body)
+           (nshell.infrastructure.acl:leave-evaluation-cleanup ,outer)))
+       (nshell.infrastructure.acl:check-evaluation-interrupt))))
+
+(defun %call-in-interruptible-scope (thunk)
+  (nshell.infrastructure.acl:call-with-evaluation-scope
+   thunk
+   (lambda (signal) (list :interrupted signal))))
+
+(defun %forget-global-interrupt-requests ()
+  "Start afresh for a test whose other threads read the global count."
+  (setf nshell.infrastructure.acl::*interrupt-requests-seen-by-repl*
+        (nshell.infrastructure.acl:interrupt-request-count)))
+
+(defun %interrupted-stage-cleanup-trace (requests)
+  "Interrupt a pipeline whose stage has a cleanup form of one second, the first
+time in the body and a second time, when REQUESTS is 2, in the form. Return how
+far the form came."
+  (%forget-global-interrupt-requests)
+  (let* ((running-p nil)
+         (trace nil)
+         (state
+           (nshell.application::%make-byte-stream-execution-state
+            :stage-ios (list (nshell.application::make-pipeline-stage-io
+                              nil nil nil
+                              (list (cons 0 *standard-input*)
+                                    (cons 1 *standard-output*)
+                                    (cons 2 *error-output*))))
+            :processes (vector)
+            :threads (make-array 1 :initial-element nil)
+            :statuses (make-array 1 :initial-element nil)
+            :signals (make-array 1 :initial-element nil)
+            :failures (make-array 1 :initial-element nil)
+            :stream-caches (make-array 1 :initial-element nil))))
+    (flet ((stage ()
+             (unwind-protect
+                  (loop (setf running-p t)
+                        (nshell.infrastructure.acl:check-evaluation-interrupt)
+                        (sleep 0.01))
+               (%with-cleanup-form
+                 (push :started trace)
+                 (when (= requests 2)
+                   (nshell.infrastructure.acl:request-evaluation-interrupt))
+                 ;; Longer than the time a stage gets to leave by itself.
+                 (loop repeat 100
+                       do (nshell.infrastructure.acl:check-evaluation-interrupt)
+                          (sleep 0.01))
+                 (push :finished trace)))))
+      (%call-in-interruptible-scope
+       (lambda ()
+         (nshell.application::%byte-stream-launch-thread state 0 #'stage)
+         (loop until running-p do (sleep 0.01))
+         (nshell.infrastructure.acl:request-evaluation-interrupt)
+         (nshell.application::%call-cleaning-up-interrupted-byte-stream
+          state
+          (lambda ()
+            (nshell.application::%join-byte-stream-stage-thread
+             (aref (nshell.application::%byte-stream-execution-state-threads state)
+                   0)))))))
+    (reverse trace)))
+
+(describe "cleanup-interrupt-tests"
+  (it-each ((1 (:start :end)) (2 (:start)))
+      "~D Ctrl-C in a cleanup form leave ~S"
+      (requests expected)
+    (with-fresh-interrupt-state
+      (let ((trace nil))
+        (expect (list :interrupted sb-unix:sigint) :to-equal
+                (%call-in-interruptible-scope
+                 (lambda ()
+                   (%with-cleanup-form
+                     (push :start trace)
+                     (dotimes (i requests)
+                       (nshell.infrastructure.acl:request-evaluation-interrupt)
+                       (nshell.infrastructure.acl:check-evaluation-interrupt))
+                     (push :end trace))
+                   (push :after trace))))
+        (expect expected :to-equal (reverse trace)))))
+
+  (it "a Ctrl-C that led to the cleanup form counts as the first one"
+    (with-fresh-interrupt-state
+      (let ((finished-p nil))
+        (nshell.infrastructure.acl:request-evaluation-interrupt)
+        (%call-in-interruptible-scope
+         (lambda ()
+           (unwind-protect (nshell.infrastructure.acl:check-evaluation-interrupt)
+             (%with-cleanup-form
+               (nshell.infrastructure.acl:check-evaluation-interrupt)
+               (nshell.infrastructure.acl:request-evaluation-interrupt)
+               (nshell.infrastructure.acl:check-evaluation-interrupt)
+               (setf finished-p t)))))
+        (expect finished-p :to-be-null))))
+
+  (it "a request to end the session leaves a cleanup form"
+    (with-fresh-interrupt-state
+      (let ((nshell.infrastructure.acl:*termination-monitor*
+              (nshell.infrastructure.acl:make-termination-monitor)))
+        (expect (list :interrupted sb-unix:sigterm) :to-equal
+                (%call-in-interruptible-scope
+                 (lambda ()
+                   (%with-cleanup-form
+                     (nshell.infrastructure.acl:record-termination sb-unix:sigterm)
+                     (nshell.infrastructure.acl:check-evaluation-interrupt)
+                     (error "the cleanup form went on"))))))))
+
+  (it "a screen does not take the Ctrl-C a cleanup form holds"
+    (with-fresh-interrupt-state
+      (let ((taken nil)
+            (finished-p nil))
+        (expect (list :interrupted sb-unix:sigint) :to-equal
+                (%call-in-interruptible-scope
+                 (lambda ()
+                   (%with-cleanup-form
+                     (flet ((take ()
+                              (push (nshell.infrastructure.acl:consume-sigint-received-p)
+                                    taken)))
+                       (nshell.infrastructure.acl:request-evaluation-interrupt)
+                       (nshell.infrastructure.acl:check-evaluation-interrupt)
+                       (take)
+                       ;; This one is for the screen, so it does not cut the form.
+                       (nshell.infrastructure.acl:request-evaluation-interrupt)
+                       (take)
+                       (take)
+                       (nshell.infrastructure.acl:check-evaluation-interrupt)
+                       (setf finished-p t)))
+                   :completed)))
+        (expect '(nil t nil) :to-equal (reverse taken))
+        (expect finished-p :to-be-truthy))))
+
+  (it "a Ctrl-C a screen took does not count for a later cleanup form"
+    (with-fresh-interrupt-state
+      (let ((finished-p nil))
+        (%call-in-interruptible-scope
+         (lambda ()
+           (nshell.infrastructure.acl:request-evaluation-interrupt)
+           (nshell.infrastructure.acl:consume-sigint-received-p)
+           (%with-cleanup-form
+             (nshell.infrastructure.acl:request-evaluation-interrupt)
+             (nshell.infrastructure.acl:check-evaluation-interrupt)
+             (setf finished-p t))))
+        (expect finished-p :to-be-truthy))))
+
+  (it "a child that dies of SIGINT in a cleanup form counts once"
+    (with-fresh-interrupt-state
+      (flet ((hand-over ()
+               ;; No group has this number, so nothing gets a signal.
+               (nshell.infrastructure.acl:forward-pending-interrupt 99999999))
+             (count-requests ()
+               (nshell.infrastructure.acl:interrupt-request-count)))
+        (%call-in-interruptible-scope
+         (lambda ()
+           (nshell.infrastructure.acl:enter-evaluation-cleanup)
+           (nshell.infrastructure.acl:request-evaluation-interrupt)
+           (hand-over)
+           (nshell.infrastructure.acl:note-child-interrupt)
+           (expect 2 :to-equal (count-requests))
+           (hand-over)
+           (nshell.infrastructure.acl:request-evaluation-interrupt)
+           (nshell.infrastructure.acl:note-child-interrupt)
+           (expect 3 :to-equal (count-requests)))))))
+
+  (it-each ((1 :completed) (2 (:interrupted 2)))
+      "~D Ctrl-C end a pipeline stage inside a cleanup form with ~S"
+      (requests expected)
+    (%forget-global-interrupt-requests)
+    (expect expected :to-equal
+            (%call-in-interruptible-scope
+             (lambda ()
+               (nshell.infrastructure.acl:enter-evaluation-cleanup)
+               (let ((call-in-stage-scope
+                       (nshell.infrastructure.acl:make-stage-evaluation-scope-caller)))
+                 (dotimes (i requests)
+                   (nshell.infrastructure.acl:request-evaluation-interrupt))
+                 (sb-thread:join-thread
+                  (sb-thread:make-thread
+                   (lambda ()
+                     (funcall call-in-stage-scope
+                              (lambda ()
+                                (nshell.infrastructure.acl:check-evaluation-interrupt)
+                                :completed)
+                              (lambda (signal) (list :interrupted signal)))))))))))
+
+  (it "a long cleanup form of a pipeline stage finishes unless a second Ctrl-C comes"
+    (:tags '(:slow))
+    (expect '(:started :finished) :to-equal (%interrupted-stage-cleanup-trace 1))
+    (expect '(:started) :to-equal (%interrupted-stage-cleanup-trace 2))))
+
 (defun %leaves-at-check-p (count function)
   "Return true when FUNCTION, given a check, calls it at least COUNT times and is
 left at that call."

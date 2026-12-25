@@ -128,7 +128,9 @@
                (reduce-insert-input-state-action state (input-dispatch-action-for-key-event key-event))
                (values state (if (eq type :tab) :complete :complete-search)))))
         (t (case (input-state-mode state)
-             (:search (reduce-search-input-state state key-event))
+             (:search (if *vi-mode-enabled*
+                          (%vi-reduce-search state key-event)
+                          (reduce-search-input-state state key-event)))
              (:ask (reduce-ask-input-state state key-event))
              (:ask-waiting (reduce-ask-waiting-input-state state key-event))
              ((:vi-command :vi-visual :vi-d :vi-c)

@@ -1324,3 +1324,32 @@ ls" 10 :vi-command :any)))
      ("foo bar baz" (:escape "08lDdge") "foo ba" 5 :vi-command :any)
      ("foo bar baz" (:escape "08lDcge") "foo ba" 5 :insert :any)
      ("foo bar baz" (:escape "08lDyge") "foo bar " 7 :vi-command :any))))
+
+(describe "vi history search keys"
+  (it "accepts with C-n and ignores C-f and C-p, as fish's vi bindings do"
+    (with-repl-test-state
+      (let* ((nshell.presentation::*vi-mode-enabled* t)
+             (search (reduce-once-state (input-state :mode :vi-command) :char #\/))
+             (listed (nshell.presentation:apply-history-search-results-to-input-state
+                      search (list "echo three" "echo two" "echo one"))))
+        (dolist (key '(:ctrl-f :ctrl-p))
+          (with-reduced-input-state (kept output) (reduce-once listed key)
+            (expect :none :to-be output)
+            (expect :search :to-be (nshell.presentation:input-state-mode kept))
+            (expect (nshell.presentation::input-state-search-index listed)
+                    :to-equal (nshell.presentation::input-state-search-index kept))))
+        (with-reduced-input-state (accepted output) (reduce-once listed :ctrl-n)
+          (expect :suggest-update :to-be output)
+          (expect :insert :to-be (nshell.presentation:input-state-mode accepted))
+          (expect "echo three"
+                  :to-equal (nshell.presentation:input-state-buffer accepted))))))
+  (it "keeps C-n moving through the list without vi bindings"
+    (with-repl-test-state
+      (let* ((nshell.presentation::*vi-mode-enabled* nil)
+             (search (reduce-once-state (input-state) :ctrl-r))
+             (listed (nshell.presentation:apply-history-search-results-to-input-state
+                      search (list "echo three" "echo two"))))
+        (with-reduced-input-state (moved) (reduce-once listed :ctrl-n)
+          (expect :search :to-be (nshell.presentation:input-state-mode moved))
+          (expect (nshell.presentation::input-state-search-index listed)
+                  :not :to-equal (nshell.presentation::input-state-search-index moved)))))))

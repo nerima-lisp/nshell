@@ -155,8 +155,7 @@
                  (:file "infrastructure/state-path")
                  (:file "infrastructure/audit-log")
                  (:file "infrastructure/state-export")
-                 (:file "infrastructure/mcp-server")
-                 (:file "presentation/layer")))
+                 (:file "infrastructure/mcp-server")))
    (:module "feature-machine"
     :pathname "../packages/feature/machine/src"
     :serial t

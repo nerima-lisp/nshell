@@ -60,11 +60,29 @@ it wrote, as WITH-OUTPUT-TO-STRING does, keeping the stream on
       (funcall thunk))
     (get-output-stream-string stream)))
 
+(defun %register-external-output-buffers
+    (stdout-buffer stderr-buffer redirect-plan captures)
+  "Return CAPTURES with an entry for each buffer whose output goes to a standard
+stream. The output for a redirection to a file is left out."
+  (flet ((register (buffer endpoint)
+           (let ((destination (case endpoint
+                                (:stdout *standard-output*)
+                                (:stderr *error-output*))))
+             (when destination
+               (push (cons buffer destination) captures)))))
+    (when stdout-buffer
+      (register stdout-buffer
+                (%external-process-redirect-plan-stdout-endpoint redirect-plan)))
+    (when stderr-buffer
+      (register stderr-buffer
+                (%external-process-redirect-plan-stderr-endpoint redirect-plan)))
+    captures))
+
 (defun %finish-external-pipeline-process
     (process stdout-buffer stderr-buffer redirect-plan command pgid)
   (let ((*output-captures*
-          (let ((captures (acons stdout-buffer *standard-output* *output-captures*)))
-            (if stderr-buffer (acons stderr-buffer *error-output* captures) captures)))
+          (%register-external-output-buffers
+           stdout-buffer stderr-buffer redirect-plan *output-captures*))
         (copiers
           (%start-external-process-copiers
            process stdout-buffer stderr-buffer))

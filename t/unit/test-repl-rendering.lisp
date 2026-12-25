@@ -837,11 +837,28 @@ and moving LEFT-COUNT characters left."
                             (%strip-sgr-sequences hostile-output))
                     :to-be-truthy)
             (expect (%hostile-history-text) :to-equal hostile-line)))))
-    (it "draws a recalled line exactly like the visible characters without color"
-      (let ((nshell.infrastructure.terminal:*terminal-color-depth* :none))
+    (it "draws a recalled line and its cursor exactly without color"
+      (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :none)
+             (visible (%hostile-history-visible-text))
+             (bold (format nil "~C[1m" #\Esc))
+             (reset (format nil "~C[0m" #\Esc))
+             ;; Without color the command and the second word stay bold. A real
+             ;; TAB ends that word; its visible stand-in does not.
+             (hostile-drawn (concatenate 'string bold (subseq visible 0 4) reset
+                                         (subseq visible 4 10) bold
+                                         (subseq visible 10 19) reset
+                                         (subseq visible 19)))
+             (visible-drawn (concatenate 'string bold (subseq visible 0 4) reset
+                                         (subseq visible 4 10) bold
+                                         (subseq visible 10) reset)))
         (dolist (left-count '(0 3 12))
-          (expect (first (recall (%hostile-history-visible-text) left-count))
-                  :to-equal (first (recall (%hostile-history-text) left-count))))))
+          (let* ((screen (first (recall visible left-count)))
+                 (at (search visible-drawn screen)))
+            (expect at :to-be-truthy)
+            (expect (concatenate 'string (subseq screen 0 at) hostile-drawn
+                                 (subseq screen (+ at (length visible-drawn))))
+                    :to-equal
+                    (first (recall (%hostile-history-text) left-count)))))))
     (it "counts one column for each control character"
       (let ((text (%hostile-history-text)))
         (loop for cursor from 0 to (length text)
@@ -866,17 +883,22 @@ and moving LEFT-COUNT characters left."
     (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :none)
            (text (%hostile-history-text))
            (visible (%hostile-history-visible-text))
+           (bold (format nil "~C[1m" #\Esc))
            (reverse (format nil "~C[7m" #\Esc))
-           (reset (format nil "~C[0m" #\Esc)))
+           (reset (format nil "~C[0m" #\Esc))
+           (command (concatenate 'string bold (subseq visible 0 4) reset))
+           (tail (concatenate 'string bold (subseq visible 10 19) reset
+                              (subseq visible 19))))
       (flet ((draw (&rest arguments)
                (capture-standard-output
                  (apply #'nshell.presentation::render-edit-buffer
                         text (nshell.domain.configuration:default-theme) arguments))))
-        (expect visible :to-equal (draw))
+        (expect (concatenate 'string command (subseq visible 4 10) tail)
+                :to-equal (draw))
         (expect (format nil "~A~A~A" reverse visible reset)
                 :to-equal (draw :selection-start 0 :selection-end (length text)))
-        (expect (format nil "~A~A~A~A~A" (subseq visible 0 6) reverse
-                        (subseq visible 6 7) reset (subseq visible 7))
+        (expect (format nil "~A~A~A~A~A~A~A" command (subseq visible 4 6) reverse
+                        (subseq visible 6 7) reset (subseq visible 7 10) tail)
                 :to-equal (draw :matching-spans (list (list 6 7)))))))
   (it "draws the safety row of a recalled line exactly like U+FFFD without color"
     (flet ((draw (line)

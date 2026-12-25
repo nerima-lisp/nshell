@@ -859,6 +859,31 @@ and moving LEFT-COUNT characters left."
                                  (subseq screen (+ at (length visible-drawn))))
                     :to-equal
                     (first (recall (%hostile-history-text) left-count)))))))
+    (it "draws a recalled line exactly in its colors"
+      (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+            (nshell.presentation::*highlight-command-resolver* nil)
+            (nshell.presentation::*highlight-path-exists-p* (constantly nil))
+            (command (format nil "~C[1;38;2;139;233;253m" #\Esc))
+            (argument (format nil "~C[38;2;189;147;249m" #\Esc))
+            (operator (format nil "~C[38;2;255;184;108m" #\Esc))
+            (reset (format nil "~C[0m" #\Esc)))
+        (dolist (entry (list (%hostile-history-text) (%hostile-history-visible-text)))
+          (let* ((visible (%hostile-history-visible-text))
+                 ;; The stand-in for TAB stays inside the second command word.
+                 (command-end (if (find #\Tab entry) 19 25))
+                 (drawn (concatenate
+                         'string
+                         "ns> " command (subseq visible 0 4) reset " "
+                         argument (subseq visible 5 9) reset
+                         operator ";" reset
+                         command (subseq visible 10 command-end) reset
+                         (if (= command-end 19)
+                             (concatenate 'string (subseq visible 19 20)
+                                          argument (subseq visible 20) reset)
+                             ""))))
+            (dolist (left-count '(0 3 12))
+              (expect (search drawn (first (recall entry left-count)))
+                      :to-be-truthy))))))
     (it "counts one column for each control character"
       (let ((text (%hostile-history-text)))
         (loop for cursor from 0 to (length text)
@@ -900,6 +925,60 @@ and moving LEFT-COUNT characters left."
         (expect (format nil "~A~A~A~A~A~A~A" command (subseq visible 4 6) reverse
                         (subseq visible 6 7) reset (subseq visible 7 10) tail)
                 :to-equal (draw :matching-spans (list (list 6 7)))))))
+  (it "draws selections and matches exactly in their colors"
+    (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+           (nshell.presentation::*highlight-command-resolver* nil)
+           (nshell.presentation::*highlight-path-exists-p* (constantly nil))
+           (text (%hostile-history-text))
+           (visible (%hostile-history-visible-text))
+           (command (format nil "~C[1;38;2;139;233;253m" #\Esc))
+           (argument (format nil "~C[38;2;189;147;249m" #\Esc))
+           (operator (format nil "~C[38;2;255;184;108m" #\Esc))
+           (selection (format nil "~C[48;2;68;71;90m" #\Esc))
+           (reverse (format nil "~C[7m" #\Esc))
+           (reset (format nil "~C[0m" #\Esc))
+           (head (concatenate 'string command (subseq visible 0 4) reset " "))
+           (tail (concatenate 'string
+                              operator ";" reset
+                              command (subseq visible 10 19) reset
+                              (subseq visible 19 20)
+                              argument (subseq visible 20) reset)))
+      (flet ((draw (&rest arguments)
+               (capture-standard-output
+                 (apply #'nshell.presentation::render-edit-buffer
+                        text (nshell.domain.configuration:default-theme) arguments))))
+        (expect (concatenate 'string head argument (subseq visible 5 9) reset tail)
+                :to-equal (draw))
+        (expect (concatenate 'string selection visible reset)
+                :to-equal (draw :selection-start 0 :selection-end (length text)))
+        (expect (concatenate 'string
+                             head
+                             argument (subseq visible 5 6) reset
+                             reverse (subseq visible 6 7) reset
+                             argument (subseq visible 7 9) reset
+                             tail)
+                :to-equal (draw :matching-spans (list (list 6 7)))))))
+  (it "draws the safety row of a recalled line exactly in its color"
+    (dolist (code '(#x202e #x2066 #x2028))
+      (with-repl-test-state
+        (with-stable-repl-prompt ()
+          (with-fixed-terminal-size (24 80)
+            (with-repl-render-state (:buffer "" :cursor-pos 0)
+              (let ((nshell.presentation::*history*
+                      (history-with-lines (format nil "ls --x~Cy" (code-char code))))
+                    (nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
+                (with-temporary-function
+                    ('nshell.presentation::%request-current-input-state-suggestion
+                     (lambda () nil))
+                  (capture-standard-output
+                    (nshell.presentation::%process-input-event (input-key-event :up)))
+                  (expect (search (format nil "~%  ~C[38;2;255;184;108m● confirm  ~
+                                               arguments outside the command's allowed form: ~
+                                               --x~Cy~C[0m"
+                                          #\Esc (code-char #xfffd) #\Esc)
+                                  (capture-standard-output
+                                    (nshell.presentation::render-prompt-cont)))
+                          :to-be-truthy)))))))))
   (it "draws the safety row of a recalled line exactly like U+FFFD without color"
     (flet ((draw (line)
              (with-repl-test-state

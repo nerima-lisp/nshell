@@ -564,3 +564,24 @@
                            (list "echo x" (%hostile-history-text)) 0
                            :terminal-width 80 :theme theme)))
                 :to-be-truthy)))))
+
+(describe "history search pages"
+  (flet ((render (selected &optional (height 24))
+           (let ((matches (loop for i from 1 to 30
+                                collect (format nil "cmd~2,'0d" i))))
+             (%strip-sgr-sequences
+              (capture-standard-output
+                (nshell.presentation::render-search-results
+                 "cmd" matches selected :terminal-width 80 :height height
+                 :theme (nshell.domain.configuration:default-theme)))))))
+    (it "shows the twelve matches of the page holding the selection"
+      (let ((output (render 12)))
+        (expect (search "► cmd13" output) :to-be-truthy)
+        (expect (search "cmd24" output) :to-be-truthy)
+        (expect (search "cmd12" output) :to-be-falsy)
+        (expect (search "cmd25" output) :to-be-falsy)))
+
+    (it "shows the first page with no mark when nothing is selected"
+      (let ((output (render -1 5)))
+        (expect (search "cmd01" output) :to-be-truthy)
+        (expect (search "►" output) :to-be-falsy)))))

@@ -485,3 +485,91 @@
                          :original-buffer "git status"
                          :original-cursor 4
                          :index -1)))))
+
+(defun %history-pager-state (matches &rest keys)
+  "The search state after KEYS, with MATCHES applied before the first key and
+after each one, as the REPL does."
+  (flet ((applied (state)
+           (nshell.presentation:apply-history-search-results-to-input-state
+            state matches)))
+    (let ((state (applied (history-search-state :query "n"
+                                                :original-buffer "orig"
+                                                :index 0))))
+      (dolist (key keys state)
+        (setf state (applied (nth-value 0 (reduce-once state key))))))))
+
+(describe "history search pager keys"
+  (flet ((matches (count)
+           (loop for number from count downto 1
+                 collect (format nil "n~2,'0d" number))))
+    (it "moves by pages and wraps at the list ends like fish"
+      (loop for (keys expected)
+              in '(((:ctrl-r) "n18")
+                   ((:ctrl-r :ctrl-r) "n06")
+                   ((:ctrl-r :ctrl-r :ctrl-r) "n06")
+                   ((:down :down :ctrl-r) "n18")
+                   ((:page-down) "n19")
+                   ((:ctrl-r :page-down) "n07")
+                   ((:down :down :page-up) "n30")
+                   ((:ctrl-r :ctrl-s) "n19")
+                   ((:ctrl-s) "n30")
+                   ((:up) "orig")
+                   ((:up :down) "n30")
+                   ((:left) "n19"))
+            do (let ((state (apply #'%history-pager-state (matches 30) keys)))
+                 (expect (list keys (nshell.presentation:input-state-buffer state))
+                         :to-equal (list keys expected))
+                 (expect (length expected) :to-equal
+                         (nshell.presentation:input-state-cursor-pos state)))))
+
+    (it "wraps a short list to its start and keeps it on Ctrl-R"
+      (expect "n03" :to-equal
+              (nshell.presentation:input-state-buffer
+               (%history-pager-state (matches 3) :down :down :down)))
+      (expect "n03" :to-equal
+              (nshell.presentation:input-state-buffer
+               (%history-pager-state (matches 3) :ctrl-r))))
+
+    (it "selects nothing above the newest match"
+      (let ((state (%history-pager-state (matches 3) :up :up)))
+        (expect -1 :to-equal
+                (nshell.presentation:input-state-search-index state))
+        (expect "orig" :to-equal (nshell.presentation:input-state-buffer state))))))
+
+(describe "history search editing keys"
+  (let ((matches '("git log" "git status")))
+    (it "takes the next match on Tab and keeps the search term"
+      (let ((state (%history-pager-state matches :tab)))
+        (expect "git status" :to-equal
+                (nshell.presentation:input-state-buffer state))
+        (expect "n" :to-equal
+                (nshell.presentation:input-state-search-query state))))
+
+    (it "takes the selection and closes on Ctrl-D"
+      (let ((state (%history-pager-state matches)))
+        (multiple-value-bind (next output) (reduce-once state :ctrl-d)
+          (expect :suggest-update :to-be output)
+          (expect :insert :to-be (nshell.presentation:input-state-mode next))
+          (expect "git log" :to-equal
+                  (nshell.presentation:input-state-buffer next)))))
+
+    (it "clears the search term on Ctrl-U"
+      (let ((state (history-search-state :query "git" :index 1)))
+        (multiple-value-bind (next output) (reduce-once state :ctrl-u)
+          (expect :search-update :to-be output)
+          (expect "" :to-equal
+                  (nshell.presentation:input-state-search-query next))
+          (expect 0 :to-equal
+                  (nshell.presentation:input-state-search-index next)))))
+
+    (it "deletes the last word of the search term on Ctrl-W"
+      (let ((state (history-search-state :query "echo b" :index 0)))
+        (expect "echo " :to-equal
+                (nshell.presentation:input-state-search-query
+                 (reduce-once state :ctrl-w)))))
+
+    (it "stays open on Backspace with an empty search term"
+      (let ((state (history-search-state :query "" :original-buffer "")))
+        (expect :search :to-be
+                (nshell.presentation:input-state-mode
+                 (reduce-once state :backspace)))))))

@@ -70,6 +70,39 @@ when QUERY does not occur in TEXT."
         (format nil "search: ~a (no matches)" line)
         (format nil "search: ~a" line))))
 
+(defun %search-result-scan (text)
+  "The scan of the history entry TEXT when it is an S-expression, as in the
+edit buffer, or NIL."
+  (handler-case
+      (let ((reader-context (%repl-reader-context-for-source text)))
+        (and (eq reader-context :sexp)
+             (%repl-input-scan-result text (length text) reader-context)))
+    (error () nil)))
+
+(defun %write-search-result-text (line line-start scan visible-text query theme)
+  "Write VISIBLE-TEXT, a prefix of LINE, in syntax colors with the leftmost
+occurrence of QUERY in the search-match role. LINE starts at LINE-START of the
+history entry whose scan is SCAN."
+  (let* ((end (length visible-text))
+         (spans (handler-case
+                    (highlight-line line :scan-result scan
+                                         :absolute-start line-start)
+                  (error () nil)))
+         (match-start (or (and (plusp (length query))
+                               (history-search-match-start visible-text query))
+                          end))
+         (match-end (min end (+ match-start (length query)))))
+    (flet ((write-part (from to)
+             (when (< from to)
+               (write-string
+                (highlight->ansi (%clip-highlight-spans spans from to)
+                                 (subseq visible-text from to) theme)))))
+      (write-part 0 match-start)
+      (when (< match-start match-end)
+        (%write-styled (subseq visible-text match-start match-end)
+                       :search-match theme))
+      (write-part match-end end))))
+
 (defun %search-result-row (match query selected-p width theme)
   (let* ((metadata (%search-result-metadata match))
          (text (getf metadata :text))
@@ -79,6 +112,7 @@ when QUERY does not occur in TEXT."
                       do (if end
                              (setf start (1+ end))
                              (loop-finish))))
+         (scan (unless selected-p (%search-result-scan text)))
          (marker (%truncate-string-to-width (%search-result-marker selected-p)
                                            width))
          (badges (%search-result-badges-within-width
@@ -86,6 +120,8 @@ when QUERY does not occur in TEXT."
                   (- width (nshell.infrastructure.terminal:string-display-width marker)))))
     (loop for line in lines
           for line-index from 0
+          for line-start = 0 then next-line-start
+          for next-line-start = (+ line-start (length line) 1)
           do (when (plusp line-index)
                (format t "~%"))
              (let* ((prefix (if (zerop line-index)
@@ -103,19 +139,10 @@ when QUERY does not occur in TEXT."
                     (text-visible (concatenate (quote string) prefix visible-text)))
                (if selected-p
                    (%write-styled text-visible :completion-selected theme)
-                   (let* ((match-start (history-search-match-start
-                                        visible-text query))
-                          (match-end (and match-start
-                                          (min (+ match-start (length query))
-                                               (length visible-text)))))
-                     (if (and match-start match-end (> match-end match-start))
-                         (progn
-                           (write-string prefix)
-                           (write-string (subseq visible-text 0 match-start))
-                           (%write-styled (subseq visible-text match-start match-end)
-                                          :search-match theme)
-                           (write-string (subseq visible-text match-end)))
-                         (write-string text-visible))))
+                   (progn
+                     (write-string prefix)
+                     (%write-search-result-text line line-start scan
+                                                visible-text query theme)))
                (dolist (badge line-badges)
                  (%write-styled (first badge) (second badge) theme))))
     (length lines)))

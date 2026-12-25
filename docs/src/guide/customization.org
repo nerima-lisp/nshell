@@ -30,6 +30,8 @@ Set =NSHELL_EAST_ASIAN_AMBIGUOUS_WIDTH= to =auto= (the default), =narrow=, or =w
 * Customizing colors
 =theme list= prints the available presets, =theme use NAME= selects one, and =theme show= prints the active theme. Use =theme set ROLE SPEC= to override a role or =theme reset= to restore the default preset, =dracula=. A style spec has an optional foreground color followed by zero or more flags, separated by spaces. Colors can be 3- or 6-digit hex values, one of the 16 ANSI color names, or =normal=. Flags include =--bold=, =--dim=, =--italics=, =--underline=, =--reverse=, and ~--background=COLOR~.
 
+The =dracula= preset also has roles that refine a broader one: =expansion= (=*=, =?= and a leading =~=), =escape=, =logical-operator= (=&&= and =||=), and =prompt-mode-insert=, =prompt-mode-normal=, =prompt-mode-visual= and =prompt-mode-replace=. If you set only the broader role, for example =operator=, its color applies to these parts too.
+
 nshell emits styling for 16-color, 256-color, and truecolor terminals. Set =NO_COLOR= to a nonempty value to suppress styling.
 
 * Customizing the prompt

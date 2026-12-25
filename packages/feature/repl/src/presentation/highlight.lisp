@@ -4,7 +4,10 @@
 (define-value-struct %highlight-span
     ((start 0 :type integer)
      (end 0 :type integer)
-     (role :normal :type keyword)))
+     (role :normal :type keyword)
+     (base nil :type symbol :optional t))
+    :documentation
+    "A styled range. BASE is the broader role that ROLE refines, or NIL.")
 
 ;; -- Highlight roles (fish-inspired) ----------------------
 (defun builtin-command-p (name)
@@ -125,9 +128,79 @@ session.")
    - tokenizer errors: error"
   (case token-type
     (:word (%highlight-word-role token-value is-first-word quoted-p))
-    ((:pipe :and :or :semicolon :ampersand :redirect) :operator)
+    ((:and :or) :logical-operator)
+    ((:pipe :semicolon :ampersand :redirect) :operator)
     (:error :error)
     (t :normal)))
+
+(defun %highlight-role-base (role)
+  (case role
+    (:logical-operator :operator)
+    (t nil)))
+
+(defun %quoted-variable-end (input start end)
+  "End of the variable reference at the $ at START in a double-quoted word
+ending at END, or NIL."
+  (let ((next (1+ start)))
+    (when (< next end)
+      (let ((ch (char input next)))
+        (cond
+          ((char= ch #\?) (1+ next))
+          ((char= ch #\{)
+           (let ((close (position #\} input :start next :end end)))
+             (and close (1+ close))))
+          ((or (char= ch #\_) (alpha-char-p ch))
+           (or (position-if-not (lambda (c) (or (char= c #\_) (alphanumericp c)))
+                                input :start next :end end)
+               end)))))))
+
+(defun %highlight-word-part (input start end index quote-style)
+  "Role and end of the special part at INDEX of the word INPUT[START,END)."
+  (let ((ch (char input index))
+        (next (1+ index)))
+    (if (eq quote-style :double)
+        (case ch
+          (#\\ (when (and (< next end) (find (char input next) "\\\"$`"))
+                 (values :escape (1+ next))))
+          (#\$ (let ((close (%quoted-variable-end input index end)))
+                 (when close (values :variable close)))))
+        (case ch
+          (#\\ (when (< next end) (values :escape (1+ next))))
+          ((#\* #\?) (values :expansion next))
+          (#\~ (when (and (= index start)
+                          (or (= next end) (char= (char input next) #\/)))
+                 (values :expansion next)))))))
+
+(defun %highlight-word-spans (input start end role quote-style)
+  "Spans covering the word INPUT[START,END) of ROLE, with its escapes,
+wildcards, leading ~ and double-quoted variables split out. Text from an
+unquoted substitution on keeps ROLE."
+  (if (or (eq quote-style :single)
+          (not (member role '(:argument :option :path :quote))))
+      (list (%make-highlight-span start end role (%highlight-role-base role)))
+      (let ((spans nil)
+            (plain start)
+            (index start)
+            (limit (or (and (null quote-style)
+                            (position #\( input :start start :end end))
+                       end)))
+        (flet ((flush (to)
+                 (when (< plain to)
+                   (push (%make-highlight-span plain to role) spans))))
+          (loop while (< index limit)
+                do (multiple-value-bind (part-role part-end)
+                       (%highlight-word-part input start limit index quote-style)
+                     (cond
+                       (part-role
+                        (flush index)
+                        (push (%make-highlight-span
+                               index part-end part-role
+                               (unless (eq part-role :variable) role))
+                              spans)
+                        (setf plain part-end index part-end))
+                       (t (incf index)))))
+          (flush end))
+        (nreverse spans))))
 
 (defun diagnostic-overlaps-token-p (diagnostic token)
   (let ((diag-start (nshell.domain.parsing:parse-diagnostic-start diagnostic))
@@ -261,13 +334,16 @@ when reading past a comment #."
          (tokens (nshell.domain.parsing:tokenization-result-tokens tokenization))
          (first-word t)
          (target-expected nil)
+         (command nil)
+         (word-index 0)
          (diagnostics (nshell.domain.parsing:parse-errors
                        (nshell.domain.parsing:parse-command-line input)))
          (token-spans
-           (mapcar (lambda (tok)
+           (mapcan (lambda (tok)
                      (let* ((type (nshell.domain.parsing:token-type tok))
                             (value (nshell.domain.parsing:token-value tok))
-                            (quoted-p (not (null (nshell.domain.parsing:token-quote-style tok))))
+                            (quote-style (nshell.domain.parsing:token-quote-style tok))
+                            (quoted-p (not (null quote-style)))
                             (role (if (some (lambda (diagnostic)
                                               (diagnostic-overlaps-token-p diagnostic tok))
                                             diagnostics)
@@ -275,6 +351,17 @@ when reading past a comment #."
                                       (classify-token-role type value
                                                             (and first-word (not target-expected))
                                                             :quoted-p quoted-p))))
+                       (when (and (eq type :word) (not target-expected))
+                         (if first-word
+                             (setf command (and (eq role :keyword) value)
+                                   word-index 0)
+                             (incf word-index))
+                         (when (and (eq role :argument)
+                                    (not quoted-p)
+                                    (= word-index 2)
+                                    (equal command "for")
+                                    (string= value "in"))
+                           (setf role :keyword)))
                        (when (and (eq type :word)
                                   (not target-expected)
                                   (not (and first-word
@@ -287,10 +374,11 @@ when reading past a comment #."
                        (setf target-expected
                              (and (eq type :redirect)
                                   (not (%descriptor-duplication-p value))))
-                       (%make-highlight-span
+                       (%highlight-word-spans
+                        input
                         (nshell.domain.parsing:token-start tok)
                         (nshell.domain.parsing:token-end tok)
-                        role)))
+                        role quote-style)))
                    tokens)))
     (sort (append token-spans (%highlight-comment-spans input tokens))
           #'< :key #'highlight-span-start)))
@@ -300,15 +388,17 @@ when reading past a comment #."
   (or (cdr (assoc role +fallback-highlight-ansi+ :test #'eq))
       "~C[0m"))
 
-(defun text-style->ansi (style)
-  "Render a parsed TEXT-STYLE as the SGR sequence for the current color depth."
+(defun text-style->ansi (style &key underline)
+  "Render a parsed TEXT-STYLE as the SGR sequence for the current color depth,
+underlined as well when UNDERLINE is true."
   (nshell.infrastructure.terminal:ansi-style-sequence
    :foreground (nshell.domain.configuration:text-style-foreground style)
    :background (nshell.domain.configuration:text-style-background style)
    :bold (nshell.domain.configuration:text-style-bold style)
    :dim (nshell.domain.configuration:text-style-dim style)
    :italic (nshell.domain.configuration:text-style-italic style)
-   :underline (nshell.domain.configuration:text-style-underline style)
+   :underline (or underline
+                  (nshell.domain.configuration:text-style-underline style))
    :reverse (nshell.domain.configuration:text-style-reverse style)))
 
 (defun theme-color->ansi (theme role)
@@ -318,6 +408,26 @@ does not configure falls back to the fixed 16-color table."
     (if style
         (text-style->ansi style)
         (format nil (fallback-highlight-control role) #\Esc))))
+
+(defun refined-theme-color->ansi (theme role base)
+  "SGR prefix for ROLE, a refinement of BASE. An underlined BASE, such as an
+existing path, keeps its underline."
+  (multiple-value-bind (style source)
+      (nshell.domain.configuration:theme-refined-style theme role base)
+    (if (and style (eq source role))
+        (let ((base-style (nshell.domain.configuration:theme-style theme base)))
+          (text-style->ansi
+           style
+           :underline (and base-style
+                           (nshell.domain.configuration:text-style-underline
+                            base-style))))
+        (theme-color->ansi theme base))))
+
+(defun %highlight-span-ansi (theme span)
+  (let ((base (highlight-span-base span)))
+    (if base
+        (refined-theme-color->ansi theme (highlight-span-role span) base)
+        (theme-color->ansi theme (highlight-span-role span)))))
 
 (defun highlight->ansi (spans input theme)
   "Render highlighted INPUT with THEME colors as ANSI escape sequences."
@@ -329,7 +439,7 @@ does not configure falls back to the fixed 16-color table."
         (write-string (subseq input pos (highlight-span-start span)) result))
       ;; Output the span, coloring it only when the theme has a sequence for
       ;; its role -- an empty sequence gets no reset either.
-      (let ((prefix (theme-color->ansi theme (highlight-span-role span)))
+      (let ((prefix (%highlight-span-ansi theme span))
             (text (subseq input (highlight-span-start span) (highlight-span-end span))))
         (if (plusp (length prefix))
             (progn

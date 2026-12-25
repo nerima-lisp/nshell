@@ -70,6 +70,17 @@ terminal's default foreground so the flags alone carry the emphasis.")
     (:selection nil "--background=44475a")
     (:completion-selected nil "--background=44475a")))
 
+(defparameter +dracula-theme-extra-roles+
+  '((:expansion :green)
+    (:escape :magenta)
+    (:logical-operator :green)
+    (:prompt-mode-insert :green "--bold")
+    (:prompt-mode-normal :red "--bold")
+    (:prompt-mode-visual :magenta "--bold")
+    (:prompt-mode-replace :cyan "--bold"))
+  "Roles that refine a broader one. A theme without them renders the broader
+role, see THEME-REFINED-STYLE.")
+
 (defparameter +theme-presets+
   '(("nshell"
      :blue "5fafff" :cyan "5fd7d7" :green "87d787" :yellow "d7af5f"

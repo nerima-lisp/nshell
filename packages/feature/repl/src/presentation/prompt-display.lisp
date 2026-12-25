@@ -238,11 +238,25 @@ mode is off: [N] normal, [I] insert, [V] visual, [R] replace."
      :user (funcall *prompt-user*)
      :vi-mode (%vi-mode-prompt-text))))
 
+(defun %vi-mode-segment-role (text)
+  "The role for the {vi-mode} segment TEXT, see %VI-MODE-PROMPT-TEXT."
+  (case (and (> (length text) 1) (char text 1))
+    (#\I :prompt-mode-insert)
+    (#\N :prompt-mode-normal)
+    (#\V :prompt-mode-visual)
+    (#\R :prompt-mode-replace)
+    (t :normal)))
+
+(defun %segment-ansi (theme kind text)
+  (if (eq kind :vi-mode)
+      (refined-theme-color->ansi theme (%vi-mode-segment-role text) :normal)
+      (theme-color->ansi theme (segment-kind->role kind))))
+
 (defun %write-colored-segments (stream theme segments)
   (dolist (seg segments)
     (let* ((text (nshell.domain.prompting:prompt-segment-text seg))
            (kind (nshell.domain.prompting:prompt-segment-kind seg))
-           (sequence (theme-color->ansi theme (segment-kind->role kind))))
+           (sequence (%segment-ansi theme kind text)))
       (if (plusp (length sequence))
           (progn
             (format stream "~a~a" sequence text)

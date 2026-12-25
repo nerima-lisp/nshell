@@ -192,11 +192,12 @@
         (expect :path :to-be (nshell.presentation:highlight-span-role (second spans))))))
 
   (it "highlight-glob-argument-is-not-checked-for-a-path"
-    "A word containing a glob character stays :argument even when paths resolve."
+    "A word containing a glob character is no :path even when paths resolve."
     (let ((nshell.presentation::*highlight-command-resolver* (%constant-resolver nil))
           (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p t)))
       (let ((spans (nshell.presentation:highlight-line "ls *.txt")))
-        (expect :argument :to-be (nshell.presentation:highlight-span-role (second spans))))))
+        (expect :expansion :to-be (nshell.presentation:highlight-span-role (second spans)))
+        (expect :argument :to-be (nshell.presentation:highlight-span-role (third spans))))))
 
   (it "highlight-assignment-word-is-not-an-error"
     "A leading FOO=bar assignment word is a variable assignment, never an error."
@@ -662,3 +663,117 @@ must not be stat-ed twice in a row."
           (destructuring-bind (input word role) row
             (expect (list input word (role-of input word))
                     :to-equal (list input word role))))))))
+
+(defun %highlight-parts (input)
+  "(TEXT ROLE BASE) of every highlight span of INPUT."
+  (mapcar (lambda (span)
+            (list (subseq input
+                          (nshell.presentation:highlight-span-start span)
+                          (nshell.presentation:highlight-span-end span))
+                  (nshell.presentation:highlight-span-role span)
+                  (nshell.presentation::highlight-span-base span)))
+          (nshell.presentation:highlight-line input)))
+
+(describe "highlight-refined-role-tests"
+  (it "splits escapes, wildcards, a leading tilde and quoted variables"
+    (let ((nshell.presentation::*highlight-command-resolver* #'nshell.presentation::%repl-command-kind)
+          (nshell.presentation::*highlight-path-exists-p*
+            (lambda (path) (not (null (search "/demo" path))))))
+      (with-repl-test-state
+        (dolist (row '(("echo \"hi $HOME!\"" ("\"hi " :quote nil) ("$HOME" :variable nil)
+                        ("!\"" :quote nil))
+                       ("echo \"a\\$b ${X}\"" ("\"a" :quote nil) ("\\$" :escape :quote)
+                        ("b " :quote nil) ("${X}" :variable nil) ("\"" :quote nil))
+                       ("echo '$HOME \\n'" ("'$HOME \\n'" :quote nil))
+                       ("echo a*.txt" ("a" :argument nil) ("*" :expansion :argument)
+                        (".txt" :argument nil))
+                       ("echo ~/demo" ("~" :expansion :path) ("/demo" :path nil))
+                       ("echo a~b" ("a~b" :argument nil))
+                       ("echo a\\ b" ("a" :argument nil) ("\\ " :escape :argument)
+                        ("b" :argument nil))
+                       ("echo \\*" ("\\*" :escape :argument))
+                       ("echo --x=*" ("--x=" :option nil) ("*" :expansion :option))
+                       ("echo a*(pwd *)" ("a" :argument nil) ("*" :expansion :argument)
+                        ("(pwd *)" :argument nil))))
+          (expect (rest row) :to-equal (rest (%highlight-parts (first row))))))))
+
+  (it "keeps spans ordered, adjacent within words, and lossless"
+    (let ((nshell.presentation::*highlight-command-resolver* nil)
+          (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil)))
+      (dolist (input '("echo \"$" "echo \"$\"" "echo \"${x\"" "echo a\\" "echo ~ * ? \\\\"
+                       "echo \"\\\\\" '' \"\"" "a && b || c | d; e & # *"))
+        (let ((spans (nshell.presentation:highlight-line input)))
+          (loop for (left right) on spans
+                while right
+                do (expect (<= (nshell.presentation:highlight-span-end left)
+                               (nshell.presentation:highlight-span-start right))
+                           :to-be-truthy))
+          (expect input :to-equal
+                  (%strip-sgr-sequences
+                   (nshell.presentation:highlight->ansi
+                    spans input (nshell.domain.configuration:default-theme))))))))
+
+  (it "separates logical operators from the other operators"
+    (let ((nshell.presentation::*highlight-command-resolver* nil))
+      (let ((parts (%highlight-parts "a && b || c | d; e &")))
+        (dolist (text '("&&" "||"))
+          (expect (list text :logical-operator :operator) :to-equal
+                  (find text parts :key #'first :test #'string=)))
+        (dolist (text '("|" ";" "&"))
+          (expect (list text :operator nil) :to-equal
+                  (find text parts :key #'first :test #'string=))))))
+
+  (it "colors only the in of a for header as a keyword"
+    (with-repl-test-state
+      (let ((nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil)))
+        (flet ((in-roles (input)
+                 (mapcar #'second (remove "in" (%highlight-parts input)
+                                          :key #'first :test-not #'string=))))
+          (expect '(:keyword) :to-equal (in-roles "for x in a b; echo $x; end"))
+          (expect '(:keyword :argument) :to-equal (in-roles "for x in in"))
+          (expect '(:argument) :to-equal (in-roles "echo x in a"))
+          (expect '(:argument) :to-equal (in-roles "for in x"))))))
+
+  (it "renders the refined roles in the Dracula colors"
+    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+          (nshell.presentation::*highlight-command-resolver* nil)
+          (nshell.presentation::*highlight-path-exists-p*
+            (lambda (path) (not (null (search "/demo" path))))))
+      (flet ((render (input)
+               (nshell.presentation:highlight->ansi
+                (nshell.presentation:highlight-line input) input
+                (nshell.domain.configuration:default-theme))))
+        (dolist (row '(("echo \"$HOME\"" "[38;2;80;250;123m" "$HOME")
+                       ("echo *" "[38;2;80;250;123m" "*")
+                       ("echo ~/demo" "[4;38;2;80;250;123m" "~")
+                       ("echo a\\ b" "[38;2;255;121;198m" "\\ ")
+                       ("a && b" "[38;2;80;250;123m" "&&")
+                       ("a | b" "[38;2;255;184;108m" "|")))
+          (destructuring-bind (input sgr text) row
+            (expect (search (concatenate 'string (esc-sequence sgr) text (esc-sequence "[0m"))
+                            (render input))
+                    :to-be-truthy)))
+        (let ((nshell.infrastructure.terminal:*terminal-color-depth* :none))
+          (expect "echo * a\\ b" :to-equal
+                  (subseq (%strip-sgr-sequences (render "echo * a\\ b")) 0))
+          (expect (search (esc-sequence "[3") (render "echo * a\\ b && c")) :to-be-null)))))
+
+  (it "follows an individually set broader role and other presets"
+    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+          (dracula (nshell.domain.configuration:default-theme)))
+      (flet ((ansi (theme role base)
+               (nshell.presentation::refined-theme-color->ansi theme role base))
+             (set-role (theme role spec)
+               (nshell.domain.configuration:theme-set-color theme role spec)))
+        (let ((operator-red (set-role dracula :operator "ff0000")))
+          (expect (esc-sequence "[38;2;255;0;0m") :to-equal
+                  (ansi operator-red :logical-operator :operator))
+          (expect (esc-sequence "[38;2;0;0;255m") :to-equal
+                  (ansi (set-role operator-red :logical-operator "0000ff")
+                        :logical-operator :operator))
+          (expect (esc-sequence "[38;2;255;0;0m") :to-equal
+                  (ansi (nshell.domain.configuration:theme-rename operator-red "mine")
+                        :logical-operator :operator)))
+        (let ((nord (nshell.domain.configuration:find-theme-preset "nord")))
+          (expect (nshell.presentation:theme-color->ansi nord :operator) :to-equal
+                  (ansi nord :logical-operator :operator)))))))

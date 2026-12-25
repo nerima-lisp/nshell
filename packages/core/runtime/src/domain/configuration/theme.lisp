@@ -140,20 +140,23 @@ INVALID-STYLE-SPEC for an unknown token or a repeated color."
   theme
   ((name "default" :type string)
    (colors (make-hash-table :test #'eq) :type hash-table)
-   (styles (make-hash-table :test #'eq) :type hash-table))
+   (styles (make-hash-table :test #'eq) :type hash-table)
+   (overridden nil :type list :optional t))
   :documentation
   "An immutable named mapping from highlight roles to style specs, with the
-parsed TEXT-STYLE of every spec cached alongside."
+parsed TEXT-STYLE of every spec cached alongside. OVERRIDDEN lists the roles
+set individually with THEME-SET-COLOR."
   :constructor
   %allocate-theme
   :public-accessors
   nil)
 
-(defun make-theme (&key (name "default") (colors (make-hash-table :test #'eq)))
+(defun make-theme (&key (name "default") (colors (make-hash-table :test #'eq))
+                        overridden)
   (unless (stringp name)
     (error "theme name must be a string: ~s" name))
   (multiple-value-bind (specs styles) (%parse-theme-colors colors)
-    (%allocate-theme name specs styles)))
+    (%allocate-theme name specs styles (copy-list overridden))))
 
 (defun make-theme-from-entries (name entries)
   "Build a theme named NAME from ENTRIES, an alist of (ROLE . SPEC)."
@@ -174,6 +177,18 @@ parsed TEXT-STYLE of every spec cached alongside."
   "Return the parsed TEXT-STYLE for KEY, or NIL when KEY is not configured."
   (gethash key (%theme-styles theme)))
 
+(defun theme-refined-style (theme role base)
+  "Return the TEXT-STYLE for ROLE, a refinement of the broader role BASE, and
+the role it came from. BASE wins when THEME lacks ROLE, or when BASE was set
+individually and ROLE was not."
+  (let* ((overridden (%theme-overridden theme))
+         (source (if (or (null (theme-style theme role))
+                         (and (member base overridden)
+                              (not (member role overridden))))
+                     base
+                     role)))
+    (values (theme-style theme source) source)))
+
 (defun theme-roles (theme)
   "Return the configured roles of THEME sorted by name."
   (let ((roles '()))
@@ -193,19 +208,21 @@ when VALUE does not parse."
     (maphash (lambda (role spec) (setf (gethash role colors) spec))
              (%theme-colors theme))
     (setf (gethash key colors) value)
-    (make-theme :name (%theme-name theme) :colors colors)))
+    (make-theme :name (%theme-name theme) :colors colors
+                :overridden (adjoin key (%theme-overridden theme)))))
 
 (defun theme-rename (theme name)
   "Return THEME under a new NAME."
-  (make-theme-from-entries name (theme-entries theme)))
+  (make-theme :name name :colors (%theme-colors theme)
+              :overridden (%theme-overridden theme)))
 
-(defun %palette-role-entries (palette &optional overrides)
+(defun %palette-role-entries (palette &optional overrides extra-roles)
   (mapcar (lambda (entry)
             (destructuring-bind (role slot &optional flags)
                 (or (assoc (first entry) overrides) entry)
               (let ((color (if slot (getf palette slot) "normal")))
                 (cons role (if flags (format nil "~a ~a" color flags) color)))))
-          +theme-role-palette-slots+))
+          (append +theme-role-palette-slots+ extra-roles)))
 
 (defun theme-preset-names ()
   "Return the preset theme names in definition order."
@@ -217,9 +234,11 @@ when VALUE does not parse."
     (when preset
       (make-theme-from-entries
        (first preset)
-       (%palette-role-entries (rest preset)
-                              (when (string-equal (first preset) "dracula")
-                                +dracula-theme-role-overrides+))))))
+       (if (string-equal (first preset) "dracula")
+           (%palette-role-entries (rest preset)
+                                  +dracula-theme-role-overrides+
+                                  +dracula-theme-extra-roles+)
+           (%palette-role-entries (rest preset)))))))
 
 (defun default-theme ()
   (find-theme-preset +default-theme-name+))

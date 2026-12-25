@@ -95,7 +95,8 @@
 
   ;; Retained: the exact displayed text or theme role is the contract.
   (it "render-search-results-highlights-matched-substring-with-search-match-role"
-    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
+    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+          (nshell.presentation::*highlight-command-resolver* nil))
       (let* ((theme (nshell.domain.configuration:default-theme))
              (match-prefix (nshell.presentation::theme-color->ansi theme :search-match))
              (output (capture-standard-output
@@ -103,7 +104,11 @@
                         "log" '("git status" "git log") 0
                         :terminal-width 80 :theme theme))))
         (expect (search (concatenate 'string
-                                     "  git "
+                                     "  "
+                                     (nshell.presentation::theme-color->ansi theme :command)
+                                     "git"
+                                     (esc-sequence "[0m")
+                                     " "
                                      match-prefix
                                      "log"
                                      (esc-sequence "[0m"))
@@ -112,7 +117,8 @@
 
   ;; Retained: the exact displayed text or theme role is the contract.
   (it "render-search-results-highlights-matched-substring-case-insensitively-for-lowercase-query"
-    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))
+    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+          (nshell.presentation::*highlight-command-resolver* nil))
       (let* ((theme (nshell.domain.configuration:default-theme))
              (match-prefix (nshell.presentation::theme-color->ansi theme :search-match))
              (output (capture-standard-output
@@ -120,7 +126,11 @@
                         "log" '("git LOG") 1
                         :terminal-width 80 :theme theme))))
         (expect (search (concatenate 'string
-                                     "  git "
+                                     "  "
+                                     (nshell.presentation::theme-color->ansi theme :command)
+                                     "git"
+                                     (esc-sequence "[0m")
+                                     " "
                                      match-prefix
                                      "LOG"
                                      (esc-sequence "[0m"))
@@ -151,7 +161,31 @@
                      (nshell.presentation::render-search-results
                       "zzz" '("alpha" "beta") 0
                       :terminal-width 80 :theme theme))))
-      (expect (search (format nil "~%  beta~%") output) :to-be-truthy)))
+      (expect (search (format nil "~%  beta~%") (%strip-sgr-sequences output))
+              :to-be-truthy)))
+
+  (it "render-search-results-colors-unselected-rows-by-syntax"
+    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+          (nshell.presentation::*highlight-command-resolver* nil)
+          (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil))
+          (theme (nshell.domain.configuration:default-theme)))
+      (flet ((paint (role text)
+               (concatenate 'string (nshell.presentation::theme-color->ansi theme role)
+                            text (esc-sequence "[0m"))))
+        (let ((output (capture-standard-output
+                        (nshell.presentation::render-search-results
+                         "ec" '("pwd" "echo --all hi" "(echo \"x\")") 0
+                         :terminal-width 80 :theme theme))))
+          (expect (search (concatenate 'string "  " (paint :search-match "ec")
+                                       (paint :command "ho") " " (paint :option "--all")
+                                       " " (paint :argument "hi"))
+                          output)
+                  :to-be-truthy)
+          (expect (search (concatenate 'string (paint :bracket-1 "(")
+                                       (paint :search-match "ec"))
+                          output)
+                  :to-be-truthy)
+          (expect (search (paint :quote "\"x\"") output) :to-be-truthy)))))
 
   ;; Retained: the exact displayed text or theme role is the contract.
   (it "render-search-results-shows-origin-and-failure-badges-with-theme-roles"

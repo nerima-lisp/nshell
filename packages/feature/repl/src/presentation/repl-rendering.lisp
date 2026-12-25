@@ -365,7 +365,8 @@
         for to = (min end (highlight-span-end span))
         when (< from to)
           collect (%make-highlight-span (- from start) (- to start)
-                                        (highlight-span-role span))))
+                                        (highlight-span-role span)
+                                        (highlight-span-base span))))
 
 (defun %render-edit-buffer-line
     (line absolute-start theme selection-start selection-end matching-spans

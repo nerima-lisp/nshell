@@ -42,6 +42,23 @@
           (with-prompt-format-environment '(("NSHELL_STATUS_LINE" . ""))
             (expect (nshell.presentation::%status-line-enabled-p) :to-be-falsy)))))))
 
+(describe "vi mode prompt color"
+  (it "colors each mode indicator as fish does"
+    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+          (theme (nshell.domain.configuration:default-theme)))
+      (flet ((render (theme text)
+               (nshell.presentation::%colored-segments-string
+                theme (list (nshell.domain.prompting:make-prompt-segment text :vi-mode)))))
+        (dolist (row '(("[I] " "[1;38;2;80;250;123m") ("[N] " "[1;38;2;255;85;85m")
+                       ("[V] " "[1;38;2;255;121;198m") ("[R] " "[1;38;2;139;233;253m")))
+          (expect (concatenate 'string (esc-sequence (second row)) (first row)
+                               (esc-sequence "[0m"))
+                  :to-equal (render theme (first row))))
+        (expect "[I] " :to-equal
+                (render (nshell.domain.configuration:find-theme-preset "nord") "[I] "))
+        (let ((nshell.infrastructure.terminal:*terminal-color-depth* :none))
+          (expect (search (esc-sequence "[1;") (render theme "[I] ")) :to-be-null))))))
+
 (describe "fish prompt opt-in"
   (it "reads settings exported by the running shell"
     (:tags '(:ui2-fish))

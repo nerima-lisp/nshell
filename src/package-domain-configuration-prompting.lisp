@@ -13,7 +13,8 @@ nshell.infrastructure.persistence's job.")
              #:make-config #:config-theme #:config-east-asian-ambiguous-width
              #:parse-east-asian-ambiguous-width
              #:default-theme #:default-config
-             #:make-theme-from-entries #:theme-style #:theme-roles
+             #:make-theme-from-entries #:theme-style #:theme-refined-style
+             #:theme-roles
              #:theme-entries #:theme-rename
              #:theme-preset-names #:find-theme-preset
              #:parse-style-spec #:parse-style-color #:valid-style-spec-p

@@ -546,6 +546,36 @@ expanded rather than listed literally."
             (assert-completion-texts-exclude (candidates "git add ") "HEAD" "9f8e7d6")))
         (clear-git-dynamic-cache)))
 
+    (it "reads no commits for the suggestion shown while typing"
+      (clear-git-dynamic-cache)
+      (with-seeded-completion-knowledge-base (kb)
+        (let* ((calls '())
+               (nshell.infrastructure.acl::*git-runner*
+                 (lambda (directory arguments)
+                   (declare (ignore directory))
+                   (push (first arguments) calls)
+                   (cond ((string= (first arguments) "log")
+                          (values (format nil "d1a2b3c~Cone~%1f00aaa~Ctwo~%" #\Tab #\Tab) 0))
+                         ((string= (first arguments) "for-each-ref")
+                          (values (format nil "dev~%main~%") 0))
+                         (t (values "" 0))))))
+          (flet ((suggestion (line)
+                   (nshell.presentation::completion-suggestion
+                    kb line (nshell.domain.parsing:scan-input line)
+                    :path ""
+                    :filesystem (%wildcard-test-filesystem '(("./")))
+                    :directory "/repo")))
+            (suggestion "git diff ")
+            (expect (find "log" calls :test #'string=) :to-be-falsy)
+            (expect (list "ev" nil nil)
+                    :to-equal (mapcar #'suggestion
+                                      '("git diff d" "git diff 1" "git diff h")))
+            (expect (find "log" calls :test #'string=) :to-be-falsy)
+            (assert-completion-texts-include
+             (nshell.domain.completion:complete kb "git diff " :path "" :directory "/repo")
+             "HEAD" "d1a2b3c" "1f00aaa")))
+        (clear-git-dynamic-cache)))
+
     (it "offers no HEAD outside a repository"
       (clear-git-dynamic-cache)
       (with-seeded-completion-knowledge-base (kb)

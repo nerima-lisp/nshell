@@ -410,13 +410,9 @@ failing the listing of every other entry in its directory."
   (it "a-local-variable-set-inside-a-function-does-not-leak-to-the-caller"
     "set -l inside a function call disappears once the call returns."
     (with-builtins-context (context)
+      (%define-scope-test-functions context "(defun scope-f () (set -l y 1) (echo $y))")
       (multiple-value-bind (output code)
-          (nshell.application::%call-with-function-scope
-           context
-           (lambda ()
-             (nshell.application:source-lines
-              context
-              '("set -l y 1" "echo $y"))))
+          (%call-scope-test-function context "scope-f")
         (expect (format nil "1~%") :to-equal output)
         (expect 0 :to-equal code))
       (expect (nshell.domain.environment:env-defined-p
@@ -428,13 +424,9 @@ failing the listing of every other entry in its directory."
 updates it there, so the change is still visible after the call returns."
     (with-builtins-context (context)
       (assert-builtin-call (context "set" '("Y" "1")) :code 0 :output-null t)
+      (%define-scope-test-functions context "(defun scope-f () (set Y 2))")
       (multiple-value-bind (output code)
-          (nshell.application::%call-with-function-scope
-           context
-           (lambda ()
-             (nshell.application:source-lines
-              context
-              '("set Y 2"))))
+          (%call-scope-test-function context "scope-f")
         (expect "" :to-equal output)
         (expect 0 :to-equal code))
       (expect "2" :to-equal
@@ -445,13 +437,9 @@ updates it there, so the change is still visible after the call returns."
     "set -g always targets the outermost scope, creating a variable that
 outlives the call even though it was never visible to the caller before."
     (with-builtins-context (context)
+      (%define-scope-test-functions context "(defun scope-f () (set -g Z 9))")
       (multiple-value-bind (output code)
-          (nshell.application::%call-with-function-scope
-           context
-           (lambda ()
-             (nshell.application:source-lines
-              context
-              '("set -g Z 9"))))
+          (%call-scope-test-function context "scope-f")
         (expect "" :to-equal output)
         (expect 0 :to-equal code))
       (expect "9" :to-equal
@@ -462,13 +450,9 @@ outlives the call even though it was never visible to the caller before."
     "-lx combines local scope with export; the exported binding shows up in
 a bare `set` listing during the call and is gone once it returns."
     (with-builtins-context (context)
+      (%define-scope-test-functions context "(defun scope-f () (set -lx K v) (set))")
       (multiple-value-bind (output code)
-          (nshell.application::%call-with-function-scope
-           context
-           (lambda ()
-             (nshell.application:source-lines
-              context
-              '("set -lx K v" "set"))))
+          (%call-scope-test-function context "scope-f")
         (expect 0 :to-equal code)
         (expect (search "set -x K v" output) :to-be-truthy))
       (expect (nshell.domain.environment:env-defined-p
@@ -480,13 +464,9 @@ a bare `set` listing during the call and is gone once it returns."
 erasing the local one with set -e reveals the shadowed outer value again."
     (with-builtins-context (context)
       (assert-builtin-call (context "set" '("N" "outer")) :code 0 :output-null t)
+      (%define-scope-test-functions context "(defun scope-f () (set -l N inner) (echo $N) (set -e N) (echo $N))")
       (multiple-value-bind (output code)
-          (nshell.application::%call-with-function-scope
-           context
-           (lambda ()
-             (nshell.application:source-lines
-              context
-              '("set -l N inner" "echo $N" "set -e N" "echo $N"))))
+          (%call-scope-test-function context "scope-f")
         (expect (format nil "inner~%outer~%") :to-equal output)
         (expect 0 :to-equal code))
       (expect "outer" :to-equal
@@ -498,27 +478,12 @@ erasing the local one with set -e reveals the shadowed outer value again."
 variable of the same name, and the inner call's own set -g still reaches all
 the way to the top-level environment."
     (with-builtins-context (context)
-      (nshell.application:register-shell-function
-       (nshell.application:context-shell-function-registry context)
-       "inner"
-       (nshell.application:make-shell-function-binding
-        (lambda (call-context arguments position)
-          (declare (ignore arguments position))
-          (nshell.application::%call-with-function-scope
-           call-context
-           (lambda ()
-             (nshell.application:source-lines-to-stream
-              call-context
-              '("set -l a inner-local" "set -g shared g-value"))))
-          (values nil 0))
-        nil "inner" nil nil))
+      (%define-scope-test-functions
+       context
+       "(defun scope-inner () (set -l a inner-local) (set -g shared g-value))"
+       "(defun scope-outer () (set -l a outer-local) (scope-inner) (echo $a))")
       (multiple-value-bind (output code)
-          (nshell.application::%call-with-function-scope
-           context
-           (lambda ()
-             (nshell.application:source-lines
-              context
-              '("set -l a outer-local" "inner" "echo $a"))))
+          (%call-scope-test-function context "scope-outer")
         (expect (format nil "outer-local~%") :to-equal output)
         (expect 0 :to-equal code))
       (let ((environment (nshell.application:shell-context-environment context)))

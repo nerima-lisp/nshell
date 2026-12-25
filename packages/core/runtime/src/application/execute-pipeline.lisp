@@ -332,9 +332,14 @@ NIL when the line was assignments only."
 (defun %call-with-prefix-assignments (context assignments thunk)
   (let ((saved (shell-context-environment context)))
     (setf (shell-context-environment context)
+          ;; Global so that a called function sees it, then the default scope
+          ;; so that a local of the same name does not shadow it.
           (reduce (lambda (environment assignment)
-                    (nshell.domain.environment:env-set
-                     environment (car assignment) (cdr assignment) t))
+                    (destructuring-bind (name . value) assignment
+                      (nshell.domain.environment:env-set
+                       (nshell.domain.environment:env-set
+                        environment name value t :scope :global)
+                       name value t)))
                   assignments
                   :initial-value saved))
     (unwind-protect (funcall thunk)

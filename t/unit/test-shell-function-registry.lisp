@@ -322,3 +322,66 @@
       (expect :function :to-be (nshell.presentation::%repl-command-kind "greet"))
       (%evaluate-function-registry-repl-source "functions -e greet")
       (expect nil :to-be (nshell.presentation::%repl-command-kind "greet")))))
+
+(defmacro %with-evaluated-repl-lines (lines &body body)
+  `(with-repl-test-state
+     (dolist (line ,lines)
+       (%evaluate-function-registry-repl-source line))
+     ,@body))
+
+(describe "defun-function-scope"
+  (it "keeps set -l and a new variable inside the function"
+    (%with-evaluated-repl-lines
+        '("(defun scope-new () (set -l P2_LOCAL 1) (set P2_NEW 2))" "(scope-new)")
+      (expect nil :to-equal (repl-test-env "P2_LOCAL"))
+      (expect nil :to-equal (repl-test-env "P2_NEW"))))
+
+  (it "scopes a function called as a command line"
+    (%with-evaluated-repl-lines
+        '("(defun scope-line () (set -l P2_LOCAL 1) (set P2_NEW 2))" "scope-line")
+      (expect nil :to-equal (repl-test-env "P2_LOCAL"))
+      (expect nil :to-equal (repl-test-env "P2_NEW"))))
+
+  (it "keeps set -g and updates a variable the caller already has"
+    (%with-evaluated-repl-lines
+        '("set P2_SEEN before"
+          "(defun scope-reach () (set -g P2_GLOBAL g) (set P2_SEEN after))"
+          "scope-reach")
+      (expect "g" :to-equal (repl-test-env "P2_GLOBAL"))
+      (expect "after" :to-equal (repl-test-env "P2_SEEN"))))
+
+  (it "keeps a new export and the directory change after the call"
+    ;; cd moves the test process too, so put it back for the tests after this.
+    (let ((start (host-kit:getcwd)))
+      (unwind-protect
+           (%with-evaluated-repl-lines
+               '("(defun scope-keep () (export P2_EXPORT=e) (export P2_EMPTY) (cd \"/\"))"
+                 "scope-keep")
+             (expect "e" :to-equal (repl-test-env "P2_EXPORT"))
+             (expect "" :to-equal (repl-test-env "P2_EMPTY"))
+             (expect "/" :to-equal (repl-test-env "PWD"))
+             (expect (repl-test-env "OLDPWD") :to-be-truthy))
+        (host-kit:chdir start))))
+
+  (it "passes a prefix assignment to a function called from a function"
+    (with-builtins-context (context)
+      (%define-scope-test-functions
+       context
+       "(defun scope-read () (echo $P2_PREFIX))")
+      (nshell.application:register-shell-function
+       (nshell.application:context-shell-function-registry context)
+       "scope-pass"
+       (nshell.application:make-shell-function-binding
+        (lambda (call-context arguments position)
+          (declare (ignore arguments position))
+          (nshell.application::%call-with-function-scope
+           call-context
+           (lambda ()
+             (let ((output (nshell.application:source-lines-to-stream
+                            call-context '("P2_PREFIX=seen scope-read"))))
+               (when output
+                 (write-string output)))))
+          (values nil 0))
+        nil "scope-pass" nil nil))
+      (expect (format nil "seen~%") :to-equal
+              (%call-scope-test-function context "scope-pass")))))

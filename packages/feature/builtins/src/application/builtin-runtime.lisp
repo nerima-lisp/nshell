@@ -249,18 +249,6 @@
   (cdr (assoc command nshell.domain.completion:+command-path-builtin-specs+
               :test #'string=)))
 
-(defun %call-with-function-scope (context thunk)
-  "Run THUNK with a function-call scope: the callee sees its own locals and the
-global scope, never the caller's locals, and the caller's chain comes back
-afterwards with any global write the callee made."
-  (let ((caller (shell-context-environment context)))
-    (setf (shell-context-environment context)
-          (nshell.domain.environment:env-push-call-scope caller))
-    (unwind-protect (funcall thunk)
-      (setf (shell-context-environment context)
-            (nshell.domain.environment:env-restore-scopes
-             (shell-context-environment context) caller)))))
-
 (defun %resolve-command-by-name (context command &key (autoload t))
   "Return how %execute-command-by-name-in-context runs COMMAND, and the
 binding it runs: :SHELL-FUNCTION (the shell function registry), :BUILTIN, or

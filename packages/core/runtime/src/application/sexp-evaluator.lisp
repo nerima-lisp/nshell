@@ -1762,7 +1762,8 @@ name: an unknown name resolves to an uninterned symbol instead."
                 item)
             result))))
 
-(defun %make-evaluator-function (context lambda-list body reader-result)
+(defun %make-evaluator-function (context lambda-list body reader-result
+                                &key scoped-p)
   (let* ((lambda-list (%copy-form-origins
                        lambda-list (%materialize-reader-form lambda-list reader-result)
                        reader-result))
@@ -1784,9 +1785,10 @@ name: an unknown name resolves to an uninterned symbol instead."
                (quote ,reader-result)
                (list ,@(mapcar (lambda (variable)
                                  `(cons (quote ,variable) ,variable))
-                               variables))))))))))
+                               variables))
+               ,scoped-p))))))))
 
-(defun %eval-user-function-body (body reader-result bindings)
+(defun %eval-user-function-body (body reader-result bindings scoped-p)
   (let* ((context *current-user-evaluator-context*)
          (position (if (eq *current-user-evaluator-position* :test)
                        :value
@@ -1801,9 +1803,13 @@ name: an unknown name resolves to an uninterned symbol instead."
          ;; called it (D-P1-5 3.1, item 5).
          (*execution-gate-parent-kind* :function)
          (nshell.domain.expansion:*positional-args* positional-args))
-    (%eval-body context body reader-result
-                (%extend-lexical-environment nil bindings)
-                position)))
+    (flet ((run ()
+             (%eval-body context body reader-result
+                         (%extend-lexical-environment nil bindings)
+                         position)))
+      (if scoped-p
+          (%call-with-function-scope context #'run)
+          (run)))))
 (defun %lexical-argv-or-positional-args (lexical-environment)
   (multiple-value-bind (value found-p)
       (%lexical-value lexical-environment (%find-user-symbol "ARGV"))
@@ -1834,7 +1840,8 @@ name: an unknown name resolves to an uninterned symbol instead."
              (materialized-lambda-list
                (%materialize-reader-form lambda-list reader-result))
              (evaluator-function
-               (%make-evaluator-function context lambda-list body reader-result)))
+               (%make-evaluator-function context lambda-list body reader-result
+                                         :scoped-p t)))
         (setf (symbol-function function-name) evaluator-function)
         (multiple-value-bind (documentation declarations executable-body)
             (%ordinary-function-body-parts body reader-result)
@@ -2490,7 +2497,8 @@ reports what evaluation would do."
              (materialized-lambda-list
               (%materialize-reader-form lambda-list reader-result))
              (evaluator-function
-              (%make-evaluator-function context lambda-list body reader-result))
+              (%make-evaluator-function context lambda-list body reader-result
+                                       :scoped-p t))
              (callable
               (lambda (call-context evaluated-command-args call-position)
                 (let* ((arguments (mapcar #'nshell.domain.parsing:evaluated-command-arg-value

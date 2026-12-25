@@ -73,6 +73,22 @@ source, so a test can mock what a function stage runs."
   (nshell.application:peek-shell-function
    (nshell.application:context-shell-function-registry context) name))
 
+(defun %define-scope-test-functions (context &rest sources)
+  "Define functions in CONTEXT by evaluating each S-expression in SOURCES."
+  (dolist (source sources)
+    (dolist (reader-result
+             (nshell.domain.parsing:read-submission source :reader-context :sexp))
+      (nshell.application:evaluate-reader-result-in-context context reader-result))))
+
+(defun %call-scope-test-function (context name)
+  "Call the function NAME by name and return its output and status."
+  (let ((status nil))
+    (values (with-output-to-string (*standard-output*)
+              (setf status
+                    (nth-value 1 (nshell.application::%execute-command-by-name-in-context
+                                  context name nil))))
+            status)))
+
 (defun call-string-builtin (context args)
   (call-builtin context "string" args))
 

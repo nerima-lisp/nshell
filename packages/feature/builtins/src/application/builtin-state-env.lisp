@@ -174,6 +174,12 @@
                                   nil)
        (values nil 0)))))
 
+(defun %persistent-write-scope (environment name)
+  "The SCOPE for a write that must outlive a function call: the binding NAME
+already has, or the global scope for a new name."
+  (unless (nshell.domain.environment:env-defined-p environment name)
+    :global))
+
 (defun %builtin-export (context args)
   (%with-option-terminator-removed (arguments args)
     (when (some (lambda (argument)
@@ -194,7 +200,10 @@
                                           #'nshell.domain.environment:env-set
                                           name
                                           value
-                                          t))
+                                          t
+                                          :scope (%persistent-write-scope
+                                                  (shell-context-environment context)
+                                                  name)))
               ((nshell.domain.environment:env-defined-p
                 (shell-context-environment context)
                 name)
@@ -206,7 +215,8 @@
                                           #'nshell.domain.environment:env-set
                                           name
                                           ""
-                                          t)))))
+                                          t
+                                          :scope :global)))))
         (%builtin-usage "export" "export name[=value] ..."))))
 
 (defun %builtin-unset (context args)

@@ -2,7 +2,6 @@
 
 (defvar *job-monitor* (nshell.domain.job-control:make-job-monitor))
 (defvar *shell-pgid* nil)
-(defvar *foreground-job-pgid* nil)
 
 (define-value-struct job-listing
     ((id 0)

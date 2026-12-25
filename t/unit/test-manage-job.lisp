@@ -390,7 +390,6 @@
            (job-id (nshell.domain.job-control:monitor-add-job monitor job))
            (set-foreground-calls nil)
            (nshell.application:*shell-pgid* 1000)
-           (nshell.application:*foreground-job-pgid* nil)
            (nshell.infrastructure.acl::*foreground-pgid* 0))
       (with-temporary-functions
           (('nshell.infrastructure.acl:process-continue-group
@@ -402,7 +401,6 @@
               (expect job :to-be waited-job)
               (expect job-id :to-equal waited-job-id)
               (expect monitor :to-be waited-monitor)
-              (expect 4321 :to-equal nshell.application:*foreground-job-pgid*)
               (expect 4321 :to-equal nshell.infrastructure.acl::*foreground-pgid*)
               (error "wait failed")))
            ('nshell.infrastructure.acl:get-foreground-pgroup
@@ -414,7 +412,6 @@
             (nshell.application:fg job-id monitor)
           (error (condition)
             (expect (search "wait failed" (princ-to-string condition)) :to-be-truthy)))
-        (expect nshell.application:*foreground-job-pgid* :to-be-null)
         (expect 0 :to-equal nshell.infrastructure.acl::*foreground-pgid*)
         (expect '(1000 4321) :to-equal set-foreground-calls))))
   ;; Retained: a successful foreground wait must return terminal ownership to the shell.
@@ -425,7 +422,6 @@
            (job-id (nshell.domain.job-control:monitor-add-job monitor job))
            (set-foreground-calls nil)
            (nshell.application:*shell-pgid* 1000)
-           (nshell.application:*foreground-job-pgid* nil)
            (nshell.infrastructure.acl::*foreground-pgid* 0))
       (with-temporary-functions
           (('nshell.infrastructure.acl:process-continue-group
@@ -437,7 +433,6 @@
               (expect job :to-be waited-job)
               (expect job-id :to-equal waited-job-id)
               (expect monitor :to-be waited-monitor)
-              (expect 4321 :to-equal nshell.application:*foreground-job-pgid*)
               (expect 4321 :to-equal nshell.infrastructure.acl::*foreground-pgid*)
               waited-job))
            ('nshell.infrastructure.acl:get-foreground-pgroup
@@ -447,7 +442,7 @@
               (push pgid set-foreground-calls))))
         (expect job :to-be
                 (nshell.application:fg job-id monitor)))
-      (expect nshell.application:*foreground-job-pgid* :to-be-null)
+      (expect 0 :to-equal nshell.infrastructure.acl::*foreground-pgid*)
       (expect '(1000 4321) :to-equal set-foreground-calls)))
 
   ;; Retained: the fixed pipeline waits for each PID and reports the last stage.

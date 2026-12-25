@@ -14,7 +14,7 @@ permitted to know both the domain and infrastructure.")
   (:export #:reader-result-form-kind #:reader-result-command-ast
            #:context-current-directory #:last-command-output-tail)
   (:import-from #:nshell.util #:define-value-struct #:string-prefix-p)
-  (:export #:*job-monitor* #:*shell-pgid* #:*foreground-job-pgid*
+  (:export #:*job-monitor* #:*shell-pgid*
             ;; Shared S-expression transition contracts; each stub signals
             ;; WP-INTERFACE-NOT-IMPLEMENTED until its owning WP implements it.
             #:wp-interface-not-implemented

@@ -311,6 +311,37 @@ not run."
       (nshell.infrastructure.acl:process-wait process)
       (nshell.infrastructure.acl:process-close process))))
 
+(describe "job-control-forwarder-tests"
+  (it "a forwarded Ctrl-C reaches a child that has stopped"
+    "The child leaves status 7 only when it is continued and takes the SIGINT.
+Without the SIGCONT it stays stopped."
+    (expect (nshell.infrastructure.acl:call-with-evaluation-scope
+             (lambda ()
+               (let ((process (nshell.infrastructure.acl:%spawn-terminal-command
+                               "/bin/sh"
+                               (list "-c" "trap 'exit 7' INT; kill -STOP $$; exit 3"))))
+                 (unwind-protect
+                      (let ((pid (nshell.infrastructure.acl:process-pid process)))
+                        (nshell.infrastructure.acl:process-continue process)
+                        (%job-control-await-own-stop pid)
+                        (let ((forward (nshell.infrastructure.acl:make-interrupt-forwarder pid)))
+                          (nshell.infrastructure.acl:request-evaluation-interrupt)
+                          (funcall forward))
+                        (loop repeat 500
+                              until (eq :exited (nshell.infrastructure.acl:process-status process))
+                              do (sleep 0.01))
+                        (let ((status (nshell.infrastructure.acl:process-status process)))
+                          (list status
+                                (and (eq :exited status)
+                                     (nshell.infrastructure.acl::process-exit-status-code process)))))
+                   (ignore-errors
+                    (nshell.infrastructure.acl:kill-process
+                     (- (nshell.infrastructure.acl:process-pid process)) :sigkill))
+                   (nshell.infrastructure.acl:process-wait process)
+                   (nshell.infrastructure.acl:process-close process))))
+             (lambda (signal) (list :interrupted signal)))
+            :to-equal (list :exited 7))))
+
 (describe "job-control-continue-tests"
   (it "keeps a stop reported right after SIGCONT"
     (let ((kill (symbol-function 'nshell.infrastructure.acl::%native-process-kill)))

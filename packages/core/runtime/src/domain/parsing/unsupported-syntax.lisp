@@ -37,11 +37,18 @@ generic S-expression."
            :head head
            :rewrite rewrite)))
 
-(defun %rejected-head-row (node)
-  "The row rejecting NODE's head when NODE is a command node whose head is
-written unquoted and without ^."
+(defun %syntax-head (node)
+  "The head of NODE when NODE is a command node whose head is written unquoted,
+or is a control keyword: a quoted one opens or closes a block too."
   (and (command-node-p node)
-       (null (command-node-command-quote-style node))
+       (or (null (command-node-command-quote-style node))
+           (control-flow-keyword-p (command-node-command node)))
+       (command-node-command node)))
+
+(defun %rejected-head-row (node)
+  "The row rejecting NODE's syntax head (%SYNTAX-HEAD) when it is written
+without ^."
+  (and (%syntax-head node)
        (not (command-node-force-external-p node))
        (command-node-name-span node)
        (%unsupported-syntax-row (command-node-command node))))
@@ -265,7 +272,7 @@ function."
   (loop with depth = 0 with alternate = nil
         for index from (1+ start) below (length commands)
         for node = (first (%stage-nodes (nth index commands)))
-        for head = (and (command-node-p node) (null (command-node-command-quote-style node)) (command-node-command node))
+        for head = (%syntax-head node)
         do (cond ((member head (list "if" "for" "while" "switch" "function" "begin") :test (function equal)) (incf depth))
                  ((equal head "end")
                   (if (zerop depth) (return (values index alternate)) (decf depth)))

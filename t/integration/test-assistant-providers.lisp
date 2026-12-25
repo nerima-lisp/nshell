@@ -143,6 +143,103 @@
                         thereis (or (null (ignore-errors (sb-posix:kill pid 0) t))
                                     (progn (sleep 0.05) nil)))))))))
 
+(defun %provider-test-open-fd-count ()
+  (loop for fd below 1024
+        count (handler-case (sb-posix:fcntl fd sb-posix:f-getfd)
+                (sb-posix:syscall-error () nil))))
+
+(defun %provider-test-wait-until (predicate)
+  (loop repeat 100
+        thereis (or (funcall predicate) (progn (sleep 0.05) nil))))
+
+(defun %provider-test-pid-in (file)
+  "The pid written to FILE, or NIL while FILE holds none."
+  (and (probe-file file)
+       (parse-integer (uiop:read-file-string file) :junk-allowed t)))
+
+(defun %provider-test-gone-p (pid)
+  (null (ignore-errors (sb-posix:kill pid 0) t)))
+
+(defun %provider-test-stubborn-descendant (pid-file)
+  "Shell lines that leave a descendant holding stdout and ignoring SIGTERM."
+  (list "(trap '' TERM; exec sleep 30) &"
+        (format nil "echo $! > '~a'" (namestring pid-file))
+        "wait"))
+
+(describe "assistant-sidecar-descriptors"
+  (it "stopping a codex turn closes the pipe a stubborn descendant holds"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((pid-file (merge-pathnames "pid" directory))
+             (script (write-fake-codex-script
+                      directory (%provider-test-stubborn-descendant pid-file)))
+             (boundary (nshell.feature.assistant:make-assistant-codex-boundary
+                        :command (namestring script))))
+        (nshell.feature.assistant:assistant-boundary-start boundary)
+        (let ((open-before (%provider-test-open-fd-count))
+              (pid nil))
+          (unwind-protect
+               (progn
+                 (nshell.feature.assistant:assistant-boundary-request
+                  boundary 1 (nshell.feature.assistant:make-assistant-user-payload "x"))
+                 (%provider-test-wait-until
+                  (lambda () (setf pid (%provider-test-pid-in pid-file))))
+                 (expect (integerp pid) :to-be-truthy)
+                 (nshell.feature.assistant:assistant-boundary-stop boundary)
+                 (expect t :to-be (%provider-test-wait-until
+                                   (lambda () (%provider-test-gone-p pid))))
+                 (expect t :to-be (%provider-test-wait-until
+                                   (lambda () (<= (%provider-test-open-fd-count)
+                                                  open-before)))))
+            (when pid
+              (ignore-errors (sb-posix:kill pid sb-unix:sigkill))))))))
+
+  (it "a canceled version probe joins its reader before closing the stream"
+    (host-kit:with-temporary-directory (directory)
+      (let ((pid-file (merge-pathnames "pid" directory))
+            (script (merge-pathnames "version" directory))
+            (close-stream (symbol-function 'nshell.infrastructure.acl::%close-sidecar-stream))
+            (open-before (%provider-test-open-fd-count))
+            (reader-alive-at-close '())
+            (pid nil))
+        (with-open-file (stream script :direction :output)
+          (format stream "#!/bin/sh~%~{~a~%~}" (%provider-test-stubborn-descendant pid-file)))
+        (sb-posix:chmod (namestring script) #o700)
+        (unwind-protect
+             (with-temporary-function
+                 ('nshell.infrastructure.acl::%close-sidecar-stream
+                  (lambda (stream)
+                    (push (some (lambda (thread)
+                                  (and (equal (sb-thread:thread-name thread)
+                                              "nshell assistant sidecar version reader")
+                                       (sb-thread:thread-alive-p thread)))
+                                (sb-thread:list-all-threads))
+                          reader-alive-at-close)
+                    (funcall close-stream stream)))
+               (expect :timeout :to-be
+                       (nth-value 1 (nshell.infrastructure.acl:run-sidecar-version-cancellable
+                                     (namestring script)
+                                     (lambda () (setf pid (%provider-test-pid-in pid-file))))))
+               (expect (plusp (length reader-alive-at-close)) :to-be-truthy)
+               (expect nil :to-equal (remove nil reader-alive-at-close))
+               (expect t :to-be (%provider-test-wait-until
+                                 (lambda () (%provider-test-gone-p pid))))
+               (expect (<= (%provider-test-open-fd-count) open-before) :to-be-truthy))
+          (when pid
+            (ignore-errors (sb-posix:kill pid sb-unix:sigkill)))))))
+
+  (it "stopping closes the sidecar streams under the write lock"
+    (let* ((state (nshell.feature.assistant::%make-assistant-sidecar-state nil nil))
+           (lock (nshell.feature.assistant::assistant-sidecar-state-write-lock state))
+           (held '()))
+      (setf (nshell.feature.assistant::assistant-sidecar-state-handle state) :fixture)
+      (with-temporary-function
+          ('nshell.infrastructure.acl:stop-sidecar
+           (lambda (handle)
+             (declare (ignore handle))
+             (push (sb-thread:holding-mutex-p lock) held)))
+        (nshell.feature.assistant::%assistant-sidecar-stop-state state))
+      (expect '(t) :to-equal held))))
+
 (describe "assistant-ollama-adapter"
   (it "asks Ollama without tools and returns the proposal"
     (with-repl-test-state

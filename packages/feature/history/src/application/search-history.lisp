@@ -134,7 +134,9 @@ LITERAL-LENGTH characters and any non-blank characters glued to them."
                   (setf (gethash text seen) t)
                   (push entry unique-contains))))
             (let ((fuzzy-matches
-                    (when text-p
+                    (when (and text-p
+                               (null prefix-matches)
+                               (null contains-matches))
                       (let ((case-sensitive (some #'upper-case-p search-query)))
                         (loop for entry in (history-kit:history-entries history)
                               for text = (history-kit:history-entry-text entry)
@@ -228,9 +230,9 @@ TEST begins, or NIL."
   After recognized metadata tokens are removed, entries with any line starting
   with the remaining free-text query are placed in the prefix group only; a
   substring match does not duplicate them. Entries without a line-prefix match
-  but with a substring match follow, then entries whose characters match the
-  query in order (fuzzy). Each group is newest first. With only
-  metadata filters, results are newest first.
+  but with a substring match follow. Only when no entry has either are entries
+  whose characters match the query in order (fuzzy) returned. Each group is
+  newest first. With only metadata filters, results are newest first.
 
   Spaces, tabs, and newlines separate query terms. Double quotes group spaces
   inside a token and are removed before matching. They let metadata values

@@ -529,6 +529,46 @@ child as running, so those reads must pause instead of counting as progress."
                  (%assert-pty-child-exit pty 127)))
           (%terminate-pty-process pty))))))
 
+;; Temporary probe for X-10 on a throwaway branch; never land it.
+(describe "x10-probe"
+  (it "runs an external command in JSON mode 300 times under load"
+    (let ((binary (sb-ext:posix-getenv "NSHELL_BIN")))
+      (unless (and binary (probe-file "/usr/bin/true"))
+        (skip "requires NSHELL_BIN and /usr/bin/true"))
+      (let* ((runs 300)
+             (workers 48)
+             (next 0)
+             (failures '())
+             (lock (sb-thread:make-mutex))
+             (threads
+               (loop repeat workers
+                     collect
+                     (sb-thread:make-thread
+                      (lambda ()
+                        (loop for run = (sb-thread:with-mutex (lock)
+                                          (when (< next runs) (incf next)))
+                              while run
+                              do (handler-case
+                                     (let* ((result (host-kit:run-program
+                                                     binary
+                                                     (list "--json" "--command" "/usr/bin/true")
+                                                     :timeout 120))
+                                            (code (host-kit:process-result-exit-code result)))
+                                       (unless (eql 0 code)
+                                         (sb-thread:with-mutex (lock)
+                                           (push (list run code
+                                                       (host-kit:process-result-stdout result)
+                                                       (host-kit:process-result-stderr result))
+                                                 failures))))
+                                   (error (condition)
+                                     (sb-thread:with-mutex (lock)
+                                       (push (list run :error (princ-to-string condition))
+                                             failures))))))))))
+        (mapc #'sb-thread:join-thread threads)
+        (format t "~&x10-probe: runs=~d failures=~d~%~{x10-probe: ~s~%~}"
+                next (length failures) failures)
+        (expect '() :to-equal failures)))))
+
 (describe "e2e-tests"
   (it "e2e-main-tty-batch-builtin-preserves-terminal"
     (skip-when-pty-unavailable "compares terminal settings around actual batch main"

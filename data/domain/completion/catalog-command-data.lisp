@@ -195,7 +195,7 @@
                         (:name "fsck" :description "verify the object database")
                         (:name "gc" :description "clean up and compress the repository")
                         (:name "grep" :description "search tracked files")
-                        (:name "help" :description "show help")
+                        (:name "help" :description "open the manual of a git command")
                         (:name "init" :description "create an empty repository")
                         (:name "log" :description "show commit history")
                         (:name "ls-files" :description "list files in the index")

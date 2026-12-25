@@ -401,8 +401,9 @@
               (loop repeat 2100 while (ignore-errors (sb-posix:kill git-pid 0) t) do (sleep 0.01)))
             (uiop:chdir saved)))))))
 
-(defun %e2e-interrupt-read (fd pid needle &key (timeout 5.0))
-  (%e2e-pty-read-until fd needle :timeout timeout :process-id pid :strip-sgr t))
+(defun %e2e-interrupt-read (fd pid needle &key (timeout 5.0) (initial-output ""))
+  (%e2e-pty-read-until fd needle :timeout timeout :process-id pid :strip-sgr t
+                                 :initial-output initial-output))
 
 (defun %e2e-interrupt-run (fd pid line)
   "Type LINE and wait until nshell reports that the command has started."
@@ -1357,6 +1358,8 @@ a real nshell in the given MODE."
       (%terminate-pty-process pty))))
 
 (defun %e2e-suspend (fd pid)
+  "Type Ctrl-Z and return the output up to the read that holds STOPPED. That read
+can also hold what the parent prints next, so the next wait has to start from it."
   (sleep 0.5)
   (nshell.infrastructure.acl:pty-write fd (string (code-char 26)))
   (%e2e-interrupt-read fd pid "STOPPED" :timeout 15.0))
@@ -1370,8 +1373,8 @@ a real nshell in the given MODE."
       (%call-with-job-control-session
        "fg"
        (lambda (fd pid)
-         (%e2e-suspend fd pid)
-         (%e2e-interrupt-read fd pid "RAW_AFTER_FG=True" :timeout 15.0)
+         (%e2e-interrupt-read fd pid "RAW_AFTER_FG=True" :timeout 15.0
+                              :initial-output (%e2e-suspend fd pid))
          (%e2e-pty-write-line fd "exit 7")
          (%e2e-interrupt-read fd pid "EXIT=7" :timeout 15.0)
          (expect t :to-be t)))))
@@ -1386,8 +1389,8 @@ a real nshell in the given MODE."
        (lambda (fd pid)
          (%e2e-pty-write-line fd "(view (list (list :name \"row\")))")
          (%e2e-interrupt-read fd pid "Esc close" :timeout 30.0)
-         (%e2e-suspend fd pid)
-         (%e2e-interrupt-read fd pid "RAW_AFTER_FG=True" :timeout 15.0)
+         (%e2e-interrupt-read fd pid "RAW_AFTER_FG=True" :timeout 15.0
+                              :initial-output (%e2e-suspend fd pid))
          (expect t :to-be t)))))
 
   (it "a stopped nshell resumed in the background leaves the terminal alone"
@@ -1398,12 +1401,14 @@ a real nshell in the given MODE."
       (%call-with-job-control-session
        "bg"
        (lambda (fd pid)
-         (%e2e-suspend fd pid)
-         (%e2e-interrupt-read fd pid "BACKGROUND" :timeout 15.0)
+         (%e2e-interrupt-read fd pid "BACKGROUND" :timeout 15.0
+                              :initial-output (%e2e-suspend fd pid))
          (sleep 0.5)
          (%e2e-pty-write-line fd "typed-in-background")
-         (%e2e-interrupt-read fd pid "PARENT_READ=typed-in-background" :timeout 15.0)
-         (%e2e-interrupt-read fd pid "RAW_AFTER_FG=True" :timeout 15.0)
+         (%e2e-interrupt-read
+          fd pid "RAW_AFTER_FG=True" :timeout 15.0
+          :initial-output (%e2e-interrupt-read
+                           fd pid "PARENT_READ=typed-in-background" :timeout 15.0))
          (%e2e-pty-write-line fd "echo status=$status")
          (%e2e-interrupt-read fd pid "status=0" :timeout 15.0)
          (%e2e-pty-write-line fd "exit 7")

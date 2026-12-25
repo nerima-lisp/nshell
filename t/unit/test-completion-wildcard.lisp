@@ -89,7 +89,7 @@
   (it "quotes a name as one word, as fish does unless nshell reads the mark"
     (loop for (name quoted)
             in '(("a b" "a\\ b") ("a'b" "a\\'b") ("a\"b" "a\\\"b") ("c$d" "c\\$d")
-                 ("e(f)" "e\\(f\\)") ("-dash" "-dash") ("~tilde" "\\~tilde")
+                 ("e(f)" "e\\(f\\)") ("-dash" "./-dash") ("~tilde" "\\~tilde")
                  ("x#y" "x#y") ("%p" "\\%p") ("a%b" "a%b") ("#hash" "\\#hash") ("日本" "日本")
                  ("star*" "star\\*") ("b[c]" "b\\[c\\]") ("br{a,b}" "br\\{a,b\\}")
                  ("bs\\x" "bs\\\\x") ("s;c" "s\\;c") ("a&b" "a\\&b") ("p|q" "p\\|q")
@@ -97,6 +97,31 @@
                  ("a:b" "a:b") ("@at" "@at") ("ab!" "ab\\!") ("q?" "q\\?") ("bt`x" "bt\\`x") ("it's $x" "it\\'s\\ \\$x"))
           do (expect (%expanded (format nil "zz ~a " quoted)) :to-equal
                      (%line-after-tab "zz *" :tree (list (list "./" name))))))
+  (it "puts ./ before a matched name that a command would read as an option"
+    (loop for (name quoted)
+            in '(("-rf" "./-rf") ("--help" "./--help") ("--" "./--") ("-" "./-")
+                 ("-a b" "./-a\\ b") ("-it's" "./-it\\'s") ("-$x" "./-\\$x")
+                 ("-x;y" "./-x\\;y") ("-~" "./-~"))
+          do (expect (%expanded (format nil "rm ~a " quoted)) :to-equal
+                     (%line-after-tab "rm *" :tree (list (list "./" name))))))
+  (it "protects a dash name however the pattern was typed, except after --"
+    (let ((tree '(("./" "-rf"))))
+      (loop for (line expected)
+              in '(("rm -*" "rm ./-rf ")
+                   ("rm \"-r\"*" "rm ./-rf ")
+                   ("rm ./*" "rm ./-rf ")
+                   ("rm {x,*}" "rm x ./-rf ")
+                   ("sudo -- rm *" "sudo -- rm ./-rf ")
+                   ("rm -- a; rm *" "rm -- a; rm ./-rf ")
+                   ("rm -- *" "rm -- -rf ")
+                   ("sudo rm -- *" "sudo rm -- -rf "))
+            do (expect (%expanded expected) :to-equal (%line-after-tab line :tree tree)))))
+  (it "protects a dash directory and keeps a dash that was typed, not matched"
+    (loop for (line expected tree)
+            in '(("rm */x" "rm ./-d/x " (("./" "-d/") ("-d/" "x")))
+                 ("zz {-n,ke*}" "zz -n keep " (("./" "keep")))
+                 ("zz --file=*" "zz --file=x " (("./" "--file=x"))))
+          do (expect (%expanded expected) :to-equal (%line-after-tab line :tree tree))))
   (it "keeps the line when a name has a control character or the paths are too many"
     (dolist (names (list (list (format nil "t~cb" #\Tab))
                          (loop for index below 257 collect (format nil "f~d" index))))

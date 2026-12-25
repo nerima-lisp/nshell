@@ -51,6 +51,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | _ g^ g$              | [追加] | 行頭・行末の別名。確認: 表の underscore g-caret g-dollar |
 | k / j                | [変更] | いまは単純な履歴の前後。fish と同じく、入力中の文字列を含む行を新しい順に出す。小文字だけの入力は大文字小文字を区別せず、同じ行は 1 回だけ出し、↓ で打ちかけの行へ戻る。fish は実測で、打った文字で提案している行を最初の ↑ が飛ばすが、nshell は飛ばさない。これは fish のバグとみなす。確認: k と j は 1 行のとき履歴の前後 (:history-prev / :history-next) を出し、test-fish-accept.lisp の "fish-history-walk" が検索の規則を確かめる。表の n-j n-k multi-j multi-k は履歴が空のときの動き |
 | [ / ]                | [追加] | カーソル位置のトークンで履歴を検索。確認: 表の bracket-token-search 系 (履歴つきで fish と照合) と bracket-history |
+| / (normal)           | [追加] | 入力中の行を検索語にして履歴検索を開く (fish と同じ)。visual では何もしない。確認: test-input-state-vi.lisp "searches the history with / in normal mode only" |
 
 ** 編集
 :PROPERTIES:
@@ -97,6 +98,8 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | Tab Shift-Tab / Ctrl-N (候補受け入れ)           | [変更] | vi の insert モードでは、Ctrl-N は行末で候補を受け入れる (候補がなければ何もしない。fish と同じ)。Ctrl-F は 1 文字進み、行末では候補を受け入れる。Ctrl-R は履歴検索を開く。Ctrl-A・Ctrl-E・Ctrl-B・Ctrl-T・Ctrl-_・Ctrl-G は割り当てない。vi を使わないときは従来どおり (Ctrl-N は履歴の次、Ctrl-_ は取り消し)。検索結果の Enter は編集欄へ戻すだけで、次の Enter が実行する。BIND で割り当てを変えたキーは変えない |
 | Ctrl-Y Alt-Y Ctrl-U Ctrl-K Ctrl-W Ctrl-L Ctrl-D | [あり] |                                |
 | Alt-. Alt-S Alt-E Ctrl-R                        | [あり] |                                |
+| Ctrl-W                                          | [変更] | vi を使わないときも含め、fish と同じくパスの 1 区切りずつ削除する (=a/b/c= なら =c=、=b/=、=a/= の順)。Alt-Backspace は従来どおりシェルの語単位。確認: test-input-state-kill-yank.lisp "input-state-ctrl-w-kills-one-path-component" |
+| Ctrl-X Ctrl-V                                   | [追加] | insert では入力欄全体、visual では選択範囲をクリップボードへコピーする。Ctrl-V は末尾の改行を除いて貼り付ける。normal の Ctrl-X は数値の減算のまま。確認: test-fish-suggestion.lisp "fish clipboard keys" |
 | Alt-#                                           | [追加] | コメント化                     |
 | Alt-F Alt-B Alt-← Alt-→ / Ctrl-← Ctrl-→          | [変更] | vi モードでは fish と同じ区切りで動く。Alt 系は英数字の連続・記号の連続・空白で区切った語の末尾 (Alt-B は先頭) へ、Ctrl 系は空白で区切った bigword の末尾 (Ctrl-← は先頭) へ。vi を使わないときは従来どおりシェルのトークン単位で、引用符やエスケープの中の空白は語に含める |
 | Space ; \vert{} & > で abbr 展開                      | [あり] |                                |

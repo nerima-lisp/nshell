@@ -1023,8 +1023,10 @@ count. A waiting d, c or y takes CH as its motion, as after an ignored key."
          (reduce-vi-input-state
           ready (nshell.domain.input:make-key-event :char ch)))
         ((member (%vi-operator state) '(:d :c :y))
+         ;; CH multiplies the counts again, so give back the one from before g.
          (reduce-vi-input-state
-          (%vi-session-with ready :op-broken t)
+          (copy-input-state-with (%vi-session-with ready :op-broken t)
+                                 :vi-count (%vi-pending-value state :count))
           (nshell.domain.input:make-key-event :char ch)))
         (t (values (%vi-command-state state) :redraw)))))
 
@@ -1183,7 +1185,8 @@ operator itself, so they count only before any other key, a count included."
     (let* ((operator (%vi-operator state))
            (op-count (or (%vi-session-value state :op-count)
                          (and (%vi-session-value state :op-broken) 1)))
-           (self-p (%vi-linewise-key-p ch operator)))
+           (self-p (%vi-linewise-key-p ch operator))
+           (count-before (input-state-vi-count state)))
       ;; The counts before and after the operator multiply; fish takes one line
       ;; for cc and yy whatever the count after the operator.
       (when op-count
@@ -1196,7 +1199,7 @@ operator itself, so they count only before any other key, a count included."
         ((member ch '(#\f #\F #\t #\T))
          (values (%vi-begin-find state ch) :redraw))
         ((char= ch #\g)
-         (values (%vi-set-pending state :g) :redraw))
+         (values (%vi-set-pending state :g :count count-before) :redraw))
         ((char= ch #\i)
          (values (%vi-set-pending state :text-object :around nil) :redraw))
         ((char= ch #\a)

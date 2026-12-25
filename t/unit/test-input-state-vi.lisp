@@ -1309,7 +1309,9 @@ ls" 10 :vi-command :any)))
     (expect-vi-presses
      ("echo abc xbz" (:escape "04ldg;") "echoabc xbz" 4 :vi-command :any)
      ("echo abc xbz" (:escape "04ld g;") "echoabc xbz" 4 :vi-command :any)
-     ("echo abc xbz" (:escape "04ldgd") "" 0 :vi-command :any)))
+     ("echo abc xbz" (:escape "04ldgd") "" 0 :vi-command :any)
+     ("echo abc xbz" (:escape "04ld2gl") "echobc xbz" 4 :vi-command :any)
+     ("echo abc xbz" (:escape "04ld2gxl") "echobc xbz" 4 :vi-command :any)))
   (it "stays after the last character in visual mode too"
     (expect-vi-presses
      ("foo bar" (:escape "0fbDvl") "foo " 4 :vi-visual :any)

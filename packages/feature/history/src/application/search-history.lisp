@@ -156,26 +156,25 @@ LITERAL-LENGTH characters and any non-blank characters glued to them."
       (first matches)))
 
 (defun history-suggestion (history input &key cwd unknown-command-line-p)
-  "The rest of the best history line that starts with INPUT, or NIL.
+  "The rest of the best history line that starts with INPUT, or NIL. Lines
+spelled with INPUT's letter case win over the current directory and success;
+without one, a lowercase INPUT matches any letter case.
 UNKNOWN-COMMAND-LINE-P is asked about the text of entries that exited 127 only;
 those it accepts are not suggested."
-  (labels ((entry-suffix (entry)
-             (let* ((text (history-kit:history-entry-text entry))
-                    (input-length (length input))
-                    (case-sensitive (some #'upper-case-p input)))
+  (labels ((suffix-start (entry test)
+             "Where the rest of ENTRY's first line starting with INPUT under
+TEST begins, or NIL."
+             (let ((text (history-kit:history-entry-text entry))
+                   (input-length (length input)))
                (loop with line-start = 0
                      for line-end = (or (position #\Newline text :start line-start)
                                         (length text))
                      for prefix-end = (+ line-start input-length)
                      do (when (and (<= prefix-end line-end)
-                                   (if case-sensitive
-                                       (string= text input
-                                                :start1 line-start
-                                                :end1 prefix-end)
-                                       (string-equal text input
-                                                     :start1 line-start
-                                                     :end1 prefix-end)))
-                          (return (subseq text prefix-end)))
+                                   (funcall test text input
+                                            :start1 line-start
+                                            :end1 prefix-end))
+                          (return prefix-end))
                      while (< line-end (length text))
                      do (setf line-start (1+ line-end))))))
     (unless (nshell.domain.parsing:shell-input-blank-p input)
@@ -187,19 +186,27 @@ those it accepts are not suggested."
                        (funcall unknown-command-line-p
                                 (history-kit:history-entry-text entry))))
                 (history-kit:history-search history input :mode :line-prefix)))
+             (typed-case-matches
+               (remove-if-not (lambda (entry) (suffix-start entry #'string=))
+                              matches))
+             (test (if (or typed-case-matches (some #'upper-case-p input))
+                       #'string=
+                       #'string-equal))
+             (candidates (or typed-case-matches matches))
              (cwd-matches
                (and (stringp cwd)
                     (remove-if-not
                      (lambda (entry)
                        (%interactive-history-entry-filter-p
                         history entry (list :cwd cwd)))
-                     matches)))
-             (ranked-matches (or cwd-matches matches)))
+                     candidates)))
+             (ranked-matches (or cwd-matches candidates)))
         (when ranked-matches
           (let* ((best (%interactive-history-best-entry ranked-matches))
-                 (suffix (entry-suffix best)))
-            (when (and suffix (< 0 (length suffix)))
-              suffix)))))))
+                 (text (history-kit:history-entry-text best))
+                 (start (suffix-start best test)))
+            (when (and start (< start (length text)))
+              (subseq text start))))))))
 
 (defun search-history-use-case (history query mode &key (exit-code :any) cwd origin)
   (remove-if-not

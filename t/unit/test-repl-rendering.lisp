@@ -820,9 +820,8 @@ and moving LEFT-COUNT characters left."
                            (dolist (key (cons :up (loop repeat left-count collect :left)))
                              (nshell.presentation::%process-input-event
                               (input-key-event key))))
-                         (list (%strip-sgr-sequences
-                                (capture-standard-output
-                                  (nshell.presentation::render-prompt-cont)))
+                         (list (capture-standard-output
+                                 (nshell.presentation::render-prompt-cont))
                                (nshell.presentation:input-state-buffer
                                 nshell.presentation::*input-state*)))))))))))
     (it "draws a recalled line and its cursor as if it held the visible characters"
@@ -832,10 +831,17 @@ and moving LEFT-COUNT characters left."
           (destructuring-bind (visible-output visible-line)
               (recall (%hostile-history-visible-text) left-count)
             (declare (ignore visible-line))
-            (expect visible-output :to-equal hostile-output)
-            (expect (search (%hostile-history-visible-text) hostile-output)
+            (expect (%strip-sgr-sequences visible-output)
+                    :to-equal (%strip-sgr-sequences hostile-output))
+            (expect (search (%hostile-history-visible-text)
+                            (%strip-sgr-sequences hostile-output))
                     :to-be-truthy)
             (expect (%hostile-history-text) :to-equal hostile-line)))))
+    (it "draws a recalled line exactly like the visible characters without color"
+      (let ((nshell.infrastructure.terminal:*terminal-color-depth* :none))
+        (dolist (left-count '(0 3 12))
+          (expect (first (recall (%hostile-history-visible-text) left-count))
+                  :to-equal (first (recall (%hostile-history-text) left-count))))))
     (it "counts one column for each control character"
       (let ((text (%hostile-history-text)))
         (loop for cursor from 0 to (length text)
@@ -856,6 +862,40 @@ and moving LEFT-COUNT characters left."
                  (capture-standard-output
                    (apply #'nshell.presentation::render-edit-buffer
                           text (nshell.domain.configuration:default-theme) arguments)))))))
+  (it "draws selections and matches exactly without color"
+    (let* ((nshell.infrastructure.terminal:*terminal-color-depth* :none)
+           (text (%hostile-history-text))
+           (visible (%hostile-history-visible-text))
+           (reverse (format nil "~C[7m" #\Esc))
+           (reset (format nil "~C[0m" #\Esc)))
+      (flet ((draw (&rest arguments)
+               (capture-standard-output
+                 (apply #'nshell.presentation::render-edit-buffer
+                        text (nshell.domain.configuration:default-theme) arguments))))
+        (expect visible :to-equal (draw))
+        (expect (format nil "~A~A~A" reverse visible reset)
+                :to-equal (draw :selection-start 0 :selection-end (length text)))
+        (expect (format nil "~A~A~A~A~A" (subseq visible 0 6) reverse
+                        (subseq visible 6 7) reset (subseq visible 7))
+                :to-equal (draw :matching-spans (list (list 6 7)))))))
+  (it "draws the safety row of a recalled line exactly like U+FFFD without color"
+    (flet ((draw (line)
+             (with-repl-test-state
+               (with-stable-repl-prompt ()
+                 (with-fixed-terminal-size (24 80)
+                   (with-repl-render-state (:buffer "" :cursor-pos 0)
+                     (let ((nshell.presentation::*history* (history-with-lines line))
+                           (nshell.infrastructure.terminal:*terminal-color-depth* :none))
+                       (with-temporary-function
+                           ('nshell.presentation::%request-current-input-state-suggestion
+                            (lambda () nil))
+                         (capture-standard-output
+                           (nshell.presentation::%process-input-event (input-key-event :up)))
+                         (capture-standard-output
+                           (nshell.presentation::render-prompt-cont))))))))))
+      (dolist (code '(#x202e #x2066 #x2028))
+        (expect (draw (format nil "ls --x~Cy" (code-char #xfffd)))
+                :to-equal (draw (format nil "ls --x~Cy" (code-char code)))))))
   (it "draws them as visible characters in the safety row of a recalled line"
     (dolist (code '(#x202e #x2066 #x2028))
       (let ((line (format nil "ls --x~Cy" (code-char code))))

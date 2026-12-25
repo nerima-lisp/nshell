@@ -1698,6 +1698,8 @@ put in, as fish does."
                    (cond ((string= (input-state-buffer state) buffer)
                           (%vi-clamp-to-last-character buffer cursor))
                          (on-yanked-p (max 0 (1- cursor)))
+                         ((member type '(:ctrl-d :alt-s))
+                          (%vi-clamp-to-last-character buffer cursor))
                          (t cursor)))
                   output)))))
 
@@ -1755,8 +1757,17 @@ the count and whatever is waiting.  A find takes its target first."
       (case type
         (:ctrl-right-bracket (%start-ask-input-state state))
         ((:ctrl-u :ctrl-k :ctrl-w :ctrl-y :alt-y :alt-d :alt-b :alt-f
-          :alt-left :alt-right :ctrl-left :ctrl-right :alt-backspace)
+          :alt-left :alt-right :ctrl-left :ctrl-right :alt-backspace
+          :ctrl-d :alt-e :alt-s)
          (%vi-shared-editing-key state key-event))
+        ;; Not a shared key: removing the comment marks must leave normal mode.
+        (:alt-hash
+         (cond ((gethash type *input-dispatch-user-keys*)
+                (%vi-shared-editing-key state key-event))
+               (t (case (%vi-pending-kind state)
+                    (:replace (%vi-abandon-replace state))
+                    (:find (%vi-arrow-during-find state key-event))
+                    (otherwise (%vi-toggle-comment state))))))
         (:enter (%vi-enter-key state))
         (:ctrl-c (%vi-interrupt-key state))
         (:ctrl-l (%vi-values-clearing-count state :clear-screen))

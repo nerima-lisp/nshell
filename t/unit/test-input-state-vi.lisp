@@ -1247,3 +1247,52 @@ count above MAX-COUNT, is an error, so a repeat that never ends fails at once."
   (it "never joins the typed count to the recorded one"
     (expect '("jkl" 0 :vi-command)
             :to-equal (%vi-replay-summary "abcdefghijkl" #\3 #\x #\2 #\.))))
+
+(defun %vi-press-from-insert (buffer keys)
+  "Press KEYS on BUFFER with the cursor at its end in vi insert mode. A string is
+typed as characters, a keyword is a named key. Returns the state and the last
+output."
+  (let ((nshell.presentation::*vi-mode-enabled* t)
+        (state (input-state :buffer buffer :cursor-pos (length buffer) :mode :insert))
+        (output nil))
+    (flet ((press (event)
+             (multiple-value-setq (state output)
+               (nshell.presentation:reduce-input-state state event))))
+      (dolist (key keys)
+        (if (stringp key)
+            (loop for character across key
+                  do (press (input-key-event :char character)))
+            (press (input-key-event key)))))
+    (values state output)))
+
+(defmacro expect-vi-presses (&rest rows)
+  "Each row is (BUFFER KEYS NEW-BUFFER CURSOR MODE OUTPUT). An OUTPUT of :ANY
+is not checked."
+  `(loop for (buffer keys new-buffer cursor mode output) in ',rows
+         do (multiple-value-bind (state actual) (%vi-press-from-insert buffer keys)
+              (expect (list buffer keys new-buffer cursor mode output)
+                      :to-equal
+                      (list buffer keys
+                            (nshell.presentation:input-state-buffer state)
+                            (nshell.presentation:input-state-cursor-pos state)
+                            (nshell.presentation:input-state-mode state)
+                            (if (eq output :any) :any actual))))))
+
+(describe "vi normal and visual keys shared with insert mode"
+  (it "deletes with Ctrl-D and quits on an empty line"
+    (expect-vi-presses
+     ("echo abc" (:escape :ctrl-d) "echo ab" 6 :vi-command :any)
+     ("echo abc" (:escape "0" :ctrl-d :ctrl-d "u") "cho abc" 0 :vi-command :any)
+     ("echo abc" (:escape "0vll" :ctrl-d) "eco abc" 2 :vi-visual :any)
+     ("" (:escape :ctrl-d) "" 0 :vi-command :quit)
+     ("echo abc" (:escape "0r" :ctrl-d) "cho abc" 0 :vi-command :any)
+     ("echo abc" (:escape "0d" :ctrl-d "w") "abc" 0 :vi-command :any)))
+  (it "prefixes sudo with Alt-S and opens the editor with Alt-E"
+    (expect-vi-presses
+     ("echo ab" (:escape :alt-s) "sudo echo ab" 11 :vi-command :any)
+     ("echo ab" (:escape "0vl" :alt-s) "sudo echo ab" 6 :vi-visual :any)
+     ("echo ab" (:escape :alt-e) "echo ab" 6 :vi-command :edit-command)))
+  (it "toggles the comment with Alt-#"
+    (expect-vi-presses
+     ("echo hi" (:escape :alt-hash) "#echo hi" 8 :insert :execute)
+     ("#echo hi" (:escape "0" :alt-hash) "echo hi" 6 :vi-command :redraw))))

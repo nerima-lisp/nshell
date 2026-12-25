@@ -100,6 +100,7 @@ named key."
      (("echo first o" :ctrl-w) "echo first " 11 nil)
      (("echo first o" :ctrl-w :right) "echo first " 11 nil)
      (("echo fx" :left :ctrl-d) "echo f" 6 nil)
+     (("echo fix" :escape :ctrl-d) "echo fi" 6 nil)
      (("echo fix" :escape "s") "echo fi" 7 nil)
      (("echo fi" :escape :delete) "echo f" 5 nil)
      (("echo first" :left :left :alt-d) "echo fir" 8 nil)

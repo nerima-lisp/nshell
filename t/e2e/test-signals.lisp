@@ -489,11 +489,20 @@ ENVIRONMENT entries are added to the child's environment."
   (sleep 0.5)
   (nshell.infrastructure.acl:pty-write fd (string (code-char 3))))
 
-(defun %e2e-interrupt-run-confirmed (fd pid line)
-  "Run LINE, which the safety check holds until a second Enter."
-  (%e2e-pty-write-line fd line)
-  (%e2e-interrupt-read fd pid "unsupported AST node" :timeout 15.0)
-  (%e2e-interrupt-run fd pid ""))
+(defun %e2e-interrupt-file (directory name)
+  (namestring (merge-pathnames name directory)))
+
+(defun %e2e-interrupt-mark-form (file)
+  "Return the text of a form that creates FILE without an external command."
+  (format nil "(with-open-file (out ~s :direction :output) (write-line \"done\" out))"
+          file))
+
+(defparameter *e2e-interrupt-busy-form*
+  "(let ((end (+ (get-universal-time) 3))) (loop until (>= (get-universal-time) end)))"
+  "A form that computes for two to three seconds.")
+
+(defun %e2e-interrupt-await-file (fd file)
+  (expect (%e2e-interrupt-await fd (lambda () (probe-file file))) :to-be-truthy))
 
 (describe "e2e-interrupt-tests"
   (define-interrupt-pty-test "Ctrl-C leaves a dotimes, with and without a body" (fd pid)
@@ -556,16 +565,176 @@ ENVIRONMENT entries are added to the child's environment."
      fd pid "(dotimes (i 100) (sleep 1 > /dev/null))" 130)
     (%e2e-interrupt-and-expect fd pid "(dotimes (i 100) (echo (sleep 1)))" 130))
 
-  ;; A quoted keyword passes the bare-line rejection, so these reach the FOR
-  ;; and WHILE nodes, which have checks of their own.
-  (define-interrupt-pty-test "Ctrl-C ends a for and a while node" (fd pid)
-    (dolist (line (list "builtin eval \"'for' x in 1 2 3 4 5 6 7 8 9; sleep 1; end\""
-                        "builtin eval \"'while' true; sleep 1; end\""))
-      (%e2e-interrupt-run-confirmed fd pid line)
-      (%e2e-interrupt-send fd)
-      (%e2e-interrupt-read fd pid "interrupt-ready>")
-      (%e2e-pty-write-line fd "echo status=$status")
-      (%e2e-interrupt-read fd pid "status=130")))
+  (define-interrupt-pty-test "Ctrl-C leaves a compiled loop" (fd pid)
+    (%e2e-interrupt-and-expect fd pid "(loop)" 130))
+
+  (define-interrupt-pty-test
+      "Ctrl-C leaves a compiled loop and runs its cleanup form" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (let ((mark (%e2e-interrupt-file directory "mark")))
+        (%e2e-interrupt-and-expect
+         fd pid (format nil "(unwind-protect (dotimes (i 1000000000000)) ~a)"
+                        (%e2e-interrupt-mark-form mark))
+         130)
+        (expect (probe-file mark) :to-be-truthy))))
+
+  (define-interrupt-pty-test "Ctrl-C leaves an endless recursion" (fd pid)
+    (dolist (line '("(labels ((f () (f))) (f))"
+                    "(unwind-protect (let ((f nil)) (setf f (lambda () (funcall f))) (funcall f)))"
+                    "(unwind-protect (progn (defun again () (again)) (again)))"
+                    "(progn (defun slow (&optional (x (loop))) x) (slow))"))
+      (%e2e-interrupt-and-expect fd pid line 130)))
+
+  (define-interrupt-pty-test
+      "one Ctrl-C lets a cleanup form finish and then leaves" (fd pid)
+    (loop for (name . template)
+            in '(("normal" . "(unwind-protect 1 ~a ~a ~a)")
+                 ("exit" . "(progn (block b (unwind-protect (return-from b 1) ~a ~a ~a)) ~a)"))
+          do (host-kit:with-temporary-directory (directory)
+               (let ((marks (loop for mark in '("first" "last" "after")
+                                  collect (%e2e-interrupt-file
+                                           directory (format nil "~a-~a" name mark)))))
+                 (destructuring-bind (first last after) marks
+                   (%e2e-interrupt-run
+                    fd pid (format nil template
+                                   (%e2e-interrupt-mark-form first)
+                                   *e2e-interrupt-busy-form*
+                                   (%e2e-interrupt-mark-form last)
+                                   (%e2e-interrupt-mark-form after)))
+                   (%e2e-interrupt-await-file fd first)
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+                   (%e2e-interrupt-read fd pid "interrupt-ready>" :timeout 15.0)
+                   (%e2e-pty-write-line fd (format nil "echo ~a=$status" name))
+                   (%e2e-interrupt-read fd pid (format nil "~a=130" name))
+                   (expect (probe-file last) :to-be-truthy)
+                   (expect (probe-file after) :to-be-null))))))
+
+  (define-interrupt-pty-test
+      "a second Ctrl-C leaves a compiled cleanup form that never ends" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (loop for (name body) in '(("interrupted" "(loop)") ("normal" "1"))
+            for mark = (%e2e-interrupt-file directory name)
+            do (%e2e-interrupt-run
+                fd pid (format nil "(unwind-protect ~a ~a (loop))"
+                               body (%e2e-interrupt-mark-form mark)))
+               (when (string= name "interrupted")
+                 (%e2e-interrupt-send fd))
+               (%e2e-interrupt-await-file fd mark)
+               (when (string= name "normal")
+                 (%e2e-interrupt-send fd))
+               (%e2e-interrupt-send fd)
+               (%e2e-interrupt-read fd pid "interrupt-ready>")
+               (%e2e-pty-write-line fd (format nil "echo ~a=$status" name))
+               (%e2e-interrupt-read fd pid (format nil "~a=130" name)))))
+
+  ;; A command typed directly inside UNWIND-PROTECT is compiled as a Lisp call,
+  ;; so the commands of these cleanup forms are in functions.
+  (define-interrupt-pty-test
+      "a Ctrl-C a cleanup form holds back spares the commands it starts later" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (let ((mark (%e2e-interrupt-file directory "mark"))
+            (late (%e2e-interrupt-file directory "late")))
+        (%e2e-pty-write-line
+         fd (format nil "(defun late () (~a))"
+                    (%e2e-interrupt-script
+                     directory "late.sh" "sleep 1" (format nil "echo x >> '~a'" late))))
+        (%e2e-pty-write-line fd "echo defined-$status")
+        (%e2e-interrupt-read fd pid "defined-0" :timeout 15.0)
+        (sleep 1)
+        (%e2e-interrupt-run
+         fd pid (format nil "(unwind-protect 1 ~a ~a (late))"
+                        (%e2e-interrupt-mark-form mark) *e2e-interrupt-busy-form*))
+        (%e2e-interrupt-await-file fd mark)
+        (nshell.infrastructure.acl:pty-write fd (string (code-char 3)))
+        (%e2e-interrupt-read fd pid "interrupt-ready>" :timeout 15.0)
+        (%e2e-pty-write-line fd "echo status=$status")
+        (%e2e-interrupt-read fd pid "status=130")
+        (expect (probe-file late) :to-be-truthy))))
+
+  (define-interrupt-pty-test
+      "a second Ctrl-C leaves a cleanup form that runs commands" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (let* ((count (%e2e-interrupt-file directory "count"))
+             (nap (%e2e-interrupt-script
+                   directory "nap.sh" (format nil "echo x >> '~a'" count) "exec sleep 30")))
+        (flet ((await-naps (naps)
+                 (expect (%e2e-interrupt-await
+                          fd (lambda ()
+                               (and (probe-file count)
+                                    (<= naps (length (uiop:read-file-lines count))))))
+                         :to-be-truthy)))
+          (%e2e-pty-write-line
+           fd (format nil "(defun naps () (dotimes (i 100) (~a)))" nap))
+          (%e2e-pty-write-line fd "echo defined-$status")
+          (%e2e-interrupt-read fd pid "defined-0" :timeout 15.0)
+          (sleep 1)
+          (%e2e-interrupt-run fd pid "(unwind-protect 1 (naps))")
+          (await-naps 1)
+          (%e2e-interrupt-send fd)
+          (await-naps 2)
+          (%e2e-interrupt-send fd)
+          (let ((output (%e2e-interrupt-read fd pid "interrupt-ready>")))
+            (expect (search "Ignore and continue" output) :to-be-null))
+          (%e2e-pty-write-line fd "echo status=$status")
+          (%e2e-interrupt-read fd pid "status=130")
+          (expect 2 :to-equal (length (uiop:read-file-lines count)))))))
+
+  (it "Ctrl-C leaves what follows the start of an agent session"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (directory)
+        (let ((script (%e2e-interrupt-file directory "assistant")))
+          (with-open-file (out script :direction :output)
+            (%assistant-test-write-bootstrap-fixture out)
+            (write-line "  printf '%s\\n' '{\"type\":\"result\",\"subtype\":\"success\",\"structured_output\":{\"command\":\"(^echo stubbed)\"}}'" out)
+            (write-line "done" out))
+          (sb-posix:chmod script #o700)
+          ;; The proposal is shown only once the keys are read again.
+          (dolist (line '("(progn (agent \"one step\") (loop))"
+                          "(progn (agent \"one step\") (dotimes (i 1000000000000) nil))"
+                          "agent \"one step\"; sleep 30"))
+            (%call-with-interrupt-session
+             (lambda (fd pid)
+               (%e2e-interrupt-run fd pid line)
+               (sleep 2)
+               (%e2e-interrupt-send fd)
+               (%e2e-interrupt-read fd pid "(^echo stubbed)" :timeout 15.0)
+               (%e2e-interrupt-send fd)
+               (%e2e-interrupt-read fd pid "interrupt-ready>")
+               (expect t :to-be t))
+             (list (format nil "NSHELL_AI_COMMAND=~a" script))))))))
+
+  (define-interrupt-pty-test
+      "an ending session does not print what a redirection captured" (fd pid)
+    (host-kit:with-temporary-directory (directory)
+      (let ((up (%e2e-interrupt-file directory "up")))
+        (%e2e-interrupt-run
+         fd pid (format nil "~a <(true) > '~a'"
+                        (%e2e-interrupt-script
+                         directory "partial.sh" "printf 'PARTIAL_%s\\n' OUTPUT"
+                         (format nil "echo up > '~a'" up) "exec sleep 30")
+                        (%e2e-interrupt-file directory "out")))
+        (%e2e-interrupt-await-file fd up)
+        (sleep 0.5)
+        (sb-posix:kill pid sb-unix:sigterm)
+        (let ((output ""))
+          (expect '(:exited 143) :to-equal
+                  (multiple-value-list
+                   (loop repeat 700
+                         do (multiple-value-bind (child state status)
+                                (nshell.infrastructure.acl:wait-job pid :nohang t)
+                              (declare (ignore child))
+                              (let ((chunk (%e2e-pty-read-available
+                                            fd :timeout-usec 10000)))
+                                (when chunk
+                                  (setf output (concatenate 'string output chunk))))
+                              (when (member state '(:exited :signaled))
+                                (return (values state status)))))))
+          (loop for chunk = (%e2e-pty-read-available fd :timeout-usec 0)
+                while chunk
+                do (setf output (concatenate 'string output chunk)))
+          (expect (search "PARTIAL_OUTPUT" output) :to-be-null)))))
 
   (define-interrupt-pty-test "a child that ignores Ctrl-C keeps running" (fd pid)
     (host-kit:with-temporary-directory (directory)
@@ -874,13 +1043,9 @@ assignment. LISP-MARK writes the mark without an external command."
                              (format nil "(defun prefixed () (builtin eval \"FOO=1 ~a\"))" child)
                              "(defun waiter () (wait))"
                              "(defun spin () (dotimes (i 1000000000000) nil))"
+                             "(defun forever () (loop (true)))"
                              (format nil "(defun mark () (~a))" marker)))
                 (%e2e-pty-write-line fd definition))
-              ;; The safety check holds this definition until a second Enter.
-              (%e2e-pty-write-line
-               fd "(defun forever () (builtin eval \"'while' true; true; end\"))")
-              (%e2e-interrupt-read fd pid "unsupported AST node" :timeout 15.0)
-              (%e2e-pty-write-line fd "")
               (%e2e-pty-write-line fd "echo defined-$status")
               (%e2e-interrupt-read fd pid "defined-0" :timeout 15.0)
               (sleep 1)
@@ -1310,7 +1475,10 @@ if pid == 0:
     signal.signal(signal.SIGTTOU, signal.SIG_DFL)
     os.execv(sys.argv[2], sys.argv[2:])
 status = wait_child()
-if os.WIFSTOPPED(status):
+stops = 0
+while os.WIFSTOPPED(status):
+    stops += 1
+    say('STOP_%d_CANONICAL=%s' % (stops, bool(termios.tcgetattr(0)[3] & termios.ICANON)))
     os.tcsetpgrp(0, os.getpgrp())
     termios.tcsetattr(0, termios.TCSADRAIN, cooked)
     say('STOPPED')
@@ -1330,8 +1498,8 @@ if os.WIFSTOPPED(status):
     status = wait_child()
 say('EXIT=%d' % os.WEXITSTATUS(status) if os.WIFEXITED(status) else 'SIGNAL=%d' % os.WTERMSIG(status))
 "
-  "A parent with job control for one nshell: it takes the terminal back when
-nshell stops, then resumes it in the foreground, after a time in the background
+  "A parent with job control for one nshell: each time nshell stops it reports
+whether nshell left the terminal in canonical mode, takes the terminal back, then resumes it in the foreground, after a time in the background
 when its first argument is bg.")
 
 (defun %call-with-job-control-session (mode function)
@@ -1378,6 +1546,23 @@ can also hold what the parent prints next, so the next wait has to start from it
          (%e2e-pty-write-line fd "exit 7")
          (%e2e-interrupt-read fd pid "EXIT=7" :timeout 15.0)
          (expect t :to-be t)))))
+
+  (it "every stop gives the terminal back in canonical mode"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (%call-with-job-control-session
+       "fg"
+       (lambda (fd pid)
+         (dolist (stop '(1 2 3))
+           (let ((output (%e2e-suspend fd pid)))
+             (expect (search (format nil "STOP_~d_CANONICAL=True" stop) output)
+                     :to-be-truthy)
+             (%e2e-interrupt-read fd pid "RAW_AFTER_FG=True" :timeout 15.0
+                                  :initial-output output)))
+         (%e2e-pty-write-line fd "exit 7")
+         (%e2e-interrupt-read fd pid "EXIT=7" :timeout 15.0)))))
 
   (it "raw mode returns after a stop and fg on a screen that reads its own keys"
     #-(or darwin linux)

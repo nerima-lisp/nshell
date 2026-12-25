@@ -626,6 +626,7 @@
    (:file "unit/test-sexp-value-conversion")
    (:file "unit/test-sexp-evaluator")
    (:file "unit/test-logic-query-shell")
+   (:file "unit/test-host-form-checkpoints")
    (:file "unit/test-command-failure")
    (:file "unit/test-execute-pipeline-process-substitution")
    (:file "unit/test-execute-reader-redirect")

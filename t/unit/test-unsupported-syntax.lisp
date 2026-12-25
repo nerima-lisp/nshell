@@ -248,6 +248,18 @@ echo $(echo |)" 21)
       (let ((finding (%unsupported-finding (first case))))
         (expect (list (first case) (second finding) (fourth finding))
                 :to-equal (list (first case) (second case) nil)))))
+  (it "rejects a control keyword that is quoted, which would still open a block"
+    (dolist (case '(("'if' true; echo y; end" "if" (0 4) "(if (true) (echo y))")
+                    ("'for' x in a; echo x; end" "for" (0 5) "(dolist (x (list \"a\")) (echo x))")
+                    ("\"while\" true; echo y; end" "while" (0 7)
+                     "(loop (unless (true) (return)) (echo y))")
+                    ("'switch' x; case a; end" "switch" (0 8)
+                     "(cond ((equal \"x\" \"a\") nil))")
+                    ("true; 'begin'; echo x; end" "begin" (6 13) "(progn (echo x))")
+                    ("echo $('for' x in a; echo x; end)" "for" (7 12)
+                     "(dolist (x (list \"a\")) (echo x))")))
+      (expect (list (first case) (%unsupported-finding (first case)))
+              :to-equal (list (first case) (cons "E_UNSUPPORTED_SYNTAX" (rest case))))))
   ;; Retained: the fixed acceptance matrix was not mutation-compared; it stays an example.
   (it "accepts the names where they are not a bare-line command head"
     (dolist (input '("(not (false))" "(and (true) (echo x))" "(or (false) (echo x))"

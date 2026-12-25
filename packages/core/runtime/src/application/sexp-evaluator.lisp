@@ -633,19 +633,6 @@ name: an unknown name resolves to an uninterned symbol instead."
      :symbol-origins (nshell.domain.parsing:reader-result-symbol-origins reader-result)
      :migration-cache (nshell.domain.parsing:reader-result-migration-cache reader-result))))
 
-(defun %proper-list-p (value)
-  (loop with slow = value
-        with fast = value
-        do (cond
-             ((null fast) (return t))
-             ((atom fast) (return nil))
-             (t (setf fast (cdr fast))))
-           (cond
-             ((null fast) (return t))
-             ((atom fast) (return nil))
-             (t (setf fast (cdr fast) slow (cdr slow))))
-           (when (eq fast slow) (return nil))))
-
 (defun %lower-host-commands (context form reader-result invoke &optional variables (position :value) local-functions)
   (labels ((lower (node vars place)
              (%lower-host-commands context node reader-result invoke vars place local-functions))
@@ -1757,12 +1744,19 @@ name: an unknown name resolves to an uninterned symbol instead."
         (setf mode item))
       (push (if (and (member mode '(&optional &key &aux) :test #'eq)
                      (consp item) (consp (rest item)))
-                (list* (first item)
-                       (%lower-host-commands
-                        context (second item) reader-result invoke
-                        (append (%function-lambda-list-variables (reverse result)) variables)
-                        :value local-functions)
-                       (cddr item))
+                (let* ((variables
+                         (append (%function-lambda-list-variables (reverse result))
+                                 variables))
+                       (initializer
+                         (%lower-host-commands
+                          context (second item) reader-result invoke
+                          variables :value local-functions)))
+                  (list* (first item)
+                         ;; %EVAL-HOST-FORM checks the form a CALLBACK is for.
+                         (if callback
+                             initializer
+                             (insert-evaluation-checkpoints initializer variables))
+                         (cddr item)))
                 item)
             result))))
 
@@ -2065,27 +2059,32 @@ name: an unknown name resolves to an uninterned symbol instead."
                              (unless (assoc symbol bindings :test #'eq)
                                (push (cons symbol value) bindings)))
                            (%sexp-lexical-environment-table frame)))
-         (eval `(let ,(mapcar (lambda (binding)
-                                (list (car binding) (cdr binding)))
-                              bindings)
-                  ,(if (or (plusp *macro-expansion-depth*)
-                           (member operator '(cl:flet cl:labels) :test #'eq))
-                       (%lower-host-commands
-                        context form reader-result
-                        (lambda (node place values)
-                          (let ((value (%eval-form context node reader-result
-                                                   (%extend-lexical-environment lexical-environment values)
-                                                   place)))
-                            (when (and (eq place :stream) (stringp value)
-                                       (not (member (string-downcase
-                                                     (or (%form-head-source node reader-result) ""))
-                                                    '("capture" "capture-lines" "capture-json"
-                                                      "status" "run")
-                                                    :test #'string=)))
-                              (write-string value))
-                            value))
-                        nil position)
-                       form)))))
+         (let* ((variables (mapcar #'car bindings))
+                (lowered-form
+                  (if (or (plusp *macro-expansion-depth*)
+                          (member operator '(cl:flet cl:labels) :test #'eq))
+                      (%lower-host-commands
+                       context form reader-result
+                       (lambda (node place values)
+                         (let ((value (%eval-form context node reader-result
+                                                  (%extend-lexical-environment lexical-environment values)
+                                                  place)))
+                           (when (and (eq place :stream) (stringp value)
+                                      (not (member (string-downcase
+                                                    (or (%form-head-source node reader-result) ""))
+                                                   '("capture" "capture-lines" "capture-json"
+                                                     "status" "run")
+                                                   :test #'string=)))
+                             (write-string value))
+                           value))
+                       nil position)
+                      form))
+                (checked-form
+                  (insert-evaluation-checkpoints lowered-form variables)))
+           (if bindings
+               (apply (eval `(lambda ,variables ,checked-form))
+                      (mapcar #'cdr bindings))
+               (eval `(let () ,checked-form))))))
       ((and (symbolp operator) (macro-function operator))
        (%call-with-macro-expansion-depth
         form reader-result

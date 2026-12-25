@@ -36,6 +36,8 @@
 | 構文エラー                                                                                                                                                    | 実行しない (2)                               | —                                                | E_PARSE             |
 | Ctrl-C                                                                                                                                                        | 130                                          | 同じ                                             | E_INTERRUPTED       |
 
+後始末の式 (unwind-protect の 2 番目以降の式) の実行中に最初の Ctrl-C が届いたときは、後始末が終わってから 130 で抜ける。後始末が終わる前にもう一度 Ctrl-C を押すと、後始末の途中でも抜ける。
+
 失敗を無視したいときは (status CMD) か (ignore-errors …)。捕まえるなら (handler-case … (command-failed (c) …))。
 
 * 6.4 言語のエラーコード

@@ -268,6 +268,7 @@
           :pathname "../data/application/builtin-spec-data")
    (:file "application/builtin-spec" :pathname "../packages/feature/builtins/src/application/builtin-spec")
    (:file "application/builtin-runtime" :pathname "../packages/feature/builtins/src/application/builtin-runtime")
+   (:file "application/host-form-checkpoints" :pathname "../packages/core/runtime/src/application/host-form-checkpoints")
    (:file "application/sexp-evaluator" :pathname "../packages/core/runtime/src/application/sexp-evaluator")
    (:file "application/builtin-type-helpers" :pathname "../packages/feature/builtins/src/application/builtin-type-helpers")
    (:file "application/builtin-macros" :pathname "../packages/feature/builtins/src/application/builtin-macros")

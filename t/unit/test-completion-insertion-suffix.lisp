@@ -182,3 +182,61 @@
                              nshell.presentation::*input-state*))
                       :to-equal (list (format nil "echo $MYPLAIN ~Ax" operator)
                                       14)))))))))
+
+(defmacro %with-suffix-variables ((root) &body body)
+  `(host-kit:with-temporary-directory (,root)
+     (with-repl-test-state
+       (with-temporary-function
+           ('nshell.presentation::repl-completion-environment-arguments
+            (lambda ()
+              (list :variable-names (list (cons "MYDIRVAR" (namestring ,root)))
+                    :directory (namestring ,root))))
+         ,@body))))
+
+(defun %suffix-tab-at (line back)
+  "LINE typed, the cursor moved BACK characters and Tab pressed."
+  (with-repl-input-state ()
+    (%suffix-press line)
+    (dotimes (index back)
+      (%suffix-press :left))
+    (%suffix-press :tab)
+    (nshell.presentation:input-state-buffer nshell.presentation::*input-state*)))
+
+(describe "completion-at-a-quote-or-an-operator"
+  (it "does not finish a variable name after its closing quote, as fish does not"
+    (%with-suffix-variables (root)
+      (dolist (row '(("echo \"$MYD\"" 0) ("echo \"$MYD\" tail" 5)))
+        (destructuring-bind (line back) row
+          (expect (list line (%suffix-tab-at line back)) :to-equal (list line line))))
+      (expect (%suffix-tab-at "echo \"$MYD\"" 1) :to-equal "echo \"$MYDIRVAR/\"")))
+
+  (it "puts a space, not a slash, before a parenthesis that closes nothing"
+    (flet ((applied (line cursor)
+             (multiple-value-list
+              (nshell.presentation:apply-completion
+               line
+               (nshell.domain.completion:make-candidate
+                "$MYDIRVAR" :kind :variable :directory-p t)
+               :cursor cursor))))
+      (expect (applied "echo $MYD)x" 9) :to-equal (list "echo $MYDIRVAR )x" 15))
+      (expect (applied "echo \"(\" $MYD)x" 13) :to-equal (list "echo \"(\" $MYDIRVAR )x" 19))
+      (expect (applied "(echo $MYD)" 10) :to-equal (list "(echo $MYDIRVAR/)" 16))))
+
+  (it "completes nothing inside an operator, as fish does"
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) (list "zfile"))
+         (lambda (directory) (declare (ignore directory)) nil))
+      (with-repl-test-state
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (dolist (operator '("&&" "||" "&>" "&|" "|&"))
+          (let ((line (format nil "echo x ~ay" operator)))
+            (expect (list line (%suffix-tab-at line 2)) :to-equal (list line line)))))))
+
+  (it "tells an operator from quoted and escaped characters"
+    (flet ((kept (line cursor)
+             (nshell.presentation::%completion-candidates-keeping-word
+              line cursor (list "zfile"))))
+      (expect (kept "echo x &&y" 8) :to-be-null)
+      (expect (kept "echo x &&y" 7) :to-equal (list "zfile"))
+      (expect (kept "echo x && y" 9) :to-equal (list "zfile"))
+      (expect (kept "echo x \\&&y" 9) :to-equal (list "zfile")))))

@@ -243,10 +243,52 @@ leading ./ unless it follows -- or LITERAL-DASH-P is true."
     insertion
     :quote-context (completion-token-context-quote-context context))))
 
+(defun %completion-preceding-mark (input cursor)
+  "How the character before CURSOR reads: :BARE when it is neither quoted nor
+escaped, :CLOSING-QUOTE when it closes a double quote, else NIL."
+  (loop with quote = nil
+        with escaped = nil
+        with mark = nil
+        for index below (min cursor (length input))
+        for character = (char input index)
+        do (setf mark nil)
+           (cond
+             (escaped (setf escaped nil))
+             ((and (char= character #\\) (not (eql quote #\'))) (setf escaped t))
+             (quote (when (char= character quote)
+                      (when (char= quote #\") (setf mark :closing-quote))
+                      (setf quote nil)))
+             ((member character '(#\" #\') :test #'char=) (setf quote character))
+             (t (setf mark :bare)))
+        finally (return mark)))
+
+(defun %completion-inside-operator-p (input cursor)
+  "True when CURSOR splits an operator that fish does not complete inside."
+  (and (< 0 cursor (length input))
+       (eq (%completion-preceding-mark input cursor) :bare)
+       (member (subseq input (1- cursor) (1+ cursor))
+               '("&&" "||" "&>" "&|" "|&")
+               :test #'string=)
+       t))
+
+(defun %completion-offered-candidates (input context cursor candidates)
+  "As fish, offer nothing inside an operator, and do not finish a variable name
+whose double quote is already closed."
+  (cond
+    ((%completion-inside-operator-p input cursor) nil)
+    ((eq (%completion-preceding-mark input cursor) :closing-quote)
+     (remove-if (lambda (candidate)
+                  (and (eq (%candidate-kind candidate) :variable)
+                       (string/= (%candidate-text candidate)
+                                 (completion-token-context-raw-token context))))
+                candidates))
+    (t candidates)))
+
 (defun %completion-candidates-keeping-word (input cursor candidates)
   "Inside a word, the candidates that start with the whole word, else the single
 candidate that keeps all of its characters in order."
-  (let ((context (%completion-token-context input cursor)))
+  (let* ((context (%completion-token-context input cursor))
+         (candidates (%completion-offered-candidates input context cursor candidates)))
     (if (not (%completion-cursor-inside-word-p context cursor))
         candidates
         (let* ((word (completion-token-context-raw-token context))
@@ -343,6 +385,17 @@ Options and names that need a leading ./ have no common prefix to insert."
                               (find (char text (1- (length text))) "/=@:.,-"))
                    " ")))))
 
+(defun %completion-before-stray-parenthesis-p (input position)
+  "True when a ) at POSITION closes no parenthesis opened before it."
+  (and (< position (length input))
+       (char= (char input position) #\))
+       (let ((depth 0))
+         (dolist (index (%completion-parenthesis-positions input 0 position))
+           (if (char= (char input index) #\()
+               (incf depth)
+               (setf depth (max 0 (1- depth)))))
+         (zerop depth))))
+
 (defun apply-completion (input candidate &key (cursor (length input)))
   (let* ((context (%completion-token-context input cursor))
          (text
@@ -360,7 +413,12 @@ Options and names that need a leading ./ have no common prefix to insert."
              (quote-char (and quote-context (char input start)))
              (closed-p (and quote-char (> end (1+ start))
                             (char= (char input (1- end)) quote-char)))
-             (separator (%completion-separator candidate)))
+             (separator (let ((separator (%completion-separator candidate)))
+                          (if (and (equal separator "/")
+                                   (not quote-char)
+                                   (%completion-before-stray-parenthesis-p input end))
+                              " "
+                              separator))))
         (flet ((insert (line string index)
                  (concatenate 'string (subseq line 0 index) string (subseq line index))))
           (cond

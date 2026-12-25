@@ -46,6 +46,7 @@ exported predicates below are goals callers may query directly.")
              #:candidate-prefix-match-p
              #:completion-context-redirection-target-p
              #:completion-empty-word-suggests-path-p
+             #:completion-git-subcommand-word-p
              #:filesystem-candidates-for-value-kind
              #:command-path-candidates
              #:wildcard-pattern #:wildcard-paths #:+wildcard-path-limit+ #:+wildcard-visit-limit+

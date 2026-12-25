@@ -73,7 +73,9 @@
       (multiple-value-bind (prefix quote-context closed-quoted-p
                             unsupported-string-fragment-p)
           (autosuggest-token-prefix input scan-result)
-        (unless (or closed-quoted-p unsupported-string-fragment-p)
+        (unless (or closed-quoted-p unsupported-string-fragment-p
+                    ;; fish suggests no git subcommand from completions.
+                    (nshell.domain.completion:completion-git-subcommand-word-p input))
           (let* ((paths-allowed-p
                    (or (string/= prefix "")
                        (nshell.domain.completion:completion-empty-word-suggests-path-p input)))

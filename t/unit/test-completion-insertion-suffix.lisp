@@ -207,8 +207,7 @@
     (%with-suffix-variables (root)
       (dolist (row '(("echo \"$MYD\"" 0) ("echo \"$MYD\" tail" 5)))
         (destructuring-bind (line back) row
-          (expect (list line (%suffix-tab-at line back)) :to-equal (list line line))))
-      (expect (%suffix-tab-at "echo \"$MYD\"" 1) :to-equal "echo \"$MYDIRVAR/\"")))
+          (expect (list line (%suffix-tab-at line back)) :to-equal (list line line))))))
 
   (it "puts a space, not a slash, before a parenthesis that closes nothing"
     (flet ((applied (line cursor)

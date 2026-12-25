@@ -48,14 +48,14 @@
             (symbol-function
              'nshell.infrastructure.persistence::%history-record-entry-active-p)))
       (labels ((run-size (count)
-                 (let* ((test-path
-                          (format nil "/tmp/nshell-test-history-startup-~d-~d"
-                                  count (random 1000000)))
-                        (history (history-kit:make-history :capacity 256))
-                        (nshell.infrastructure.persistence:*history-file-path-override*
-                          (pathname test-path))
-                        (nshell.presentation::*history-seen-command-texts*
-                          (make-hash-table :test #'equal)))
+                 (host-kit:with-temporary-directory (directory)
+                  (let* ((test-path
+                           (namestring (merge-pathnames "history" directory)))
+                         (history (history-kit:make-history :capacity 256))
+                         (nshell.infrastructure.persistence:*history-file-path-override*
+                           (pathname test-path))
+                         (nshell.presentation::*history-seen-command-texts*
+                           (make-hash-table :test #'equal)))
                    (unwind-protect
                         (progn
                           (with-open-file (stream test-path :direction :output
@@ -108,14 +108,7 @@
                                       nshell.infrastructure.persistence::*history-record-tables*)))
                             (- probe-count before)))
                      (remhash history
-                              nshell.infrastructure.persistence::*history-record-tables*)
-                     (when (probe-file test-path)
-                       (delete-file test-path))
-                     (let ((lock-path
-                             (nshell.infrastructure.persistence::%history-lock-path
-                              test-path)))
-                       (when (probe-file lock-path)
-                         (delete-file lock-path)))))))
+                              nshell.infrastructure.persistence::*history-record-tables*))))))
         (let ((small-probes (run-size 1000))
               (large-probes (run-size 10000)))
           (expect 1000 :to-equal small-probes)

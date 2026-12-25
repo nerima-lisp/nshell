@@ -512,20 +512,17 @@
 ;; Retained: actual filesystem permissions and missing paths require OS interaction.
 (it "executable-file-p-handles-file-modes-and-missing-paths"
     "Executable lookup accepts executable files and rejects other paths."
-    (let ((path (format nil "/tmp/nshell-executable-test-~d" (get-universal-time))))
-      (unwind-protect
-           (progn
-             (with-open-file (stream path :direction :output
-                                     :if-exists :supersede
+    (host-kit:with-temporary-directory (directory)
+      (let ((path (namestring (merge-pathnames "executable" directory))))
+        (with-open-file (stream path :direction :output
                                      :if-does-not-exist :create)
-               (write-line "test" stream))
-             (sb-posix:chmod path #o600)
-             (expect (nshell.infrastructure.acl:executable-file-p path) :to-be-null)
-             (sb-posix:chmod path #o700)
-             (expect (nshell.infrastructure.acl:executable-file-p path) :to-be-truthy))
-        (when (probe-file path) (delete-file path)))
-      (expect (nshell.infrastructure.acl:executable-file-p
-               (concatenate 'string path "-missing")) :to-be-null)))
+          (write-line "test" stream))
+        (sb-posix:chmod path #o600)
+        (expect (nshell.infrastructure.acl:executable-file-p path) :to-be-null)
+        (sb-posix:chmod path #o700)
+        (expect (nshell.infrastructure.acl:executable-file-p path) :to-be-truthy)
+        (expect (nshell.infrastructure.acl:executable-file-p
+                 (concatenate 'string path "-missing")) :to-be-null))))
 
 
   ;; Retained: the missing qualified command tests the negative boundary.

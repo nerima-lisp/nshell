@@ -293,10 +293,10 @@ unchanged directory must come from the cache."
     "A symlink whose target cannot be stat'ed (EACCES, as with
 /usr/sbin/weakpass_edit on macOS) is listed like a dangling symlink instead of
 failing the listing of every other entry in its directory."
-    (let* ((root (format nil "/tmp/nshell-symlink-eacces-~36r/"
-                         (random most-positive-fixnum (make-random-state t))))
-           (listed (concatenate 'string root "listed/"))
-           (locked (concatenate 'string root "locked/")))
+    (host-kit:with-temporary-directory (directory)
+     (let* ((root (namestring directory))
+            (listed (concatenate 'string root "listed/"))
+            (locked (concatenate 'string root "locked/")))
       (ensure-directories-exist listed)
       (ensure-directories-exist locked)
       (unwind-protect
@@ -320,8 +320,7 @@ failing the listing of every other entry in its directory."
                                     listed))
                            #'string<)))
         (sb-posix:chmod (string-right-trim "/" locked) #o700)
-        (nshell.infrastructure.acl:clear-directory-listing-cache)
-        (host-kit:delete-directory-tree root :if-does-not-exist :ignore))))
+        (nshell.infrastructure.acl:clear-directory-listing-cache)))))
 
   (it "a-subsecond-ctime-change-invalidates-the-entry"
     "A directory change can keep mtime and ctime seconds fixed while ctime nanoseconds change."

@@ -126,18 +126,51 @@ Synchronized because Tab completion and the autosuggestion worker share it.")
         when (and (stringp path) (%candidate-match-stage prefix path))
           collect (%git-modified-path-candidate path)))
 
+(defun %git-branch-candidates (prefix directory)
+  (loop for name in (%git-branches-for-directory directory)
+        when (and (stringp name) (%candidate-match-stage prefix name))
+          collect (%git-branch-candidate name)))
+
+(defun %git-subcommand-position-p (argument-words prefix)
+  (multiple-value-bind (positionals value-expected-p)
+      (%scan-argument-words
+       "git" (%argument-words-without-value-prefix argument-words prefix))
+    (not (or positionals value-expected-p))))
+
+(defun %git-described-subcommands (command argument-words prefix candidates)
+  "The CANDIDATES that name a catalogued git subcommand, with its description.
+The knowledge base holds those names without one."
+  (when (and (string= command "git")
+             (%git-subcommand-position-p argument-words prefix))
+    (loop with subcommands = (%catalog-command-entry-subcommands
+                              (find "git" +external-command-catalog+
+                                    :key #'%catalog-command-entry-command
+                                    :test #'string=))
+          for candidate in candidates
+          for subcommand = (find (candidate-text candidate) subcommands
+                                 :key #'%catalog-subcommand-name
+                                 :test #'string=)
+          when subcommand
+            collect (make-candidate
+                     (candidate-text candidate)
+                     :kind (candidate-kind candidate)
+                     :score (candidate-score candidate)
+                     :description (%catalog-subcommand-description subcommand)))))
+
 (defun %git-dynamic-candidates (command argument-words prefix directory)
   (when (and directory (string= command "git"))
     (cond
       ((%git-branch-argument-position-p argument-words)
        (nconc
-        (loop for name in (%git-branches-for-directory directory)
-              when (and (stringp name) (%candidate-match-stage prefix name))
-                collect (%git-branch-candidate name))
+        (%git-branch-candidates prefix directory)
         (when (equal (first argument-words) "checkout")
           (%git-modified-path-candidates prefix directory))))
       ((%git-path-argument-position-p argument-words)
-       (%git-modified-path-candidates prefix directory)))))
+       (nconc
+        (when (and (equal (first argument-words) "diff")
+                   (not (member "--" argument-words :test #'string=)))
+          (%git-branch-candidates prefix directory))
+        (%git-modified-path-candidates prefix directory))))))
 
 ;;; Pure text parsing for the git plumbing output the composition root feeds
 ;;; into *GIT-BRANCH-LISTER* / *GIT-MODIFIED-PATH-LISTER*. Kept here, rather

@@ -1245,10 +1245,20 @@ operator itself, so they count only before any other key, a count included."
                   (%vi-line-start (input-state-buffer state) position))
                  :redraw))
         ((char= ch #\A)
-         (values (%vi-enter-insert
-                  state
-                  (%vi-line-end (input-state-buffer state) position))
-                 :redraw))
+         ;; Past the last character, as after a kill, fish's A takes the
+         ;; suggestion.
+         (if (and (input-state-suggestion state)
+                  (plusp length)
+                  (>= position length))
+             (let ((accepted (append-suggestion-to-input-state
+                              state (input-state-suggestion state))))
+               (values (%vi-enter-insert
+                        accepted (length (input-state-buffer accepted)))
+                       :suggest-update))
+             (values (%vi-enter-insert
+                      state
+                      (%vi-line-end (input-state-buffer state) position))
+                     :redraw)))
         ((char= ch #\x) (%vi-delete-current state count :clamp-p t))
         ((char= ch #\X) (%vi-delete-before state count))
         ((char= ch #\D)
@@ -1644,6 +1654,10 @@ insert mode. The mode and the count stay."
                      (%vi-suggestion-acceptance-kind
                       ready (nshell.domain.input:make-key-event :char #\w)))))
          (cond
+           ;; fish binds nothing to Alt-Backspace outside insert mode.
+           ((and (eq type :alt-backspace)
+                 (not (gethash type *input-dispatch-user-keys*)))
+            (values state :none))
            ((not accepting-p) (%vi-shared-edit ready key-event))
            ((eq type :shift-right)
             (%vi-shared-edit

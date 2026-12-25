@@ -20,32 +20,11 @@
   (values (vi-input-transition-state transition)
           (vi-input-transition-output transition)))
 
-(define-value-struct vi-visual-selection
-    ((start 0 :type fixnum)
-     (end 0 :type fixnum)
-     (cursor 0 :type fixnum)))
-
 (define-value-struct vi-operator-edit
     ((start 0 :type fixnum)
      (end 0 :type fixnum)
      (cursor 0 :type fixnum)
      (end-mode :vi-command :type (member :vi-command :insert))))
-
-(defun vi-visual-selection-for-state (state)
-  (multiple-value-bind (start end)
-      (%vi-visual-range state)
-    (%make-vi-visual-selection start end start)))
-
-(define-value-struct vi-visual-yank-edit
-    ((cursor 0 :type fixnum)
-     (selected "" :type string)))
-
-(defun vi-visual-yank-edit-for-range (state start end cursor)
-  (let* ((buffer (input-state-buffer state))
-         (start (max 0 (min start (length buffer))))
-         (end (max start (min end (length buffer))))
-         (cursor (max 0 (min cursor (length buffer)))))
-    (%make-vi-visual-yank-edit cursor (subseq buffer start end))))
 
 (define-value-struct vi-visual-anchor-swap-edit
     ((cursor 0 :type fixnum)

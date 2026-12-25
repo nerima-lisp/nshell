@@ -460,6 +460,7 @@ left at that call."
 
 (describe "control-node-interrupt-tests"
   (it "Ctrl-C leaves a for and a while node"
+    ;; A literal word and a missing condition run no check of their own.
     (let ((context (make-test-shell-context)))
       (expect (list :interrupted sb-unix:sigint) :to-equal
               (%result-with-pending-interrupt
@@ -467,14 +468,13 @@ left at that call."
                  (nshell.application::%execute-for-node-in-context
                   context
                   (nshell.domain.parsing::make-for-node
-                   "x" (list (nshell.domain.parsing:make-command-arg "1")) nil)))))
+                   "x" (list (nshell.domain.parsing:make-command-arg "1" nil t)) nil)))))
       (expect (list :interrupted sb-unix:sigint) :to-equal
               (%result-with-pending-interrupt
                (lambda ()
                  (nshell.application::%execute-while-node-in-context
                   context
-                  (nshell.domain.parsing::make-while-node
-                   (nshell.domain.parsing:make-command-node "true" nil) nil))))))))
+                  (nshell.domain.parsing::make-while-node nil nil))))))))
 
 (describe "external-stage-interrupt-tests"
   (it "an interrupted wait delivers only the output that no redirection takes"

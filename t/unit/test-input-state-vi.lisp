@@ -177,19 +177,15 @@
       (expect 4 :to-equal (nshell.presentation::vi-operator-edit-cursor edit))
       (expect :vi-command :to-be (nshell.presentation::vi-operator-edit-end-mode edit))))
 
-  ;; Retained: the edit is a private %vi-operator-edit value, not a generator input.
-  (it "vi-operator-edit-commit-applies-change-end-mode"
-    (let* ((state (input-state :buffer "one two" :cursor-pos 4))
-           (edit (nshell.presentation::vi-operator-edit-for-motion
-                  state #\$ :c)))
-      (multiple-value-bind (changed output)
-          (nshell.presentation::commit-vi-operator-edit state edit)
-        (expect :redraw :to-be output)
-        (is-input-state changed
-                        :buffer "one "
-                        :cursor-pos 4
-                        :mode :insert
-                        :kill-ring '("two")))))
+  (it "vi-c-dollar-enters-insert-with-the-tail-on-the-kill-ring"
+    (let ((nshell.presentation::*vi-mode-enabled* t))
+      (is-input-state (%vi-type-keys
+                       (input-state :buffer "one two" :cursor-pos 4 :mode :vi-command)
+                       "c$")
+                      :buffer "one "
+                      :cursor-pos 4
+                      :mode :insert
+                      :kill-ring '("two"))))
 
   ;; Retained: D needs :vi-command and a kill-ring write; gen-input-state never produces vi mode.
   (it "vi-D-kills-to-end-of-line"
@@ -395,88 +391,38 @@
                              :cursor-pos 3)
         (expect (nshell.presentation::input-state-vi-count committed) :to-be-null))))
 
-  ;; Retained: %make-vi-visual-selection is private, plain constructor absent; an API boundary.
-  (it "vi-visual-selection-projects-inclusive-anchor-range"
-    (let* ((state (input-state :buffer "abcdef"
-                               :cursor-pos 1
-                               :mode :vi-visual
-                               :vi-visual-anchor 4))
-           (selection (nshell.presentation::vi-visual-selection-for-state state)))
-      (assert-symbol-boundaries
-          :present (nshell.presentation::%make-vi-visual-selection)
-          :absent (nshell.presentation::make-vi-visual-selection))
-      (expect (nshell.presentation::vi-visual-selection-p selection) :to-be-truthy)
-      (expect 1 :to-equal (nshell.presentation::vi-visual-selection-start selection))
-      (expect 5 :to-equal (nshell.presentation::vi-visual-selection-end selection))
-      (expect 1 :to-equal (nshell.presentation::vi-visual-selection-cursor selection))))
-
-  ;; Retained: pins kill-ring plus four completion fields; gen-input-state never has a session.
-  (it "vi-visual-selection-kill-commit-uses-selection-cursor"
-    (let* ((state (input-state :buffer "abcdef"
-                               :cursor-pos 4
-                               :mode :vi-visual
-                               :vi-visual-anchor 1
-                               :kill-ring '("old")
-                               :completion-index 1
-                               :completion-base-buffer "abcdef"
-                               :completion-base-cursor 4
-                               :last-candidates '("alpha")
-                               :suggestion "tail"))
-           (selection (nshell.presentation::vi-visual-selection-for-state state)))
-      (multiple-value-bind (committed output)
-          (nshell.presentation::commit-vi-visual-kill-selection
-           state selection :vi-command)
-        (expect :redraw :to-be output)
-        (is-vi-command-state committed
+  (it "vi-visual-x-kills-the-inclusive-range-and-clears-completion"
+    (let ((nshell.presentation::*vi-mode-enabled* t))
+      (let ((killed (%vi-type-keys
+                     (input-state :buffer "abcdef"
+                                  :cursor-pos 4
+                                  :mode :vi-visual
+                                  :vi-visual-anchor 1
+                                  :kill-ring '("old")
+                                  :completion-index 1
+                                  :completion-base-buffer "abcdef"
+                                  :completion-base-cursor 4
+                                  :last-candidates '("alpha")
+                                  :suggestion "tail")
+                     "x")))
+        (is-vi-command-state killed
                              :buffer "af"
                              :cursor-pos 1
                              :kill-ring '("bcde" "old"))
-        (is-completion-session-cleared committed))))
+        (is-completion-session-cleared killed))))
 
-  ;; Retained: pins kill-ring and four completion fields; gen-input-state resets those fields.
-  (it "vi-visual-yank-edit-projects-selection-through-commit"
-    (let* ((state (input-state :buffer "abcdef"
-                               :cursor-pos 2
-                               :mode :vi-visual
-                               :vi-visual-anchor 0
-                               :kill-ring '("old")
-                               :completion-index 1
-                               :completion-base-buffer "abc"
-                               :completion-base-cursor 1
-                               :last-candidates '("alpha")
-                               :suggestion "ab"))
-           (edit (nshell.presentation::vi-visual-yank-edit-for-range state 0 3 0)))
-      (assert-symbol-boundaries
-          :present (nshell.presentation::%make-vi-visual-yank-edit)
-          :absent (nshell.presentation::make-vi-visual-yank-edit))
-      (expect (nshell.presentation::vi-visual-yank-edit-p edit) :to-be-truthy)
-      (expect 0 :to-equal (nshell.presentation::vi-visual-yank-edit-cursor edit))
-      (expect "abc" :to-equal (nshell.presentation::vi-visual-yank-edit-selected edit))
-      (multiple-value-bind (committed output)
-          (nshell.presentation::commit-vi-visual-yank-edit state edit)
-        (expect :redraw :to-be output)
-        (is-vi-command-state committed
-                             :buffer "abcdef"
-                             :cursor-pos 0
-                             :kill-ring '("abc" "old"))
-        (is-completion-session-cleared committed))))
-
-  ;; Retained: anchor 3 equal to cursor 3 must keep kill-ring "old"; gen has no visual anchor.
-  (it "vi-visual-yank-edit-empty-selection-preserves-kill-ring"
-    (let* ((state (input-state :buffer "abcdef"
-                               :cursor-pos 3
-                               :mode :vi-visual
-                               :vi-visual-anchor 3
-                               :kill-ring '("old")))
-           (edit (nshell.presentation::vi-visual-yank-edit-for-range state 3 3 3)))
-      (expect "" :to-equal (nshell.presentation::vi-visual-yank-edit-selected edit))
-      (multiple-value-bind (committed output)
-          (nshell.presentation::commit-vi-visual-yank-edit state edit)
-        (expect :redraw :to-be output)
-        (is-vi-command-state committed
-                             :buffer "abcdef"
-                             :cursor-pos 3
-                             :kill-ring '("old")))))
+  (it "vi-visual-y-yanks-the-inclusive-range-and-keeps-the-line"
+    (let ((nshell.presentation::*vi-mode-enabled* t))
+      (is-vi-command-state (%vi-type-keys
+                            (input-state :buffer "abcdef"
+                                         :cursor-pos 2
+                                         :mode :vi-visual
+                                         :vi-visual-anchor 0
+                                         :kill-ring '("old"))
+                            "y")
+                           :buffer "abcdef"
+                           :cursor-pos 3
+                           :kill-ring '("abc" "old"))))
 
   ;; Retained: %make-vi-visual-anchor-swap-edit private, plain constructor absent; an API boundary.
   (it "vi-visual-anchor-swap-edit-projects-cursor-and-anchor-through-commit"

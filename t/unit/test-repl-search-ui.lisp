@@ -547,6 +547,29 @@
                     :to-equal (%strip-sgr-sequences output))
             (when (or (eq depth :none) (eql selected 0))
               (expect visible-output :to-equal output))))))
+    (it "colors an unselected row holding control characters exactly"
+      (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
+            (nshell.presentation::*highlight-command-resolver* nil)
+            (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil))
+            (theme (nshell.domain.configuration:default-theme)))
+        (flet ((paint (role text)
+                 (concatenate 'string
+                              (nshell.presentation::theme-color->ansi theme role)
+                              text
+                              (esc-sequence "[0m"))))
+          (expect (format nil "~%~a~%  ~a ~a ~a~%~a~%"
+                          (paint :comment "search: echo")
+                          (paint :search-match "echo")
+                          (paint :argument (format nil "a~Cb" (code-char #x241b)))
+                          (paint :option (format nil "-x~Cy" (code-char #x2407)))
+                          (paint :completion-selected "► echo x"))
+                  :to-equal
+                  (capture-standard-output
+                    (nshell.presentation::render-search-results
+                     "echo"
+                     (list (format nil "echo a~Cb -x~Cy" #\Esc (code-char 7))
+                           "echo x")
+                     1 :terminal-width 80 :theme theme))))))
     (it "draws them as visible characters in the query"
       (expect (panel (%hostile-history-visible-text) nil 0)
               :to-equal (panel (%hostile-history-text) nil 0)))

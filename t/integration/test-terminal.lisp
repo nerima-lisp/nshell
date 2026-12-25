@@ -123,6 +123,26 @@ settings rather than inheriting the editor's mode."
       (expect (%flag-set-p (%oflag fd) sb-posix:opost) :to-be-truthy)
       (nshell.infrastructure.terminal:restore-terminal-mode fd)))
 
+  (it "raw-mode-keeps-unread-output-across-ctrl-c"
+    "Ctrl-C must not discard output the terminal has not read yet: losing the end
+of a redraw leaves the cursor where the next redraw does not expect it."
+    #-(or darwin linux)
+    (skip "PTY-backed terminal tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (with-pty-pair (master slave)
+      (%unblock master)
+      (%unblock slave)
+      (nshell.infrastructure.terminal:enable-raw-mode slave)
+      (unwind-protect
+           (progn
+             (nshell.infrastructure.acl:pty-write slave "redraw")
+             (nshell.infrastructure.acl:pty-write
+              master (format nil "~Cx" (code-char 3)))
+             ;; The x follows the Ctrl-C, so once it arrives the Ctrl-C was handled.
+             (expect (sb-sys:wait-until-fd-usable slave :input 5) :to-be-truthy)
+             (expect (%read-available master) :to-equal "redraw"))
+        (nshell.infrastructure.terminal:restore-terminal-mode slave))))
+
   (it "raw-mode-retains-snapshot-across-simulated-child-changes"
     "Simulate a foreground child changing PTY flags, then re-enable raw mode
 from the startup settings and check that final restoration returns those flags."

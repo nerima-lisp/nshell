@@ -70,96 +70,57 @@ SCROLL of NIL centres the selected row."
   (filter-cache (make-completion-filter-cache)
                 :type completion-filter-cache :read-only t))
 
-(defstruct (input-state (:constructor %make-input-state
-                                      (&key (buffer "")
-                                            (cursor-pos 0)
-                                            (preferred-visual-column nil)
-                                            (completion-index -1)
-                                            (completion-base-buffer nil)
-                                            (completion-base-cursor nil)
-                                            (last-candidates nil)
-                                            (completion-pager nil)
-                                            suggestion
-                                            (mode :insert)
-                                            (vi-count nil)
-                                            (vi-visual-anchor nil)
-                                            (abbreviation-expander nil)
-                                            (kill-ring nil)
-                                            (last-yank-start nil)
-                                            (last-yank-end nil)
-                                            (last-yank-index nil)
-                                            (last-argument-start nil)
-                                            (last-argument-end nil)
-                                            (last-argument-index nil)
-                                            (search-query "")
-                                            (search-literal-length 0)
-                                            (search-original-buffer "")
-                                            (search-original-cursor nil)
-                                            (search-original-mode :insert)
-                                            (search-index 0)
-                                            (search-match-count 0)
-                                            (ask-original-buffer "")
-                                            (ask-original-cursor nil)
-                                            (ask-original-mode :insert)
-                                            (undo-stack nil)
-                                            (redo-stack nil)
-                                            (vi-session nil)
-                                            (proposal-origin nil)
-                                            (proposal-kills nil) (panel-proposal nil) (pending-fix nil))))
-  "Pure line editor state.
+(defparameter +input-state-fields+
+  '((buffer "" string :buffer)
+    (cursor-pos 0 integer :cursor)
+    (preferred-visual-column nil (or null integer) :column)
+    (completion-index -1 integer :supplied)
+    (completion-base-buffer nil (or null string) (:completion-base stringp))
+    (completion-base-cursor nil (or null integer) (:completion-base integerp))
+    (last-candidates nil list :override)
+    (completion-pager nil (or null completion-pager) :override)
+    (suggestion nil (or null string) :override)
+    (mode :insert input-mode :or)
+    (vi-count nil (or null integer) :override)
+    (vi-visual-anchor nil (or null integer) :anchor)
+    (abbreviation-expander nil (or null function) :or)
+    (kill-ring nil list (:value nil))
+    (last-yank-start nil (or null integer) :override)
+    (last-yank-end nil (or null integer) :override)
+    (last-yank-index nil (or null integer) :override)
+    (last-argument-start nil (or null integer) :override)
+    (last-argument-end nil (or null integer) :override)
+    (last-argument-index nil (or null integer) :override)
+    (search-query "" string (:value ""))
+    (search-literal-length 0 (integer 0) :supplied)
+    (search-original-buffer "" string (:value ""))
+    (search-original-cursor nil (or null integer) (:value nil))
+    (search-original-mode :insert (member :insert :vi-command) (:value :insert))
+    (search-index 0 integer :supplied)
+    (search-match-count 0 (integer 0) :supplied)
+    (ask-original-buffer "" string (:value ""))
+    (ask-original-cursor nil (or null integer) (:value nil))
+    (ask-original-mode :insert input-mode (:value :insert))
+    (undo-stack nil list :supplied)
+    (redo-stack nil list :supplied)
+    (vi-session nil list :override)
+    (proposal-origin nil boolean :flag)
+    (proposal-kills nil list :supplied)
+    (panel-proposal nil (or null string) :supplied)
+    (pending-fix nil (or null string) :same-buffer))
+  "Every INPUT-STATE field as (NAME DEFAULT TYPE COPY-RULE). The struct and
+COPY-INPUT-STATE-WITH are generated from this table.
 
-BUFFER is the current editable text. CURSOR-POS is an index between 0 and
-the buffer length. COMPLETION-INDEX and LAST-CANDIDATES model fish-style
-completion cycling. COMPLETION-BASE-BUFFER keeps the buffer that produced
-the current candidate list so cycling replaces the same token repeatedly.
-COMPLETION-BASE-CURSOR keeps the cursor position that produced that list.
-  SUGGESTION is the gray autosuggestion tail, if any. MODE is one of the
-  reducer modes in INPUT-MODE. VI-COUNT stores a pending numeric argument in vi
-  command/operator mode. VI-VISUAL-ANCHOR stores the fixed end of a char-wise
-  visual selection while MODE is :VI-VISUAL. ABBREVIATION-EXPANDER is an optional function from the
-  token before cursor to its replacement string. KILL-RING stores killed text
-  for later yank operations. LAST-ARGUMENT-* stores the editable span created by
-  the last Alt-. history insertion so repeated Alt-. can replace it with older
-  arguments. SEARCH-QUERY, SEARCH-LITERAL-LENGTH (how much of its start came
-  from the line and is searched verbatim), SEARCH-ORIGINAL-BUFFER, SEARCH-ORIGINAL-CURSOR,
-  SEARCH-ORIGINAL-MODE, SEARCH-INDEX and SEARCH-MATCH-COUNT model an effect-free
-  history search; the outer REPL supplies matching rows and their count, and
-  index -1 means no row is selected. UNDO-STACK and REDO-STACK store
-  snapshots for fish/readline-style local editing undo. PROPOSAL-ORIGIN is true
-  while the buffer holds text that came from an AI proposal; PROPOSAL-KILLS
-  lists the KILL-RING strings (compared with EQ) killed from such a buffer."
-  (buffer "" :type string)
-  (cursor-pos 0 :type integer)
-  (preferred-visual-column nil :type (or null integer))
-  (completion-index -1 :type integer)
-  (completion-base-buffer nil :type (or null string))
-  (completion-base-cursor nil :type (or null integer))
-  (last-candidates nil :type list)
-  (completion-pager nil :type (or null completion-pager))
-  (suggestion nil :type (or null string))
-  (mode :insert :type input-mode)
-  (vi-count nil :type (or null integer))
-  (vi-visual-anchor nil :type (or null integer))
-  (abbreviation-expander nil :type (or null function))
-  (kill-ring nil :type list)
-  (last-yank-start nil :type (or null integer))
-  (last-yank-end nil :type (or null integer))
-  (last-yank-index nil :type (or null integer))
-  (last-argument-start nil :type (or null integer))
-  (last-argument-end nil :type (or null integer))
-  (last-argument-index nil :type (or null integer))
-  (search-query "" :type string)
-  (search-literal-length 0 :type (integer 0))
-  (search-original-buffer "" :type string)
-  (search-original-cursor nil :type (or null integer))
-  (search-original-mode :insert :type (member :insert :vi-command))
-  (search-index 0 :type integer)
-  (search-match-count 0 :type (integer 0))
-  (ask-original-buffer "" :type string)
-  (ask-original-cursor nil :type (or null integer))
-  (ask-original-mode :insert :type input-mode)
-  (undo-stack nil :type list)
-  (redo-stack nil :type list)
-  (vi-session nil :type list)
-  (proposal-origin nil :type boolean)
-  (proposal-kills nil :type list) (panel-proposal nil :type (or null string)) (pending-fix nil :type (or null string)))
+COPY-RULE says what a copy holds. \"Omitted\" keeps the current value unless the
+rule says otherwise.
+  :BUFFER, :CURSOR     NIL also keeps the current value; the cursor is clamped.
+  :COLUMN              omitted keeps it only while buffer and cursor stay put.
+  :SUPPLIED            a supplied value is stored as is.
+  :SAME-BUFFER         omitted keeps it only while the buffer stays the same.
+  :FLAG                a supplied value is stored as T or NIL.
+  :OVERRIDE            :CLEAR stores NIL.
+  :ANCHOR              like :OVERRIDE, then clamped to the new buffer.
+  :OR                  NIL also keeps the current value.
+  (:VALUE CLEARED)     NIL also keeps the current value; :CLEAR stores CLEARED.
+  (:COMPLETION-BASE P) like :OVERRIDE, but a value failing P keeps the current
+                       one, and a supplied completion index of -1 stores NIL.")

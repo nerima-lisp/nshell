@@ -125,12 +125,11 @@ suggestion, take that much of the suggestion instead."
                   (write-char ch stream)
                   (incf index)))))))
 
-(defun %paste-quote-state (text)
-  "Which quote is open at the end of the bare-line TEXT: NIL, #\\' or #\\\"."
-  (let ((quote-char nil)
-        (comment-p nil)
-        (escaped-p nil)
-        (word-start-p t))
+(defun %paste-quote-state (text &optional (scan (list nil nil nil t)))
+  "Which quote is open at the end of the bare-line TEXT: NIL, #\\' or #\\\".
+The second value is the scanner state; pass it as SCAN to continue with more
+text without reading TEXT again."
+  (destructuring-bind (quote-char comment-p escaped-p word-start-p) scan
     (loop for character across text
           do (cond
                (escaped-p (setf escaped-p nil word-start-p nil))
@@ -148,7 +147,7 @@ suggestion, take that much of the suggestion instead."
                (t (setf word-start-p
                         (and (member character '(#\Space #\Tab #\Newline))
                              t)))))
-    quote-char))
+    (values quote-char (list quote-char comment-p escaped-p word-start-p))))
 
 (defun %paste-lines (text)
   (loop with start = 0
@@ -181,14 +180,19 @@ it. S-expression input keeps its quotes and indentation."
                                            (write-string "'\\''" stream)
                                            (write-char character stream)))))
                           lines))
-            (let ((seen (concatenate 'string before (first lines))))
+            (multiple-value-bind (open scan)
+                (%paste-quote-state
+                 (concatenate 'string before (first lines)))
               (setf lines
                     (cons (first lines)
                           (loop for line in (rest lines)
-                                for kept = (if (%paste-quote-state seen)
-                                               line
-                                               (unindented line))
-                                do (setf seen (format nil "~a~%~a" seen kept))
+                                for kept = (if open line (unindented line))
+                                do (setf scan
+                                         (nth-value
+                                          1 (%paste-quote-state
+                                             (string #\Newline) scan)))
+                                   (multiple-value-setq (open scan)
+                                     (%paste-quote-state kept scan))
                                 collect kept))))))
       (when (zerop (length before))
         (setf lines (cons (unindented (first lines)) (rest lines))))

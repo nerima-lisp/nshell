@@ -52,13 +52,26 @@
     (:auto-pair
      "the user's fish does the same through the autopair plugin; the fish in CI has no plugin")
     (:operator-quirk
-     "fish 4.9.3 leaves its operator binding half run after these keys; nshell ends or ignores the operator"))
+     "observed in fish 4.9.3: after these keys a y leaves fish's cursor where nshell does not"))
   "Differences that are not defects of the line editor, as (NAME REASON).")
 
 (defparameter *key-diff-operator-quirks*
-  '(("y" "Up") ("d" "g" ";") ("d" " " "g" ";") ("y" "%" ",") ("y" "O" ",")
-    ("D" "y" "b") ("D" "y" "h"))
-  "Key runs that reach the :OPERATOR-QUIRK differences.")
+  '((:cursor "y" "Up") (:cursor "y" "%" ",") (:cursor "y" "O" ",")
+    ;; fish swaps characters of the line here.
+    (:swap "D" "y" "b") (:swap "D" "y" "h"))
+  "As (SHAPE . KEYS): the key runs that reach an :OPERATOR-QUIRK difference, and
+what may differ there.  :CURSOR allows only the cursor; :SWAP also the order of
+the characters.  The modes have to agree as in any comparison.")
+
+(defun %key-diff-operator-quirk-p (keys fish nshell)
+  (some (lambda (quirk)
+          (and (search (rest quirk) keys :test #'string=)
+               (%key-diff-same-mode-p fish nshell)
+               (if (eq (first quirk) :swap)
+                   (string= (sort (copy-seq (first fish)) #'char<)
+                            (sort (copy-seq (first nshell)) #'char<))
+                   (string= (first fish) (first nshell)))))
+        *key-diff-operator-quirks*))
 
 (defun key-diff-generator (seed)
   "Return a function of N that yields a number below N, the same for every run."
@@ -366,8 +379,7 @@ CASE as key-diff-fish-explained fills it."
                       :auto-pair)
                      ((%key-diff-undo-explains-p case fish nshell)
                       :undo-without-change)
-                     ((some (lambda (run) (search run keys :test #'string=))
-                            *key-diff-operator-quirks*)
+                     ((%key-diff-operator-quirk-p keys fish nshell)
                       :operator-quirk))))
     (second (assoc name *key-diff-known*))))
 

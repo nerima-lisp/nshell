@@ -32,10 +32,10 @@ history › mk tst     [この dir] [失敗] [ai]
  ▸  make test             ✓ 0.8s · 2 分前
     make test-fast        ✓ 0.3s · 昨日
     make -C t smoke       ✗ 2   · 3 日前
-  cwd ~/src/nshell · Tab で絞り込みを切り替え
+  cwd ~/src/nshell
 #+end_example
 
-Tab は検索語の絞り込み語を =:here= → =:fail= → =:ai= → なし の順に切り替える。語が検索語のどこにあっても先頭（入力行から引き継いだ部分があればその直後）へ置き直し、選択は最新の一致に戻る。
+絞り込みは検索語に =:here= 、 =:fail= 、 =:ai= を打って指定する。切り替えのキーは割り当てない。Tab は次の一致へ進み、Shift-Tab は fish と同じく新しい側へ戻る。
 
 /cd の補完: よく行く場所を上に/
 

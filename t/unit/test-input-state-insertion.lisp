@@ -560,6 +560,11 @@
                                :ctrl-space)))
       (is-input-state result :buffer "gco " :cursor-pos 4)))
 
+  (it "input-state-ctrl-space-does-nothing-on-an-empty-line"
+    (let ((result (reduce-once (input-state :buffer "" :cursor-pos 0)
+                               :ctrl-space)))
+      (is-input-state result :buffer "" :cursor-pos 0)))
+
   ;; Retained: expander + paste + undo pin that a paste skips expansion and undoes in one step.
   (it "input-state-paste-does-not-expand-abbreviation-and-undoes-once"
     (let ((state (input-state

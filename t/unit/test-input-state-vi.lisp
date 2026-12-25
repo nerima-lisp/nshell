@@ -1305,6 +1305,15 @@ ls" 10 :vi-command :any)))
      ("echo one two three" (:escape "bvbdu") "echo one two three" 9 :vi-command :any)
      ("echo abc" (:escape "Du") "echo abc" 7 :vi-command :any)
      ("xaaa" (:escape "Xu") "xaaa" 2 :vi-command :any)))
+  (it "reads the key after an unbound g as the operator's motion"
+    (expect-vi-presses
+     ("echo abc xbz" (:escape "04ldg;") "echoabc xbz" 4 :vi-command :any)
+     ("echo abc xbz" (:escape "04ld g;") "echoabc xbz" 4 :vi-command :any)
+     ("echo abc xbz" (:escape "04ldgd") "" 0 :vi-command :any)))
+  (it "stays after the last character in visual mode too"
+    (expect-vi-presses
+     ("foo bar" (:escape "0fbDvl") "foo " 4 :vi-visual :any)
+     ("foo bar" (:escape "0fbDv$") "foo " 4 :vi-visual :any)))
   (it "moves with Home while a count is waiting"
     (expect-vi-presses
      ("abc" (:escape "3" :home) "abc" 0 :vi-command :any)))

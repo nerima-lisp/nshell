@@ -312,7 +312,10 @@ presentation package."
       (:move-bigword-left (from (move-word-left state t)))
       (:move-blank-word-left (from (move-left-blank-word state)))
       (:move-blank-word-right (from (move-right-blank-word-or-accept state)))
-      (:insert-space (from (insert-string-at-cursor state " ")))
+      ;; fish's Ctrl-Space does nothing on an empty line.
+      (:insert-space (from (if (zerop (length (input-state-buffer state)))
+                               (values state :none)
+                               (insert-string-at-cursor state " "))))
       (:accept-suggestion-word (from (accept-suggestion-word-at-eol state)))
       (:accept-suggestion-bigword (from (accept-suggestion-word-at-eol state t)))
       (:forward-kill-word (from (forward-kill-word state)))

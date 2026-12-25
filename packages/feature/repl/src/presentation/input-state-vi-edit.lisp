@@ -1014,7 +1014,7 @@ then acts as if typed alone, except 1 to 9, which are lost with them."
 
   (defun %vi-unbound-g-key (state ch)
     "fish drops a g that begins no binding and reads CH on its own, keeping the
-count. While an operator waits it drops both."
+count. A waiting d, c or y takes CH as its motion, as after an ignored key."
     (let ((ready (%vi-session-with state :pending nil)))
       (cond
         ;; # runs the line, so a stray g before it keeps it from running.
@@ -1023,7 +1023,9 @@ count. While an operator waits it drops both."
          (reduce-vi-input-state
           ready (nshell.domain.input:make-key-event :char ch)))
         ((member (%vi-operator state) '(:d :c :y))
-         (%vi-ignore-operator-key ready))
+         (reduce-vi-input-state
+          (%vi-session-with ready :op-broken t)
+          (nshell.domain.input:make-key-event :char ch)))
         (t (values (%vi-command-state state) :redraw)))))
 
   (defun %vi-pending-command (state ch)
@@ -1864,11 +1866,14 @@ through a motion that cannot move forward, in normal and in visual mode."
               (%vi-accept-suggestion
                state (%vi-suggestion-acceptance-kind state key-event) key-event))
              ((eq mode :vi-visual)
-             (if (and (digit-char-p ch)
-                      (or (not (char= ch #\0))
-                          (input-state-vi-count state)))
-                 (values (%vi-accumulate-count state ch) :redraw)
-                 (%vi-reduce-visual state ch)))
+             (cond ((and (digit-char-p ch)
+                         (or (not (char= ch #\0))
+                             (input-state-vi-count state)))
+                    (values (%vi-accumulate-count state ch) :redraw))
+                   ((member ch '(#\l #\$ #\w #\e #\W #\E))
+                    (multiple-value-call #'%vi-keep-past-end
+                      state (%vi-reduce-visual state ch)))
+                   (t (%vi-reduce-visual state ch))))
              ;; Only keys that never move backward: k and ; can, legitimately.
              ((member ch '(#\l #\$ #\w #\e #\W #\E #\~ #\D #\J))
               (multiple-value-call #'%vi-keep-past-end

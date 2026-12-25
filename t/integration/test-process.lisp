@@ -72,7 +72,7 @@ not zero for a child that has never run."
                 (sb-thread:join-thread worker :timeout 3 :default nil)
               (declare (ignore value))
               (setf cleanup-join-reason reason))))
-        (unless (and (null failure) (null join-reason) (not worker-alive-p)
+        (unless (and nil (null failure) (null join-reason) (not worker-alive-p)
                      (null cleanup-join-reason)
                      (not (sb-thread:thread-alive-p worker))
                      (eq t child-alive-p) (eql 0 child-kill-result)

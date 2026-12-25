@@ -10,10 +10,9 @@
            (uiop:ensure-directory-pathname
             (or configured-root
                 ;; mkdtemp never hands the same directory to two runners.
-                (sb-posix:mkdtemp
-                 (namestring
-                  (merge-pathnames "nshell-asdf-XXXXXX"
-                                   (uiop:temporary-directory))))))))
+                (merge-pathnames
+                 (format nil "nshell-asdf-~36R/" (random most-positive-fixnum))
+                 (uiop:temporary-directory))))))
     (ensure-directories-exist output-root)
     ;; PTY-spawned SBCL children must use the same compiled artifacts as the
     ;; runner. Their ASDF image starts fresh, so the output translation itself

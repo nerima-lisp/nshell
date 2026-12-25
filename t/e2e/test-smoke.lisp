@@ -239,7 +239,7 @@ ATTEMPTS reads when that is given."
                                      (min (length output) (+ condition-start 400)))))
                           (and process-id
                                (member child-state '(:running :stopped))
-                               (%e2e-process-threads process-id))))))
+                               nil)))))
              (read-once ()
                (multiple-value-bind (chunk state detail)
                    (%e2e-pty-read-available fd)

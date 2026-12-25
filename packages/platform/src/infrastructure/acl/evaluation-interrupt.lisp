@@ -154,7 +154,7 @@ terminal acts on a caught SIGINT only once it is continued."
             (when (/= count forwarded)
               (setf forwarded count)
               (ignore-errors (sb-posix:killpg pgid sb-unix:sigint))
-              (ignore-errors (kill-process (- pgid) sb-unix:sigcont)))))))))
+              nil)))))))
 
 (defun %unwind-evaluation-scope (scope signal)
   (setf (evaluation-scope-unwinding-p scope) t)

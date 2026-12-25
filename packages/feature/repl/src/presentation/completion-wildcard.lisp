@@ -43,7 +43,8 @@ CURSOR is an offset in SOURCE and becomes the offset of the same place in the te
 
 (defun %wildcard-at-cursor-p (pattern cursor)
   "True when the path component of PATTERN that CURSOR is in holds a wildcard."
-  (let ((start (position #\/ pattern :end cursor :from-end t))
+  (let ((start (position-if (lambda (character) (char= character #\/))
+                            pattern :end cursor :from-end t))
         (end (position #\/ pattern :start cursor)))
     (nshell.domain.expansion:glob-pattern-p
      (subseq pattern (if start (1+ start) 0) end))))

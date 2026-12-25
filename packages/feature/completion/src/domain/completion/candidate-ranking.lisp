@@ -118,12 +118,21 @@ Autosuggestions use prefixes only because they insert text the user did not type
 two of them share a text, which the caller guarantees."
   (reverse candidates))
 
+(defun %dash-word-file-mismatch-p (prefix candidate stage)
+  "True when PREFIX is a typed option and CANDIDATE a file name that only holds
+its characters somewhere inside. An attached value, as in --file=NAME, is a path."
+  (and (>= stage 2)
+       (plusp (length prefix))
+       (char= (char prefix 0) #\-)
+       (not (position #\= prefix))
+       (member (candidate-kind candidate) '(:file :directory))))
+
 (defun %rank-candidates (prefix candidates)
   (let ((best-stage nil)
         (best-candidates nil))
     (dolist (candidate candidates)
       (let ((stage (%candidate-match-stage prefix (candidate-text candidate))))
-        (when stage
+        (when (and stage (not (%dash-word-file-mismatch-p prefix candidate stage)))
           (cond
             ((or (null best-stage)
                  (< stage best-stage))

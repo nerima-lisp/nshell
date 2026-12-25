@@ -269,8 +269,8 @@ for a cleanup form to end is not new."
 
 (defun defer-evaluation-interrupt ()
   "Leave the current scope's Ctrl-C to the reader that follows it: checks in the
-scope stop acting on it. A request to end the session still leaves the scope.
-Does nothing outside a scope."
+scope stop acting on it, until BEGIN-EVALUATION-STEP. A request to end the
+session still leaves the scope. Does nothing outside a scope."
   (let ((scope *evaluation-scope*))
     (when scope
       (setf (evaluation-scope-interrupt-deferred-p scope) t))))
@@ -294,6 +294,16 @@ session has been asked to end. Otherwise return NIL."
                (or (/= (interrupt-request-count) (evaluation-scope-seen scope))
                    (termination-recorded-p)))
       (%check-evaluation-scope scope))))
+
+(declaim (inline begin-evaluation-step))
+(defun begin-evaluation-step ()
+  "Check for an interrupt where the evaluation goes on to another command or
+form. That ends an earlier DEFER-EVALUATION-INTERRUPT: the reader does not follow
+yet, so Ctrl-C is for what runs now."
+  (let ((scope *evaluation-scope*))
+    (when (and scope (evaluation-scope-interrupt-deferred-p scope))
+      (setf (evaluation-scope-interrupt-deferred-p scope) nil)))
+  (check-evaluation-interrupt))
 
 (defun call-with-evaluation-scope (thunk interrupted
                                    &key keep-pending before-unwind on-end)

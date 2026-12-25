@@ -97,6 +97,22 @@
         (expect (nshell.infrastructure.acl:consume-sigint-received-p)
                 :to-be-truthy))))
 
+  (it "a command or form after the deferral is interrupted again"
+    (dolist (source '("(progn 1)" "true" "true | true"))
+      (with-fresh-interrupt-state
+        (let ((context (make-test-shell-context)))
+          (expect (list source :interrupted sb-unix:sigint) :to-equal
+                  (cons source
+                        (nshell.infrastructure.acl:call-with-evaluation-scope
+                         (lambda ()
+                           (nshell.infrastructure.acl:defer-evaluation-interrupt)
+                           (nshell.infrastructure.acl:request-evaluation-interrupt)
+                           (nshell.application:evaluate-reader-result-in-context
+                            context
+                            (first (nshell.domain.parsing:read-submission source)))
+                           (list :completed))
+                         (lambda (signal) (list :interrupted signal)))))))))
+
   (it "a deferred scope still leaves for a request to end the session"
     (with-fresh-interrupt-state
       (let ((nshell.infrastructure.acl:*termination-monitor*

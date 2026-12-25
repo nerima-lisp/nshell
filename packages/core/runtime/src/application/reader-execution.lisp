@@ -1113,6 +1113,7 @@ resolution loads.  Return the refusal (MESSAGE STATUS), or NIL."
 
 (defun %reader-execute-foreground-in-context
     (context ast stage-evaluator)
+  (nshell.infrastructure.acl:begin-evaluation-step)
   (let ((assignment-words
           (nshell.domain.parsing:command-node-assignment-words ast)))
     (when assignment-words

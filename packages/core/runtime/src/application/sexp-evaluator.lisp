@@ -2338,7 +2338,7 @@ reports what evaluation would do."
 (defun %eval-form
     (context form reader-result lexical-environment position
      &optional (supplied-classification nil classification-supplied-p))
-  (nshell.infrastructure.acl:check-evaluation-interrupt)
+  (nshell.infrastructure.acl:begin-evaluation-step)
   (flet ((evaluate ()
            (if classification-supplied-p
                (%eval-form-impl context form reader-result lexical-environment

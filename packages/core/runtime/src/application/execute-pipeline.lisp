@@ -340,6 +340,7 @@ NIL when the line was assignments only."
       (%sync-context-exports context))))
 
 (defun execute-command-node-in-context (context command-node)
+  (nshell.infrastructure.acl:begin-evaluation-step)
   (multiple-value-bind (assignments node)
       (%split-prefix-assignments context command-node)
     (flet ((run ()
@@ -385,6 +386,7 @@ the assignments of any stage that named no command."
     (values (nreverse stages) assignment-only)))
 
 (defun execute-pipeline-node-in-context (context pipeline-node)
+  (nshell.infrastructure.acl:begin-evaluation-step)
   (multiple-value-bind (stages assignment-only)
       (%split-pipeline-stages context pipeline-node)
     (let* ((commands (mapcar #'car stages))

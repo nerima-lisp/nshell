@@ -128,8 +128,8 @@ named key."
      (("zz echo f" :escape "0wv" :ctrl-u) "echo f" 0 nil)))
   (it "suggests again after Ctrl-K in normal and visual mode"
     (expect-fish-suggestions
-     (("echo fzz" :escape :left :ctrl-k "A") "echo f" 6 "irst one")
-     (("echo fzz" :escape :left "v" :ctrl-k :escape "A") "echo f" 6 "irst one")))
+     (("echo fzz" :escape :left :ctrl-k) "echo f" 6 "irst one")
+     (("echo fzz" :escape :left "v" :ctrl-k) "echo f" 6 "irst one")))
   (it "suggests nothing after a key that only deletes in replace mode"
     (dolist (key '(:delete :ctrl-w :ctrl-u :ctrl-k :ctrl-d :ctrl-a :ctrl-y :ctrl-c
                    :alt-d :alt-b :alt-f :alt-backspace :left :right :home :end

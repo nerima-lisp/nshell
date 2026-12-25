@@ -78,34 +78,53 @@ key is pending."
        (not (string= (input-state-buffer state-after)
                      (input-state-search-original-buffer state-before)))))
 
+(defun %deleting-binding-p (type)
+  "True when the action bound to the key TYPE deletes text."
+  (member (input-dispatch-binding-action-name type)
+          '(:backspace :delete :delete-or-quit :kill-to-bol
+            :backward-kill-path-component :forward-kill-word)))
+
 (defun %suggestion-suppressing-key-p (event before after)
   "True for the deletions after which fish suggests nothing: Ctrl-U, Ctrl-W and
 Alt-D in insert, normal and visual mode, Backspace, Delete and Ctrl-D in insert
-mode, Delete, Ctrl-D, s, dw, dW, diw and diW in normal mode, and every key that only
-deletes in replace mode."
+mode, Delete, Ctrl-D, s, dw, dW, diw and diW in normal mode, a named key that
+ends the wait of r, and every key that only deletes in replace mode. A key the
+user rebound counts by what it now does."
   (let ((type (nshell.domain.input:key-event-type event))
-        (char (nshell.domain.input:key-event-char event)))
-    (case (input-state-mode before)
-      (:insert (member type '(:backspace :delete :ctrl-d :ctrl-u :ctrl-w :alt-d)))
-      (:vi-visual (member type '(:ctrl-u :ctrl-w :alt-d)))
-      (:vi-replace
-       (not (member type '(:char :tab :paste :enter :ctrl-right-bracket))))
-      (:vi-command (or (member type '(:delete :ctrl-d :ctrl-u :ctrl-w :alt-d))
-                       (and (eq type :char)
-                            (eql #\s char)
-                            (eq :insert (input-state-mode after)))))
-      (:vi-d (and (eq type :char)
-                  (member char '(#\w #\W))
-                  (case (%vi-pending-kind before)
-                    ((nil) t)
-                    (:text-object
-                     (not (or (%vi-pending-value before :around)
-                              (%vi-pending-value before :after-arrow))))))))))
+        (char (nshell.domain.input:key-event-char event))
+        (mode (input-state-mode before)))
+    (cond
+      ((and (eq mode :vi-command)
+            (eq :replace (%vi-pending-kind before))
+            (not (member type '(:char :tab :paste :enter))))
+       t)
+      ((and (member mode '(:insert :vi-command :vi-visual))
+            (gethash type *input-dispatch-user-keys*))
+       (%deleting-binding-p type))
+      (t
+       (case mode
+         (:insert
+          (member type '(:backspace :delete :ctrl-d :ctrl-u :ctrl-w :alt-d)))
+         (:vi-visual (member type '(:ctrl-u :ctrl-w :alt-d)))
+         (:vi-replace
+          (not (member type '(:char :tab :paste :enter :ctrl-right-bracket))))
+         (:vi-command (or (member type '(:delete :ctrl-d :ctrl-u :ctrl-w :alt-d))
+                          (and (eq type :char)
+                               (eql #\s char)
+                               (eq :insert (input-state-mode after)))))
+         (:vi-d (and (eq type :char)
+                     (member char '(#\w #\W))
+                     (case (%vi-pending-kind before)
+                       ((nil) t)
+                       (:text-object
+                        (not (or (%vi-pending-value before :around)
+                                 (%vi-pending-value
+                                  before :after-arrow))))))))))))
 
 (defun %note-suggestion-suppression (event before after)
-  "Remember the line a suppressing deletion leaves. Any other deletion keeps the
-suppression and an insertion ends it. A history search edits its own field, so
-it leaves the note alone."
+  "Remember the line a suppressing deletion leaves. Any other deletion, and a
+paste, keep the suppression; a typed insertion ends it. A history search edits
+its own field, so it leaves the note alone."
   (let ((old (input-state-buffer before))
         (new (input-state-buffer after)))
     (unless (or (eq :search (input-state-mode before))
@@ -114,7 +133,9 @@ it leaves the note alone."
       (setf *suggestion-suppressed-line*
             (and (or (%suggestion-suppressing-key-p event before after)
                      (and (equal old *suggestion-suppressed-line*)
-                          (< (length new) (length old))))
+                          (or (< (length new) (length old))
+                              (eq :paste (nshell.domain.input:key-event-type
+                                          event)))))
                  new)))))
 
 (defun %redraw-keeps-pending-suggestion-p (before after output-event)

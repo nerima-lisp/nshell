@@ -223,6 +223,41 @@ texts copied, oldest first."
                                (nshell.presentation:input-state-mode
                                 nshell.presentation::*input-state*))))))))
 
+(describe "fish suggestion differences left after the landing"
+  (it "takes the suggestion with A past the last character only"
+    (expect-fish-suggestions
+     (("echo fzz" :escape :left :ctrl-k "A") "echo first one" 14 nil)
+     (("echo f" :escape "A") "echo f" 6 "irst one")))
+  (it "suggests nothing after a named key ends the wait of r"
+    (dolist (key '(:left :ctrl-c))
+      (destructuring-bind (buffer cursor suggestion)
+          (%fish-suggestion-after (list "echo fxi" :escape "hr" key))
+        (declare (ignore cursor))
+        (expect (list key "echo fi" nil)
+                :to-equal (list key buffer suggestion)))))
+  (it "suggests nothing after a paste that follows a deletion"
+    (let ((nshell.infrastructure.terminal::*clipboard-host-reader*
+            (lambda () "r")))
+      (expect-fish-suggestions
+       (("echo fiz" :backspace :ctrl-v) "echo fir" 8 nil))))
+  (it "judges a rebound Ctrl-U by what it now does"
+    (let ((nshell.presentation::*input-dispatch-bindings*
+            (make-hash-table :test 'eq))
+          (nshell.presentation::*input-dispatch-user-keys*
+            (make-hash-table :test 'eq)))
+      (setf (gethash :ctrl-u nshell.presentation::*input-dispatch-bindings*)
+            :yank-last-kill
+            (gethash :ctrl-u nshell.presentation::*input-dispatch-user-keys*) t)
+      (expect (nshell.presentation::%suggestion-suppressing-key-p
+               (input-key-event :ctrl-u)
+               (input-state :buffer "echo f" :cursor-pos 6)
+               (input-state :buffer "echo " :cursor-pos 5))
+              :to-be-falsy)))
+  (it "leaves the line alone on Alt-Backspace in normal and visual mode"
+    (expect-fish-suggestions
+     (("echo one two" :escape :alt-backspace) "echo one two" 11 nil)
+     (("echo one two" :escape "v" :alt-backspace) "echo one two" 11 nil))))
+
 (describe "fish Alt-S on an empty line"
   (it "toggles sudo on the newest history line"
     (loop for (history keys line cursor)

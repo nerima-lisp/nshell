@@ -115,9 +115,9 @@ a row nshell does not reach yet."
            (row "combining-x" "a" 0 "default")
            (row "wide-tilde" (format nil "E~CA" (code-char #x301)) 2 "default"))
      (list "nshell preserves its language comment rules"
-           (row "hash-comment" "#echo hi" 8 "insert")
-           (row "multi-hash" (format nil "#abc~%#def") 9 "insert")
-           (row "v-hash" "#echo hi" 8 "insert")
+           (row "hash-comment" "#echo hi" 8 "default")
+           (row "multi-hash" (format nil "#abc~%#def") 9 "default")
+           (row "v-hash" "#echo hi" 8 "visual")
            (row "ins-alt-hash" "#echo hi" 8 "insert"))))
   "Rows where nshell deliberately differs from fish, grouped as (REASON ROW...).")
 

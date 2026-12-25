@@ -177,6 +177,23 @@ text leaves the clipboard alone. The kill ring and STATE do not change."
       (%copy-input-line *input-state*)
       (%reduce-input-event (%clipboard-paste-event event *input-state*))))
 
+(defun %sudo-history-state (event state)
+  "STATE with the newest history line in it when EVENT toggles sudo on an empty
+line, so that sudo goes on the last command as in fish; otherwise STATE."
+  (let ((entry (and (eq :toggle-sudo-prefix
+                        (input-dispatch-binding-action-name
+                         (nshell.domain.input:key-event-type event)))
+                    (zerop (length (input-state-buffer state)))
+                    (member (input-state-mode state)
+                            '(:insert :vi-command :vi-visual))
+                    (member (%vi-pending-kind state) '(nil :g))
+                    *history*
+                    (first (history-kit:history-entries *history*)))))
+    (if entry
+        (let ((text (history-kit:history-entry-text entry)))
+          (copy-input-state-with state :buffer text :cursor-pos (length text)))
+        state)))
+
 (defun %reduce-input-event (event)
   (let ((input-state-before *input-state*))
     (call-with-crash-capture
@@ -187,7 +204,8 @@ text leaves the clipboard alone. The kill ring and STATE do not change."
               (let ((walk-output (%history-walk-arrow-output event)))
                 (if walk-output
                     (values *input-state* walk-output)
-                    (reduce-input-state *input-state* event)))
+                    (reduce-input-state
+                     (%sudo-history-state event *input-state*) event)))
             (when (%history-walk-ends-p *input-state* new-state event output-event)
               (setf *history-walk* nil))
             ;; fish suggests for the line a normal-mode edit leaves behind.
@@ -232,6 +250,12 @@ text leaves the clipboard alone. The kill ring and STATE do not change."
                 (setf *osc133-state* :none))
               (setf *assistant-last-cancel-at* nil
                     *input-state* new-state))
+            ;; The committed row holds what is drawn, so a key that both
+            ;; edits the line and runs it draws the edit first.
+            (when (and (eq output-event :execute)
+                       (not (string= (input-state-buffer input-state-before)
+                                     (input-state-buffer new-state))))
+              (render-prompt-cont))
             (process-output-event output-event)))
      (lambda (crash)
        (progn

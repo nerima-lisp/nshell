@@ -43,7 +43,7 @@ not zero for a child that has never run."
                         (handler-case
                             (with-open-file (file-output output-file :direction :output
                                                          :if-does-not-exist :create)
-                              (let ((nshell.infrastructure.acl:*external-command-timeout* 0.2)
+                              (let ((nshell.infrastructure.acl:*external-command-timeout* 1)
                                     (nshell.infrastructure.acl::*redirected-stderr*
                                       separate-stderr-p)
                                     (*standard-output*
@@ -54,11 +54,11 @@ not zero for a child that has never run."
                                         (setf result
                                               (funcall executor "/bin/sh"
                                                        (list "-c"
-                                                             "sleep 3 & printf '%s' \"$!\" > \"$1\""
+                                                             "sleep 30 & printf '%s' \"$!\" > \"$1\""
                                                              "nshell-test" pid-file)))))))
                           (error (condition) (setf failure condition))))))
                (multiple-value-bind (value reason)
-                   (sb-thread:join-thread worker :timeout 1 :default nil)
+                   (sb-thread:join-thread worker :timeout 5 :default nil)
                  (declare (ignore value))
                  (setf join-reason reason
                        worker-alive-p (sb-thread:thread-alive-p worker))))

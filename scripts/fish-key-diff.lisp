@@ -56,7 +56,8 @@
   "Differences that are not defects of the line editor, as (NAME REASON).")
 
 (defparameter *key-diff-operator-quirks*
-  '(("y" "Up") ("d" "g" ";") ("y" "%" ",") ("D" "y" "b") ("D" "y" "h"))
+  '(("y" "Up") ("d" "g" ";") ("d" " " "g" ";") ("y" "%" ",") ("y" "O" ",")
+    ("D" "y" "b") ("D" "y" "h"))
   "Key runs that reach the :OPERATOR-QUIRK differences.")
 
 (defun key-diff-generator (seed)

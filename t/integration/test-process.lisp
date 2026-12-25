@@ -72,6 +72,18 @@ not zero for a child that has never run."
                 (sb-thread:join-thread worker :timeout 3 :default nil)
               (declare (ignore value))
               (setf cleanup-join-reason reason))))
+        (unless (and (null failure) (null join-reason) (not worker-alive-p)
+                     (null cleanup-join-reason)
+                     (not (sb-thread:thread-alive-p worker))
+                     (eq t child-alive-p) (eql 0 child-kill-result)
+                     (eql 124 result) (search "timed out after" error-output))
+          (format t "~&orphan-timeout: failure=~A join=~A worker-alive=~A ~
+                     cleanup-join=~A worker-alive-after-cleanup=~A child-alive=~A ~
+                     child-kill=~A result=~A stderr=~S~%"
+                  (and failure (substitute #\Space #\Newline (princ-to-string failure)))
+                  join-reason worker-alive-p cleanup-join-reason
+                  (sb-thread:thread-alive-p worker) child-alive-p child-kill-result
+                  result (and error-output (substitute #\Space #\Newline error-output))))
         (expect nil :to-equal failure)
         (expect nil :to-equal join-reason)
         (expect nil :to-equal worker-alive-p)

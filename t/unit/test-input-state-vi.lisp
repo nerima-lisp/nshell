@@ -1302,7 +1302,14 @@ ls" 10 :vi-command :any)))
     (expect-vi-presses
      ("echo one two" (:escape "dbu") "echo one two" 9 :vi-command :any)
      ("echo one two three" (:escape "bvbdu") "echo one two three" 9 :vi-command :any)
-     ("echo abc" (:escape "Du") "echo abc" 7 :vi-command :any)))
+     ("echo abc" (:escape "Du") "echo abc" 7 :vi-command :any)
+     ("xaaa" (:escape "Xu") "xaaa" 2 :vi-command :any)))
+  (it "moves with Home while a count is waiting"
+    (expect-vi-presses
+     ("abc" (:escape "3" :home) "abc" 0 :vi-command :any)))
+  (it "repeats a backward find from after the last character"
+    (expect-vi-presses
+     ("axy" (:escape "FxlD;") "ax" 1 :vi-command :any)))
   (it "handles g e from after the last character"
     (expect-vi-presses
      ("foo bar baz" (:escape "08lDdge") "foo ba" 5 :vi-command :any)

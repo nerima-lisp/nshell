@@ -591,7 +591,9 @@ also become 'zz echo tail'."
 
 (defun %line-editor-broken-list (event before after)
   "The property EVENT broke while a completion list was open, or NIL."
-  (destructuring-bind (head tail base-buffer base-cursor) *line-editor-open-list*
+  (destructuring-bind (head tail base-buffer base-cursor
+                       &optional (listing-cursor base-cursor))
+      *line-editor-open-list*
     (let* ((type (nshell.domain.input:key-event-type event))
            (pager (nshell.presentation::input-state-completion-pager before))
            (open-p (nshell.presentation::input-state-completion-pager after))
@@ -600,7 +602,33 @@ also become 'zz echo tail'."
                                  (eq :list (nshell.presentation::completion-pager-phase pager)))))
            (accepted-p (and (eq type :enter) pager
                             (<= 0 (nshell.presentation::completion-pager-index pager)))))
-      (unless open-p (setf *line-editor-open-list* nil))
+      (flet ((return-to (cursor listing)
+               (setf *line-editor-open-list*
+                     (list head tail base-buffer cursor listing))))
+        (cond ((not open-p) (setf *line-editor-open-list* nil))
+              ((not (and base-cursor pager)))
+              ;; Ctrl-R in the search field forgets what moved the cursor there.
+              ((and (eq type :ctrl-s)
+                    (eq :list (nshell.presentation::completion-pager-phase pager)))
+               (return-to base-cursor base-cursor))
+              ((and (eq type :ctrl-r)
+                    (eq :search (nshell.presentation::completion-pager-phase pager)))
+               (return-to listing-cursor listing-cursor))
+              ;; With nothing selected these move the cursor in the line, and
+              ;; cancelling keeps it there, as fish 4.9.3 does for the arrows.
+              ((and (or (member type '(:left :right))
+                        (and (eq type :ctrl-f)
+                             (eq :insert (nshell.presentation:input-state-mode before))))
+                    (minusp (nshell.presentation::completion-pager-index pager))
+                    (nshell.presentation::completion-pager-filtered-candidates before))
+               (return-to
+                (nshell.presentation:input-state-cursor-pos
+                 (nshell.presentation:reduce-input-state
+                  (nshell.presentation::copy-input-state-with
+                   (nshell.presentation::clear-completion-session-state before)
+                   :buffer base-buffer :cursor-pos base-cursor :suggestion :clear)
+                  event))
+                listing-cursor))))
       (cond (cancelled-p
              (unless (and (string= base-buffer (nshell.presentation:input-state-buffer after))
                           (or (null base-cursor)

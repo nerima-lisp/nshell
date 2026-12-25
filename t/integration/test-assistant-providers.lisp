@@ -238,7 +238,31 @@
              (declare (ignore handle))
              (push (sb-thread:holding-mutex-p lock) held)))
         (nshell.feature.assistant::%assistant-sidecar-stop-state state))
-      (expect '(t) :to-equal held))))
+      (expect '(t) :to-equal held)))
+
+  (it "stopping still stops the sidecar when the write lock stays taken"
+    (let* ((state (nshell.feature.assistant::%make-assistant-sidecar-state nil nil))
+           (lock (nshell.feature.assistant::assistant-sidecar-state-write-lock state))
+           (taken (sb-thread:make-semaphore))
+           (release (sb-thread:make-semaphore))
+           (stopped '())
+           (writer (sb-thread:make-thread
+                    (lambda ()
+                      (sb-thread:with-mutex (lock)
+                        (sb-thread:signal-semaphore taken)
+                        (sb-thread:wait-on-semaphore release :timeout 10))))))
+      (setf (nshell.feature.assistant::assistant-sidecar-state-handle state) :fixture)
+      (unwind-protect
+           (progn
+             (sb-thread:wait-on-semaphore taken)
+             (with-temporary-function
+                 ('nshell.infrastructure.acl:stop-sidecar
+                  (lambda (handle)
+                    (push (list handle (sb-thread:holding-mutex-p lock)) stopped)))
+               (nshell.feature.assistant::%assistant-sidecar-stop-state state))
+             (expect '((:fixture nil)) :to-equal stopped))
+        (sb-thread:signal-semaphore release)
+        (sb-thread:join-thread writer)))))
 
 (describe "assistant-ollama-adapter"
   (it "asks Ollama without tools and returns the proposal"

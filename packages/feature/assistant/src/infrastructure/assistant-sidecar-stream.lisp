@@ -279,9 +279,12 @@
     (when handle
       ;; A request can write from the caller's thread, which is not joined
       ;; above, so the streams are closed under the write lock. The wait is
-      ;; bounded: a write nobody reads must not hang the stop.
-      (sb-thread:with-mutex ((assistant-sidecar-state-write-lock state)
-                             :timeout 1)
+      ;; bounded: a write nobody reads must not hang the stop, and then they
+      ;; are closed without the lock rather than leaked with the process.
+      (unless (sb-thread:with-mutex ((assistant-sidecar-state-write-lock state)
+                                     :timeout 1)
+                (nshell.infrastructure.acl:stop-sidecar handle)
+                t)
         (nshell.infrastructure.acl:stop-sidecar handle)))
     (sb-thread:with-mutex ((assistant-sidecar-state-lock state))
       (when (and (eq handle (assistant-sidecar-state-handle state))

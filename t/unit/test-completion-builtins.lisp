@@ -1691,3 +1691,25 @@
         (let ((options (candidates "type --")))
           (assert-completion-texts-include options "--query" "--help")
           (assert-completion-texts-exclude options "local-file" "local-dir/" "cd"))))))
+
+(describe "completion-of-a-dash-word"
+  (it "does not replace a typed option with a file that only contains its characters"
+    (with-test-file-filesystem
+        ((constantly (list "long-name-alpha.txt" "long-name-beta.txt"))
+         (constantly nil))
+      (with-repl-test-state
+        (setf nshell.presentation::*repl-filesystem* *completion-test-filesystem*)
+        (with-seeded-completion-knowledge-base (kb)
+          (let ((nshell.presentation::*kb* kb))
+            (dolist (line '("ls --al" "ls --a" "ls -na"))
+              (with-repl-input-state (:buffer line :cursor-pos (length line))
+                (expect (list line
+                              (nshell.presentation::input-state-buffer
+                               (nshell.presentation::%refresh-completion-session-state
+                                nshell.presentation::*input-state*)))
+                        :to-equal (list line line))))
+            (expect (completion-texts
+                     (nshell.domain.completion:complete
+                      kb "cargo --manifest-path=alpha"
+                      :path "" :filesystem *completion-test-filesystem*))
+                    :to-equal (list "--manifest-path=long-name-alpha.txt"))))))))

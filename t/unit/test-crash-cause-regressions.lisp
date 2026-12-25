@@ -10,7 +10,7 @@ PATH-DIRECTORY is given, PATH holds only that directory while the script runs;
 CONFIG-HOME likewise replaces XDG_CONFIG_HOME."
   (with-crash-state-home (state-home)
     (with-repl-test-state
-      (host-kit:with-temporary-directory (root)
+      (with-short-temporary-directory (root)
         (let ((script (namestring (merge-pathnames "case.nsh" root)))
               (status nil)
               (output nil))

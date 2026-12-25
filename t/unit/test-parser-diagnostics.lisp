@@ -385,7 +385,8 @@
       (expect (search "reader broken" line) :to-be-truthy)
       (expect nil :to-be (position #\Newline line))))
   (it "e05-source-diagnostic-prefers-condition-source-path"
-    (with-test-source-file (source nil :prefix "nshell-e05-diagnostic")
+    (with-short-temporary-path (short-path)
+     (with-test-source-file (source (pathname short-path))
       (write-test-lines source (list "first" "(+ 1)"))
       (let* ((cause
                (make-condition
@@ -404,7 +405,7 @@
                 condition "fallback")))
         (expect (search (format nil "~a:2:1" (namestring source)) line)
                 :to-be-truthy)
-        (expect (search "source file cause" line) :to-be-truthy))))
+        (expect (search "source file cause" line) :to-be-truthy)))))
   (it "e05-reader-diagnostic-maps-submission-span-through-source-map"
     (let* ((source (format nil "first~%(+ 1)"))
            (source-map

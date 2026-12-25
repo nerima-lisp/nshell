@@ -1419,7 +1419,7 @@ child as running, so those reads must pause instead of counting as progress."
           (expect stderr :to-equal "")
           (expect status :to-equal 0)))))
   (it "reports the source filename for a script parse error"
-    (host-kit:with-temporary-directory (directory)
+    (with-short-temporary-directory (directory)
       (let ((path (merge-pathnames "scenario.nsh" directory))
             (environment (append (quote ("PATH=/usr/bin:/bin" "TERM=xterm-256color"))
                                  (remove-if (lambda (entry)

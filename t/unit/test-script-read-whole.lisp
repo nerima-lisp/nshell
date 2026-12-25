@@ -20,7 +20,7 @@
           (expect "" :to-equal errors)
           (expect 0 :to-equal logs)))))
   (it "source reports a later syntax error without running earlier commands"
-    (host-kit:with-temporary-directory (root)
+    (with-short-temporary-directory (root)
       (let ((path (namestring (merge-pathnames "inner.nsh" root))))
         (with-open-file (stream path :direction :output)
           (format stream "(echo FIRST)~%(echo broken~%"))
@@ -202,7 +202,7 @@
       (expect (search "E_VALUE_POSITION" errors) :to-be-truthy)
       (expect 0 :to-equal logs)))
   (it "reports a sourced Lisp operand error at the inner file"
-    (host-kit:with-temporary-directory (root)
+    (with-short-temporary-directory (root)
       (let ((path (namestring (merge-pathnames "inner.nsh" root))))
         (with-open-file (stream path :direction :output)
           (format stream "(echo ,(car 1))~%"))

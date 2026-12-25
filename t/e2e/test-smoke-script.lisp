@@ -979,7 +979,7 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
                                     '(255)))))))
 
   (it "reports a macro expansion error as E_LISP_ERROR at the call site and exits 1"
-    (with-temporary-output-file (path :prefix "nshell-k08")
+    (with-short-temporary-path (path)
       (%write-script-file
        path (format nil "(echo before)~%(defmacro bad-form () (error \"K08_EXPANSION_ERROR\"))~%(bad-form)~%(echo after)~%"))
       (multiple-value-bind (stdout stderr exit-code) (%run-nshell-main (list path))
@@ -1101,7 +1101,7 @@ The stdout is a pipe, so the standard streams are the ones a real run has."
 (defun %run-script-text (text &key (term "dumb"))
   "Run TEXT with an isolated HOME and return stdout, stderr, status and script path."
   (host-kit:with-temporary-directory (home)
-    (with-temporary-output-file (path :prefix "nshell-script-entry")
+    (with-short-temporary-path (path)
       (%write-script-file path text)
       (multiple-value-bind (stdout stderr status)
           (%run-nshell-main

@@ -195,6 +195,14 @@ stay short whatever TMPDIR is."
        (uiop:delete-directory-tree (uiop:ensure-directory-pathname ,name)
                                    :validate t))))
 
+(defmacro with-short-temporary-path ((name) &body body)
+  "Bind NAME to the namestring of a not yet created file in a short temporary
+directory for BODY."
+  (let ((directory (gensym "DIRECTORY")))
+    `(with-short-temporary-directory (,directory)
+       (let ((,name (format nil "~as.nsh" ,directory)))
+         ,@body))))
+
 (defun wait-for-file-content (path expected &key (attempts 50) (delay 0.02))
   "Wait for PATH to exist and contain EXPECTED."
   (loop repeat attempts

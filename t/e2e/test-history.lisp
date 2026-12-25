@@ -876,7 +876,8 @@ the latest insert-mode prompt row, which an executed line would have left behind
                      (expect (search "echo H06_NEW_START" output) :to-be-truthy)
                      (expect (search "NEW_CONTINUATION" output) :to-be-truthy)
                      (expect (search "OLD_CONTINUATION" output) :to-be-truthy))
-                   (nshell.infrastructure.acl:pty-write fd (string (code-char 18)))
+                   ;; Ctrl-N: Ctrl-R again would turn the page.
+                   (nshell.infrastructure.acl:pty-write fd (string (code-char 14)))
                    (let* ((pid (nshell.infrastructure.acl:pty-process-pid pty))
                           (selected (%shared-e2e-wire "► echo H06_OLD_START"))
                           (first (%e2e-pty-read-until fd selected :process-id pid :strip-sgr t))

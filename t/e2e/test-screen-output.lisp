@@ -29,14 +29,15 @@
                         :rows 24 :cols 100))
                  (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
                        (output ""))
-                   (setf output (%e2e-pty-await-startup
-                                 fd (nshell.infrastructure.acl:pty-process-pid pty)))
                    ;; Every command ends with the fresh-line marker and a new
                    ;; prompt.  Waiting for both keeps the next line from being
                    ;; typed, and echoed by the tty, while a command still runs.
-                   (labels ((await-prompt ()
+                   ;; The first prompt has them too, and its bytes may arrive
+                   ;; after the read that ends the startup wait.
+                   (labels ((await-prompt (&optional (seen ""))
                               (let* ((marker (%shared-e2e-wire "⏎"))
-                                     (marked (%e2e-pty-read-until fd marker))
+                                     (marked (%e2e-pty-read-until
+                                              fd marker :initial-output seen))
                                      (tail (subseq marked (or (search marker marked) 0)))
                                      (prompted (%e2e-pty-read-until
                                                 fd "SCR> " :initial-output tail)))
@@ -45,6 +46,9 @@
                             (run (line)
                               (%e2e-pty-write-line fd line)
                               (await-prompt)))
+                     (await-prompt
+                      (%e2e-pty-await-startup
+                       fd (nshell.infrastructure.acl:pty-process-pid pty)))
                      (run "printf abc")
                      (run "/bin/sh -c 'printf xyz'")
                      ;; Paste three lines, move to the first one and submit there.

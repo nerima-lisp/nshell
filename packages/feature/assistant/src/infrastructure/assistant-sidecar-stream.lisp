@@ -277,7 +277,12 @@
     (%assistant-sidecar-join-thread writer)
     (%assistant-sidecar-join-thread error-thread)
     (when handle
-      (nshell.infrastructure.acl:stop-sidecar handle))
+      ;; A request can write from the caller's thread, which is not joined
+      ;; above, so the streams are closed under the write lock. The wait is
+      ;; bounded: a write nobody reads must not hang the stop.
+      (sb-thread:with-mutex ((assistant-sidecar-state-write-lock state)
+                             :timeout 1)
+        (nshell.infrastructure.acl:stop-sidecar handle)))
     (sb-thread:with-mutex ((assistant-sidecar-state-lock state))
       (when (and (eq handle (assistant-sidecar-state-handle state))
                  (eql stopping-generation

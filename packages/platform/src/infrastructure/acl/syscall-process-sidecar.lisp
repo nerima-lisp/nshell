@@ -60,15 +60,26 @@
   (when (streamp stream)
     (ignore-errors (close stream))))
 
+(defun %kill-sidecar-group (pgid)
+  "SIGKILL what is left of the sidecar's own process group: a descendant that
+ignored SIGTERM, or outlived a leader that had already exited, keeps the pipes
+open."
+  (when (and (integerp pgid) (> pgid 1))
+    (ignore-errors (kill-process (- pgid) :sigkill))))
+
 (defun %call-with-unstopped-sidecar (handle thunk)
   "Terminate HANDLE's process, call THUNK and return true, all under HANDLE's
 lock. Return NIL without doing either when HANDLE is stopped."
   (when (sidecar-handle-p handle)
     (sb-thread:with-mutex ((sidecar-handle-lock handle))
       (unless (eq :stopped (sidecar-handle-cleanup-state handle))
-        (setf (sidecar-handle-cleanup-state handle) :stopping)
-        (%terminate-process (sidecar-handle-process handle)
-                            (sidecar-handle-pgid handle))
+        ;; The group is killed once: a later call could reach a reused pgid.
+        (let ((first-p (eq :running (sidecar-handle-cleanup-state handle))))
+          (setf (sidecar-handle-cleanup-state handle) :stopping)
+          (%terminate-process (sidecar-handle-process handle)
+                              (sidecar-handle-pgid handle))
+          (when first-p
+            (%kill-sidecar-group (sidecar-handle-pgid handle))))
         (funcall thunk)
         t))))
 
@@ -138,10 +149,19 @@ them, and NIL, once they are closed, when another call did."
                      (t (sleep 0.01))))
           (unless timed-out-p
             (ignore-errors (process-wait (sidecar-handle-process handle))))
+          ;; The reader must be gone before STOP-SIDECAR closes its stream.
           (when timed-out-p
-            (stop-sidecar handle))
+            (terminate-sidecar handle))
           (ignore-errors
            (sb-thread:join-thread reader :default nil :timeout 0.2))
+          (when (sb-thread:thread-alive-p reader)
+            (terminate-sidecar handle)
+            (ignore-errors
+             (sb-thread:join-thread reader :default nil :timeout 0.2))
+            ;; A descendant that left the group can still hold the pipe.
+            (when (sb-thread:thread-alive-p reader)
+              (ignore-errors (sb-thread:terminate-thread reader))
+              (ignore-errors (sb-thread:join-thread reader :default nil))))
           (let ((exit-status (sidecar-exit-status handle)))
             (stop-sidecar handle)
             (values (and version

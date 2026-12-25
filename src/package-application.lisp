@@ -130,7 +130,6 @@ permitted to know both the domain and infrastructure.")
             #:history-suggestion #:history-directory-scores
             #:search-history-use-case
             #:interactive-history-search-use-case
-            #:interactive-history-query-head-length
             #:+agent-default-max-steps+
             #:agent-step #:agent-step-p #:make-agent-step
             #:agent-step-text #:agent-step-ast #:agent-step-classification

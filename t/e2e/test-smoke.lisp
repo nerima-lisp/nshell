@@ -153,6 +153,24 @@ terminal without waiting out the real (30s) default."
              (error (condition)
                (values nil :read-error condition)))))))))
 
+(defun %e2e-process-threads (pid)
+  "The state of every thread of PID on one line, for a PTY wait that gave up
+while PID still exists. A failure to collect it is reported, not signalled."
+  (handler-case
+      (substitute
+       #\Space #\Newline
+       (uiop:run-program
+        (list "/bin/sh" "-c"
+              #+linux "for t in /proc/$1/task/*; do
+                         printf '[tid %s %s %s wchan=%s]\n' \"${t##*/}\" \"$(cat $t/comm)\" \
+                           \"$(sed -n 's/^State:[[:space:]]*//p' $t/status)\" \"$(cat $t/wchan)\"
+                       done"
+              #+darwin "/bin/ps -M -p $1; /usr/bin/sample $1 1 -mayDie 2>/dev/null | head -c 6000"
+              #-(or linux darwin) ":"
+              "nshell-threads" (princ-to-string pid))
+        :output :string :error-output :output :ignore-error-status t))
+    (error (condition) (format nil "unavailable: ~A" condition))))
+
 (defun %e2e-pty-read-until (fd needle &key (timeout 15.0) attempts (delay 0.05) process-id strip-sgr
                                         (initial-output ""))
   "Return what FD printed once it contains NEEDLE. Signal an error that shows the
@@ -206,7 +224,7 @@ ATTEMPTS reads when that is given."
                          (t
                           (child-status)))
                  (let ((condition-start (search "Unhandled " output :test (function char-equal))))
-                   (error "PTY wait for ~S failed: ~A~@[ (~A)~]; child ~A~@[ (~A)~]; output head: ~S; output tail: ~S~@[; SBCL condition: ~S~]"
+                   (error "PTY wait for ~S failed: ~A~@[ (~A)~]; child ~A~@[ (~A)~]; output head: ~S; output tail: ~S~@[; SBCL condition: ~S~]~@[; threads: ~A~]"
                           (visible-controls needle) reason detail
                           (if (eq child-state :running)
                               "alive"
@@ -218,7 +236,10 @@ ATTEMPTS reads when that is given."
                           (when condition-start
                             (visible-controls
                              (subseq output condition-start
-                                     (min (length output) (+ condition-start 400)))))))))
+                                     (min (length output) (+ condition-start 400)))))
+                          (and process-id
+                               (member child-state '(:running :stopped))
+                               (%e2e-process-threads process-id))))))
              (read-once ()
                (multiple-value-bind (chunk state detail)
                    (%e2e-pty-read-available fd)
@@ -2140,6 +2161,32 @@ child as running, so those reads must pause instead of counting as progress."
                      (%assert-pty-child-exit pty)))
               (%terminate-pty-process pty))))))))
 
+(describe "PTY wait diagnostics"
+  (it "reports the child's threads when a wait times out"
+    #-(or darwin linux) (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "inspects a child under a real PTY"
+      (let ((program (%absolute-sbcl-executable)) (pty nil))
+        (unless program (skip "requires an absolute SBCL runtime path"))
+        (unwind-protect
+             (progn
+               (setf pty (%e2e-pty-spawn program (%nshell-main-pty-arguments) :rows 24 :cols 100))
+               (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty))
+                     (pid (nshell.infrastructure.acl:pty-process-pid pty)))
+                 (%e2e-pty-await-ready fd pid)
+                 (let ((message (handler-case
+                                    (progn (%e2e-pty-read-until fd "NEVER_PRINTED" :timeout 0.5
+                                                                                   :process-id pid)
+                                           "")
+                                  (error (condition) (princ-to-string condition)))))
+                   (format t "~&~A~%" message)
+                   (expect (search "timed out; child alive" message) :to-be-truthy)
+                   (expect (search "threads: " message) :to-be-truthy)
+                   (expect (search (princ-to-string pid) message
+                                   :start2 (or (search "threads: " message) 0))
+                           :to-be-truthy))))
+          (%terminate-pty-process pty))))))
+
 (defun %e2e-completion-environment (home)
   "The E2E child environment with HOME, the C locale and the test PATH.
 It keeps NSHELL_ASDF_OUTPUT_DIR, so the child loads the runner's compiled files."
@@ -2150,6 +2197,27 @@ It keeps NSHELL_ASDF_OUTPUT_DIR, so the child loads the runner's compiled files.
                        (some (lambda (prefix) (uiop:string-prefix-p prefix entry))
                              '("LANG=" "LC_ALL=" "PATH=" "HOME=")))
                      (%e2e-child-environment))))
+
+(describe "test runner output directory"
+  (it "gets a new directory even when the random state repeats"
+    (multiple-value-bind (stdout stderr code)
+        (uiop:run-program
+         (list (current-sbcl-executable) "--noinform" "--non-interactive" "--no-userinit"
+               "--eval" (format nil "(load ~S)"
+                                (namestring (asdf:system-relative-pathname
+                                             :nshell "scripts/asdf-runtime.lisp")))
+               "--eval" "(let ((state (sb-ext:seed-random-state 1)))
+                           (flet ((root ()
+                                    (sb-posix:unsetenv \"NSHELL_ASDF_OUTPUT_DIR\")
+                                    (let ((*random-state* (make-random-state state)))
+                                      (nshell-configure-writable-asdf-output))))
+                             (let ((first (root)) (second (root)))
+                               (format t \"same=~A~%\" (equal first second))
+                               (ignore-errors (uiop:delete-empty-directory first))
+                               (ignore-errors (uiop:delete-empty-directory second)))))")
+         :output :string :error-output :string :ignore-error-status t)
+      (expect (list code stderr) :to-equal (list 0 ""))
+      (expect (search "same=NIL" stdout) :to-be-truthy))))
 
 (describe "completion scenario replacements"
   (it "completes command names through main"

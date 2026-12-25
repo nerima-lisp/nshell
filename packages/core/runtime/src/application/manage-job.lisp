@@ -52,6 +52,13 @@
              'nshell.infrastructure.acl:set-foreground-pgroup)
             (or ,previous (%shell-process-group-id))))))))
 
+(defun %report-stopped-job (job-id command-line)
+  (format *error-output* "nshell: Job ~d, '~a' has stopped~%"
+          job-id
+          (if (> (length command-line) 32)
+              (format nil "~a~c" (subseq command-line 0 31) (code-char #x2026))
+              command-line)))
+
 (defun %run-terminal-command (context command args)
   (let ((process (nshell.infrastructure.acl:%spawn-terminal-command command args)))
     (unless process
@@ -63,24 +70,24 @@
     (let ((pgid (nshell.infrastructure.acl:process-pid process)))
       (unwind-protect
            (progn
-             (setf *foreground-job-pgid* pgid)
              (%set-acl-foreground-pgid pgid)
              (%with-terminal-foreground-pgroup pgid
                (nshell.infrastructure.acl:process-continue process)
                (if (eq :stopped (%wait-terminal-processes (list process)))
                    (let* ((monitor (shell-context-job-monitor context))
+                          (command-line (%string-join (cons command args) " "))
                           (id (nshell.domain.job-control:monitor-add-background-job
                                monitor (list pgid)
-                               (%string-join (cons command args) " ")
+                               command-line
                                :pipefail-p (shell-context-pipefail-p context))))
                      (%store-shell-process-registry-entry context id process)
                      (nshell.domain.job-control:suspend-job monitor id nil)
+                     (%report-stopped-job id command-line)
                      (values nil (+ 128 sb-unix:sigtstp)))
                    (progn
                      (nshell.infrastructure.acl:note-child-interrupt-death process)
                      (values nil (nshell.infrastructure.acl:process-exit-status-code
                                   process))))))
-        (setf *foreground-job-pgid* nil)
         (%set-acl-foreground-pgid nil)))))
 
 (defun %run-terminal-pipeline (context commands redirects)
@@ -95,26 +102,28 @@
           (retained-p nil))
       (unwind-protect
            (progn
-             (setf *foreground-job-pgid* pgid)
              (%set-acl-foreground-pgid pgid)
              (%with-terminal-foreground-pgroup pgid
                (dolist (process processes)
                  (nshell.infrastructure.acl:process-continue process))
                (if (eq :stopped (%wait-terminal-processes processes))
                    (let* ((monitor (shell-context-job-monitor context))
+                          (command-line
+                            (%string-join
+                             (mapcar (lambda (command)
+                                       (%string-join
+                                        (cons (nshell.domain.parsing:command-node-command command)
+                                              (%line-command-args command)) " "))
+                                     commands)
+                             " | "))
                           (id (nshell.domain.job-control:monitor-add-background-job
                                monitor (mapcar #'nshell.infrastructure.acl:process-pid processes)
-                               (%string-join
-                                (mapcar (lambda (command)
-                                          (%string-join
-                                           (cons (nshell.domain.parsing:command-node-command command)
-                                                 (%line-command-args command)) " "))
-                                        commands)
-                                " | ")
+                               command-line
                                :pipefail-p (shell-context-pipefail-p context))))
                      (%store-shell-process-registry-entry context id stage-results)
                      (nshell.domain.job-control:suspend-job monitor id nil)
                      (setf retained-p t)
+                     (%report-stopped-job id command-line)
                      (values nil (+ 128 sb-unix:sigtstp)
                              (mapcar
                               (lambda (stage)
@@ -135,37 +144,46 @@
                                  (or (find-if-not #'zerop statuses) 0)
                                  (car (last statuses)))
                              statuses)))))
-        (setf *foreground-job-pgid* nil)
         (%set-acl-foreground-pgid nil)
         (unless retained-p
           (nshell.infrastructure.acl:%abort-pipeline (reverse processes) nil))))))
 
+(defun %wait-foreground-job (job-id job job-monitor process-registry pgid)
+  (unwind-protect
+       (progn
+         (%set-acl-foreground-pgid pgid)
+         (nshell.domain.job-control:foreground-job job-monitor job-id)
+         (%with-terminal-foreground-pgroup
+           pgid
+           (let ((processes (and process-registry
+                                 (%job-process-list
+                                  (gethash job-id process-registry)))))
+             (%continue-job job-id job process-registry)
+             (if processes
+                 (%wait-registered-foreground-job
+                  job job-id job-monitor process-registry processes)
+                 (progn
+                   (funcall (symbol-function '%wait-job-pgid)
+                            job job-id job-monitor)
+                   job)))))
+    (%set-acl-foreground-pgid nil)))
+
 (defun fg (job-id &optional (job-monitor *job-monitor*) process-registry)
   "Move JOB-ID to the foreground, wait for it, then restore the shell PGID."
-  (let ((job (%require-job job-id job-monitor)))
-    (when job
-      (let ((pgid (nshell.domain.execution:job-control-pgid job)))
-        (when pgid
-          (setf *foreground-job-pgid* pgid)
-          (unwind-protect
-               (progn
-                 (%set-acl-foreground-pgid pgid)
-                 (nshell.domain.job-control:foreground-job job-monitor job-id)
-                 (%with-terminal-foreground-pgroup
-                   pgid
-                   (let ((processes (and process-registry
-                                         (%job-process-list
-                                          (gethash job-id process-registry)))))
-                     (%continue-job job-id job process-registry)
-                     (if processes
-                         (return-from fg
-                           (%wait-registered-foreground-job
-                            job job-id job-monitor process-registry processes))
-                         (funcall (symbol-function '%wait-job-pgid)
-                                  job job-id job-monitor)))))
-            (setf *foreground-job-pgid* nil)
-            (%set-acl-foreground-pgid nil)))
-        job))))
+  (let* ((job (%require-job job-id job-monitor))
+         (pgid (and job (nshell.domain.execution:job-control-pgid job))))
+    (if (null pgid)
+        job
+        (let ((command-line (nshell.domain.execution:job-command-line job)))
+          (format *error-output* "Send job ~d (~a) to foreground~%"
+                  job-id command-line)
+          (finish-output *error-output*)
+          (multiple-value-prog1
+              (%wait-foreground-job job-id job job-monitor process-registry pgid)
+            (let ((waited-job (%require-job job-id job-monitor)))
+              (when (and waited-job
+                         (nshell.domain.execution:job-stopped-p waited-job))
+                (%report-stopped-job job-id command-line))))))))
 
 (defun bg (job-id &optional (job-monitor *job-monitor*) process-registry)
   "Continue JOB-ID in the background."

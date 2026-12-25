@@ -14,6 +14,12 @@ Metrics (see README.org for definitions):
               (prompt.new_command_* and prompt.repeat_command_*: after Enter on
               an echo command, with a history file of the named size)
   rss.*       resident set size of the interactive processes
+
+Opt-in series (--extra-series p4 / p10), never gated:
+  hist.*      history operations over 100 / 10,000 / 100,000 records
+  picker.*    Alt-T file picker over 10,000 files
+  idle.*      CPU time and context switches of an idle prompt
+  prompt.long_path  Enter on an empty line with 50 PATH elements
 """
 
 from __future__ import annotations
@@ -45,7 +51,11 @@ CPR_QUERY = b"\x1b[6n"
 CPR_RESPONSE = b"\x1b[1;1R"
 PASTE_START = b"\x1b[200~"
 PASTE_END = b"\x1b[201~"
+CTRL_C = b"\x03"
 CTRL_G = b"\x07"
+CTRL_R = b"\x12"
+UP = b"\x1b[A"
+ALT_T = b"\x1bt"
 CTRL_U = b"\x15"
 BACKSPACE = b"\x7f"
 ANSI_RE = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])")
@@ -93,6 +103,11 @@ CD_TAB_VARIANTS: list[tuple[str, int]] = [
     ("tab.cd_1k", 1_000),
     ("tab.cd_10k", 10_000),
 ]
+# (label, records in the history file)
+HISTORY_OPERATION_SIZES: list[tuple[str, int]] = [("h100", 100), ("h10k", 10_000), ("h100k", 100_000)]
+HISTORY_OPERATIONS = ("ctrl_r_open", "ctrl_r_key", "up", "exec")
+PICKER_ENTRIES = 10_000
+LONG_PATH_ELEMENTS = 50
 
 
 class HarnessError(RuntimeError):
@@ -474,11 +489,14 @@ def new_marker() -> str:
     return f"P07_{uuid.uuid4().hex[:12]}> "
 
 
-def start_session(argv: list[str], fixtures: dict[str, Path], root: Path,
-                  history: bool = False, history_large: bool = False) -> tuple[Session, Isolation, bytes, int]:
+def start_session(argv: list[str], fixtures: dict[str, Path], root: Path, history: bool = False,
+                  history_large: bool = False, path: str | None = None) -> tuple[Session, Isolation, bytes, int]:
     isolation = Isolation(root, fixtures["large_history" if history_large else "history"] if history else None)
     marker = new_marker()
-    session = Session(argv, fixtures["work"], isolation.env(marker))
+    env = isolation.env(marker)
+    if path is not None:
+        env["PATH"] = path
+    session = Session(argv, fixtures["work"], env)
     marker_bytes = marker.encode()
     try:
         ready_ns = session.wait_for(session.prompt_frame_after(marker_bytes), 0, PROMPT_TIMEOUT)
@@ -732,6 +750,173 @@ def run_cd_tab_session(binary: Path, directory: Path, root: Path, warmup: int, s
         isolation.remove()
 
 
+# --- opt-in series ---------------------------------------------------------
+
+def _proc_library() -> Any:
+    return ctypes.CDLL(None, use_errno=True)
+
+
+def instructions(pid: int) -> int | None:
+    """Retired instructions of PID, or None where the kernel does not report them."""
+    if sys.platform != "darwin":
+        return None
+    buffer = (ctypes.c_uint64 * 128)()
+    if _proc_library().proc_pid_rusage(pid, 4, buffer) != 0:
+        raise OSError(ctypes.get_errno(), "proc_pid_rusage")
+    return buffer[31]
+
+
+def cpu_and_switches(pid: int) -> tuple[float, int]:
+    """CPU seconds and context switches of PID, over all its threads."""
+    if sys.platform == "darwin":
+        library = _proc_library()
+
+        class TaskInfo(ctypes.Structure):
+            _fields_ = [(name, ctypes.c_uint64) for name in
+                        ("virtual", "resident", "user", "system", "threads_user", "threads_system")]
+            _fields_ += [(name, ctypes.c_int32) for name in
+                         ("policy", "faults", "pageins", "cow_faults", "messages_sent", "messages_received",
+                          "syscalls_mach", "syscalls_unix", "csw", "threadnum", "numrunning", "priority")]
+
+        class Timebase(ctypes.Structure):
+            _fields_ = [("numer", ctypes.c_uint32), ("denom", ctypes.c_uint32)]
+
+        info, timebase = TaskInfo(), Timebase()
+        if library.proc_pidinfo(pid, 4, ctypes.c_uint64(0), ctypes.byref(info), ctypes.sizeof(info)) != ctypes.sizeof(info):
+            raise OSError(ctypes.get_errno(), "proc_pidinfo")
+        library.mach_timebase_info(ctypes.byref(timebase))
+        return (info.user + info.system) * timebase.numer / timebase.denom / 1e9, info.csw
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    seconds = (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    switches = 0
+    for status in Path(f"/proc/{pid}/task").glob("*/status"):
+        for line in status.read_text().splitlines():
+            if line.startswith(("voluntary_ctxt_switches", "nonvoluntary_ctxt_switches")):
+                switches += int(line.split()[1])
+    return seconds, switches
+
+
+def _shows(session: Session, *texts: str) -> Callable[[int], bool]:
+    def predicate(start: int) -> bool:
+        shown = visible(bytes(session.data[start:]))
+        return all(text in shown for text in texts) and session.frame_after(start)
+    return predicate
+
+
+def _settle(session: Session, keys: tuple[bytes, ...]) -> None:
+    for key in keys:
+        start, _ = session.send(key)
+        session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
+        session.drain(0.1)
+
+
+def run_history_operation_session(binary: Path, fixtures: dict[str, Path], root: Path, count: int,
+                                  warmup: int, samples: int) -> dict[str, Any]:
+    """Time Ctrl-R (open and one key), the first Up and a command run, over COUNT records."""
+    session, isolation, marker, _ = start_session([str(binary)], fixtures, root, True)
+    times: dict[str, list[float]] = {name: [] for name in HISTORY_OPERATIONS}
+    counts: dict[str, list[float]] = {name: [] for name in HISTORY_OPERATIONS}
+
+    def operation(name: str, payload: bytes, done: Callable[[int], bool], keep: bool) -> None:
+        session.drain(0.1)
+        before = instructions(session.pid)
+        start, t0 = session.send(payload)
+        t1 = session.wait_for(done, start, COMMAND_TIMEOUT)
+        session.drain(0.25)
+        if keep:
+            times[name].append((t1 - t0) / 1e6)
+            if before is not None:
+                counts[name].append((instructions(session.pid) - before) / 1e6)
+
+    try:
+        newest = f"NSHELL_P07_RECORD_{count - 1:05d}"
+        for index in range(warmup + samples):
+            keep = index >= warmup
+            operation("ctrl_r_open", CTRL_R, _shows(session, "search:", "NSHELL_P07_RECORD_"), keep)
+            operation("ctrl_r_key", b"5", _shows(session, "search: 5"), keep)
+            _settle(session, (CTRL_G, CTRL_U))
+            operation("up", UP, _shows(session, newest), keep)
+            start, _ = session.send(CTRL_C)
+            session.wait_for(session.prompt_frame_after(marker), start, COMMAND_TIMEOUT)
+        # Commands run after every Up sample, because each one becomes the newest record.
+        tag = f"NSP{uuid.uuid4().hex[:8]}"
+        for index in range(warmup + samples):
+            # Two spaces are typed and echo prints one, so only the output matches.
+            start, _ = session.send(PASTE_START + f"echo {tag}  {index}.".encode() + PASTE_END)
+            session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
+            operation("exec", b"\r", session.command_prompt_after(f"{tag} {index}.".encode(), marker),
+                      index >= warmup)
+        return {"times": times, "instructions": counts}
+    finally:
+        session.close()
+        isolation.remove()
+
+
+def run_picker_session(binary: Path, directory: Path, root: Path, warmup: int, samples: int) -> dict[str, Any]:
+    session, isolation, _, _ = start_session([str(binary)], {"work": directory}, root)
+    try:
+        values = []
+        for index in range(warmup + samples):
+            session.drain(0.3)
+            start, t0 = session.send(ALT_T)
+            t1 = session.wait_for(_shows(session, "pick-00000"), start, COMMAND_TIMEOUT)
+            if index >= warmup:
+                values.append((t1 - t0) / 1e6)
+            session.drain(0.1)
+            _settle(session, (CTRL_G, CTRL_U))
+        return {"values": values}
+    finally:
+        session.close()
+        isolation.remove()
+
+
+def run_idle_session(binary: Path, fixtures: dict[str, Path], root: Path, seconds: float) -> dict[str, float]:
+    session, isolation, _, _ = start_session([str(binary)], fixtures, root)
+    try:
+        session.drain(1.0)
+        cpu_before, switches_before = cpu_and_switches(session.pid)
+        started = time.monotonic()
+        deadline = started + seconds
+        while (remaining := deadline - time.monotonic()) > 0:
+            session._read(remaining)
+        cpu_after, switches_after = cpu_and_switches(session.pid)
+        elapsed = time.monotonic() - started
+        return {"cpu_percent": (cpu_after - cpu_before) / elapsed * 100,
+                "switches_per_second": (switches_after - switches_before) / elapsed}
+    finally:
+        session.close()
+        isolation.remove()
+
+
+def long_path(root: Path) -> str:
+    """PATH of LONG_PATH_ELEMENTS elements: empty directories, then the standard ones."""
+    standard = PATH_VALUE.split(":")
+    empty = []
+    for index in range(LONG_PATH_ELEMENTS - len(standard)):
+        directory = root / "long-path" / f"{index:02d}"
+        directory.mkdir(parents=True, exist_ok=True)
+        empty.append(str(directory))
+    return ":".join(empty + standard)
+
+
+def run_long_path_session(binary: Path, fixtures: dict[str, Path], root: Path, path: str,
+                          warmup: int, samples: int) -> dict[str, Any]:
+    session, isolation, marker, _ = start_session([str(binary)], fixtures, root, path=path)
+    try:
+        session.drain(0.1)
+        values = []
+        for index in range(warmup + samples):
+            start, t0 = session.send(b"\r")
+            t1 = session.wait_for(session.prompt_frame_after(marker), start, FRAME_TIMEOUT)
+            if index >= warmup:
+                values.append((t1 - t0) / 1e6)
+            session.drain(0.1)
+        return {"values": values}
+    finally:
+        session.close()
+        isolation.remove()
+
+
 # --- orchestration --------------------------------------------------------
 
 class Metric:
@@ -761,6 +946,75 @@ ABBA = ("A", "B", "B", "A")
 
 def log(message: str) -> None:
     print(f"[perf {time.strftime('%H:%M:%S')}] {message}", file=sys.stderr, flush=True)
+
+
+def _measure_series(metrics: list[Metric], series: list[Metric], blocks: int, binaries: dict[str, Path],
+                    action: Callable[[Path], dict[str, list[float]]]) -> None:
+    """Fill SERIES, whose values one ACTION call yields by metric name, in ABBA blocks."""
+    metrics.extend(series)
+    for block in range(blocks):
+        log(f"{series[0].data['name']} block {block + 1}/{blocks}")
+        for metric in series:
+            metric.new_block()
+        for arm in ABBA:
+            try:
+                result = action(binaries[arm])
+            except (HarnessError, OSError) as error:
+                for metric in series:
+                    metric.data["errors"].append(f"{arm} block {block}: {error}")
+                continue
+            for metric in series:
+                metric.add(arm, result[metric.data["name"]])
+
+
+def run_p4_series(metrics: list[Metric], binaries: dict[str, Path], root: Path, args: argparse.Namespace) -> None:
+    work = root / "work"
+    for label, count in HISTORY_OPERATION_SIZES:
+        history = root / f"operation-history-{label}"
+        write_history_fixture(history, count, schema_header=True)
+        blocks = args.prompt_blocks
+        series = [Metric(f"hist.{name}_{label}", "prompt_history", "ms", 2 * blocks, required=True)
+                  for name in HISTORY_OPERATIONS]
+        if sys.platform == "darwin":
+            series += [Metric(f"hist.{name}_{label}.instr", "instructions", "M", 2 * blocks, required=True)
+                       for name in HISTORY_OPERATIONS]
+
+        def action(binary: Path) -> dict[str, list[float]]:
+            result = run_history_operation_session(binary, {"work": work, "history": history}, root, count,
+                                                   3, args.prompt_samples)
+            values = {f"hist.{name}_{label}": result["times"][name] for name in HISTORY_OPERATIONS}
+            values.update({f"hist.{name}_{label}.instr": result["instructions"][name]
+                           for name in HISTORY_OPERATIONS})
+            return values
+
+        _measure_series(metrics, series, blocks, binaries, action)
+
+
+def run_p10_series(metrics: list[Metric], binaries: dict[str, Path], fixtures: dict[str, Path], root: Path,
+                   args: argparse.Namespace) -> None:
+    directory = root / "picker"
+    directory.mkdir()
+    for index in range(PICKER_ENTRIES):
+        (directory / f"pick-{index:05d}").touch()
+    _measure_series(
+        metrics, [Metric("picker.open_10k", "tab", "ms", 2 * args.tab_blocks, required=True)], args.tab_blocks,
+        binaries, lambda binary: {"picker.open_10k": run_picker_session(
+            binary, directory, root, 2, args.tab_samples)["values"]})
+
+    def idle(binary: Path) -> dict[str, list[float]]:
+        result = run_idle_session(binary, fixtures, root, args.idle_seconds)
+        return {"idle.cpu_60s": [result["cpu_percent"]], "idle.switches_60s": [result["switches_per_second"]]}
+
+    _measure_series(
+        metrics, [Metric("idle.cpu_60s", "idle", "%", 2 * args.prompt_blocks, required=True),
+                  Metric("idle.switches_60s", "idle", "/s", 2 * args.prompt_blocks, required=True)],
+        args.prompt_blocks, binaries, idle)
+
+    path = long_path(root)
+    _measure_series(
+        metrics, [Metric("prompt.long_path", "prompt_history", "ms", 2 * args.prompt_blocks, required=True)],
+        args.prompt_blocks, binaries, lambda binary: {"prompt.long_path": run_long_path_session(
+            binary, fixtures, root, path, 3, args.prompt_samples)["values"]})
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -949,6 +1203,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         metric.data["errors"].append(f"{arm} block {block}: {error}")
                         continue
                     metric.add(arm, result["values"])
+
+        if "p4" in args.extra_series:
+            run_p4_series(metrics, binaries, root, args)
+        if "p10" in args.extra_series:
+            run_p10_series(metrics, binaries, fixtures, root, args)
     except KeyboardInterrupt:
         raw["fatal_error"] = "interrupted"
     except (HarnessError, OSError) as error:
@@ -974,7 +1233,12 @@ def main() -> int:
     parser.add_argument("--tab-samples", type=int, default=15)
     parser.add_argument("--prompt-blocks", type=int, default=2)
     parser.add_argument("--prompt-samples", type=int, default=30)
+    parser.add_argument("--extra-series", action="append", choices=("p4", "p10"), default=[],
+                        help="also measure the opt-in series (repeatable)")
+    parser.add_argument("--idle-seconds", type=float, default=60.0, help="window of the idle series")
     args = parser.parse_args()
+    if args.idle_seconds <= 0:
+        parser.error("--idle-seconds must be positive")
     for name in ("startup_blocks", "key_blocks", "path_key_blocks", "keys", "tab_blocks", "tab_samples",
                  "prompt_blocks", "prompt_samples"):
         if getattr(args, name) < 1:

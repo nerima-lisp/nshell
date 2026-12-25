@@ -187,6 +187,47 @@
                   :to-be-truthy)
           (expect (search (paint :quote "\"x\"") output) :to-be-truthy)))))
 
+  (it "render-search-results-keeps-the-match-distinct-without-colors"
+    (let ((nshell.infrastructure.terminal:*terminal-color-depth* :none)
+          (nshell.presentation::*highlight-command-resolver* nil))
+      (expect (search (concatenate 'string "  " (esc-sequence "[1m") "ec"
+                                   (esc-sequence "[0m") "ho hello world")
+                      (capture-standard-output
+                        (nshell.presentation::render-search-results
+                         "ec" '("pwd" "echo hello world") 0 :terminal-width 80
+                         :theme (nshell.domain.configuration:default-theme))))
+              :to-be-truthy)))
+
+  (it "render-search-results-styles-only-the-match-as-a-match"
+    (let ((nshell.presentation::*highlight-command-resolver*
+            (lambda (word)
+              (cond ((string= word "nosuch") nil)
+                    ((member word '("for" "end") :test #'string=) :keyword)
+                    (t :external))))
+          (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil)))
+      (dolist (theme (cons (nshell.domain.configuration:theme-set-color
+                            (nshell.domain.configuration:default-theme)
+                            :command "f1fa8c --bold")
+                           (mapcar #'nshell.domain.configuration:find-theme-preset
+                                   (nshell.domain.configuration:theme-preset-names))))
+        (dolist (depth '(:truecolor :256 :16 :none))
+          (let* ((nshell.infrastructure.terminal:*terminal-color-depth* depth)
+                 (prefix (nshell.presentation::theme-color->ansi theme :search-match)))
+            (dolist (line '("echo --all \"$x\" *.c && nosuch | cat # c"
+                            "for x in rec; echo $x; end" "(echo \"x\")"))
+              (let ((output (capture-standard-output
+                              (nshell.presentation::render-search-results
+                               "ec" (list "pwd" line) 0
+                               :terminal-width 80 :theme theme))))
+                (expect (list depth line 1) :to-equal
+                        (list depth line
+                              (loop for start = (search prefix output)
+                                      then (search prefix output :start2 (1+ start))
+                                    while start count t)))
+                (expect (search (concatenate 'string prefix "ec" (esc-sequence "[0m"))
+                                output)
+                        :to-be-truthy))))))))
+
   ;; Retained: the exact displayed text or theme role is the contract.
   (it "render-search-results-shows-origin-and-failure-badges-with-theme-roles"
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor))

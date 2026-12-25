@@ -82,12 +82,17 @@ edit buffer, or NIL."
 (defun %write-search-result-text (line line-start scan visible-text query theme)
   "Write VISIBLE-TEXT, a prefix of LINE, in syntax colors with the leftmost
 occurrence of QUERY in the search-match role. LINE starts at LINE-START of the
-history entry whose scan is SCAN."
+history entry whose scan is SCAN. Syntax that would look the same as the match,
+such as a bold command without colors, stays plain."
   (let* ((end (length visible-text))
-         (spans (handler-case
-                    (highlight-line line :scan-result scan
-                                         :absolute-start line-start)
-                  (error () nil)))
+         (match-ansi (theme-color->ansi theme :search-match))
+         (spans (remove match-ansi
+                        (handler-case
+                            (highlight-line line :scan-result scan
+                                                 :absolute-start line-start)
+                          (error () nil))
+                        :key (lambda (span) (%highlight-span-ansi theme span))
+                        :test #'string=))
          (match-start (or (and (plusp (length query))
                                (history-search-match-start visible-text query))
                           end))

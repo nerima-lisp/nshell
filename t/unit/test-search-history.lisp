@@ -369,3 +369,46 @@ git old"
                       (nshell.application:interactive-history-search-use-case history "")))
       (expect (nshell.application:interactive-history-search-use-case history "|") :to-be-null)
       (expect (nshell.application:interactive-history-search-use-case history "&&") :to-be-null))))
+
+(describe "history-suggestion letter case"
+  (flet ((history-of (&rest lines)
+           (let ((history (history-kit:make-history)))
+             (dolist (line lines history)
+               (add-history-record history line)))))
+    (it "prefers the newest line spelled as typed"
+      (let ((history (history-of "echo Capital aa" "echo capital bb"
+                                 "echo Capital cc")))
+        (expect "apital bb" :to-equal
+                (nshell.application:history-suggestion history "echo c")))
+      (let ((history (history-of "echo Zeta one" "echo zeta two"
+                                 "echo ZETA three")))
+        (expect "eta two" :to-equal
+                (nshell.application:history-suggestion history "echo z"))
+        (expect "ta one" :to-equal
+                (nshell.application:history-suggestion history "echo Ze"))))
+
+    (it "prefers a continuation line spelled as typed"
+      (let ((history (history-of (format nil "ls~%echo cat") "echo Capital")))
+        (expect "at" :to-equal
+                (nshell.application:history-suggestion history "echo c"))))
+
+    (it "suggests nothing when the line spelled as typed is complete"
+      (let ((history (history-of "echo c" "echo Capital")))
+        (expect (nshell.application:history-suggestion history "echo c")
+                :to-be-null)))
+
+    (it "prefers the typed spelling over the current directory"
+      (let ((history (history-kit:make-history)))
+        (add-history-record history "echo cargo" :cwd "/other")
+        (add-history-record history "echo Capital" :cwd "/here")
+        (expect "argo" :to-equal
+                (nshell.application:history-suggestion history "echo c"
+                                                       :cwd "/here"))))
+
+    (it "ignores letter case only when no line is spelled as typed"
+      (expect "apital" :to-equal
+              (nshell.application:history-suggestion
+               (history-of "echo Capital") "echo c"))
+      (expect (nshell.application:history-suggestion
+               (history-of "git status") "GIT")
+              :to-be-null))))

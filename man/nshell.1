@@ -241,18 +241,36 @@ or accepts the next suggested word at the end of the line.
 or accept the entire autosuggestion at the end of the line.
 .PP
 \fBC\-k\fR cuts to the end of the line; \fBC\-u\fR cuts to the start;
-\fBC\-w\fR cuts the preceding word; \fBC\-y\fR reinserts the last cut text.
+\fBC\-w\fR cuts the preceding path component, \fBM\-Backspace\fR the preceding
+word, and \fBC\-y\fR reinserts the last cut text.
 \fBC\-_\fR undoes the last edit.
 .PP
-\fBC\-r\fR lists the matching history entries under the prompt.
-\fBC\-r\fR/\fBC\-s\fR and the arrow keys move the selection,
+\fBC\-x\fR copies the line to the system clipboard and \fBC\-v\fR pastes the
+clipboard. \fBShift\-Left\fR moves back one blank\-delimited word and
+\fBShift\-Right\fR moves forward one, or accepts the next one of the
+suggestion at the end of the line.
+\fBC\-Space\fR inserts a space without expanding an abbreviation.
+\fBM\-s\fR adds or removes \fBsudo\fR; on an empty line it takes the newest
+history entry first. \fBM\-#\fR comments the line out and runs it, or
+uncomments it.
+.PP
+\fBC\-r\fR lists the matching history entries under the prompt, newest first,
+twelve entries a page. It works in the Emacs\-style bindings and in vi insert
+and normal modes; \fB/\fR in vi normal mode also opens it.
+\fBDown\fR or \fBC\-n\fR moves to an older entry and \fBUp\fR or \fBC\-p\fR to
+a newer one. \fBC\-r\fR moves to the next page, \fBPage Up\fR and
+\fBPage Down\fR to the top and bottom of the page, and \fBC\-s\fR one entry
+newer. \fBC\-u\fR clears the search term and \fBC\-w\fR deletes its last path
+component.
 .B Enter
-runs the selected entry, and
+returns the selected entry to the line without running it, and a second
+.B Enter
+runs it.
 .B ESC
 restores the line that was being typed.
 .PP
 Interactive sessions start with vi key bindings in insert mode.
-In insert mode, \fBC\-_\fR opens the editor.
+In normal mode, \fBC\-_\fR opens the editor.
 Use
 .B set -o vi
 or
@@ -265,9 +283,11 @@ entries (\fBi a I A\fR), edits (\fBx D C s r\fR), character finds
 for input positions. Counts combine with motions and operators. The \fBd\fR,
 \fBc\fR, and \fBy\fR operators work with motions and text objects, including
 \fBiw\fR/\fBaw\fR and quoted or paired text. Use \fBp\fR/\fBP\fR to put text,
-\fBu\fR to undo, \fBC\-r\fR to redo, and \fB.\fR to repeat the last change.
+\fBu\fR to undo, and \fB.\fR to repeat the last change.
 The \fBv\fR command starts character-wise visual selection, and \fBj\fR/\fBk\fR
 navigate history.
+In visual mode, \fBC\-x\fR copies the selection to the system clipboard;
+\fBC\-v\fR pastes in insert, normal, and visual modes.
 .PP
 Press \fBM\-e\fR (\fBAlt\-E\fR) to open the current line in the external editor
 selected by \fBNSHELL_EDITOR\fR, \fBVISUAL\fR, or \fBEDITOR\fR, falling back to
@@ -475,8 +495,8 @@ is a usage error.
 enables safe mode whatever the value.
 .TP
 .B NSHELL_GREETING
-Printed at interactive startup in place of the version banner. An empty value
-starts the session silently. Read after the selected startup file runs, so
+Printed at interactive startup. When unset or empty, nothing is printed.
+Read after the selected startup file runs, so
 that file can set it.
 .TP
 .B NSHELL_PROMPT

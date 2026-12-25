@@ -47,7 +47,8 @@
 
   (it "terminal-stream-decodes-printable-and-control-keys"
     "Terminal input is decoded through the public stream reader."
-    (let* ((control-cases '((1 . :ctrl-a)
+    (let* ((control-cases '((0 . :ctrl-space)
+                            (1 . :ctrl-a)
                             (2 . :ctrl-b)
                             (3 . :ctrl-c)
                             (4 . :ctrl-d)

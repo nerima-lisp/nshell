@@ -6,6 +6,7 @@
   `(defparameter ,name ',specs))
 
 (define-key-event-specs +control-key-specs+
+  (0 . :ctrl-space)
   (1 . :ctrl-a)
   (2 . :ctrl-b)
   (3 . :ctrl-c)

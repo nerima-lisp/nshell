@@ -172,6 +172,21 @@ separators taken it stops before the component."
                                (%path-component-separator-p (char buffer at))))))))
       position))))
 
+(defun previous-blank-word-start (buffer cursor)
+  "The start of the blank-delimited word before CURSOR."
+  (let* ((end (position-if-not #'%path-component-blank-p buffer
+                               :end cursor :from-end t))
+         (blank (and end (position-if #'%path-component-blank-p buffer
+                                      :end end :from-end t))))
+    (if blank (1+ blank) 0)))
+
+(defun next-blank-word-end (buffer cursor)
+  "The end of the next blank-delimited word after CURSOR."
+  (let ((start (position-if-not #'%path-component-blank-p buffer
+                                :start cursor)))
+    (or (and start (position-if #'%path-component-blank-p buffer :start start))
+        (length buffer))))
+
 (defun next-kill-word-end (buffer cursor)
   (let ((pos cursor)
         (end (length buffer)))

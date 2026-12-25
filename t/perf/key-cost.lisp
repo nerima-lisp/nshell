@@ -34,6 +34,7 @@
            #:drive-key
            #:key-event
            #:default-scenarios
+           #:extra-scenarios
            #:measure-scenario
            #:measure-scenarios
            #:scenario-result-name
@@ -572,6 +573,26 @@ the terminal, and call THUNK inside it. Global state is restored afterwards."
                    (lambda () (string= expected (%buffer))))
                  cold-caches))
 
+(defun %environment-scenario (name count)
+  "Type one character with COUNT exported variables added to the session."
+  (let ((scenario (%typing-scenario name "" #\l))
+        (padded (%ncall "NSHELL.PRESENTATION" "ENSURE-ENVIRONMENT")))
+    (dotimes (index count)
+      (setf padded (%ncall "NSHELL.DOMAIN.ENVIRONMENT" "ENV-SET" padded
+                           (format nil "B3_PAD_~d" index) "value" t)))
+    (let ((setup (scenario-setup scenario)))
+      (setf (scenario-setup scenario)
+            (lambda ()
+              (setf (symbol-value (%pres "*ENVIRONMENT*")) padded)
+              (funcall setup))))
+    scenario))
+
+(defun extra-scenarios ()
+  "Scenarios measured only when named. Call inside a key session, and name them
+after the default ones: their environment stays for the rest of the session."
+  (list (%environment-scenario "bare-type-1-env50" 50)
+        (%environment-scenario "bare-type-1-env500" 500)))
+
 (defun default-scenarios (fixture)
   (declare (ignore fixture))
   (let ((newest (lambda ()
@@ -677,7 +698,8 @@ counts with hooks installed, SAMPLES keys each after WARMUP unmeasured keys."
   (call-with-key-session
    fixture
    (lambda ()
-     (loop for scenario in (default-scenarios fixture)
+     (loop for scenario in (append (default-scenarios fixture)
+                                   (and names (extra-scenarios)))
            when (or (null names) (member (scenario-name scenario) names :test #'string=))
              collect (progn
                        (format *error-output* "~&key-cost: measuring ~a~%"

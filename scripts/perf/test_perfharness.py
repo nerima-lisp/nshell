@@ -51,7 +51,7 @@ def harness_args(binary: Path, candidate: Path | None = None) -> argparse.Namesp
     # Startup only: one warm-up and one measured block.
     return argparse.Namespace(a=str(binary), b=str(candidate or binary), startup_blocks=1, key_blocks=0, path_key_blocks=0,
                               keys=2, warmup_keys=0, tab_blocks=0, tab_samples=1, prompt_blocks=0,
-                              prompt_samples=1)
+                              prompt_samples=1, extra_series=[], idle_seconds=0.2)
 
 
 def judged_rows(raw: dict) -> dict:
@@ -258,6 +258,76 @@ def fake_editor(directory: Path, save: str = "True", listed: int = 4, pager: boo
     return path
 
 
+# Answers the keys of the opt-in series. PER_RECORD seconds are spent for each
+# history record on every history operation.
+EXTRA_EDITOR = r"""#!%(python)s
+import os, select, sys, time, tty
+tty.setraw(0)
+prompt = os.environ["NSHELL_PROMPT"].encode()
+history = os.path.join(os.environ["XDG_DATA_HOME"], "nshell", "history")
+records = []
+if os.path.exists(history):
+    with open(history, "rb") as stream:
+        records = [line.split(b'"')[1] for line in stream if line.startswith(b"(:TEXT ")]
+END = b"\x1b[0 q"
+def write(data):
+    os.write(1, data)
+def scan():
+    time.sleep(%(per_record)r * len(records))
+line, pending, search = b"", b"", False
+write(prompt + END)
+while True:
+    %(idle)s
+    chunk = os.read(0, 4096)
+    if not chunk:
+        sys.exit(0)
+    pending += chunk
+    while pending:
+        if pending.startswith(b"\x1b[200~"):
+            stop = pending.find(b"\x1b[201~")
+            if stop < 0:
+                break
+            line, pending = pending[6:stop], pending[stop + 6:]
+            write(line + END)
+            continue
+        if pending.startswith(b"\x1b[A"):
+            pending = pending[3:]
+            scan()
+            write(records[-1] + END)
+        elif pending.startswith(b"\x1bt"):
+            pending = pending[2:]
+            write(b" ".join(os.fsencode(name) for name in sorted(os.listdir("."))) + END)
+        else:
+            key, pending = pending[:1], pending[1:]
+            if key == b"\x12":
+                search = True
+                scan()
+                write(b"search: \r\n" + records[-1] + END)
+            elif key in (b"\x07", b"\x15"):
+                search, line = False, b""
+                write(prompt + END)
+            elif key == b"\x03":
+                line = b""
+                write(b"\r\n" + prompt + END)
+            elif key == b"\r":
+                scan()
+                output = b" ".join(line.split()[1:])
+                line = b""
+                write(b"\r\n" + output + b"\r\n" + prompt + END)
+            elif search:
+                scan()
+                write(b"search: " + key + END)
+"""
+
+
+def extra_editor(directory: Path, per_record: float = 0.0, idle: str = "pass", name: str = "extra") -> Path:
+    path = directory / name
+    path.write_text(EXTRA_EDITOR % {"python": sys.executable, "per_record": per_record, "idle": idle},
+                    encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
 class HistoryAndCdSeriesTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -362,6 +432,61 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
         noise_code, judge_code, noise = self.judge_exit_codes([tab.data])
         self.assertEqual((noise_code, judge_code), (perfstats.EXIT_PASS,) * 2)
         self.assertTrue(noise["complete"])
+
+    def test_extra_series_run_only_on_request_and_stay_ungated(self):
+        args = harness_args(extra_editor(self.root))
+        args.startup_blocks, args.tab_blocks, args.prompt_blocks = 0, 1, 1
+        args.extra_series = ["p4", "p10"]
+        with patch.object(perfharness, "HISTORY_COMMAND_VARIANTS", []), \
+             patch.object(perfharness, "CD_TAB_VARIANTS", []), \
+             patch.object(perfharness, "TAB_VARIANTS", []), \
+             patch.object(perfharness, "HISTORY_OPERATION_SIZES", [("h100", 3)]), \
+             patch.object(perfharness, "PICKER_ENTRIES", 4), \
+             patch.object(perfharness, "BIG_DIR_ENTRIES", 2), \
+             patch.object(perfharness, "json_support", return_value=None):
+            raw = perfharness.run(args)
+        self.assertNotIn("fatal_error", raw)
+        added = [f"hist.{name}_h100" for name in perfharness.HISTORY_OPERATIONS]
+        if sys.platform == "darwin":
+            added += [f"{name}.instr" for name in added]
+        added += ["picker.open_10k", "idle.cpu_60s", "idle.switches_60s", "prompt.long_path"]
+        metrics = raw["metrics"]
+        self.assertEqual([metric["name"] for metric in metrics][-len(added):], added)
+        for metric in metrics[-len(added):]:
+            self.assertEqual((metric["errors"], metric["guard_failures"]), ([], []), metric["name"])
+        rows = [row for row in perfstats.build_report(raw, None, None, [], None)["rows"]
+                if row["metric"] in added]
+        self.assertEqual({row["metric"] for row in rows}, set(added))
+        for row in rows:
+            self.assertEqual((row["gated"], row["verdict"]), (False, "info"), row)
+
+    def test_history_operations_grow_with_a_per_record_delay(self):
+        fixtures = {"work": self.work, "history": self.history}
+        medians = {}
+        for delay in (0.0, 0.05):
+            editor = extra_editor(self.root, per_record=delay, name=f"slow-{delay}")
+            result = perfharness.run_history_operation_session(editor, fixtures, self.root, 3, 0, 1)
+            medians[delay] = {name: values[0] for name, values in result["times"].items()}
+        for name in perfharness.HISTORY_OPERATIONS:
+            self.assertGreater(medians[0.05][name] - medians[0.0][name], 100, name)
+
+    def test_long_path_has_fifty_elements(self):
+        elements = perfharness.long_path(self.root).split(":")
+        self.assertEqual(len(elements), 50)
+        self.assertEqual(elements[-2:], perfharness.PATH_VALUE.split(":"))
+
+    def test_idle_cpu_and_switches_see_busy_and_sleeping_processes(self):
+        fixtures = {"work": self.work}
+        quiet = perfharness.run_idle_session(extra_editor(self.root), fixtures, self.root, 1.0)
+        busy = perfharness.run_idle_session(
+            extra_editor(self.root, idle="while not select.select([0], [], [], 0)[0]: pass", name="busy"),
+            fixtures, self.root, 1.0)
+        polling = perfharness.run_idle_session(
+            extra_editor(self.root, idle="while not select.select([0], [], [], 0.001)[0]: pass", name="poll"),
+            fixtures, self.root, 1.0)
+        self.assertLess(quiet["cpu_percent"], 10)
+        self.assertGreater(busy["cpu_percent"], 30)
+        self.assertGreater(polling["switches_per_second"], quiet["switches_per_second"] + 100)
 
     def test_cd_tab_finishes_only_when_the_list_shows_two_names(self):
         with patch.object(perfharness, "CD_TAB_VARIANTS", [("tab.cd_1k", 16)]):

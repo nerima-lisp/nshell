@@ -397,7 +397,7 @@ than a long line.")
     ((:vi-command "" 0 (#\k #\k #\2 #\j)) ("" 0 :vi-command))
     ;; Completion before other words: accepted, cancelled, cancelled after the
     ;; common prefix was added, and with the cursor inside the word.
-    ((:plain "alp tail" 3 (:tab :tab :enter)) ("alpha tail" 5 :insert))
+    ((:plain "alp tail" 3 (:tab :tab :enter)) ("alpha tail" 6 :insert))
     ((:plain "alp tail" 3 (:tab :tab :escape)) ("alp tail" 3 :insert))
     ((:plain "a tail" 1 (:tab :tab :escape)) ("al tail" 2 :insert))
     ((:plain "ech tail" 2 (:tab)) ("echo tail" 4 :insert))

@@ -9,11 +9,11 @@ import tempfile
 from pathlib import Path
 
 
-FUNCTION = "(defun %process-input-event (event)"
+FUNCTION = "(defun %reduce-input-event (event)"
 # The fault goes before the form that binds the reducer's result.
 TARGET = "          (multiple-value-bind (new-state output-event)\n"
-REDUCER_CALL = "(reduce-input-state *input-state* event)"
-# The guarded body of %process-input-event: the fault must be raised inside it,
+REDUCER_CALL = "(%sudo-history-state event *input-state*) event)"
+# The guarded body of %reduce-input-event: the fault must be raised inside it,
 # so crash recovery handles it like any other key-handler failure.
 GUARDED_BODY = "(call-with-crash-capture\n     (lambda ()"
 FAULT_QUERY = (
@@ -51,16 +51,16 @@ def prepare_source(source_root: Path, destination: Path) -> None:
     target = destination / "packages/feature/repl/src/presentation/repl.lisp"
     source = target.read_text(encoding="utf-8")
     if source.count(FUNCTION) != 1:
-        raise ValueError("expected one %process-input-event definition")
+        raise ValueError("expected one %reduce-input-event definition")
     start = source.index(FUNCTION)
     end = source.find("\n(defun ", start + len(FUNCTION))
     if end < 0:
         end = len(source)
     function_body = source[start:end]
     if function_body.count(TARGET) != 1:
-        raise ValueError("expected one reducer binding in %process-input-event")
+        raise ValueError("expected one reducer binding in %reduce-input-event")
     if function_body.count(REDUCER_CALL) != 1:
-        raise ValueError("expected one reducer call in %process-input-event")
+        raise ValueError("expected one reducer call in %reduce-input-event")
     if "Q08_TEST_CONDITION" in function_body:
         raise ValueError("fault injection is already present")
     run_paredit(["inspect", "check", "--file", str(target)])

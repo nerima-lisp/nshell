@@ -511,6 +511,47 @@
           (:buffer (format nil "echo git status~%pwd~%ls done")
            :cursor-pos 22))))
 
+  ;; Each row is (BEFORE PASTED AFTER), with the cursor at the end of BEFORE.
+  ;; The expected buffers follow fish 4.9.3, except that a ' inside single
+  ;; quotes is written '\'' and S-expression input is left as pasted.
+  (it "input-state-paste-trims-and-quotes-as-fish-does"
+    (loop for (before pasted expected)
+          in (list (list "" "  echo a" "echo a")
+                   (list "echo " "  x" "echo   x")
+                   (list "" (format nil "~%~% echo a") (format nil "~%~%echo a"))
+                   (list "" (format nil "  echo a~%  echo b~%")
+                         (format nil "echo a~%echo b~%"))
+                   (list "echo \"" (format nil "a~%  b")
+                         (format nil "echo \"a~%  b"))
+                   (list "echo '" "it's x" "echo 'it'\\''s x")
+                   (list "echo '" (format nil "a~%  b'")
+                         (format nil "echo 'a~%  b'\\''"))
+                   (list "echo \\'" "it's" "echo \\'it's")
+                   (list "echo # '" "it's" "echo # 'it's")
+                   (list "(echo '" "it's" "(echo 'it's")
+                   (list "" (format nil "(list~%  1)")
+                         (format nil "(list~%  1)")))
+          do (let ((result (reduce-once (input-state :buffer before
+                                                     :cursor-pos (length before))
+                                        :paste nil nil
+                                        (list :protocol :bracketed :text pasted))))
+               (expect (list before pasted expected)
+                       :to-equal
+                       (list before pasted
+                             (nshell.presentation:input-state-buffer result))))))
+
+  ;; C-Space inserts a blank and leaves the abbreviation as typed.
+  (it "input-state-ctrl-space-inserts-a-space-without-expanding"
+    (let ((result (reduce-once (input-state
+                                :buffer "gco"
+                                :cursor-pos 3
+                                :abbreviation-expander
+                                (lambda (token)
+                                  (when (string= token "gco")
+                                    "git checkout")))
+                               :ctrl-space)))
+      (is-input-state result :buffer "gco " :cursor-pos 4)))
+
   ;; Retained: expander + paste + undo pin that a paste skips expansion and undoes in one step.
   (it "input-state-paste-does-not-expand-abbreviation-and-undoes-once"
     (let ((state (input-state

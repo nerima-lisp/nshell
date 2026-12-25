@@ -65,6 +65,29 @@
   (with-normalized-input-state (state state)
     (%commit-cursor-move-request state (cursor-move-request-to position))))
 
+(defun move-left-blank-word (state)
+  (with-normalized-input-state (state state)
+    (move-cursor-to state
+                    (previous-blank-word-start (input-state-buffer state)
+                                               (input-state-cursor-pos state)))))
+
+(defun move-right-blank-word-or-accept (state)
+  "Move to the end of the next blank-delimited word. At the end of a line with a
+suggestion, take that much of the suggestion instead."
+  (with-normalized-input-state (state state)
+    (let ((suggestion (input-state-suggestion state)))
+      (if (and suggestion (input-state-at-eol-p state))
+          (let ((end (next-blank-word-end suggestion 0)))
+            (values (commit-suggestion-acceptance
+                     state
+                     (%make-suggestion-acceptance (subseq suggestion 0 end)
+                                                  (subseq suggestion end)))
+                    :suggest-update))
+          (move-cursor-to state
+                          (next-blank-word-end
+                           (input-state-buffer state)
+                           (input-state-cursor-pos state)))))))
+
 (defun clear-input-state (state)
   (values (commit-buffer-clear-edit state (make-buffer-clear-edit))
           :redraw))
@@ -102,11 +125,84 @@
                   (write-char ch stream)
                   (incf index)))))))
 
+(defun %paste-quote-state (text)
+  "Which quote is open at the end of the bare-line TEXT: NIL, #\\' or #\\\"."
+  (let ((quote-char nil)
+        (comment-p nil)
+        (escaped-p nil)
+        (word-start-p t))
+    (loop for character across text
+          do (cond
+               (escaped-p (setf escaped-p nil word-start-p nil))
+               (comment-p (when (char= character #\Newline)
+                            (setf comment-p nil word-start-p t)))
+               ((eql quote-char #\')
+                (when (char= character #\')
+                  (setf quote-char nil word-start-p nil)))
+               ((char= character #\\) (setf escaped-p t))
+               (quote-char
+                (when (char= character quote-char)
+                  (setf quote-char nil word-start-p nil)))
+               ((member character '(#\' #\")) (setf quote-char character))
+               ((and word-start-p (char= character #\#)) (setf comment-p t))
+               (t (setf word-start-p
+                        (and (member character '(#\Space #\Tab #\Newline))
+                             t)))))
+    quote-char))
+
+(defun %paste-lines (text)
+  (loop with start = 0
+        for end = (position #\Newline text :start start)
+        collect (subseq text start end)
+        while end
+        do (setf start (1+ end))))
+
+(defun %sexp-input-p (text)
+  (let ((first (find-if-not (lambda (character)
+                              (member character '(#\Space #\Tab #\Newline)))
+                            text)))
+    (eql first #\()))
+
+(defun prepare-paste-text (before text)
+  "Adjust TEXT, pasted after BEFORE, as fish does. Inside single quotes every '
+is written '\\'' so the quote stays one word. Outside quotes the continuation
+lines lose their indentation, and so does the first line when nothing precedes
+it. S-expression input keeps its quotes and indentation."
+  (flet ((unindented (line)
+           (string-left-trim '(#\Space #\Tab) line)))
+    (let ((lines (%paste-lines text)))
+      (unless (%sexp-input-p (concatenate 'string before text))
+        (if (eql (%paste-quote-state before) #\')
+            (setf lines
+                  (mapcar (lambda (line)
+                            (with-output-to-string (stream)
+                              (loop for character across line
+                                    do (if (char= character #\')
+                                           (write-string "'\\''" stream)
+                                           (write-char character stream)))))
+                          lines))
+            (let ((seen (concatenate 'string before (first lines))))
+              (setf lines
+                    (cons (first lines)
+                          (loop for line in (rest lines)
+                                for kept = (if (%paste-quote-state seen)
+                                               line
+                                               (unindented line))
+                                do (setf seen (format nil "~a~%~a" seen kept))
+                                collect kept))))))
+      (when (zerop (length before))
+        (setf lines (cons (unindented (first lines)) (rest lines))))
+      (format nil "~{~a~^~%~}" lines))))
+
 (defun insert-paste-at-cursor (state event)
-  (insert-string-at-cursor state
-                           (normalize-paste-text
-                            (getf (nshell.domain.input:key-event-data event)
-                                  :text))))
+  (let ((text (normalize-paste-text
+               (getf (nshell.domain.input:key-event-data event) :text))))
+    (insert-string-at-cursor
+     state
+     (and text
+          (prepare-paste-text
+           (subseq (input-state-buffer state) 0 (input-state-cursor-pos state))
+           text)))))
 
 (defun insert-newline-at-cursor (state &key (indent 0))
   "Insert a logical continuation newline at the cursor."

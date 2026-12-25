@@ -1624,7 +1624,7 @@ put in, as fish does."
                    (cond ((string= (input-state-buffer state) buffer)
                           (%vi-clamp-to-last-character buffer cursor))
                          (on-yanked-p (max 0 (1- cursor)))
-                         ((member type '(:ctrl-d :alt-s))
+                         ((member type '(:ctrl-d :alt-s :shift-right))
                           (%vi-clamp-to-last-character buffer cursor))
                          (t cursor)))
                   output)))))
@@ -1636,15 +1636,23 @@ insert mode. The mode and the count stay."
       (:replace (%vi-abandon-replace state))
       (:find (%vi-arrow-during-find state key-event))
       ((nil :g)
-       (let ((ready (%vi-session-with state :pending nil)))
-         (if (and (member (nshell.domain.input:key-event-type key-event)
-                          '(:alt-f :alt-right))
-                  (input-state-suggestion ready)
-                  (%vi-suggestion-acceptance-kind
-                   ready (nshell.domain.input:make-key-event :char #\w)))
-             (%vi-accept-suggestion
-              ready :word (nshell.domain.input:make-key-event :char #\e))
-             (%vi-shared-edit ready key-event))))
+       (let* ((ready (%vi-session-with state :pending nil))
+              (type (nshell.domain.input:key-event-type key-event))
+              (accepting-p
+                (and (member type '(:alt-f :alt-right :shift-right))
+                     (input-state-suggestion ready)
+                     (%vi-suggestion-acceptance-kind
+                      ready (nshell.domain.input:make-key-event :char #\w)))))
+         (cond
+           ((not accepting-p) (%vi-shared-edit ready key-event))
+           ((eq type :shift-right)
+            (%vi-shared-edit
+             (copy-input-state-with
+              ready :cursor-pos (length (input-state-buffer ready)))
+             key-event))
+           (t (%vi-accept-suggestion
+               ready :word
+               (nshell.domain.input:make-key-event :char #\e))))))
       (otherwise (values state :none))))
 
   (defun %vi-paste (state key-event)
@@ -1682,7 +1690,8 @@ the count and whatever is waiting.  A find takes its target first."
           (%vi-arrow-during-find state key-event)))
       (case type
         (:ctrl-right-bracket (%start-ask-input-state state))
-        ((:ctrl-u :ctrl-k :ctrl-w :ctrl-y :alt-y :alt-d :alt-b :alt-f
+        ((:shift-left :shift-right
+          :ctrl-u :ctrl-k :ctrl-w :ctrl-y :alt-y :alt-d :alt-b :alt-f
           :alt-left :alt-right :ctrl-left :ctrl-right :alt-backspace
           :ctrl-d :alt-e :alt-s :ctrl-v)
          (%vi-shared-editing-key state key-event))
@@ -1769,11 +1778,11 @@ the count and whatever is waiting.  A find takes its target first."
                  (values (%vi-accumulate-count state ch) :redraw)
                  (%vi-reduce-visual state ch)))
              (t (%vi-reduce-normal state ch)))))
-        (:home (%vi-normal-key-motion state mode #\0))
+        (:home (%vi-home-end-key state #\0))
         (:end (if (and (input-state-suggestion state)
                        (%vi-suggestion-acceptance-kind state key-event))
                   (%vi-accept-suggestion state :whole key-event)
-                  (%vi-normal-key-motion state mode #\$)))
+                  (%vi-home-end-key state #\$)))
         (:backspace (%vi-normal-key-motion state mode #\h))
         (:delete (if (and (eq mode :vi-command) (null (%vi-pending-kind state)))
                      (%vi-delete-current state (%vi-count state) :clamp-p t)
@@ -1950,8 +1959,27 @@ the cursor, Backspace moves left without restoring text, and Escape returns to n
                        :redraw)
                (values state :none)))))))
 
+  (defun %vi-home-end-key (state motion-character)
+    "Home and End move as 0 and $ in normal and visual mode, but stop on the last
+character of the line rather than on its newline."
+    (if (%vi-pending-kind state)
+        (values state :none)
+        (multiple-value-bind (moved output)
+            (if (eq (input-state-mode state) :vi-visual)
+                (%vi-reduce-visual state motion-character)
+                (%vi-reduce-normal state motion-character))
+          (let ((buffer (input-state-buffer moved))
+                (cursor (input-state-cursor-pos moved)))
+            (values (if (and (< 0 cursor (length buffer))
+                             (char= (char buffer cursor) #\Newline)
+                             (char/= (char buffer (1- cursor)) #\Newline))
+                        (copy-input-state-with
+                         moved :cursor-pos (%vi-previous-position buffer cursor))
+                        moved)
+                    output)))))
+
   (defun %vi-normal-key-motion (state mode motion-character)
-    "Home, End and Backspace in normal mode act as the motions 0, $ and h."
+    "Backspace in normal mode acts as the motion h."
     (if (and (eq mode :vi-command) (null (%vi-pending-kind state)))
         (multiple-value-bind (new-state output)
             (%vi-common-motion state motion-character (%vi-count state))

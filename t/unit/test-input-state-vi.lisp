@@ -1238,6 +1238,18 @@ is not checked."
      ("echo ab" (:escape :alt-s) "sudo echo ab" 11 :vi-command :any)
      ("echo ab" (:escape "0vl" :alt-s) "sudo echo ab" 6 :vi-visual :any)
      ("echo ab" (:escape :alt-e) "echo ab" 6 :vi-command :edit-command)))
+  (it "moves by blank-delimited words with Shift-arrows"
+    (expect-vi-presses
+     ("echo a/b c.d" (:shift-left) "echo a/b c.d" 9 :insert :any)
+     ("echo a/b c.d" (:shift-left :shift-left) "echo a/b c.d" 5 :insert :any)
+     ("echo a/b c.d" (:home :shift-right) "echo a/b c.d" 4 :insert :any)
+     ("cd  x  y" (:home :shift-right :shift-right) "cd  x  y" 5 :insert :any)
+     ("echo a/b c.d" (:escape :shift-left) "echo a/b c.d" 9 :vi-command :any)
+     ("echo a/b c.d" (:escape "0" :shift-right) "echo a/b c.d" 4 :vi-command :any)))
+  (it "moves with Home and End in visual mode and stops on the line's last character"
+    (expect-vi-presses
+     ("ab cd" (:escape "hv" :home "d") "d" 0 :vi-command :any)
+     ("ab cd" (:escape "0lv" :end "d") "a" 0 :vi-command :any)))
   (it "searches the history with / in normal mode only"
     (expect-vi-presses
      ("ls" (:escape "/") "ls" 1 :search :search-start)

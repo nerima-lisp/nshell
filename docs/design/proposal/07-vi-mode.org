@@ -99,6 +99,10 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 | Ctrl-Y Alt-Y Ctrl-U Ctrl-K Ctrl-W Ctrl-L Ctrl-D | [あり] |                                |
 | Alt-. Alt-S Alt-E Ctrl-R                        | [あり] |                                |
 | Ctrl-W                                          | [変更] | vi を使わないときも含め、fish と同じくパスの 1 区切りずつ削除する (=a/b/c= なら =c=、=b/=、=a/= の順)。Alt-Backspace は従来どおりシェルの語単位。確認: test-input-state-kill-yank.lisp "input-state-ctrl-w-kills-one-path-component" |
+| Shift-← Shift-→                                 | [追加] | 空白で区切った語の先頭へ、次の語の末尾へ動く。行末で提案があれば、Shift-→ は提案の次の語までを受け入れる。normal と visual でも同じ。 |
+| Ctrl-Space                                      | [追加] | insert で、略語を展開せずに空白を入れる。 |
+| Home End (normal / visual)                      | [変更] | 行頭と行の最後の文字へ動き、visual は保つ。visual の Backspace は fish と同じく動かない。 |
+| 貼り付け                                        | [変更] | fish と同じく、引用符の外では 2 行目以降の行頭の空白を落とし、入力の先頭に貼るときは 1 行目も落とす。単一引用符の中では ='= を ='\''= にする (nshell の単一引用符には backslash escape が無いので、fish の =\'= は使えない)。S 式の入力は、引用符も字下げも変えない。 |
 | Ctrl-X Ctrl-V                                   | [追加] | insert では入力欄全体、visual では選択範囲をクリップボードへコピーする。Ctrl-V は末尾の改行を除いて貼り付ける。normal の Ctrl-X は数値の減算のまま。確認: test-fish-suggestion.lisp "fish clipboard keys" |
 | Alt-#                                           | [追加] | コメント化                     |
 | Alt-F Alt-B Alt-← Alt-→ / Ctrl-← Ctrl-→          | [変更] | vi モードでは fish と同じ区切りで動く。Alt 系は英数字の連続・記号の連続・空白で区切った語の末尾 (Alt-B は先頭) へ、Ctrl 系は空白で区切った bigword の末尾 (Ctrl-← は先頭) へ。vi を使わないときは従来どおりシェルのトークン単位で、引用符やエスケープの中の空白は語に含める |

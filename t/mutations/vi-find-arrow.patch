@@ -1,12 +1,15 @@
-Kills: vi arrows while a target character is awaited > keeps f, F, t and T waiting
+Kills: vi arrows while a target character is awaited > keeps f, F, t and T waiting and runs the arrow after the find
 
 --- a/packages/feature/repl/src/presentation/input-state-vi-edit.lisp
 +++ b/packages/feature/repl/src/presentation/input-state-vi-edit.lisp
-@@ -1612,7 +1612,6 @@
+@@ -1643,10 +1643,6 @@
    (defun %vi-arrow-history (state output)
      (case (%vi-pending-kind state)
        (:replace (%vi-abandon-replace state))
--      (:find (%vi-arrow-during-find state nil))
+-      (:find (%vi-arrow-during-find
+-              state
+-              (nshell.domain.input:make-key-event
+-               (if (eq output :history-next) :down :up))))
        (:text-object
         (values (%vi-set-pending state :text-object
                                  :around (%vi-pending-value state :around)

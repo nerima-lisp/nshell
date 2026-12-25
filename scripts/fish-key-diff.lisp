@@ -50,8 +50,14 @@
     (:undo-without-change
      "u with nothing to undo moves only fish's cursor; the line is put there by commandline -r")
     (:auto-pair
-     "the user's fish does the same through the autopair plugin; the fish in CI has no plugin"))
+     "the user's fish does the same through the autopair plugin; the fish in CI has no plugin")
+    (:operator-quirk
+     "fish 4.9.3 leaves its operator binding half run after these keys; nshell ends or ignores the operator"))
   "Differences that are not defects of the line editor, as (NAME REASON).")
+
+(defparameter *key-diff-operator-quirks*
+  '(("y" "Up") ("d" "g" ";") ("y" "%" ",") ("D" "y" "b") ("D" "y" "h"))
+  "Key runs that reach the :OPERATOR-QUIRK differences.")
 
 (defun key-diff-generator (seed)
   "Return a function of N that yields a number below N, the same for every run."
@@ -97,13 +103,18 @@ that ends in that wait cannot be observed."
 (defun key-diff-avoid-empty-till (buffer keys)
   "KEYS with f for t and F for T when a till search may be repeated on an empty
 line, where fish 4.9.3 crashes with a subtraction overflow."
-  (let ((till (position-if (lambda (key) (member key '("t" "T") :test #'string=))
-                           keys)))
-    (if (and till
-             (find-if (lambda (key) (member key '(";" ",") :test #'string=))
-                      keys :start till)
+  (let* ((till (position-if (lambda (key) (member key '("t" "T") :test #'string=))
+                            keys))
+         (repeat (and till
+                      (position-if (lambda (key)
+                                     (member key '(";" ",") :test #'string=))
+                                   keys :start till :from-end t))))
+    ;; The line can be empty at a repeat only if it starts empty or a key
+    ;; before the last repeat empties it.
+    (if (and repeat
              (or (string= buffer "")
-                 (intersection keys *key-diff-emptying-keys* :test #'string=)))
+                 (intersection (subseq keys 0 repeat) *key-diff-emptying-keys*
+                               :test #'string=)))
         (substitute "F" "T" (substitute "f" "t" keys :test #'string=)
                     :test #'string=)
         keys)))
@@ -353,7 +364,10 @@ CASE as key-diff-fish-explained fills it."
                      ((%key-diff-only-closers-added-p fish nshell keys)
                       :auto-pair)
                      ((%key-diff-undo-explains-p case fish nshell)
-                      :undo-without-change))))
+                      :undo-without-change)
+                     ((some (lambda (run) (search run keys :test #'string=))
+                            *key-diff-operator-quirks*)
+                      :operator-quirk))))
     (second (assoc name *key-diff-known*))))
 
 (defun key-diff-shrink (cases)

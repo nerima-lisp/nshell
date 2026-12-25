@@ -1259,3 +1259,52 @@ is not checked."
     (expect-vi-presses
      ("echo hi" (:escape :alt-hash) "#echo hi" 8 :vi-command :execute)
      ("#echo hi" (:escape "0" :alt-hash) "echo hi" 6 :vi-command :redraw))))
+
+(describe "vi differences found against fish"
+  (it "keeps the cursor after the last character when a motion cannot move"
+    (expect-vi-presses
+     ("foo bar" (:escape "0fbDl") "foo " 4 :vi-command :any)
+     ("foo bar" (:escape "0fbD$") "foo " 4 :vi-command :any)
+     ("foo bar" (:escape "0fbD" :right) "foo " 4 :vi-command :any)
+     ("foo bar" (:escape "0fbD" :end) "foo " 4 :vi-command :any)
+     ("foo bar" (:escape "0fbD" :alt-f) "foo " 4 :vi-command :any)
+     ("foo bar" (:escape "0fbDh") "foo " 3 :vi-command :any)))
+  (it "ignores the count of s and ~"
+    (expect-vi-presses
+     ("abcd" (:escape "03s") "bcd" 0 :insert :any)
+     ("abcd" (:escape "03~") "Abcd" 1 :vi-command :any)))
+  (it "inserts with r where there is no character"
+    (expect-vi-presses
+     ("" (:escape "rq") "q" 0 :vi-command :any)))
+  (it "enters insert mode for c with a missing text object"
+    (expect-vi-presses
+     ("abc" (:escape "0ci\"") "abc" 0 :insert :any)))
+  (it "leaves the cursor on the last character a forward y took"
+    (expect-vi-presses
+     ("ab_c d.e  fg/h" (:escape "0yw") "ab_c d.e  fg/h" 1 :vi-command :any)
+     ("ab_c d.e  fg/h" (:escape "0ye") "ab_c d.e  fg/h" 1 :vi-command :any)
+     ("ab_c d.e  fg/h" (:escape "0yW") "ab_c d.e  fg/h" 4 :vi-command :any)
+     ("ab_c d.e  fg/h" (:escape "0yE") "ab_c d.e  fg/h" 3 :vi-command :any)
+     ("ab_c d.e  fg/h" (:escape "0y$") "ab_c d.e  fg/h" 13 :vi-command :any)))
+  (it "deletes with Delete without filling the kill ring"
+    (expect-vi-presses
+     ("abc" (:escape "0" :delete "P") "bc" 0 :vi-command :any)))
+  (it "puts a deleted line back characterwise"
+    (expect-vi-presses
+     ("echo one" (:escape "ddp") "echo one" 7 :vi-command :any)
+     ("echo one
+ls" (:escape "ggddp") "lecho one
+s" 9 :vi-command :any)
+     ("echo one
+ls" (:escape "ddp") "echo one
+ls" 10 :vi-command :any)))
+  (it "undoes a deletion with the cursor where it started"
+    (expect-vi-presses
+     ("echo one two" (:escape "dbu") "echo one two" 9 :vi-command :any)
+     ("echo one two three" (:escape "bvbdu") "echo one two three" 9 :vi-command :any)
+     ("echo abc" (:escape "Du") "echo abc" 7 :vi-command :any)))
+  (it "handles g e from after the last character"
+    (expect-vi-presses
+     ("foo bar baz" (:escape "08lDdge") "foo ba" 5 :vi-command :any)
+     ("foo bar baz" (:escape "08lDcge") "foo ba" 5 :insert :any)
+     ("foo bar baz" (:escape "08lDyge") "foo bar " 7 :vi-command :any))))

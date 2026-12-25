@@ -130,6 +130,18 @@ named key."
     (expect-fish-suggestions
      (("echo fzz" :escape :left :ctrl-k "A") "echo f" 6 "irst one")
      (("echo fzz" :escape :left "v" :ctrl-k :escape "A") "echo f" 6 "irst one")))
+  (it "suggests nothing after a key that only deletes in replace mode"
+    (dolist (key '(:delete :ctrl-w :ctrl-u :ctrl-k :ctrl-d :ctrl-a :ctrl-y :ctrl-c
+                   :alt-d :alt-b :alt-f :alt-backspace :left :right :home :end
+                   :up :down :ctrl-left :ctrl-right))
+      (expect (list key "echo fi" 6 nil) :to-equal
+              (cons key (%fish-suggestion-after
+                         (list "echo fxi" :escape "hR" key)))))
+    (expect-fish-suggestions
+     (("echo fxi" :escape "hR" :delete :escape "A" :right) "echo fi" 7 nil)))
+  (it "suggests again after a character typed over another in replace mode"
+    (expect-fish-suggestions
+     (("echo fxr" :escape "hRi") "echo fir" 7 "st one")))
   (it "suggests nothing after dW"
     (expect-fish-suggestions
      (("echo first zz" :escape "bdWA") "echo first " 11 nil)))

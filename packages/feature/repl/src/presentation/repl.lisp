@@ -81,12 +81,15 @@ key is pending."
 (defun %suggestion-suppressing-key-p (event before after)
   "True for the deletions after which fish suggests nothing: Ctrl-U, Ctrl-W and
 Alt-D in insert, normal and visual mode, Backspace, Delete and Ctrl-D in insert
-mode, and Delete, s, dw, dW, diw and diW in normal mode."
+mode, Delete, s, dw, dW, diw and diW in normal mode, and every key that only
+deletes in replace mode."
   (let ((type (nshell.domain.input:key-event-type event))
         (char (nshell.domain.input:key-event-char event)))
     (case (input-state-mode before)
       (:insert (member type '(:backspace :delete :ctrl-d :ctrl-u :ctrl-w :alt-d)))
       (:vi-visual (member type '(:ctrl-u :ctrl-w :alt-d)))
+      (:vi-replace
+       (not (member type '(:char :tab :paste :enter :ctrl-right-bracket))))
       (:vi-command (or (member type '(:delete :ctrl-u :ctrl-w :alt-d))
                        (and (eq type :char)
                             (eql #\s char)

@@ -363,7 +363,8 @@ past the end, as normal mode requires."
           position line-end
           (if (eq operator :c)
               position
-              (if (> line-end line-start)
+              ;; fish's y ends on the last character even from the line start.
+              (if (> (if (eq operator :y) line-end position) line-start)
                   (%vi-previous-position buffer line-end)
                   line-start))
           (if (eq operator :c) :insert :vi-command)))
@@ -1744,11 +1745,11 @@ the count and whatever is waiting.  A find takes its target first."
                   output))))
 
   (defun %vi-keep-past-end (before after &optional output)
-    "A delete can leave the normal-mode cursor after the last character. fish
-keeps it there through a motion that cannot move forward."
+    "A delete can leave the cursor after the last character. fish keeps it there
+through a motion that cannot move forward, in normal and in visual mode."
     (let ((end (length (input-state-buffer before))))
-      (values (if (and (eq (input-state-mode before) :vi-command)
-                       (eq (input-state-mode after) :vi-command)
+      (values (if (and (member (input-state-mode before) '(:vi-command :vi-visual))
+                       (eq (input-state-mode after) (input-state-mode before))
                        (= (input-state-cursor-pos before) end)
                        (= (input-state-cursor-pos after) (1- end))
                        (string= (input-state-buffer before)

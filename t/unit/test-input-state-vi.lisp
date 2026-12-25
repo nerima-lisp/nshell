@@ -1266,6 +1266,7 @@ is not checked."
      ("foo bar" (:escape "0fbDl") "foo " 4 :vi-command :any)
      ("foo bar" (:escape "0fbD$") "foo " 4 :vi-command :any)
      ("foo bar" (:escape "0fbD" :right) "foo " 4 :vi-command :any)
+     ("foo bar" (:escape "0fbDv" :right) "foo " 4 :vi-visual :any)
      ("foo bar" (:escape "0fbD" :end) "foo " 4 :vi-command :any)
      ("foo bar" (:escape "0fbD" :alt-f) "foo " 4 :vi-command :any)
      ("foo bar" (:escape "0fbDh") "foo " 3 :vi-command :any)))

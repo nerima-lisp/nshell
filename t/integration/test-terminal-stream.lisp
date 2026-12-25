@@ -260,7 +260,8 @@
               (nshell.infrastructure.terminal:key-event-type unknown-csi))
       (expect :escape :to-be
               (nshell.infrastructure.terminal:key-event-type unknown-meta))
-      (expect :unknown :to-be
+      ;; A terminal sends NUL for Ctrl-Space.
+      (expect :ctrl-space :to-be
               (nshell.infrastructure.terminal:key-event-type unknown-nul))
       (expect :enter :to-be
               (nshell.infrastructure.terminal:key-event-type carriage-return))

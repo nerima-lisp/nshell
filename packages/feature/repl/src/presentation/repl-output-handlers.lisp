@@ -1195,7 +1195,22 @@ except one that a backslash escapes."
         (setf *assistant-command-approval* (cons approval-text :pending)))
        (t
         (setf *assistant-command-approval* nil)
-        (unless *agent-session* (setf *input-state* (copy-input-state-with (make-repl-input-state) :pending-fix pending-diagnostic-fix))))))))
+        (unless *agent-session*
+          (setf *input-state*
+                (%next-line-input-state *input-state*
+                                        pending-diagnostic-fix))))))))
+
+(defun %next-line-input-state (previous pending-fix)
+  "The empty line that follows an executed one. Enter leaves vi in insert mode
+before running, so a line run from normal or visual mode stays there, as fish
+does after #."
+  (let ((mode (and previous (input-state-mode previous)))
+        (next (copy-input-state-with (make-repl-input-state)
+                                     :pending-fix pending-fix)))
+    (case mode
+      (:vi-command (copy-input-state-with next :mode mode))
+      (:vi-visual (copy-input-state-with next :mode mode :vi-visual-anchor 0))
+      (otherwise next))))
 
 (defun %execute-incomplete-command (result &optional explicit-indent)
   (%commit-rendered-input)

@@ -1843,11 +1843,18 @@ With INSERT-P the editor stays in insert mode (M-#) instead of normal mode."
                 (new-buffer (%vi-join-lines
                              (mapcar (lambda (line) (concatenate 'string (string mark) line))
                                      lines))))
-           (values (%vi-insert-state
-                    (copy-input-state-clearing-completion
-                     state :buffer new-buffer :cursor-pos (length new-buffer))
-                    :cursor-pos (length new-buffer))
-                   :execute))))))
+           (let ((edited (copy-input-state-clearing-completion
+                          state
+                          :buffer new-buffer
+                          :cursor-pos (length new-buffer))))
+             (values (cond
+                       (insert-p
+                        (%vi-insert-state edited
+                                          :cursor-pos (length new-buffer)))
+                       ((eq (input-state-mode state) :vi-visual) edited)
+                       (t (%vi-command-state edited
+                                             :cursor-pos (length new-buffer))))
+                     :execute)))))))
 
   (defun %vi-adjust-number (state sign)
     "Add SIGN to the number at or after the cursor."

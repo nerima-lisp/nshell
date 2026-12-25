@@ -1257,5 +1257,5 @@ is not checked."
      ("ls" (:escape "v/") "ls" 1 :vi-visual :any)))
   (it "toggles the comment with Alt-#"
     (expect-vi-presses
-     ("echo hi" (:escape :alt-hash) "#echo hi" 8 :insert :execute)
+     ("echo hi" (:escape :alt-hash) "#echo hi" 8 :vi-command :execute)
      ("#echo hi" (:escape "0" :alt-hash) "echo hi" 6 :vi-command :redraw))))

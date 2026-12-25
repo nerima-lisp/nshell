@@ -191,6 +191,68 @@ texts copied, oldest first."
         (declare (ignore suggestion))
         (list buffer cursor (nreverse copies))))))
 
+(describe "vi comment execution"
+  (it "draws the commented line before running it and keeps the mode"
+    (loop for (mode keys)
+            in (list (list :vi-command (list (input-key-event :char #\#)))
+                     (list :vi-visual (list (input-key-event :char #\v)
+                                            (input-key-event :char #\#))))
+          do (with-repl-test-state
+               (let ((nshell.presentation::*vi-mode-enabled* t)
+                     (nshell.presentation::*history* (history-with-lines))
+                     (nshell.presentation::*input-state*
+                       (input-state :buffer "echo hi" :cursor-pos 2
+                                    :mode :vi-command))
+                     (drawn '()))
+                 (with-temporary-function
+                     ('nshell.presentation::render-prompt-cont
+                      (lambda ()
+                        (push (nshell.presentation:input-state-buffer
+                               nshell.presentation::*input-state*)
+                              drawn)
+                        nil))
+                   (dolist (key keys)
+                     (capture-standard-output
+                       (nshell.presentation::%process-input-event key))))
+                 (expect (list mode t "" mode)
+                         :to-equal
+                         (list mode
+                               (and (member "#echo hi" drawn :test #'string=) t)
+                               (nshell.presentation:input-state-buffer
+                                nshell.presentation::*input-state*)
+                               (nshell.presentation:input-state-mode
+                                nshell.presentation::*input-state*))))))))
+
+(describe "fish Alt-S on an empty line"
+  (it "toggles sudo on the newest history line"
+    (loop for (history keys line cursor)
+            in '((("ls -l") (:alt-s) "sudo ls -l" 10)
+                 (("ls -l") (:alt-s :alt-s) "ls -l" 5)
+                 (("sudo ls") (:alt-s) "ls" 2)
+                 (() (:alt-s) "sudo " 5)
+                 (("ls -l") (:escape :alt-s) "sudo ls -l" 9))
+          do (destructuring-bind (buffer position suggestion)
+                 (%fish-suggestion-after keys history)
+               (declare (ignore suggestion))
+               (expect (list history keys line cursor)
+                       :to-equal
+                       (list history keys buffer position))))))
+
+(describe "fish Shift-Right"
+  (it "takes the suggestion up to the end of its next word"
+    (loop for (mode cursor after) in '((:insert 6 10) (:vi-command 5 9))
+          do (let ((nshell.presentation::*vi-mode-enabled* t))
+               (let ((result (reduce-once-state
+                              (input-state :buffer "echo f" :cursor-pos cursor
+                                           :mode mode :suggestion "irst one")
+                              :shift-right)))
+                 (expect (list mode "echo first" after " one")
+                         :to-equal
+                         (list mode
+                               (nshell.presentation:input-state-buffer result)
+                               (nshell.presentation:input-state-cursor-pos result)
+                               (nshell.presentation:input-state-suggestion result))))))))
+
 (describe "fish clipboard keys"
   (it "pastes the clipboard before the cursor with Ctrl-V"
     (loop for (keys clipboard line cursor)

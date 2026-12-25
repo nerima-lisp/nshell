@@ -513,3 +513,26 @@ expanded rather than listed literally."
         (assert-completion-texts-exclude (candidates "git diff -- ") "main")
         (assert-completion-texts-exclude (candidates "git add ") "main"))
       (clear-git-dynamic-cache))))
+
+(describe "completion-git-subcommand-suggestions"
+  (it "suggests no git subcommand from completions, as fish does not"
+    (with-test-file-filesystem
+        ((lambda (directory) (declare (ignore directory)) nil)
+         (lambda (directory) (declare (ignore directory)) nil))
+      (with-seeded-completion-knowledge-base (kb)
+        (dolist (line '("git che" "git co" "git sta" "git st" "git a" "git b"
+                        "git m" "git l" "git cl" "git checko" "sudo git st"
+                        "git -C folder st"))
+          (expect (list line
+                        (nshell.presentation:compute-suggestion
+                         (history-kit:make-history) line
+                         :knowledge-base kb :path ""
+                         :filesystem *completion-test-filesystem*))
+                  :to-equal (list line nil))))))
+
+  (it "still suggests a git subcommand from history"
+    (with-history (history "git status")
+      (with-seeded-completion-knowledge-base (kb)
+        (expect "atus" :to-equal
+                (nshell.presentation:compute-suggestion
+                 history "git st" :knowledge-base kb :path ""))))))

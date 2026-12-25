@@ -597,6 +597,11 @@
                 (nshell.presentation::render-search-results
                  "cmd" matches selected :terminal-width 80 :height height
                  :theme (nshell.domain.configuration:default-theme)))))))
+    (it "selects the last match when the list shrank below the selection"
+      (let ((output (render 40)))
+        (expect (search "► cmd30" output) :to-be-truthy)
+        (expect (search "cmd25" output) :to-be-truthy)
+        (expect (search "cmd24" output) :to-be-falsy)))
     (it "shows the twelve matches of the page holding the selection"
       (let ((output (render 12)))
         (expect (search "► cmd13" output) :to-be-truthy)

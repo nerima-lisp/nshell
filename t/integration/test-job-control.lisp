@@ -236,14 +236,14 @@ for %NATIVE-PROCESS-KILL, and return the status recorded afterwards."
   "Call CONTINUE for 5 seconds with a process that keeps stopping itself, each
 time as soon as it is stopped. Return NIL if every call resumed it, or else how
 many did before one was lost. With MEMBER-P the process that stops is not the
-leader of the group."
+leader of the group; otherwise it catches SIGINT."
   (with-temporary-output-file (pid-file :prefix "nshell-continue")
     (let ((process (nshell.infrastructure.acl:%spawn-terminal-command
                     "/bin/sh"
                     (list "-c"
                           (if member-p
                               "/bin/sh -c 'echo $$ >\"$1\"; while :; do kill -STOP $$; done' member \"$1\" & wait"
-                              "echo $$ >\"$1\"; while :; do kill -STOP $$; done")
+                              "trap : INT; echo $$ >\"$1\"; while :; do kill -STOP $$; done")
                           "nshell-test" pid-file))))
       (unwind-protect
            (progn
@@ -387,6 +387,23 @@ not run."
              (lambda (process)
                (nshell.application::%continue-stopped-external-process
                 (nshell.infrastructure.acl:process-pid process))))
+            :to-be-null))
+
+  (it "a forwarded Ctrl-C resumes a child that has just stopped"
+    (:tags '(:slow))
+    (expect (nshell.infrastructure.acl:call-with-evaluation-scope
+             (lambda ()
+               (let ((forward nil))
+                 (%job-control-continues-before-loss
+                  nil
+                  (lambda (process)
+                    (unless forward
+                      (setf forward
+                            (nshell.infrastructure.acl:make-interrupt-forwarder
+                             (nshell.infrastructure.acl:process-pid process))))
+                    (nshell.infrastructure.acl:request-evaluation-interrupt)
+                    (funcall forward)))))
+             (lambda (signal) (list :interrupted signal)))
             :to-be-null)))
 
 (describe "job-control-integration-tests"

@@ -582,8 +582,8 @@ three"
                                         ((replaced) :char #\X))
         (expect "Xx" :to-equal (nshell.presentation:input-state-buffer replaced)))))
 
-  ;; Retained: undo, redo and dot repeat need :vi-command and a *vi-mode-enabled* binding.
-  (it "groups insert changes for undo, redo, and dot repeat"
+  ;; Retained: undo and dot repeat need :vi-command and a *vi-mode-enabled* binding.
+  (it "groups insert changes for undo and dot repeat"
     (let ((nshell.presentation::*vi-mode-enabled* t)
           (state (input-state :buffer "ab" :cursor-pos 0 :mode :vi-command)))
       (with-reduced-input-states state (((insert-mode) :char #\i)
@@ -591,13 +591,10 @@ three"
                                         ((second) :char #\Y)
                                         ((command) :escape)
                                         ((undone) :char #\u))
-        (multiple-value-bind (redone output) (nshell.presentation::%vi-redo undone)
-          (expect :redraw :to-be output)
-          (let ((repeated (reduce-once-state redone :char #\.)))
-            (expect "XYab" :to-equal (nshell.presentation:input-state-buffer command))
-            (expect "ab" :to-equal (nshell.presentation:input-state-buffer undone))
-            (expect "XYab" :to-equal (nshell.presentation:input-state-buffer redone))
-            (expect "XXYYab" :to-equal (nshell.presentation:input-state-buffer repeated))))))
+        (let ((repeated (reduce-once-state command :char #\.)))
+          (expect "XYab" :to-equal (nshell.presentation:input-state-buffer command))
+          (expect "ab" :to-equal (nshell.presentation:input-state-buffer undone))
+          (expect "XXYYab" :to-equal (nshell.presentation:input-state-buffer repeated)))))
     (let ((state (input-state :buffer "abc" :cursor-pos 0 :mode :vi-command)))
       (with-reduced-input-states state (((deleted) :char #\x)
                                         ((repeated) :char #\.)

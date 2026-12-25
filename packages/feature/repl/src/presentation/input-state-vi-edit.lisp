@@ -594,30 +594,6 @@ touching the kill ring or the unnamed register's yank type."
                                            :vi-visual-anchor :clear)
                     :redraw)))))
 
-  (defun %vi-redo (state)
-    (let* ((session (input-state-vi-session state))
-           (redo-stack (getf session :redo-stack)))
-      (if (null redo-stack)
-          (values (%vi-command-state state) :none)
-          (let* ((snapshot (first redo-stack))
-                 (new-session (%vi-session-plist-with
-                  state
-                  :redo-stack (rest redo-stack)
-                  :undo-stack (cons (%vi-snapshot state)
-                                    (getf session :undo-stack))))
-                 (restored (%vi-restore-snapshot state snapshot))
-                 (restored (copy-input-state-with
-                            restored
-                            :cursor-pos (%vi-clamp-to-last-character
-                                         (input-state-buffer restored)
-                                         (input-state-cursor-pos restored)))))
-            (values (copy-input-state-with restored
-                                           :vi-session new-session
-                                           :mode :vi-command
-                                           :vi-count nil
-                                           :vi-visual-anchor :clear)
-                    :redraw)))))
-
   (defun %vi-replay-change (state events)
     "STATE after EVENTS, or NIL when the recorded change no longer applies.
 A replay ends at its first return to normal mode, because the rest of EVENTS

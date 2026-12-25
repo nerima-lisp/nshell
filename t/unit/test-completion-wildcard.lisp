@@ -105,6 +105,15 @@
   (it "leaves the head of an S-expression alone"
     (dolist (line '("(al*" "( al*"))
       (expect (%expanded line) :to-equal (%line-after-tab line))))
+  (it "never turns a file name into the home directory"
+    (let ((tree '(("./" "~/" "~old/") ("~/" "in") ("~old/" "x") ("/home/t/" "work/"))))
+      (loop for (line expected)
+              in '(("zz ~*" "zz \\~ \\~old ")
+                   ("zz *" "zz \\~ \\~old ")
+                   ("zz */*" "zz \\~/in \\~old/x ")
+                   ("zz \\~/*" "zz \\~/in ")
+                   ("zz ~old/*" "zz ~old/*"))
+            do (expect (%expanded expected) :to-equal (%line-after-tab line :tree tree)))))
   (it "lists HOME for a typed ~/ and keeps the ~ as typed"
     (with-repl-test-state
       (expect "zz ~/work " :to-equal

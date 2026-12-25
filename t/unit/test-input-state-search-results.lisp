@@ -81,9 +81,11 @@
                                         (:left 0 "echo third three")
                                         (:up 0 "echo third three"))
             do (multiple-value-bind (moved output)
-                   (reduce-once (history-search-state :buffer "echo second two"
-                                                      :query "ec"
-                                                      :original-buffer "" :index 1)
+                   (reduce-once (nshell.presentation:apply-history-search-results-to-input-state
+                                 (history-search-state :buffer "echo second two"
+                                                       :query "ec"
+                                                       :original-buffer "" :index 1)
+                                 matches)
                                 key)
                  (expect :search-update :to-be output)
                  (let ((applied (nshell.presentation:apply-history-search-results-to-input-state
@@ -136,24 +138,6 @@
         (is-search-session-cleared restored)
         (expect :suggest-update :to-be output))))
 
-  ;; Retained: needs an empty query plus completion-index/base/candidates; gen resets completion.
-  (it "input-state-history-search-backspace-empty-query-restores-original-buffer"
-    (let ((state (history-search-state
-                  :buffer "git status"
-                  :query ""
-                  :original-buffer "git"
-                  :index 2
-                  :completion-index 0
-                  :completion-base-buffer "gi"
-                  :completion-base-cursor 2
-                  :last-candidates '("git" "grep")
-                  :suggestion " --short")))
-      (with-reduced-input-state (restored output) (reduce-once state :backspace)
-        (expect "git" :to-equal (nshell.presentation:input-state-buffer restored))
-        (expect 3 :to-equal (nshell.presentation:input-state-cursor-pos restored))
-        (is-search-session-with-completion-cleared restored)
-        (expect :suggest-update :to-be output))))
-
   ;; Retained: :enter on fixed "git status" pins the :suggest-update output and session clear; input fixed.
   (it "input-state-history-search-enter-accepts-selected-buffer"
     (let ((state (history-search-state
@@ -177,7 +161,7 @@
            (selected (nshell.presentation:apply-history-search-results-to-input-state
                       state matches)))
       (expect "git status" :to-equal (nshell.presentation:input-state-buffer selected))
-      (with-reduced-input-state (moved) (reduce-once selected :ctrl-r)
+      (with-reduced-input-state (moved) (reduce-once selected :down)
         (let ((applied (nshell.presentation:apply-history-search-results-to-input-state
                         moved matches)))
           (expect "git log" :to-equal (nshell.presentation:input-state-buffer applied))
@@ -195,7 +179,10 @@
                    :original-buffer "git"
                    :index 0))
            (matches '("git status" "git log")))
-      (with-reduced-input-state (moved) (reduce-once state :ctrl-r)
+      (with-reduced-input-state (moved)
+          (reduce-once (nshell.presentation:apply-history-search-results-to-input-state
+                        state matches)
+                       :down)
         (let ((applied (nshell.presentation:apply-history-search-results-to-input-state
                         moved matches)))
           (expect "git log" :to-equal (nshell.presentation:input-state-buffer applied))

@@ -545,7 +545,7 @@
                     :to-be-truthy)
             (expect (%strip-sgr-sequences visible-output)
                     :to-equal (%strip-sgr-sequences output))
-            (when (eq depth :none)
+            (when (or (eq depth :none) (eql selected 0))
               (expect visible-output :to-equal output))))))
     (it "draws them as visible characters in the query"
       (expect (panel (%hostile-history-visible-text) nil 0)

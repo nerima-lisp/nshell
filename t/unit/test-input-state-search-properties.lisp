@@ -22,9 +22,9 @@
              (= (length (nshell.presentation:input-state-buffer applied))
                 (nshell.presentation:input-state-cursor-pos applied))))))
 
-  ;; Property: Out-of-range indices select the closest endpoint.
+  ;; Property: An index past the end selects the oldest match; -1 selects none.
   (it "pbt-input-state-history-search-selection-clamps-without-wrapping"
-    "An out-of-range search-index selects the nearest boundary match rather than wrapping to the other end."
+    "A too large search-index selects the oldest match and a negative one restores the line."
     (check-property (:trials 50)
         ((first-line (gen-prompt-text :min-length 1 :max-length 16))
          (second-line (gen-prompt-text :min-length 1 :max-length 16))
@@ -40,7 +40,7 @@
                     :index index)
                    results))))
           (and (string= second-line (buffer-for over-index))
-               (string= first-line (buffer-for under-index)))))))
+               (string= "original" (buffer-for under-index)))))))
 
   ;; Property: Clear-screen preserves search and completion session state.
   (it "pbt-input-state-history-search-ctrl-l-preserves-session-state"

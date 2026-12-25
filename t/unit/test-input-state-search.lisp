@@ -152,7 +152,8 @@
         (expect :query :to-be (nshell.presentation::history-search-edit-plan-kind query-plan))
         (expect "atus" :to-equal (nshell.presentation::history-search-edit-plan-text
                       query-plan))
-        (expect 0 :to-equal (nshell.presentation::history-search-edit-plan-delta query-plan))
+        (expect (nshell.presentation::history-search-edit-plan-motion query-plan)
+                :to-be-null)
         (expect (fboundp 'nshell.presentation::history-search-edit-p) :to-be-falsy)
         (expect (fboundp 'nshell.presentation::history-search-edit-plan-p) :to-be-falsy)
         (expect (fboundp 'nshell.presentation::make-history-search-edit-plan) :to-be-falsy))
@@ -167,16 +168,17 @@
                                                  :index 0)
         (expect :search-update :to-be query-output)
         (let* ((selection-edit
-                 (nshell.presentation::make-history-search-selection-edit 1))
+                 (nshell.presentation::make-history-search-selection-edit :forward))
                (selection-plan (nshell.presentation::history-search-edit-plan
                                 selection-edit)))
           (expect :selection :to-be (nshell.presentation::history-search-edit-plan-kind
                    selection-plan))
-          (expect 1 :to-equal (nshell.presentation::history-search-edit-plan-delta
+          (expect :forward :to-be (nshell.presentation::history-search-edit-plan-motion
                   selection-plan))
           (with-reduced-input-state (selection-state selection-output)
               (nshell.presentation::commit-history-search-edit
-               query-state
+               (nshell.presentation:apply-history-search-results-to-input-state
+                query-state '("git status" "git stash"))
                selection-edit)
             (expect 1 :to-equal (nshell.presentation:input-state-search-index
                       selection-state))
@@ -302,7 +304,7 @@
       (expect "ta" :to-equal (nshell.presentation::history-search-key-command-text
                     pasted))
       (expect :selection :to-be (nshell.presentation::history-search-key-command-kind older))
-      (expect 1 :to-equal (nshell.presentation::history-search-key-command-delta older))
+      (expect :next-page :to-be (nshell.presentation::history-search-key-command-motion older))
       (expect :finish :to-be (nshell.presentation::history-search-key-command-kind execute))
       (expect :suggest-update :to-be (nshell.presentation::history-search-key-command-output execute))))
 
@@ -367,7 +369,7 @@
       (expect 7 :to-equal (nshell.presentation:input-state-cursor-pos applied))
       (is-completion-session-cleared applied)
       (with-reduced-input-state (older older-output) (reduce-once applied :ctrl-r)
-        (expect 2 :to-equal (nshell.presentation:input-state-search-index older))
+        (expect 1 :to-equal (nshell.presentation:input-state-search-index older))
         (expect :search-update :to-be older-output)
         (let ((clamped
                 (nshell.presentation:apply-history-search-results-to-input-state
@@ -375,7 +377,7 @@
           (expect "git log" :to-equal (nshell.presentation:input-state-buffer clamped))
           (expect 1 :to-equal (nshell.presentation:input-state-search-index clamped))))
       (with-reduced-input-state (older older-output) (reduce-once applied :ctrl-n)
-        (expect 2 :to-equal (nshell.presentation:input-state-search-index older))
+        (expect 0 :to-equal (nshell.presentation:input-state-search-index older))
         (expect :search-update :to-be older-output))
       (with-reduced-input-state (newer newer-output) (reduce-once applied :ctrl-p)
         (expect 0 :to-equal (nshell.presentation:input-state-search-index newer))
@@ -409,7 +411,7 @@
                    :index 0))
            (matches '("git status" "git log" "git commit")))
       (with-reduced-input-state (newer newer-output) (reduce-once state :ctrl-s)
-        (expect -1 :to-equal (nshell.presentation:input-state-search-index newer))
+        (expect 0 :to-equal (nshell.presentation:input-state-search-index newer))
         (expect :search-update :to-be newer-output)
         (let ((clamped
                 (nshell.presentation:apply-history-search-results-to-input-state
@@ -418,7 +420,7 @@
           (expect 0 :to-equal (nshell.presentation:input-state-search-index clamped))
           (with-reduced-input-state (newer-again newer-again-output)
               (reduce-once clamped :ctrl-s)
-            (expect -1 :to-equal (nshell.presentation:input-state-search-index newer-again))
+            (expect 0 :to-equal (nshell.presentation:input-state-search-index newer-again))
             (expect :search-update :to-be newer-again-output)
             (let ((clamped-again
                     (nshell.presentation:apply-history-search-results-to-input-state
@@ -462,7 +464,10 @@
                   :query "git"
                   :original-buffer "g"
                   :index 2)))
-      (with-reduced-input-state (newer output) (reduce-once state :ctrl-s)
+      (with-reduced-input-state (newer output)
+          (reduce-once (nshell.presentation:apply-history-search-results-to-input-state
+                        state '("git status" "git log" "git commit"))
+                       :ctrl-s)
         (expect 1 :to-equal (nshell.presentation:input-state-search-index newer))
         (expect :search-update :to-be output))))
 

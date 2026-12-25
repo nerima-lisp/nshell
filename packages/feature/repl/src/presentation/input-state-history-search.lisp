@@ -5,7 +5,7 @@
 (define-value-struct %history-search-edit-plan
     ((kind :query)
      (text "")
-     (delta 0))
+     (motion nil))
   :keyword-constructor t)
 
 (define-value-struct %history-search-edit
@@ -24,7 +24,7 @@
 (define-value-struct %history-search-key-command
     ((kind :none :type symbol)
      (text "" :type string)
-     (delta 0 :type integer)
+     (motion nil :type symbol)
      (output :none :type symbol))
   :keyword-constructor t)
 
@@ -43,9 +43,9 @@
 (define-history-search-edit make-history-search-query-edit
     (text) :query :text text)
 (define-history-search-edit make-history-search-selection-edit
-    (delta) :selection :delta delta)
+    (motion) :selection :motion motion)
 (define-history-search-edit make-history-search-backspace-edit
-    () :backspace :delta 0)
+    () :backspace)
 
 (defun history-search-query-insertion-for-text (query text)
   (let ((remaining (- +max-input-buffer-size+ (length query))))
@@ -134,11 +134,30 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
           (concatenate 'string head tail)
           (concatenate 'string head " " tail)))))
 
+(defun history-search-next-index (motion index count)
+  "The selection MOTION moves INDEX to among COUNT matches; -1 selects none."
+  (if (zerop count)
+      index
+      (let* ((page-start (* +history-search-page-size+
+                            (floor (max 0 index) +history-search-page-size+)))
+             (next-page (+ page-start +history-search-page-size+))
+             (page-end (1- (min count next-page))))
+        (ecase motion
+          (:next-page (if (< next-page count) next-page index))
+          (:page-end page-end)
+          (:page-start page-start)
+          (:forward (if (< (1+ index) count) (1+ index) 0))
+          (:backward (max -1 (1- index)))
+          (:wrap-backward (if (plusp index) (1- index) page-end))
+          (:newer (max 0 (1- index)))))))
+
 (defun %commit-history-search-selection-edit (state plan)
   (%history-search-update
    state
-   :search-index (+ (input-state-search-index state)
-                    (history-search-edit-plan-delta plan))))
+   :search-index (history-search-next-index
+                  (history-search-edit-plan-motion plan)
+                  (input-state-search-index state)
+                  (input-state-search-match-count state))))
 
 (defun %commit-history-search-backspace-edit (state)
   (let ((query (input-state-search-query state)))
@@ -193,8 +212,8 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
 (defun %update-history-search-query (state text)
   (commit-history-search-edit state (make-history-search-query-edit text)))
 
-(defun %move-history-search-selection (state delta)
-  (commit-history-search-edit state (make-history-search-selection-edit delta)))
+(defun %move-history-search-selection (state motion)
+  (commit-history-search-edit state (make-history-search-selection-edit motion)))
 
 (defun %backspace-history-search-query (state)
   (commit-history-search-edit state (make-history-search-backspace-edit)))
@@ -217,10 +236,20 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
       :text (%history-search-key-event-paste-text key-event)))
     (:backspace
      (%make-history-search-key-command :kind :backspace))
-    ((:ctrl-r :down :ctrl-n :right :ctrl-f)
-     (%make-history-search-key-command :kind :selection :delta 1))
-    ((:ctrl-s :up :ctrl-p :left)
-     (%make-history-search-key-command :kind :selection :delta -1))
+    (:ctrl-r
+     (%make-history-search-key-command :kind :selection :motion :next-page))
+    (:page-down
+     (%make-history-search-key-command :kind :selection :motion :page-end))
+    (:page-up
+     (%make-history-search-key-command :kind :selection :motion :page-start))
+    ((:down :ctrl-n :right :ctrl-f)
+     (%make-history-search-key-command :kind :selection :motion :forward))
+    ((:up :ctrl-p)
+     (%make-history-search-key-command :kind :selection :motion :backward))
+    (:left
+     (%make-history-search-key-command :kind :selection :motion :wrap-backward))
+    (:ctrl-s
+     (%make-history-search-key-command :kind :selection :motion :newer))
     (:enter
      (%make-history-search-key-command :kind :finish :output :suggest-update))
     ((:escape :ctrl-g)
@@ -243,7 +272,7 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
     (:selection
      (%move-history-search-selection
       state
-      (history-search-key-command-delta command)))
+      (history-search-key-command-motion command)))
     (:backspace
      (%backspace-history-search-query state))
     (:cycle-filter
@@ -265,38 +294,36 @@ QUERY, given by LITERAL-LENGTH, is kept as it is."
     (:none
      (values state :none))))
 
-(defun %history-search-matched-state (state text index)
+(defun %history-search-matched-state (state text index count)
   (copy-input-state-clearing-completion
    state
    :buffer text
    :cursor-pos (length text)
-   :search-index index))
+   :search-index index
+   :search-match-count count))
 
-(defun %history-search-clamp-index (index match-count)
-  "Clamp INDEX into [0, MATCH-COUNT) rather than wrapping, so repeated
-selection movement past either end holds at that end's match."
-  (max 0 (min index (1- match-count))))
+(defun %history-search-unselected-state (state count)
+  (copy-input-state-with (%history-search-original-state state)
+                         :search-index -1
+                         :search-match-count count))
 
 (defun apply-history-search-results-to-input-state (state result-texts)
   "Apply history RESULT-TEXTS to STATE while preserving pure reducer semantics.
 
-  RESULT-TEXTS must be strings, newest first. SEARCH-INDEX selects among them,
-clamped to the oldest or newest match so repeated selection movement past
-either end holds there instead of wrapping. The clamped index is written back
-into the returned state so the next selection move starts from it."
+  RESULT-TEXTS must be strings, newest first. Their count is written back so the
+next selection move knows where the list and its pages end. SEARCH-INDEX selects
+among them; -1 with matches selects none and shows the line from before the
+search, and an index past the oldest match is brought back to it."
   (with-normalized-cleared-completion-state (state state)
-    (let ((matches (remove-if-not #'stringp result-texts)))
-      (cond
-        ((not (eq (input-state-mode state) :search))
-         state)
-        (matches
-         (let* ((index (%history-search-clamp-index
-                        (input-state-search-index state)
-                        (length matches)))
-                (text (nth index matches)))
-           (%history-search-matched-state state text index)))
-        (t
-         (copy-input-state-with (%history-search-original-state state) :search-index -1))))))
+    (if (not (eq (input-state-mode state) :search))
+        state
+        (let* ((matches (remove-if-not #'stringp result-texts))
+               (count (length matches))
+               (index (min (input-state-search-index state) (1- count))))
+          (if (minusp index)
+              (%history-search-unselected-state state count)
+              (%history-search-matched-state
+               state (nth index matches) index count))))))
 
 (defun reduce-search-input-state (state key-event)
   (commit-history-search-key-command

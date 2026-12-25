@@ -113,6 +113,20 @@
   (let ((raw (env-get env name)))
     (or (and raw (ignore-errors (parse-integer raw :junk-allowed t))) 0)))
 
+(defconstant +arith-shift-bits-limit+ (ash 1 24)
+  "The longest result in bits of one shift, which cannot be interrupted.")
+
+(defun %arith-shift (value count)
+  "Return VALUE shifted left by COUNT bits, or right when COUNT is negative.
+Signal an error, before allocating, when a left shift would make a result longer
+than +ARITH-SHIFT-BITS-LIMIT+."
+  (when (and (plusp count)
+             (not (zerop value))
+             (> (+ (integer-length value) count) +arith-shift-bits-limit+))
+    (error "nshell: shift result longer than ~d bits in arithmetic expression"
+           +arith-shift-bits-limit+))
+  (ash value count))
+
 (defconstant +arith-uninterrupted-multiply-cost+ (ash 1 32)
   "The product of operand lengths in bits up to which one multiplication, which
 takes milliseconds, runs without a check.")
@@ -148,7 +162,8 @@ takes milliseconds, runs without a check.")
 
 (defun %arith-power (base exponent check)
   "Return BASE to the non-negative EXPONENT by repeated squaring.
-The factors of two in BASE become one shift. EXPT takes an exponent that is not
+The factors of two in BASE become one shift, so a shift of at least
++ARITH-SHIFT-BITS-LIMIT+ bits is rejected before the odd part is computed. EXPT takes an exponent that is not
 a fixnum: it answers for the bases 0, 1 and -1 and rejects any other at once."
   (unless (typep exponent 'fixnum)
     (return-from %arith-power (expt base exponent)))
@@ -157,6 +172,8 @@ a fixnum: it answers for the bases 0, 1 and -1 and rejects any other at once."
                    (1- (integer-length (logand base (- base))))))
          (odd (ash base (- twos)))
          (result 1))
+    (when (>= (* twos exponent) +arith-shift-bits-limit+)
+      (%arith-shift 1 (* twos exponent)))
     (loop for index from (1- (integer-length exponent)) downto 0
           do (setf result (%arith-multiply result result check))
              (when (logbitp index exponent)
@@ -229,8 +246,8 @@ positive DIVISOR, calling CHECK between divisions of bounded cost."
             (:mod  (rem (a) (%arith-nonzero (b))))
             (:add  (+ (a) (b)))
             (:sub  (- (a) (b)))
-            (:shl  (ash (a) (b)))
-            (:shr  (ash (a) (- (b))))
+            (:shl  (%arith-shift (a) (b)))
+            (:shr  (%arith-shift (a) (- (b))))
             (:lt   (%arith-bool (< (a) (b))))
             (:gt   (%arith-bool (> (a) (b))))
             (:le   (%arith-bool (<= (a) (b))))

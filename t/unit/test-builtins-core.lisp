@@ -9,6 +9,27 @@
                 "inner"))
       (expect "caller-value" :to-equal padded-text)))
 
+  (it "printf-limits-the-characters-widths-and-precisions-add"
+    "One call adds at most +printf-fill-limit+ characters; past it, it fails."
+    (with-builtins-context (context)
+      (let ((limit nshell.application::+printf-fill-limit+)
+            (message (format nil "printf: width and precision add more than 10000000 characters~%")))
+        (multiple-value-bind (output code)
+            (call-builtin context "printf" (list (format nil "%~dd" (1+ limit)) "1"))
+          (expect 0 :to-equal code)
+          (expect (1+ limit) :to-equal (length output))
+          (expect limit :to-equal (position #\1 output)))
+        (dolist (args (list (list (format nil "%~dd" (+ 2 limit)) "1")
+                            (list (format nil "%-~ds" (+ 2 limit)) "x")
+                            (list (format nil "%.~dd" (+ 2 limit)) "1")
+                            ;; The limit is the call's, not each conversion's.
+                            (list (format nil "%~dd" (1+ (floor limit 2))) "1" "2" "3")))
+          (assert-builtin-call (context "printf" args)
+            :code 1 :output message))
+        ;; A precision that only truncates adds nothing.
+        (assert-builtin-call (context "printf" '("%.999999999s" "x"))
+          :code 0 :output "x"))))
+
   (it "type-and-which-resolve-builtins-aliases-functions-and-path"
     "type reports aliases, functions, builtins, and commands discovered through PATH."
     (with-builtins-context (context)

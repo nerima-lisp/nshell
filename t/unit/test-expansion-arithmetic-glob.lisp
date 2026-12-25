@@ -129,6 +129,24 @@ Its running time is exponential in the number of stars, so keep inputs short."
 
   ;; Bitwise/shift operators over integers; the final row pins precedence
   ;; (& tighter than ^ tighter than |).
+  (it "a shift longer than the limit is an error"
+    (flet ((value (expression)
+             (nshell.domain.expansion:evaluate-arithmetic expression (arith-env))))
+      (expect (= (ash 1 16777215) (value "1 << 16777215")) :to-be-truthy)
+      (expect (= (ash 1 16777215) (value "1 >> -16777215")) :to-be-truthy)
+      (expect (= (ash 1 16777215) (value "2 ** 16777215")) :to-be-truthy)
+      (expect 0 :to-equal (value "0 << 999999999"))
+      (expect 0 :to-equal (value "1 >> 999999999999999999999"))
+      (dolist (expression '("1 << 16777216"
+                            "1 >> -16777216"
+                            "2 ** 16777216"
+                            "12 ** 8388608"
+                            "(1 << 16777215) << 1"))
+        (expect (handler-case (progn (value expression) "no error")
+                  (error (condition) (princ-to-string condition)))
+                :to-equal
+                "nshell: shift result longer than 16777216 bits in arithmetic expression"))))
+
   (it-each (("1 << 4" 16)
             ("256 >> 2" 64)
             ("6 & 3" 2)

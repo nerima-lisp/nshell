@@ -806,6 +806,7 @@
    (:file "perf/key-cost")
    (:file "perf/test-key-cost")
    (:file "e2e/test-machine-json-golden")
+   (:file "e2e/test-expansion-limits")
    (:file "e2e/test-machine-mcp")
    (:file "e2e/test-machine-serve"))
    :perform (asdf:test-op (o s)

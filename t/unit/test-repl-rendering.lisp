@@ -958,6 +958,20 @@ and moving LEFT-COUNT characters left."
                              argument (subseq visible 7 9) reset
                              tail)
                 :to-equal (draw :matching-spans (list (list 6 7)))))))
+  (it "marks the selection in reverse video under NO_COLOR and TERM=dumb"
+    (loop for (term colorterm no-color)
+            in '(("xterm-256color" "truecolor" "1") ("dumb" nil nil))
+          do (call-with-color-test-environment
+              term colorterm no-color
+              (lambda ()
+                (let ((nshell.infrastructure.terminal:*terminal-color-depth* nil)
+                      (nshell.presentation::*highlight-command-resolver* nil))
+                  (expect (search (format nil "~C[7mbc~C[0m" #\Esc #\Esc)
+                                  (capture-standard-output
+                                    (nshell.presentation::render-edit-buffer
+                                     "abcd" (nshell.domain.configuration:default-theme)
+                                     :selection-start 1 :selection-end 3)))
+                          :to-be-truthy))))))
   (it "draws the safety row of a recalled line exactly in its color"
     (dolist (code '(#x202e #x2066 #x2028))
       (with-repl-test-state

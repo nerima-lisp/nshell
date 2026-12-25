@@ -102,18 +102,20 @@ is read once as a whole, so that a construct may continue over its lines."
 
 (defun %write-search-result-text (text spans query theme)
   "Write TEXT in the colors of SPANS with the leftmost occurrence of QUERY in the
-search-match role and control characters as visible characters. Syntax that would
-look the same as the match, such as a bold command without colors, stays plain."
+search-match role and control characters as visible characters. Beside a match,
+syntax that would look the same, such as a bold command without colors, stays
+plain."
   (let* ((visible-text (nshell.infrastructure.terminal:terminal-visible-text text))
          (end (length text))
-         (match-ansi (theme-color->ansi theme :search-match))
-         (spans (remove match-ansi spans
-                        :key (lambda (span) (%highlight-span-ansi theme span))
-                        :test #'string=))
          (match-start (or (and (plusp (length query))
                                (history-search-match-start text query))
                           end))
-         (match-end (min end (+ match-start (length query)))))
+         (match-end (min end (+ match-start (length query))))
+         (spans (if (< match-start match-end)
+                    (remove (theme-color->ansi theme :search-match) spans
+                            :key (lambda (span) (%highlight-span-ansi theme span))
+                            :test #'string=)
+                    spans)))
     (flet ((write-part (from to)
              (when (< from to)
                (write-string
@@ -151,15 +153,22 @@ the line in TEXT and its badges."
         while end
         do (setf start (1+ end))))
 
-(defun %search-result-highlight-end (text lines width height)
+(defconstant +history-search-read-screens+ 4
+  "An entry the window scrolled into is read at most this many screens deep.")
+
+(defun %search-result-highlight-end (text lines width height first-row end-row)
   "End of the part of the history entry TEXT with the rows LINES that is read for
-colors: the text shown in the first HEIGHT rows and the rest of its last word,
-but never more than WIDTH by HEIGHT characters."
-  (if (plusp height)
+colors when the window shows its rows from FIRST-ROW below END-ROW: up to the
+text of the last of them and the rest of its last word. The rows are read from
+the start of TEXT, since a construct may continue over them."
+  (if (< first-row end-row)
       (destructuring-bind (prefix visible-text start badges)
-          (nth (1- (min height (length lines))) lines)
+          (nth (1- end-row) lines)
         (declare (ignore prefix badges))
-        (let ((limit (min (length text) (* width height))))
+        (let* ((screen (* width height))
+               (limit (min (length text)
+                           (+ (third (nth first-row lines)) screen)
+                           (* +history-search-read-screens+ screen))))
           (or (loop for index from (+ start (length visible-text)) below limit
                     when (%blank-after-word-p text index)
                       return index)
@@ -167,9 +176,10 @@ but never more than WIDTH by HEIGHT characters."
       0))
 
 (defun %search-result-row (match query selected-p width theme
-                           &optional (height +history-search-default-height+))
-  "Write the rows of MATCH and return their number. Rows past HEIGHT are written
-without syntax colors."
+                           &optional (height +history-search-default-height+)
+                                     (first-row 0) (end-row height))
+  "Write the rows of MATCH and return their number. Only the rows from FIRST-ROW
+below END-ROW, those a window of HEIGHT rows shows, get syntax colors."
   (let* ((metadata (%search-result-metadata match))
          (text (getf metadata :text))
          (marker (%truncate-string-to-width (%search-result-marker selected-p)
@@ -178,11 +188,14 @@ without syntax colors."
                   (%search-result-badges metadata)
                   (- width (nshell.infrastructure.terminal:string-display-width marker))))
          (lines (%search-result-lines text marker badges width))
+         (end-row (min end-row (length lines)))
          (highlight-end (if selected-p
                             0
-                            (%search-result-highlight-end text lines width height)))
+                            (%search-result-highlight-end text lines width height
+                                                          first-row end-row)))
          (spans (%search-result-spans text highlight-end)))
     (loop for (prefix visible-text line-start line-badges) in lines
+          for row from 0
           for first-p = t then nil
           do (unless first-p
                (format t "~%"))
@@ -193,7 +206,7 @@ without syntax colors."
                    (write-string prefix)
                    (%write-search-result-text
                     (subseq text line-start line-end)
-                    (when (< line-start highlight-end)
+                    (when (and (<= first-row row) (< line-start highlight-end))
                       (%clip-highlight-spans spans line-start line-end))
                     query theme)))
              (dolist (badge line-badges)
@@ -213,6 +226,21 @@ the list has shrunk so that the whole page is gone, the last match is selected."
     (values (subseq matches start (min count (+ start size)))
             (if (minusp selected) -1 (- selected start)))))
 
+(defun %search-match-height (match)
+  (1+ (count #\Newline (getf (%search-result-metadata match) :text))))
+
+(defun %search-window-offset (matches selected-index room)
+  "The first of the match rows of MATCHES that a window of ROOM rows shows: it
+holds the whole selected match, or its start when it is taller."
+  (let* ((heights (mapcar #'%search-match-height matches))
+         (start (loop for height in heights
+                      repeat selected-index
+                      sum height))
+         (end (if (minusp selected-index)
+                  start
+                  (+ start (nth selected-index heights)))))
+    (max 0 (min start (- end room) (- (reduce #'+ heights) room)))))
+
 (defun render-search-results (query matches selected-index
                               &key (terminal-width (terminal-width))
                                    (height +history-search-default-height+)
@@ -231,10 +259,15 @@ shown, and the selected index among those."
      :comment theme)
     (format t "~%")
     (let ((rendered-match-lines
-            (loop for match in visible-matches
+            (loop with offset = (%search-window-offset visible-matches visible-index height)
+                  for match in visible-matches
                   for index from 0
+                  for top = 0 then (+ top rows)
+                  for rows = (%search-match-height match)
                   sum (%search-result-row match query (eql index visible-index)
-                                          terminal-width theme height)
+                                          terminal-width theme height
+                                          (max 0 (- offset top))
+                                          (max 0 (min rows (- (+ offset height) top))))
                   do (format t "~%"))))
       (values (1+ rendered-match-lines) visible-matches visible-index))))
 
@@ -243,19 +276,10 @@ shown, and the selected index among those."
 rows that holds the whole selected match, or its start when it is taller."
   (if (or (<= (length lines) height) (<= height 1))
       (subseq lines 0 (max 0 (min height (length lines))))
-      (flet ((match-height (match)
-               (1+ (count #\Newline (getf (%search-result-metadata match) :text)))))
-        (let* ((body (rest lines))
-               (room (1- height))
-               (start (loop for match in matches
-                            repeat selected-index
-                            sum (match-height match)))
-               (end (if (minusp selected-index)
-                        start
-                        (+ start (match-height (nth selected-index matches)))))
-               (offset (max 0 (min start (- end room)
-                                   (- (length body) room)))))
-          (cons (first lines) (subseq body offset (+ offset room)))))))
+      (let* ((body (rest lines))
+             (room (1- height))
+             (offset (%search-window-offset matches selected-index room)))
+        (cons (first lines) (subseq body offset (+ offset room))))))
 
 (defun render-search-results-below-prompt (query matches selected-index)
   "Draw the picker in the rows below the input, cut to what the screen holds."

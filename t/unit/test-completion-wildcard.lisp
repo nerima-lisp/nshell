@@ -116,6 +116,17 @@
                    ("rm -- *" "rm -- -rf ")
                    ("sudo rm -- *" "sudo rm -- -rf "))
             do (expect (%expanded expected) :to-equal (%line-after-tab line :tree tree)))))
+  (it "reads a -- that is the value of a grep option as no terminator"
+    (let ((tree '(("./" "-rf"))))
+      (loop for (line expected)
+              in '(("grep -e -- *" "grep -e -- ./-rf ")
+                   ("grep -f -- *" "grep -f -- ./-rf ")
+                   ("grep -ie -- *" "grep -ie -- ./-rf ")
+                   ("sudo rg --regexp -- *" "sudo rg --regexp -- ./-rf ")
+                   ("grep -e x -- *" "grep -e x -- -rf ")
+                   ("grep -e -- -- *" "grep -e -- -- -rf ")
+                   ("grep -- -e *" "grep -- -e -rf "))
+            do (expect (%expanded expected) :to-equal (%line-after-tab line :tree tree)))))
   (it "protects a dash directory and keeps a dash that was typed, not matched"
     (loop for (line expected tree)
             in '(("rm */*" "rm ./-d/x " (("./" "-d/") ("-d/" "x")))

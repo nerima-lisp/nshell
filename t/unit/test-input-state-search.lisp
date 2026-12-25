@@ -582,3 +582,39 @@ after each one, as the REPL does."
         (expect :search :to-be
                 (nshell.presentation:input-state-mode
                  (reduce-once state :backspace)))))))
+
+(describe "history-search-term-cursor"
+  (labels ((press (state &rest keys)
+             (dolist (key keys state)
+               (setf state (nth-value 0 (if (characterp key)
+                                            (reduce-once state :char key)
+                                            (reduce-once state key))))))
+           (query (state)
+             (nshell.presentation:input-state-search-query state))
+           (search-of (buffer)
+             (press (input-state :buffer buffer :cursor-pos (length buffer)) :ctrl-r)))
+    (it "moves to the start of the term on Home, as fish does, and back on End"
+      (let ((state (press (search-of "ec") :home #\x)))
+        (expect "xec" :to-equal (query state))
+        (expect "xyec" :to-equal (query (press state #\y)))
+        (expect "ec" :to-equal (query (press state :backspace)))
+        (expect "xecz" :to-equal (query (press state :end #\z)))
+        (expect "ec" :to-equal (query (press state :ctrl-u)))
+        (expect "ec" :to-equal (query (press state :ctrl-w)))))
+
+    (it "deletes nothing before the start of the term"
+      (let ((state (press (search-of "ec") :home)))
+        (dolist (key '(:backspace :ctrl-u :ctrl-w))
+          (multiple-value-bind (next output) (reduce-once state key)
+            (expect (list key "ec" :none) :to-equal (list key (query next) output))))))
+
+    (it "keeps the typed line verbatim when text is inserted before it"
+      (let ((state (press (search-of "ec") :home #\x)))
+        (expect 3 :to-equal (nshell.presentation::input-state-search-literal-length state))
+        (expect 2 :to-equal
+                (nshell.presentation::input-state-search-literal-length
+                 (press state :backspace)))))
+
+    (it "starts the next search at the end of the term"
+      (let ((cancelled (press (search-of "ec") :home :escape)))
+        (expect "ecx" :to-equal (query (press cancelled :ctrl-r #\x)))))))

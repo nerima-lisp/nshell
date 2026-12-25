@@ -67,6 +67,10 @@ local git branch name strings for that directory.")
   "NIL, or a function of one argument (a directory) returning a list of
 modified or staged path strings for that directory.")
 
+(defvar *git-revision-lister* nil
+  "NIL, or a function of one argument (a directory) returning (HASH . SUBJECT)
+pairs for its recent commits, newest first, or NIL outside a repository.")
+
 (defparameter *git-dynamic-cache-ttl-seconds* 5
   "Seconds a cached git branch or modified-path listing stays valid, so
 pressing Tab repeatedly does not fork a git subprocess per keystroke.")
@@ -99,6 +103,9 @@ Synchronized because Tab completion and the autosuggestion worker share it.")
 (defun %git-modified-paths-for-directory (directory)
   (%git-dynamic-cached-listing *git-modified-path-lister* :modified-paths directory))
 
+(defun %git-revisions-for-directory (directory)
+  (%git-dynamic-cached-listing *git-revision-lister* :revisions directory))
+
 (defparameter +git-branch-argument-subcommands+ '("checkout" "switch" "merge" "rebase")
   "git subcommands whose first argument is a branch name.")
 
@@ -115,6 +122,10 @@ Synchronized because Tab completion and the autosuggestion worker share it.")
 (defun %git-path-argument-position-p (argument-words)
   (member (first argument-words) +git-path-argument-subcommands+ :test #'string=))
 
+(defun %git-diff-revision-position-p (argument-words)
+  (and (equal (first argument-words) "diff")
+       (not (member "--" argument-words :test #'string=))))
+
 (defun %git-branch-candidate (name)
   (make-candidate name :kind :command :description "branch"))
 
@@ -130,6 +141,17 @@ Synchronized because Tab completion and the autosuggestion worker share it.")
   (loop for name in (%git-branches-for-directory directory)
         when (and (stringp name) (%candidate-match-stage prefix name))
           collect (%git-branch-candidate name)))
+
+(defun %git-revision-candidates (prefix directory)
+  "HEAD and the recent commits, ranked after the files and branches in that order."
+  (let ((revisions (%git-revisions-for-directory directory)))
+    (when revisions
+      (loop for (name . description) in (cons '("HEAD" . "head") revisions)
+            for rank downfrom -1
+            when (%candidate-match-stage prefix name)
+              collect (make-candidate name :kind :command
+                                           :score rank
+                                           :description description)))))
 
 (defun %git-subcommand-position-p (argument-words prefix)
   (multiple-value-bind (positionals value-expected-p)
@@ -179,10 +201,11 @@ The knowledge base holds those names without one."
           (%git-modified-path-candidates prefix directory))))
       ((%git-path-argument-position-p argument-words)
        (nconc
-        (when (and (equal (first argument-words) "diff")
-                   (not (member "--" argument-words :test #'string=)))
+        (when (%git-diff-revision-position-p argument-words)
           (%git-branch-candidates prefix directory))
-        (%git-modified-path-candidates prefix directory))))))
+        (%git-modified-path-candidates prefix directory)
+        (when (%git-diff-revision-position-p argument-words)
+          (%git-revision-candidates prefix directory)))))))
 
 ;;; Pure text parsing for the git plumbing output the composition root feeds
 ;;; into *GIT-BRANCH-LISTER* / *GIT-MODIFIED-PATH-LISTER*. Kept here, rather
@@ -198,6 +221,14 @@ The knowledge base holds those names without one."
             (setf start (1+ newline))
             (return))))
     (remove-if (lambda (line) (zerop (length line))) (nreverse lines))))
+
+(defun %git-revision-lines (output)
+  "(HASH . SUBJECT) for each tab-separated line of OUTPUT."
+  (loop for line in (%git-output-lines output)
+        for tab = (position #\Tab line)
+        when tab
+          collect (cons (subseq line 0 tab)
+                        (string-right-trim " " (subseq line (1+ tab))))))
 
 (defun %git-porcelain-status-path (line)
   "Return the path named by one `git status --porcelain` LINE, following a

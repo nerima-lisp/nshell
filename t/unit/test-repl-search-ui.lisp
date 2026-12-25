@@ -253,7 +253,8 @@
                              (lines "git add ." "git log")
                              "/opt/$(uname -m)/x a b"
                              (lines "(echo \"first" "second\"" "  third)")))
-          (dolist (size '((80 24) (80 2) (12 2) (4 1)))
+          ;; A height counts the window's rows, the first of which is "pwd".
+          (dolist (size '((80 24) (80 3) (12 3) (4 2)))
             (expect (list entry size nil) :to-equal
                     (list entry size
                           (error-p (render entry (first size) (second size))))))
@@ -264,8 +265,8 @@
         (dolist (entry (list "nosuch x" (lines "git add ." "nosuch x") "echo a\\"))
           (expect (list entry t) :to-equal
                   (list entry (error-p (render entry 80 24)))))
-        (dolist (row (list (list (lines "git add ." "nosuch" "x") 80 2)
-                           (list "nosuch x" 8 1)))
+        (dolist (row (list (list (lines "git add ." "nosuch" "x") 80 3)
+                           (list "nosuch x" 8 2)))
           (expect (list row t) :to-equal
                   (list row (error-p (apply #'render row)))))
         (expect (error-p (render "(nosuch x)" 80 24)) :to-equal
@@ -617,3 +618,71 @@
       (let ((output (render -1 5)))
         (expect (search "cmd01" output) :to-be-truthy)
         (expect (search "►" output) :to-be-falsy)))))
+
+(describe "history-search-visible-row-colors"
+  (labels ((paint (theme role text)
+             (let ((ansi (nshell.presentation::theme-color->ansi theme role)))
+               (if (string= ansi "")
+                   text
+                   (concatenate 'string ansi text (esc-sequence "[0m")))))
+           (command-line (theme word argument)
+             (format nil "~a ~a" (paint theme :command word) (paint theme :argument argument)))
+           (rendered (theme query matches selected height)
+             (capture-standard-output
+               (nshell.presentation::render-search-results
+                query matches selected
+                :terminal-width 80 :height height :theme theme))))
+    (it "colors the rows the window shows of an entry it scrolled into"
+      (dolist (depth '(:truecolor :none))
+        (let ((nshell.infrastructure.terminal:*terminal-color-depth* depth)
+              (nshell.presentation::*highlight-command-resolver* nil)
+              (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil))
+              (theme (nshell.domain.configuration:default-theme)))
+          (expect (format nil "~%~a~%  echo a~%↳ echo b~%↳ ~a~%↳ ~a~%~a~%"
+                          (paint theme :comment "search: ")
+                          (command-line theme "echo" "c")
+                          (command-line theme "echo" "d")
+                          (paint theme :completion-selected "► git status"))
+                  :to-equal
+                  (rendered theme ""
+                            (list (format nil "echo a~%echo b~%echo c~%echo d") "git status")
+                            1 3)))))
+
+    (it "reads no entry that the window does not show"
+      (let ((nshell.presentation::*highlight-command-resolver* nil)
+            (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil))
+            (tokenizer #'nshell.domain.parsing::%tokenize-here-doc-aware)
+            (read nil))
+        (with-temporary-functions
+            (('nshell.domain.parsing::%tokenize-here-doc-aware
+              (lambda (input cursor)
+                (push input read)
+                (funcall tokenizer input cursor))))
+          (rendered (nshell.domain.configuration:default-theme) ""
+                    (loop for index below 8 collect (format nil "echo ~d" index))
+                    0 3))
+        (expect '("echo 2" "echo 1") :to-equal read)))
+
+    (it "keeps a color that looks like the match on a row without a match"
+      (dolist (depth '(:truecolor :none))
+        (let* ((nshell.infrastructure.terminal:*terminal-color-depth* depth)
+               (nshell.presentation::*highlight-command-resolver* nil)
+               (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil))
+               (theme (nshell.domain.configuration:theme-set-color
+                       (nshell.domain.configuration:default-theme)
+                       :command "f1fa8c --bold"))
+               (theme (nshell.domain.configuration:theme-set-color
+                       theme :search-match "f1fa8c --bold")))
+          (expect (format nil "~%~a~%  ~a~%~a~%"
+                          (paint theme :comment "search: ")
+                          (command-line theme "echo" "a")
+                          (paint theme :completion-selected "► pwd"))
+                  :to-equal
+                  (rendered theme "" (list "echo a" "pwd") 1 24))
+          (expect (format nil "~%~a~%  ~a~%↳ echo ~a~%~a~%"
+                          (paint theme :comment "search: zz")
+                          (command-line theme "echo" "a")
+                          (paint theme :search-match "zz")
+                          (paint theme :completion-selected "► pwd"))
+                  :to-equal
+                  (rendered theme "zz" (list (format nil "echo a~%echo zz") "pwd") 1 24)))))))

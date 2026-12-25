@@ -514,6 +514,61 @@ expanded rather than listed literally."
         (assert-completion-texts-exclude (candidates "git add ") "main"))
       (clear-git-dynamic-cache))))
 
+(describe "completion-git-diff-revisions"
+  (labels ((git-runner (log-output log-status)
+             (lambda (directory arguments)
+               (declare (ignore directory))
+               (cond ((string= (first arguments) "log") (values log-output log-status))
+                     ((string= (first arguments) "for-each-ref")
+                      (values (format nil "main~%") 0))
+                     (t (values "" 0))))))
+    (it "offers HEAD and recent commits to git diff after the branches, as fish does"
+      (clear-git-dynamic-cache)
+      (with-seeded-completion-knowledge-base (kb)
+        (let ((nshell.infrastructure.acl::*git-runner*
+                (git-runner (format nil "9f8e7d6~Csecond ~Ccommit  ~%1a2b3c4~Cfirst commit~%"
+                                    #\Tab #\Esc #\Tab)
+                            0)))
+          (flet ((candidates (line)
+                   (nshell.domain.completion:complete kb line :path "" :directory "/repo")))
+            (expect (loop for candidate in (candidates "git diff ")
+                          for text = (nshell.domain.completion:candidate-text candidate)
+                          when (member text '("main" "HEAD" "9f8e7d6" "1a2b3c4") :test #'string=)
+                            collect (list text (nshell.domain.completion:candidate-description
+                                                candidate)))
+                    :to-equal (list '("main" "branch") '("HEAD" "head")
+                                    (list "9f8e7d6" (format nil "second ~Ccommit" (code-char #x241b)))
+                                    '("1a2b3c4" "first commit")))
+            (assert-completion-texts-include (candidates "git diff --cached HE") "HEAD")
+            (assert-completion-texts-include (candidates "git diff 1a") "1a2b3c4")
+            (assert-completion-texts-exclude (candidates "git diff -- ") "HEAD" "9f8e7d6")
+            (assert-completion-texts-exclude (candidates "git log ") "HEAD" "9f8e7d6")
+            (assert-completion-texts-exclude (candidates "git add ") "HEAD" "9f8e7d6")))
+        (clear-git-dynamic-cache)))
+
+    (it "offers no HEAD outside a repository"
+      (clear-git-dynamic-cache)
+      (with-seeded-completion-knowledge-base (kb)
+        (let ((nshell.infrastructure.acl::*git-runner* (git-runner "" 128)))
+          (assert-completion-texts-exclude
+           (nshell.domain.completion:complete kb "git diff " :path "" :directory "/repo")
+           "HEAD"))
+        (clear-git-dynamic-cache))))
+
+  (it "shows each subcommand's description in the list Tab opens after git"
+    (with-repl-test-state
+      (nshell.presentation::seed-repl-completion-knowledge-base nshell.presentation::*kb*)
+      (let ((nshell.presentation::*repl-filesystem*
+              (%wildcard-test-filesystem '(("./"))))
+            (nshell.presentation::*input-state*
+              (input-state :buffer "git che" :cursor-pos 7 :mode :insert)))
+        (funcall (nshell.presentation::%process-complete-output-event))
+        (let ((output (capture-standard-output
+                        (funcall (nshell.presentation::%process-complete-output-event)))))
+          (expect (search "find commits not yet upstream" output) :to-be-truthy)
+          (expect (search "apply existing commits" output) :to-be-truthy)
+          (expect (search "switch branches or restore paths" output) :to-be-truthy))))))
+
 (describe "completion-git-subcommand-suggestions"
   (it "suggests no git subcommand from completions, as fish does not"
     (with-test-file-filesystem

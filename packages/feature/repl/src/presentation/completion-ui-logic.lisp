@@ -199,6 +199,24 @@ Its last option may take the next word as a value."
        (char= (char word 0) #\-)
        (char/= (char word 1) #\-)))
 
+(defparameter +completion-pattern-value-options+
+  '((("grep" "egrep" "fgrep") "-e" "-f" "--regexp" "--file")
+    (("rg") "-e" "-f" "--regexp" "--file"))
+  "Per command, the options whose value may be a literal --.")
+
+(defun %completion-terminator-among-p (command words)
+  "True when WORDS hold a -- that is not the value of an option of COMMAND."
+  (loop with value-options = (rest (assoc command +completion-pattern-value-options+
+                                          :test (lambda (name names)
+                                                  (member name names :test #'string=))))
+        with value-expected-p = nil
+        for word in words
+        do (cond
+             (value-expected-p (setf value-expected-p nil))
+             ((string= word "--") (return t))
+             ((nshell.domain.completion::%option-awaits-value-p word value-options)
+              (setf value-expected-p t)))))
+
 (defun %completion-after-option-terminator-p (input word-start)
   "True when a -- before WORD-START ends the options of the command that the word
 starting there belongs to."
@@ -213,10 +231,9 @@ starting there belongs to."
       (and (notany #'%completion-short-option-cluster-p wrapper-words)
            (%completion-owns-option-terminator-p
             (nshell.domain.completion:completion-context-command context))
-           (member "--"
-                   (nshell.domain.completion:completion-context-argument-words context)
-                   :test #'string=)
-           t))))
+           (%completion-terminator-among-p
+            (nshell.domain.completion:completion-context-command context)
+            (nshell.domain.completion:completion-context-argument-words context))))))
 
 (defun %completion-insertion-for (input context text kind &key literal-dash-p)
   "The text that inserts candidate TEXT. A name that would read as an option gets a

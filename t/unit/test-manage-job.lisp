@@ -932,3 +932,71 @@
       (expect processes :to-equal waited)
       (expect :completed :to-be (nshell.domain.execution:job-state job))
       (expect nil :to-be (gethash job-id registry))))
+
+  (it "a terminal command or pipeline that stops says so"
+    (let ((context (make-test-builtins-context)))
+      (flet ((notice (function)
+               (with-output-to-string (*error-output*)
+                 (expect (+ 128 sb-unix:sigtstp) :to-equal
+                         (nth-value 1 (funcall function))))))
+        (unwind-protect
+             (progn
+               (expect (format nil "nshell: Job 1, '/bin/sh -c kill -STOP $$' has stopped~%")
+                       :to-equal
+                       (notice
+                        (lambda ()
+                          (nshell.application::%run-terminal-command
+                           context "/bin/sh" '("-c" "kill -STOP $$")))))
+               (expect (format nil "nshell: Job 2, '/bin/sh -c kill -STOP 0 | /bin/~c' has stopped~%"
+                               (code-char #x2026))
+                       :to-equal
+                       (notice
+                        (lambda ()
+                          (nshell.application::%run-terminal-pipeline
+                           context
+                           (list (nshell.domain.parsing:make-command-node
+                                  "/bin/sh" '("-c" "kill -STOP 0"))
+                                 (nshell.domain.parsing:make-command-node
+                                  "/bin/cat" nil))
+                           nil)))))
+          (maphash (lambda (id entry)
+                     (declare (ignore id))
+                     (nshell.infrastructure.acl:%abort-pipeline
+                      (reverse (nshell.application::%job-process-list entry)) nil))
+                   (nshell.application::shell-context-process-registry context))))))
+
+  (it "fg names the job it resumes, and the job that stops again"
+    (dolist (stops-p '(nil t))
+      (let* ((monitor (nshell.domain.job-control:make-job-monitor))
+             (job (make-test-job 0 "sleep" :args '("10") :pgid 4321))
+             (job-id (nshell.domain.job-control:monitor-add-job monitor job))
+             (output nil)
+             (error-output nil)
+             (nshell.application:*shell-pgid* 1000)
+             (nshell.infrastructure.acl::*foreground-pgid* 0))
+        (with-temporary-functions
+            (('nshell.infrastructure.acl:process-continue-group
+              (lambda (pgid processes)
+                (declare (ignore pgid processes))
+                t))
+             ('nshell.application::%wait-job-pgid
+              (lambda (waited-job waited-job-id waited-monitor)
+                (if stops-p
+                    (nshell.domain.job-control:suspend-job
+                     waited-monitor waited-job-id nil)
+                    (nshell.domain.job-control:complete-job
+                     waited-monitor waited-job-id 0))
+                waited-job))
+             ('nshell.infrastructure.acl:get-foreground-pgroup
+              (lambda () 1000))
+             ('nshell.infrastructure.acl:set-foreground-pgroup
+              (lambda (pgid) (declare (ignore pgid)) nil)))
+          (setf error-output
+                (with-output-to-string (*error-output*)
+                  (setf output
+                        (with-output-to-string (*standard-output*)
+                          (nshell.application:fg job-id monitor))))))
+        (expect "" :to-equal output)
+        (expect (format nil "Send job ~d (sleep 10) to foreground~%~:[~;nshell: Job ~d,'sleep 10' has stopped~%~]"
+                        job-id stops-p job-id)
+                :to-equal error-output)))))

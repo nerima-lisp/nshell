@@ -497,6 +497,45 @@ by the kernel and never reaches this handler."
       (expect (list (list 4321 sb-unix:sigcont) (list 4321 sb-unix:sighup))
               :to-equal calls)))
 
+  (it "a stage that joins its group after the SIGHUP still gets one"
+    (let ((nshell.infrastructure.acl:*termination-monitor*
+            (nshell.infrastructure.acl:make-termination-monitor))
+          (nshell.infrastructure.acl::*native-process-registry*
+            (make-hash-table :synchronized t))
+          (nshell.infrastructure.acl::*foreground-pgid* 0)
+          (children nil))
+      (multiple-value-bind (resolved environment)
+          (nshell.infrastructure.acl::%prepare-external-command "sleep")
+        (flet ((spawn (process-group)
+                 (let ((child (nshell.infrastructure.acl::%spawn-external-command
+                               resolved '("30") environment
+                               :input nil :output nil :error nil
+                               :process-group process-group)))
+                   (push child children)
+                   child))
+               (await-end (child)
+                 (loop repeat 200
+                       while (nshell.infrastructure.acl:process-alive-p child)
+                       do (sleep 0.01))
+                 (and (not (nshell.infrastructure.acl:process-alive-p child))
+                      (nshell.infrastructure.acl:process-exit-status-code child))))
+          (unwind-protect
+               (let ((first (spawn :new)))
+                 (nshell.infrastructure.acl:record-termination sb-unix:sighup)
+                 (nshell.infrastructure.acl:send-hangup-to-children)
+                 ;; FIRST is not reaped yet, so its group still exists.
+                 (let ((second (spawn (nshell.infrastructure.acl:process-pid first))))
+                   (nshell.infrastructure.acl:send-hangup-to-children)
+                   (expect (+ 128 sb-unix:sighup) :to-equal (await-end second))
+                   (expect (+ 128 sb-unix:sighup) :to-equal (await-end first))))
+            (dolist (child children)
+              (when (nshell.infrastructure.acl:process-alive-p child)
+                (ignore-errors
+                  (sb-posix:kill (nshell.infrastructure.acl:process-pid child)
+                                 sb-unix:sigkill)))
+              (nshell.infrastructure.acl:process-wait child)
+              (nshell.infrastructure.acl:process-close child)))))))
+
   (it "a hung-up session leaves a half-started pipeline stage to SIGHUP"
     (dolist (signal (list sb-unix:sighup sb-unix:sigterm nil))
       (let ((nshell.infrastructure.acl:*termination-monitor*

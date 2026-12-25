@@ -997,6 +997,6 @@
                         (with-output-to-string (*standard-output*)
                           (nshell.application:fg job-id monitor))))))
         (expect "" :to-equal output)
-        (expect (format nil "Send job ~d (sleep 10) to foreground~%~:[~;nshell: Job ~d,'sleep 10' has stopped~%~]"
+        (expect (format nil "Send job ~d (sleep 10) to foreground~%~:[~;nshell: Job ~d, 'sleep 10' has stopped~%~]"
                         job-id stops-p job-id)
-                :to-equal error-output)))))
+                :to-equal error-output))))

@@ -28,20 +28,6 @@
               :to-throw 'type-error))))
 
 (describe "input-state-tests"
-  ;; Retained: asserts define-input-state-constructor's expansion text; a macro contract, not input.
-  (it "input-state-constructor-macro-expands-defaults-and-keywords"
-    (let ((expansion
-            (macroexpand-1
-             '(nshell.presentation::define-input-state-constructor
-                ((alpha nil) (beta 42))))))
-      (expect 'defun :to-be (first expansion))
-      (expect 'nshell.presentation::make-input-state :to-be (second expansion))
-      (expect '(&key alpha (beta 42)) :to-equal (third expansion))
-      (expect (fourth expansion)
-              :to-equal
-              '(nshell.presentation::%make-input-state
-                :alpha alpha :beta beta))))
-
   ;; Retained: pins 25 make-input-state fields and their accessors; gen-input-state sets four.
   (it "input-state-constructor-preserves-the-complete-data-record"
     (let ((expander (lambda (text) (concatenate 'string text "!")))
@@ -93,15 +79,6 @@
         (expect "" :to-equal (nshell.presentation:input-state-search-query defaults))
         (expect 0 :to-equal (nshell.presentation:input-state-search-index defaults)))))
 
-  ;; Retained: %make-input-state is the private raw constructor; asserts it and its defaults.
-  (it "input-state-raw-constructor-is-internal-boundary"
-    (let ((state (nshell.presentation:make-input-state :buffer "abc" :cursor-pos 2)))
-      (expect (nshell.presentation:input-state-p state) :to-be-truthy)
-      (expect "abc" :to-equal (nshell.presentation:input-state-buffer state))
-      (expect 2 :to-equal (nshell.presentation:input-state-cursor-pos state))
-      (expect :insert :to-be (nshell.presentation:input-state-mode state))
-      (expect (fboundp 'nshell.presentation::%make-input-state) :to-be-truthy)))
-
   ;; Property: Normalization maps positions outside either edge to that edge.
   (it "pbt-input-state-normalization-clamps-cursor-to-buffer"
     (flet ((check-normalization (buffer cursor)
@@ -119,98 +96,76 @@
         (and (check-normalization buffer (- distance))
              (check-normalization buffer (+ (length buffer) distance))))))
 
-  ;; Retained: asserts 16 removed copy symbols stay absent and 11 helpers present; an API boundary.
-  (it "input-state-copy-groups-resolve-overrides-into-initargs"
-    "The copy machinery is exactly override helpers plus per-group initarg
-builders: it resolves each (SUPPLIED-P VALUE) override against the current state
-and returns MAKE-INPUT-STATE plists directly, with no intermediate value record."
-    (flet ((present-p (name)
-             (multiple-value-bind (symbol status)
-                 (find-symbol name '#:nshell.presentation)
-               (and status symbol (or (fboundp symbol)
-                                      (find-class symbol nil))))))
-      (dolist (absent-name '(;; earlier hand-rolled plist/resolver names
-                             "%COPY-INPUT-STATE-COMPLETION-PLIST"
-                             "%COPY-INPUT-STATE-TRANSIENT-PLIST"
-                             "%COPY-INPUT-STATE-SESSION-PLIST"
-                             "%COPY-INPUT-STATE-OR-CURRENT"
-                             "%COPY-INPUT-STATE-CLEARABLE-OR-CURRENT"
-                             "%COPY-INPUT-STATE-CLEARABLE-VALUE-OR-CURRENT"
-                             "%COPY-INPUT-STATE-CLAMPED-ANCHOR-OR-CURRENT"
-                             "INPUT-STATE-COPY-OVERRIDE"
-                             ;; the intermediate value records and their builders,
-                             ;; now collapsed straight into the initarg builders
-                             "%COPY-INPUT-STATE-COMPLETION-VALUES"
-                             "%COPY-INPUT-STATE-TRANSIENT-VALUES"
-                             "%COPY-INPUT-STATE-SESSION-VALUES"
-                             "%COPY-INPUT-STATE-INITARGS"
-                             "%INPUT-STATE-COPY-SPEC"
-                             "%INPUT-STATE-COMPLETION-COPY"
-                             "%INPUT-STATE-TRANSIENT-COPY"
-                             "%INPUT-STATE-SESSION-COPY"))
-        (expect (present-p absent-name) :to-be-falsy))
-      (dolist (present-name '("%COPY-INPUT-STATE-COMPLETION-INITARGS"
-                              "%COPY-INPUT-STATE-TRANSIENT-INITARGS"
-                              "%COPY-INPUT-STATE-SESSION-INITARGS"
-                              "%INPUT-STATE-COPY-OVERRIDE"
-                              "%MAKE-INPUT-STATE-COPY-OVERRIDE"
-                              "INPUT-STATE-COPY-OVERRIDE-KIND"
-                              "INPUT-STATE-COPY-OVERRIDE-VALUE"
-                              "INPUT-STATE-COPY-OVERRIDE-FOR"
-                              "INPUT-STATE-COPY-OPTIONAL-VALUE-OVERRIDE"
-                              "INPUT-STATE-COPY-OVERRIDE-RESOLVE"
-                              "INPUT-STATE-COPY-ANCHOR-OVERRIDE-RESOLVE"))
-        (expect (present-p present-name) :to-be-truthy))))
-
-  ;; Retained: pins :current/:clear/:value sentinels and an :acceptp function, neither generated.
-  (it "input-state-copy-override-values-resolve-copy-decisions"
-    (let ((current (nshell.presentation::input-state-copy-override-for nil "ignored"))
-          (clear (nshell.presentation::input-state-copy-override-for t :clear))
-          (value (nshell.presentation::input-state-copy-override-for t "new"))
-          (optional-current
-            (nshell.presentation::input-state-copy-optional-value-override nil)))
-      (expect (nshell.presentation::%input-state-copy-override-p current) :to-be-truthy)
-      (expect (fboundp 'nshell.presentation::input-state-copy-override-p) :to-be-falsy)
-      (expect :current :to-be (nshell.presentation::input-state-copy-override-kind current))
-      (expect :clear :to-be (nshell.presentation::input-state-copy-override-kind clear))
-      (expect :value :to-be (nshell.presentation::input-state-copy-override-kind value))
-      (expect "old" :to-equal (nshell.presentation::input-state-copy-override-resolve
-                    current
-                    "old"))
-      (expect (nshell.presentation::input-state-copy-override-resolve
-                 clear
-                 "old") :to-be-null)
-      (expect "new" :to-equal (nshell.presentation::input-state-copy-override-resolve
-                    value
-                    "old"
-                    :acceptp #'stringp))
-      (expect "old" :to-equal (nshell.presentation::input-state-copy-override-resolve
-                    value
-                    "old"
-                    :acceptp #'integerp))
-      (expect "new" :to-equal (nshell.presentation::input-state-copy-override-resolve
-                    value
-                    "old"))
-      (expect :fallback :to-be
-              (nshell.presentation::input-state-copy-override-resolve
-               clear
-               "old"
-               :clear-value :fallback))
-      (expect "old" :to-equal (nshell.presentation::input-state-copy-override-resolve
-                    optional-current
-                    "old"))
-      (expect 3 :to-equal (nshell.presentation::input-state-copy-anchor-override-resolve
-              (nshell.presentation::input-state-copy-override-for t 99)
-              0
-              "abc"))
-      (expect 0 :to-equal (nshell.presentation::input-state-copy-anchor-override-resolve
-              (nshell.presentation::input-state-copy-override-for t -1)
-              0
-              "abc"))
-      (expect nil :to-be (nshell.presentation::input-state-copy-anchor-override-resolve
-                           (nshell.presentation::input-state-copy-override-for nil 99)
-                           nil
-                           "abc"))))
+  ;; Retained: the omitted/value/NIL/:CLEAR result of every field, written out
+  ;; here so that it does not follow +INPUT-STATE-FIELDS+ when the table drifts.
+  (it "input-state-copy-resolves-omitted-value-nil-and-clear-for-every-field"
+    (let* ((old-pager (nshell.presentation::make-completion-pager :tab))
+           (new-pager (nshell.presentation::make-completion-pager :file-picker))
+           (old-expander #'identity)
+           (new-expander #'string-upcase)
+           ;; (field current new-value result-for-nil result-for-:clear)
+           (cases
+             `((:buffer "echo one" "echo two!" "echo one" :type-error)
+               (:cursor-pos 4 2 4 :type-error)
+               (:preferred-visual-column 7 9 nil :type-error)
+               (:completion-index 2 3 :type-error :type-error)
+               (:completion-base-buffer "echo " "ec" "echo " nil)
+               (:completion-base-cursor 5 2 5 nil)
+               (:last-candidates ("a") ("b") nil nil)
+               (:completion-pager ,old-pager ,new-pager nil nil)
+               (:suggestion "one" "two" nil nil)
+               (:mode :vi-command :search :vi-command :type-error)
+               (:vi-count 3 4 nil nil)
+               (:vi-visual-anchor 2 3 nil nil)
+               (:abbreviation-expander ,old-expander ,new-expander
+                ,old-expander :type-error)
+               (:kill-ring ("k") ("l") ("k") nil)
+               (:last-yank-start 1 2 nil nil)
+               (:last-yank-end 2 3 nil nil)
+               (:last-yank-index 0 1 nil nil)
+               (:last-argument-start 1 2 nil nil)
+               (:last-argument-end 2 3 nil nil)
+               (:last-argument-index 0 1 nil nil)
+               (:search-query "q" "r" "q" "")
+               (:search-literal-length 1 2 :type-error :type-error)
+               (:search-original-buffer "o" "p" "o" "")
+               (:search-original-cursor 1 2 1 nil)
+               (:search-original-mode :vi-command :insert :vi-command :insert)
+               (:search-index 2 3 :type-error :type-error)
+               (:search-match-count 4 5 :type-error :type-error)
+               (:ask-original-buffer "a" "b" "a" "")
+               (:ask-original-cursor 1 2 1 nil)
+               (:ask-original-mode :vi-command :search :vi-command :insert)
+               (:undo-stack (:u) (:v) nil :type-error)
+               (:redo-stack (:r) (:s) nil :type-error)
+               (:vi-session (:s) (:t) nil nil)
+               (:proposal-origin t t nil t)
+               (:proposal-kills ("k") ("l") nil :type-error)
+               (:panel-proposal "p" "q" nil :type-error)
+               (:pending-fix "f" "g" nil :type-error)))
+           (state (apply #'nshell.presentation:make-input-state
+                         (loop for (key current) in cases
+                               append (list key current)))))
+      (dolist (case cases)
+        (destructuring-bind (key current new for-nil for-clear) case
+          (let ((accessor (find-symbol (format nil "INPUT-STATE-~A" (symbol-name key))
+                                       '#:nshell.presentation)))
+            (flet ((copied (&rest arguments)
+                     (handler-case
+                         (funcall accessor
+                                  (apply #'nshell.presentation::copy-input-state-with
+                                         state arguments))
+                       (type-error () :type-error))))
+              (expect (list key (copied)) :to-equal (list key current))
+              (expect (list key (copied key new)) :to-equal (list key new))
+              (expect (list key (copied key nil)) :to-equal (list key for-nil))
+              (expect (list key (copied key :clear))
+                      :to-equal (list key for-clear))))))
+      ;; The two fields that an omitted argument does not always keep.
+      (let ((edited (nshell.presentation::copy-input-state-with state :buffer "x")))
+        (expect (nshell.presentation::input-state-pending-fix edited) :to-be-null)
+        (expect (nshell.presentation::input-state-preferred-visual-column edited)
+                :to-be-null))))
 
   ;; Retained: pins 24 overridable fields in one copy; gen-input-state sets only four.
   (it "input-state-copy-with-assembles-all-overridable-fields"

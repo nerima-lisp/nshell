@@ -273,10 +273,10 @@ when reading past a comment #."
       (:invalid :error)
       (otherwise :normal))))
 (defun highlight-line-from-scanner (input scan-result cursor-position absolute-start
-                                    &key cut-p)
+                                    &key cut-p cut-word-p)
   "Highlight spans for INPUT from SCAN-RESULT. With CUT-P the scanned source is
 the start of a longer one, and errors that the missing rest could explain are
-not marked."
+not marked. With CUT-WORD-P it also ends inside a word."
   (let ((line-end (+ absolute-start (length input)))
         (matching-spans (make-hash-table :test #'equal))
         (unmatched-spans (make-hash-table :test #'equal))
@@ -322,7 +322,7 @@ not marked."
                     (if (char= (char input (- start absolute-start)) #\")
                         :quote
                         :normal))
-                   ((and cut-p (eq kind :command-head) (= end line-end)) :normal)
+                   ((and cut-word-p (eq kind :command-head) (= end line-end)) :normal)
                    (t (%scanner-token-highlight-role token))))
                 spans))))
     (sort spans #'< :key #'highlight-span-start)))
@@ -339,22 +339,24 @@ not marked."
          (let ((last (char operator (1- (length operator)))))
            (or (digit-char-p last) (char= last #\-))))))
 
-(defun %cut-token-role (type quote-style first-word-p)
-  "Role of a token that the end of a cut source may have shortened, or NIL when
-its own role still holds."
-  (cond
-    ((eq type :error) (if quote-style :quote :argument))
-    ((and first-word-p (eq type :word) (null quote-style)) :normal)))
+(defun %cut-command-word-p (input end cut-word-p)
+  "True when the command word that ends at END of the cut INPUT may go on: in the
+missing rest, or in a substitution that the cut left open."
+  (if (= end (length input))
+      cut-word-p
+      (char= (char input end) #\()))
 
 (defun %opening-quote-style (ch)
   (case ch
     (#\" :double)
     (#\' :single)))
 
-(defun %highlight-tokens (input tokens diagnostics &key multiline-p cut-p)
+(defun %highlight-tokens (input tokens diagnostics
+                          &key multiline-p cut-p cut-word-p)
   "Highlight spans for the TOKENS of INPUT. With MULTILINE-P a newline starts a
 command and an escaped newline only joins two lines. With CUT-P INPUT is the
-start of a longer source, so its last token may be incomplete."
+start of a longer source, so its last token may be incomplete, and with
+CUT-WORD-P it also ends inside a word."
   (let* ((first-word t)
          (target-expected nil)
          (here-doc-target-p nil)
@@ -387,8 +389,12 @@ start of a longer source, so its last token may be incomplete."
                                     diagnostics)
                               :error)
                              (line-join-p :argument)
-                             ((and cut-token-p
-                                   (%cut-token-role type quote-style command-word-p)))
+                             ((and cut-token-p (eq type :error))
+                              (if quoted-p :quote :argument))
+                             ((and cut-p command-word-p (eq type :word)
+                                   (not quoted-p)
+                                   (%cut-command-word-p input end cut-word-p))
+                              :normal)
                              (t (classify-token-role type value command-word-p
                                                      :quoted-p quoted-p)))))
                 (unless line-join-p
@@ -434,10 +440,11 @@ start of a longer source, so its last token may be incomplete."
    (nshell.domain.parsing:parse-errors
     (nshell.domain.parsing:parse-command-line input))))
 
-(defun highlight-bare-source (source &key cut-p)
+(defun highlight-bare-source (source &key cut-p cut-word-p)
   "Highlight spans for the bare-line SOURCE of one or more lines, read once as a
 whole in the way Enter reads it. With CUT-P SOURCE is the start of a longer
-source, and errors that the missing rest could explain are not marked."
+source, and errors that the missing rest could explain are not marked. With
+CUT-WORD-P SOURCE also ends inside a word."
   (let* ((tokenization
            (nshell.domain.parsing::%tokenize-here-doc-aware source nil))
          (tokens (nshell.domain.parsing:tokenization-result-tokens tokenization)))
@@ -449,7 +456,7 @@ source, and errors that the missing rest could explain are not marked."
          tokens
          (nshell.domain.parsing:tokenization-result-incomplete-p tokenization)
          :input-length (length source))))
-     :multiline-p t :cut-p cut-p)))
+     :multiline-p t :cut-p cut-p :cut-word-p cut-word-p)))
 
 ;; Rendering helpers for highlight spans.
 (defun fallback-highlight-control (role)

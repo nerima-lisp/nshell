@@ -231,7 +231,8 @@
     (let ((nshell.infrastructure.terminal:*terminal-color-depth* :truecolor)
           (nshell.presentation::*highlight-command-resolver*
             (lambda (word)
-              (and (member word '("docker" "cat" "git" "echo") :test #'string=)
+              (and (member word '("docker" "cat" "git" "echo"
+                                  "/opt/$(uname -m)/x") :test #'string=)
                    :external)))
           (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil))
           (theme (nshell.domain.configuration:default-theme)))
@@ -250,6 +251,7 @@
                              (lines "git commit -m \"subject" "body line\"")
                              (lines "cat a && \\" "  git log")
                              (lines "git add ." "git log")
+                             "/opt/$(uname -m)/x a b"
                              (lines "(echo \"first" "second\"" "  third)")))
           (dolist (size '((80 24) (80 2) (12 2) (4 1)))
             (expect (list entry size nil) :to-equal
@@ -262,6 +264,19 @@
         (dolist (entry (list "nosuch x" (lines "git add ." "nosuch x") "echo a\\"))
           (expect (list entry t) :to-equal
                   (list entry (error-p (render entry 80 24)))))
+        (dolist (row (list (list (lines "git add ." "nosuch" "x") 80 2)
+                           (list "nosuch x" 8 1)))
+          (expect (list row t) :to-equal
+                  (list row (error-p (apply #'render row)))))
+        (expect (error-p (render "(nosuch x)" 80 24)) :to-equal
+                (error-p (render "(nosuch x)" 9 2)))
+        (let ((nshell.presentation::*highlight-path-exists-p*
+                (lambda (path) (string= path "/etc/hosts"))))
+          (expect (search (concatenate 'string
+                                       (nshell.presentation::theme-color->ansi theme :path)
+                                       "/etc/")
+                          (render "cat /etc/hosts" 11 2))
+                  :to-be-truthy))
         (expect (search (format nil "~%  echo a\\~%")
                         (%strip-sgr-sequences (render "echo a\\" 80 24)))
                 :to-be-truthy)

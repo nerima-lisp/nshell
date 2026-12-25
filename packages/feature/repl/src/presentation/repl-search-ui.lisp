@@ -82,17 +82,24 @@ edit buffer, or NIL."
              (%repl-input-scan-result text (length text) reader-context)))
     (error () nil)))
 
+(defun %blank-after-word-p (text index)
+  "True when an unescaped blank is at INDEX of TEXT."
+  (and (nshell.domain.parsing:shell-word-separator-p (char text index))
+       (not (and (plusp index) (char= (char text (1- index)) #\\)))))
+
 (defun %search-result-spans (text end)
   "Highlight spans for the first END characters of the history entry TEXT, which
 is read once as a whole, so that a construct may continue over its lines."
   (handler-case
       (let* ((source (subseq text 0 end))
              (cut-p (< end (length text)))
+             (cut-word-p (and cut-p (not (%blank-after-word-p text end))))
              (scan (%search-result-scan source)))
         (cond
           ((zerop end) nil)
-          (scan (highlight-line-from-scanner source scan nil 0 :cut-p cut-p))
-          (t (highlight-bare-source source :cut-p cut-p))))
+          (scan (highlight-line-from-scanner source scan nil 0
+                                            :cut-p cut-p :cut-word-p cut-word-p))
+          (t (highlight-bare-source source :cut-p cut-p :cut-word-p cut-word-p))))
     (error () nil)))
 
 (defun %write-search-result-text (visible-text spans query theme)
@@ -143,21 +150,25 @@ that fits in WIDTH, the start of the line in TEXT and its badges."
         while end
         do (setf start (1+ end))))
 
-(defun %search-result-highlight-end (lines width height)
-  "End of the part of a history entry with the rows LINES that is worth reading
-for colors: no further than the text shown in HEIGHT rows, and never more than
-WIDTH by HEIGHT characters."
+(defun %search-result-highlight-end (text lines width height)
+  "End of the part of the history entry TEXT with the rows LINES that is read for
+colors: the text shown in the first HEIGHT rows and the rest of its last word,
+but never more than WIDTH by HEIGHT characters."
   (if (plusp height)
       (destructuring-bind (prefix visible-text start badges)
           (nth (1- (min height (length lines))) lines)
         (declare (ignore prefix badges))
-        (min (+ start (length visible-text)) (* width height)))
+        (let ((limit (min (length text) (* width height))))
+          (or (loop for index from (+ start (length visible-text)) below limit
+                    when (%blank-after-word-p text index)
+                      return index)
+              limit)))
       0))
 
 (defun %search-result-row (match query selected-p width theme
                            &optional (height +history-search-default-height+))
-  "Write the rows of MATCH and return their number. Rows past HEIGHT, which the
-screen cannot hold, are written without syntax colors."
+  "Write the rows of MATCH and return their number. Rows past HEIGHT are written
+without syntax colors."
   (let* ((metadata (%search-result-metadata match))
          (text (getf metadata :text))
          (marker (%truncate-string-to-width (%search-result-marker selected-p)
@@ -168,7 +179,7 @@ screen cannot hold, are written without syntax colors."
          (lines (%search-result-lines text marker badges width))
          (highlight-end (if selected-p
                             0
-                            (%search-result-highlight-end lines width height)))
+                            (%search-result-highlight-end text lines width height)))
          (spans (%search-result-spans text highlight-end)))
     (loop for (prefix visible-text line-start line-badges) in lines
           for first-p = t then nil

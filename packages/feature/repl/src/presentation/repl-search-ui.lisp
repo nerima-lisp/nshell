@@ -202,14 +202,15 @@ without syntax colors."
 
 (defun %search-visible-matches (matches selected-index)
   "The page of MATCHES that holds the one at SELECTED-INDEX, and that match's
-index within it. An index of -1 shows the first page with nothing selected; one
-past the end, left over from a longer list, selects the last match."
+index within it. An index of -1 shows the first page with nothing selected. When
+the list has shrunk so that the whole page is gone, the last match is selected."
   (let* ((count (length matches))
-         (selected (min selected-index (1- count)))
-         (start (* +history-search-page-size+
-                   (floor (max 0 selected) +history-search-page-size+))))
-    (values (subseq matches start
-                    (min count (+ start +history-search-page-size+)))
+         (size +history-search-page-size+)
+         (selected (if (< (* size (floor (max 0 selected-index) size)) count)
+                       selected-index
+                       (1- count)))
+         (start (* size (floor (max 0 selected) size))))
+    (values (subseq matches start (min count (+ start size)))
             (if (minusp selected) -1 (- selected start)))))
 
 (defun render-search-results (query matches selected-index

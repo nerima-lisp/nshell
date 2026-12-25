@@ -3,7 +3,8 @@
 (defun %rule-solution-value (variable solution)
   (cdr (assoc variable solution)))
 
-(defun %completion-descriptions (rulebase completions)
+(defun %completion-descriptions
+    (rulebase completions &optional (goal '(describes ?completion ?description)))
   (let ((descriptions (make-hash-table :test (function equal))))
     (when completions
       (dolist (solution
@@ -11,8 +12,7 @@
                 rulebase
                 (list
                  (list (quote member) (quote ?completion) completions)
-                 (list (quote describes) (quote ?completion) (quote ?description))))
-               descriptions)
+                 goal)))
         (let ((completion (%rule-solution-value (quote ?completion) solution))
               (description (%rule-solution-value (quote ?description) solution)))
           (when (and (stringp completion) (stringp description))
@@ -20,7 +20,23 @@
                 (gethash completion descriptions)
               (declare (ignore existing))
               (unless present-p
-                (setf (gethash completion descriptions) description)))))))))
+                (setf (gethash completion descriptions) description)))))))
+    descriptions))
+
+(defun %argument-descriptions (rulebase command completions)
+  "Descriptions for COMPLETIONS as arguments of COMMAND.  A name that is not an
+option takes only the description COMMAND gives its own subcommand."
+  (let ((descriptions
+          (%completion-descriptions
+           rulebase completions
+           (list 'describes-subcommand command '?completion '?description))))
+    (maphash (lambda (option description)
+               (setf (gethash option descriptions) description))
+             (%completion-descriptions
+              rulebase
+              (remove-if-not (lambda (completion) (%starts-with-p "-" completion))
+                             completions)))
+    descriptions))
 
 (defun %matching-rule-solution-values (solutions variable prefix)
   (remove-duplicates
@@ -76,7 +92,8 @@
                  (%candidates-from-rule-solutions
                   solutions (quote ?completion) :option
                   :prefix arg-prefix
-                  :descriptions (%completion-descriptions rulebase matching-values))))
+                  :descriptions (%argument-descriptions
+                                 rulebase command matching-values))))
               (t
                (let* ((solutions
                         (query-all (quote (completes ?command ?completion))))

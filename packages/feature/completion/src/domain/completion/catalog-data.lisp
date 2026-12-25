@@ -125,6 +125,18 @@ symbol in PROPERTIES, calling the matching %CATALOG-PROPERTY accessor
           (%catalog-option-value-kind-facts projection)
           (%catalog-exclusive-option-facts projection)))
 
+(defun %catalog-owned-rule-facts (projection)
+  "The rule facts of PROJECTION for a rulebase shared by every command: a
+subcommand's description is keyed by its owner as well as by its name."
+  (let ((command (%catalog-command-projection-command projection))
+        (own-description (%catalog-description-fact projection)))
+    (mapcar (lambda (fact)
+              (if (and (eq (first fact) 'describes)
+                       (not (equal fact own-description)))
+                  (list* 'describes-subcommand command (rest fact))
+                  fact))
+            (%catalog-command-with-subcommand-rule-facts projection))))
+
 (defun %catalog-help-entry (projection)
   (list :command (%catalog-command-projection-command projection)
         :synopsis (%catalog-command-projection-synopsis projection)
@@ -169,7 +181,7 @@ symbol in PROPERTIES, calling the matching %CATALOG-PROPERTY accessor
           (%catalog-command-projections +builtin-command-catalog+)))
 
 (defun %external-command-rule-facts ()
-  (mapcan #'%catalog-command-with-subcommand-rule-facts
+  (mapcan #'%catalog-owned-rule-facts
           (%catalog-command-projections +external-command-catalog+)))
 
 (defun builtin-help-entries ()

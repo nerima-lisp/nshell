@@ -197,6 +197,55 @@
                   prefix))
                 :to-be-null))))
 
+  ;; Retained: sweeps every catalogued command, because a description keyed by name alone leaks to any command or subcommand that shares the name.
+  (it "command-position-describes-each-command-with-its-own-description"
+    (let ((mismatches nil))
+      (dolist (projection (nshell.domain.completion::%catalog-command-projections
+                           (append nshell.domain.completion::+builtin-command-catalog+
+                                   nshell.domain.completion::+external-command-catalog+)))
+        (let* ((command (nshell.domain.completion::%catalog-command-projection-command
+                         projection))
+               (candidate (completion-candidate-by-text
+                           command
+                           (nshell.domain.completion:rule-complete
+                            nshell.domain.completion::*built-in-rule-knowledge-base*
+                            command)))
+               (actual (and candidate
+                            (nshell.domain.completion:candidate-description candidate))))
+          (unless (equal actual
+                         (nshell.domain.completion::%catalog-command-projection-description
+                          projection))
+            (push (list command actual) mismatches))))
+      (expect mismatches :to-be-null)))
+
+  ;; Retained: sweeps every catalogued subcommand, including names such as exec and test that several owners or builtins share.
+  (it "subcommand-position-describes-each-subcommand-with-its-owners-description"
+    (let ((mismatches nil)
+          (owners (make-hash-table :test #'equal)))
+      (dolist (projection (nshell.domain.completion::%catalog-command-projections
+                           nshell.domain.completion::+external-command-catalog+))
+        (let* ((command (nshell.domain.completion::%catalog-command-projection-command
+                         projection))
+               (candidates (nshell.domain.completion:rule-complete
+                            nshell.domain.completion::*built-in-rule-knowledge-base*
+                            (format nil "~a " command))))
+          (dolist (subcommand (nshell.domain.completion::%catalog-command-projection-subcommands
+                               projection))
+            (let* ((name (nshell.domain.completion::%catalog-subcommand-name subcommand))
+                   (candidate (completion-candidate-by-text name candidates))
+                   (actual (and candidate
+                                (nshell.domain.completion:candidate-description candidate))))
+              (push command (gethash name owners))
+              (unless (equal actual
+                             (or (nshell.domain.completion::%catalog-subcommand-description
+                                  subcommand)
+                                 ""))
+                (push (list command name actual) mismatches))))))
+      (expect (loop for commands being the hash-values of owners
+                    thereis (rest commands))
+              :to-be-truthy)
+      (expect mismatches :to-be-null)))
+
   ;; Retained: pins the one-letter prefix l matching alias ll (defined as "ls -l") and function local-tool (defined as "() { echo ok; }"), with both candidates kind :command and the stored definitions ignored; the generated names share a long zz-runtime- prefix and store T in every table, so neither the one-letter prefix nor non-boolean definition values are exercised.
   (it "command-completion-includes-runtime-aliases-and-functions"
     (let ((aliases (make-hash-table :test #'equal))

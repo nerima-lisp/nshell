@@ -129,12 +129,12 @@
 
   (it "terminal-history-navigation-refreshes-autosuggestion"
     "History recall should restore the buffer and recompute its autosuggestion."
-    (with-repl-history-lines ("git st")
+    (with-repl-history-lines ("tool st")
       (nshell.domain.completion:kb-add-command
        nshell.presentation::*kb*
-       "git"
+       "tool"
        :subcommands '("status"))
-      (with-repl-input-state (:buffer "git" :cursor-pos 3)
+      (with-repl-input-state (:buffer "tool" :cursor-pos 4)
         (multiple-value-bind (next-state output)
             (nshell.presentation:reduce-input-state
              nshell.presentation::*input-state*
@@ -143,6 +143,6 @@
           (setf nshell.presentation::*input-state* next-state)
           (capture-process-output-event output))
         (is-input-state nshell.presentation::*input-state*
-                        :buffer "git st"
-                        :cursor-pos 6
+                        :buffer "tool st"
+                        :cursor-pos 7
                         :suggestion "atus")))))

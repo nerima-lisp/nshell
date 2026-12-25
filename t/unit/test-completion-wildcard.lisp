@@ -118,7 +118,7 @@
             do (expect (%expanded expected) :to-equal (%line-after-tab line :tree tree)))))
   (it "protects a dash directory and keeps a dash that was typed, not matched"
     (loop for (line expected tree)
-            in '(("rm */x" "rm ./-d/x " (("./" "-d/") ("-d/" "x")))
+            in '(("rm */*" "rm ./-d/x " (("./" "-d/") ("-d/" "x")))
                  ("zz {-n,ke*}" "zz -n keep " (("./" "keep")))
                  ("zz --file=*" "zz --file=x " (("./" "--file=x"))))
           do (expect (%expanded expected) :to-equal (%line-after-tab line :tree tree))))

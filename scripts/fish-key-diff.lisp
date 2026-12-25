@@ -90,6 +90,24 @@ that ends in that wait cannot be observed."
           (append keys (list (key-diff-pick random '("a" "b" "o" "e" " "))))
           keys))))
 
+(defparameter *key-diff-emptying-keys*
+  '("d" "c" "x" "X" "D" "C" "s" "S" "u" "C-k" "C-u" "C-w" "M-d" "BSpace" "DC")
+  "Keys that can leave an empty line.")
+
+(defun key-diff-avoid-empty-till (buffer keys)
+  "KEYS with f for t and F for T when a till search may be repeated on an empty
+line, where fish 4.9.3 crashes with a subtraction overflow."
+  (let ((till (position-if (lambda (key) (member key '("t" "T") :test #'string=))
+                           keys)))
+    (if (and till
+             (find-if (lambda (key) (member key '(";" ",") :test #'string=))
+                      keys :start till)
+             (or (string= buffer "")
+                 (intersection keys *key-diff-emptying-keys* :test #'string=)))
+        (substitute "F" "T" (substitute "f" "t" keys :test #'string=)
+                    :test #'string=)
+        keys)))
+
 (defun key-diff-case (random)
   (let* ((mode (if (zerop (funcall random 3)) "insert" "normal"))
          (buffer (key-diff-pick random *key-diff-buffers*))
@@ -97,11 +115,13 @@ that ends in that wait cannot be observed."
                     (1+ (length buffer))
                     (max 1 (length buffer))))
          (cursor (funcall random limit))
-         (keys (key-diff-finish-wait
-                random
-                (loop with previous = nil
-                      repeat (+ 2 (funcall random 5))
-                      collect (setf previous (key-diff-key random previous))))))
+         (keys (key-diff-avoid-empty-till
+                buffer
+                (key-diff-finish-wait
+                 random
+                 (loop with previous = nil
+                       repeat (+ 2 (funcall random 5))
+                       collect (setf previous (key-diff-key random previous)))))))
     ;; The cursor of normal mode never rests on a newline.
     (when (and (string= mode "normal") (< cursor (length buffer))
                (char= #\Newline (char buffer cursor)))

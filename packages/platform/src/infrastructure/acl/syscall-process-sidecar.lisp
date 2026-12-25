@@ -57,8 +57,10 @@
         (process-alive-p (sidecar-handle-process handle)))))
 
 (defun %close-sidecar-stream (stream)
+  ;; Aborting drops unwritten input: flushing it would wait forever on a pipe
+  ;; that a descendant outside the group holds open and never reads.
   (when (streamp stream)
-    (ignore-errors (close stream))))
+    (ignore-errors (close stream :abort t))))
 
 (defun %kill-sidecar-group (pgid)
   "SIGKILL what is left of the sidecar's own process group: a descendant that
@@ -118,64 +120,74 @@ them, and NIL, once they are closed, when another call did."
         (values nil status)
         (let* ((version nil)
                (version-error nil)
-               (reader
-                (sb-thread:make-thread
-                 (lambda ()
-                   (setf version
-                         (with-output-to-string (stream)
-                           (handler-case
-                               (loop for line = (read-line
-                                                 (sidecar-handle-output handle)
-                                                 nil nil)
-                                     while line
-                                     do (write-line line stream))
-                             (error (condition)
-                               (setf version-error (princ-to-string condition))))))
-                   nil)
-                 :name "nshell assistant sidecar version reader"))
-              (deadline (+ (get-internal-real-time)
-                           (round (* +sidecar-version-timeout-seconds+
-                                     internal-time-units-per-second))))
-              (timed-out-p nil))
-          (loop while (process-alive-p
-                       (sidecar-handle-process handle))
-                do (cond
-                     ((and cancelled-p (funcall cancelled-p))
-                      (setf timed-out-p t)
-                      (return))
-                     ((>= (get-internal-real-time) deadline)
-                      (setf timed-out-p t)
-                      (return))
-                     (t (sleep 0.01))))
-          (unless timed-out-p
-            (ignore-errors (process-wait (sidecar-handle-process handle))))
-          ;; The reader must be gone before STOP-SIDECAR closes its stream.
-          (when timed-out-p
-            (terminate-sidecar handle))
-          (ignore-errors
-           (sb-thread:join-thread reader :default nil :timeout 0.2))
-          (when (sb-thread:thread-alive-p reader)
-            (terminate-sidecar handle)
-            (ignore-errors
-             (sb-thread:join-thread reader :default nil :timeout 0.2))
-            ;; A descendant that left the group can still hold the pipe.
-            (when (sb-thread:thread-alive-p reader)
-              (ignore-errors (sb-thread:terminate-thread reader))
-              (ignore-errors (sb-thread:join-thread reader :default nil))))
-          (let ((exit-status (sidecar-exit-status handle)))
-            (stop-sidecar handle)
-            (values (and version
-                       (string-trim '(#\Space #\Tab #\Newline #\Return)
-                                    version))
-                  (cond (timed-out-p :timeout)
-                        ((zerop (or exit-status 1)) :ok)
-                        (t (list :version-failed
-                                 :output (and version
-                                              (string-trim
-                                               '(#\Space #\Tab #\Newline #\Return)
+               (reader nil))
+          (flet ((end-reader ()
+                   (when (and reader (sb-thread:thread-alive-p reader))
+                     (terminate-sidecar handle)
+                     (ignore-errors
+                      (sb-thread:join-thread reader :default nil :timeout 0.2))
+                     ;; A descendant that left the group can still hold the pipe.
+                     (when (sb-thread:thread-alive-p reader)
+                       (ignore-errors (sb-thread:terminate-thread reader))
+                       (ignore-errors
+                        (sb-thread:join-thread reader :default nil))))))
+            ;; A caller stopping its own startup may terminate this thread while
+            ;; the probe is still ending the process.
+            (unwind-protect
+                 (let ((deadline (+ (get-internal-real-time)
+                                    (round (* +sidecar-version-timeout-seconds+
+                                              internal-time-units-per-second))))
+                       (timed-out-p nil))
+                   (setf reader
+                         (sb-thread:make-thread
+                          (lambda ()
+                            (setf version
+                                  (with-output-to-string (stream)
+                                    (handler-case
+                                        (loop for line = (read-line
+                                                          (sidecar-handle-output handle)
+                                                          nil nil)
+                                              while line
+                                              do (write-line line stream))
+                                      (error (condition)
+                                        (setf version-error
+                                              (princ-to-string condition))))))
+                            nil)
+                          :name "nshell assistant sidecar version reader"))
+                   (loop while (process-alive-p
+                                (sidecar-handle-process handle))
+                         do (cond
+                              ((and cancelled-p (funcall cancelled-p))
+                               (setf timed-out-p t)
+                               (return))
+                              ((>= (get-internal-real-time) deadline)
+                               (setf timed-out-p t)
+                               (return))
+                              (t (sleep 0.01))))
+                   (unless timed-out-p
+                     (ignore-errors (process-wait (sidecar-handle-process handle))))
+                   ;; The reader must be gone before STOP-SIDECAR closes its stream.
+                   (when timed-out-p
+                     (terminate-sidecar handle))
+                   (ignore-errors
+                    (sb-thread:join-thread reader :default nil :timeout 0.2))
+                   (end-reader)
+                   (let ((exit-status (sidecar-exit-status handle)))
+                     (stop-sidecar handle)
+                     (values (and version
+                                  (string-trim '(#\Space #\Tab #\Newline #\Return)
                                                version))
-                                 :error version-error
-                                 :exit-status exit-status)))))))))
+                             (cond (timed-out-p :timeout)
+                                   ((zerop (or exit-status 1)) :ok)
+                                   (t (list :version-failed
+                                            :output (and version
+                                                         (string-trim
+                                                          '(#\Space #\Tab #\Newline #\Return)
+                                                          version))
+                                            :error version-error
+                                            :exit-status exit-status))))))
+              (end-reader)
+              (stop-sidecar handle)))))))
 
 (defun run-sidecar-version (command)
   (run-sidecar-version-cancellable command nil))

@@ -46,15 +46,30 @@
     (setf checks (nreverse checks))
     (values (every #'second checks) version checks)))
 
+(defun %assistant-codex-read-line (stream turn)
+  "The next line of STREAM, or NIL at its end or once TURN is cancelled. A
+descendant that left the process group keeps the pipe open after the turn's
+process is killed, so a cancelled turn must not wait in a blocking read."
+  (let ((line (make-string-output-stream))
+        (partial-p nil))
+    (loop until (assistant-turn-cancelled-p turn)
+          do (let ((character (read-char-no-hang stream nil :eof)))
+               (case character
+                 ((nil) (sleep 0.01))
+                 (:eof (return (and partial-p (get-output-stream-string line))))
+                 (#\Newline (return (get-output-stream-string line)))
+                 (t (setf partial-p t)
+                    (write-char character line)))))))
+
 (defun %assistant-codex-read-events (handle turn)
   "Read JSONL from HANDLE.  Return (values MESSAGE USAGE FAILURE)."
   (let ((message nil) (usage nil) (failure nil) (done-p nil) (noise nil))
     (loop for line = (handler-case
-                         (read-line (nshell.infrastructure.acl:sidecar-handle-output
-                                     handle)
-                                    nil nil)
+                         (%assistant-codex-read-line
+                          (nshell.infrastructure.acl:sidecar-handle-output handle)
+                          turn)
                        (error () nil))
-          while (and line (not (assistant-turn-cancelled-p turn)))
+          while line
           do (let ((object (and (plusp (length line))
                                 (char= #\{ (char line 0))
                                 (ignore-errors

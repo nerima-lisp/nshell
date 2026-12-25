@@ -166,6 +166,12 @@
         (format nil "echo $! > '~a'" (namestring pid-file))
         "wait"))
 
+(defun %provider-test-outside-group-descendant (pid-file)
+  "Shell lines that leave a descendant in its own process group holding the
+script's stdin and stdout, so ending the script's group does not reach it."
+  (list (format nil "bash -c 'set -m; sleep 30 <&0 & echo $! > \"$1\"; wait' bash '~a'"
+                (namestring pid-file))))
+
 (describe "assistant-sidecar-descriptors"
   (it "stopping a codex turn closes the pipe a stubborn descendant holds"
     (host-kit:with-temporary-directory (directory)
@@ -224,6 +230,102 @@
                (expect t :to-be (%provider-test-wait-until
                                  (lambda () (%provider-test-gone-p pid))))
                (expect (<= (%provider-test-open-fd-count) open-before) :to-be-truthy))
+          (when pid
+            (ignore-errors (sb-posix:kill pid sb-unix:sigkill)))))))
+
+  (it "stopping ends while a pipe nobody reads still holds unwritten input"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((pid-file (merge-pathnames "pid" directory))
+             (script (merge-pathnames "sidecar" directory))
+             (state (nshell.feature.assistant::%make-assistant-sidecar-state nil nil))
+             (lock (nshell.feature.assistant::assistant-sidecar-state-write-lock state))
+             (pid nil)
+             (writer nil)
+             (stopper nil))
+        (with-open-file (stream script :direction :output)
+          (format stream "#!/bin/sh~%~{~a~%~}"
+                  (%provider-test-outside-group-descendant pid-file)))
+        (sb-posix:chmod (namestring script) #o700)
+        (unwind-protect
+             (let ((handle (nshell.infrastructure.acl:spawn-sidecar
+                            (namestring script) nil
+                            :input :stream :output :stream :error :stream)))
+               (%provider-test-wait-until
+                (lambda () (setf pid (%provider-test-pid-in pid-file))))
+               (expect pid :to-equal (sb-posix:getpgid pid))
+               (setf (nshell.feature.assistant::assistant-sidecar-state-handle state) handle
+                     writer (sb-thread:make-thread
+                             (lambda ()
+                               (nshell.feature.assistant::%assistant-sidecar-write-item
+                                state (nshell.feature.assistant::%make-assistant-write-item
+                                       1 (make-string 1000000 :initial-element #\x))))
+                             :name "nshell test sidecar writer")
+                     (nshell.feature.assistant::assistant-sidecar-state-writer-thread state)
+                     writer)
+               (%provider-test-wait-until (lambda () (sb-thread:mutex-owner lock)))
+               (sleep 0.2)
+               (expect (sb-thread:thread-alive-p writer) :to-be-truthy)
+               (setf stopper (sb-thread:make-thread
+                              (lambda ()
+                                (nshell.feature.assistant::%assistant-sidecar-stop-state state)
+                                :stopped)))
+               (expect :stopped :to-be
+                       (sb-thread:join-thread stopper :timeout 10 :default :hung)))
+          ;; Ending the descendant closes the read end, which releases a stuck close.
+          (when pid
+            (ignore-errors (sb-posix:kill pid sb-unix:sigkill)))
+          (dolist (thread (list writer stopper))
+            (when thread
+              (ignore-errors (sb-thread:join-thread thread :timeout 5 :default nil))))))))
+
+  (it "stopping during the version probe ends a sidecar that ignores SIGTERM"
+    (host-kit:with-temporary-directory (directory)
+      (let ((pid-file (merge-pathnames "pid" directory))
+            (script (merge-pathnames "sidecar" directory))
+            (pid nil))
+        (with-open-file (stream script :direction :output)
+          (format stream "#!/bin/sh~%trap '' TERM~%echo $$ > '~a'~%exec sleep 30~%"
+                  (namestring pid-file)))
+        (sb-posix:chmod (namestring script) #o700)
+        (let ((boundary (nshell.feature.assistant:make-assistant-sidecar-boundary
+                         :command (namestring script))))
+          (unwind-protect
+               (progn
+                 (nshell.feature.assistant:assistant-boundary-start boundary)
+                 (%provider-test-wait-until
+                  (lambda () (setf pid (%provider-test-pid-in pid-file))))
+                 (expect (integerp pid) :to-be-truthy)
+                 (nshell.feature.assistant:assistant-boundary-stop boundary)
+                 (expect t :to-be (%provider-test-wait-until
+                                   (lambda () (%provider-test-gone-p pid)))))
+            (when pid
+              (ignore-errors (sb-posix:kill pid sb-unix:sigkill))))))))
+
+  (it "a stopped codex turn ends its worker when a descendant outside the group holds stdout"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((pid-file (merge-pathnames "pid" directory))
+             (script (write-fake-codex-script
+                      directory (%provider-test-outside-group-descendant pid-file)))
+             (boundary (nshell.feature.assistant:make-assistant-codex-boundary
+                        :command (namestring script)))
+             (workers (lambda ()
+                        (count-if (lambda (thread)
+                                    (equal (sb-thread:thread-name thread)
+                                           "nshell assistant provider turn"))
+                                  (sb-thread:list-all-threads))))
+             (workers-before (funcall workers))
+             (pid nil))
+        (nshell.feature.assistant:assistant-boundary-start boundary)
+        (unwind-protect
+             (progn
+               (nshell.feature.assistant:assistant-boundary-request
+                boundary 1 (nshell.feature.assistant:make-assistant-user-payload "x"))
+               (%provider-test-wait-until
+                (lambda () (setf pid (%provider-test-pid-in pid-file))))
+               (expect pid :to-equal (sb-posix:getpgid pid))
+               (nshell.feature.assistant:assistant-boundary-stop boundary)
+               (expect t :to-be (%provider-test-wait-until
+                                 (lambda () (<= (funcall workers) workers-before)))))
           (when pid
             (ignore-errors (sb-posix:kill pid sb-unix:sigkill)))))))
 

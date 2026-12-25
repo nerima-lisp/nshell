@@ -118,7 +118,11 @@
     ;; on resume.
     (ignore-errors (nshell.infrastructure.terminal:restore-terminal-mode 0 :preserve-snapshot-p t))
     (sb-sys:enable-interrupt sb-unix:sigtstp :default)
-    (kill-process (current-process-id) sb-unix:sigtstp)))
+    ;; SBCL runs a handler with SIGTSTP blocked. The shell has to stop before
+    ;; the handler is back, which would otherwise get this same signal.
+    (sb-sys:with-interrupts
+      (kill-process (current-process-id) sb-unix:sigtstp))
+    (sb-sys:enable-interrupt sb-unix:sigtstp #'shell-sigtstp-handler)))
 
 (defun %refresh-sbcl-process-statuses ()
   "Let SBCL update process objects before notifying the shell job monitor."
@@ -147,23 +151,29 @@
 
 (defun send-hangup-to-children ()
   "Send SIGHUP and then SIGCONT, once per target, to every unreaped child that
-was not disowned, and to the foreground group when it is none of theirs. Does
-nothing without a termination monitor. Safe to call from a signal handler."
+was not disowned, and to the foreground group when it is none of theirs. A child
+that joined its group after the group's turn gets them alone. Does nothing
+without a termination monitor. Safe to call from a signal handler."
   (let ((monitor *termination-monitor*))
     (when monitor
       (let* ((own-pgid (sb-posix:getpgrp))
              (processes (registered-processes))
              (foreground (%foreground-process-group-target))
-             (targets
-               (loop for process in processes
-                     for target = (and (not (native-process-disowned-p process))
-                                       (%signal-target process own-pgid))
-                     when target collect target)))
+             ;; (TARGET . PIDS), with the known processes of a group target.
+             (entries nil))
+        (dolist (process processes)
+          (let ((target (and (not (native-process-disowned-p process))
+                             (%signal-target process own-pgid))))
+            (when target
+              (let ((entry (or (assoc target entries :test #'equal)
+                               (first (push (list target) entries)))))
+                (when (eq :group (car target))
+                  (push (native-process-pid process) (cdr entry)))))))
         (when (and foreground
                    (not (find foreground processes :key #'native-process-pgid)))
-          (push (cons :group foreground) targets))
-        (dolist (target targets)
-          (when (claim-hangup-target monitor target)
+          (push (list (cons :group foreground)) entries))
+        (loop for (group-or-process . pids) in entries do
+          (dolist (target (claim-hangup-targets monitor group-or-process pids))
             (dolist (signal (list sb-unix:sighup sb-unix:sigcont))
               (ignore-errors
                 (if (eq :group (car target))

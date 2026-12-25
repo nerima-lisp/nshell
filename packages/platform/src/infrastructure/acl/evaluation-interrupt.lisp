@@ -86,16 +86,25 @@ handlers run on whichever thread is at hand.")
     (and monitor
          (eql sb-unix:sighup (car (termination-monitor-record monitor))))))
 
-(defun claim-hangup-target (monitor target)
-  "Note TARGET as sent SIGHUP and return true, or NIL when it already was."
-  (loop (let ((sent (termination-monitor-hangup-targets monitor)))
-          (when (member target sent :test #'equal)
+(defun claim-hangup-targets (monitor target pids)
+  "Note SIGHUP as sent to TARGET and return the list of targets to send it to:
+TARGET the first time, and later the processes of PIDS, the known processes of a
+group TARGET, that were not known before."
+  (loop (let* ((sent (termination-monitor-hangup-targets monitor))
+               (new-members
+                 (loop for pid in pids
+                       for member = (cons :process pid)
+                       unless (member member sent :test #'equal)
+                         collect member))
+               (first-p (not (member target sent :test #'equal)))
+               (claimed (if first-p (cons target new-members) new-members)))
+          (when (null claimed)
             (return nil))
           (when (eq sent (sb-ext:compare-and-swap
                           (termination-monitor-hangup-targets monitor)
                           sent
-                          (cons target sent)))
-            (return t)))))
+                          (append claimed sent)))
+            (return (if first-p (list target) new-members))))))
 
 (declaim (inline interrupt-request-count))
 (defun interrupt-request-count ()

@@ -466,7 +466,8 @@ left at that call."
                (lambda ()
                  (nshell.application::%execute-for-node-in-context
                   context
-                  (nshell.domain.parsing::make-for-node "x" '("1" "2") nil)))))
+                  (nshell.domain.parsing::make-for-node
+                   "x" (list (nshell.domain.parsing:make-command-arg "1")) nil)))))
       (expect (list :interrupted sb-unix:sigint) :to-equal
               (%result-with-pending-interrupt
                (lambda ()

@@ -93,10 +93,22 @@
           (setf *foreground-pgid* 0)))
       pgid)))
 
+(defvar *terminal-input-fd* 0)
+
+(defun %discard-terminal-input ()
+  "Discard unread input, unless another process group holds the terminal, where
+TCFLUSH would stop the shell."
+  (let ((foreground (%tcgetpgrp *terminal-input-fd*)))
+    (unless (and (plusp foreground) (/= foreground (sb-posix:getpgrp)))
+      (ignore-errors
+        (sb-posix:tcflush *terminal-input-fd* sb-posix:tciflush)))))
+
 (defun shell-sigint-handler (signal info context)
-  "Forward SIGINT to the foreground process group without killing the shell."
+  "Forward SIGINT to the foreground process group without killing the shell.
+With no such group the editor owns the terminal, so drop its type-ahead."
   (declare (ignore signal info context))
-  (%signal-foreground-process-group sb-unix:sigint)
+  (unless (%signal-foreground-process-group sb-unix:sigint)
+    (%discard-terminal-input))
   (request-evaluation-interrupt))
 
 (defun shell-sigtstp-handler (signal info context)

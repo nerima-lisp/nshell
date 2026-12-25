@@ -15,6 +15,9 @@
 ;;;   ISIG   nshell leaves it SET so the kernel turns ^C/^Z into signals for
 ;;;          the foreground process group. Foreground commands receive cooked
 ;;;          settings; the editor must retain signal delivery when it resumes.
+;;;   NOFLSH nshell SETS it.  Without it the kernel discards unread output on ^C,
+;;;          which can cut a redraw short of its cursor movement.  It also keeps
+;;;          unread input, so SHELL-SIGINT-HANDLER discards that itself.
 ;;;   OPOST  nshell leaves it SET.  Both nshell's own output (every `~%' in the
 ;;;          presentation tier) and the inherited output of every child process
 ;;;          rely on the driver mapping LF to CR-LF; clearing it makes all
@@ -123,6 +126,7 @@ enable. RESTORE-TERMINAL-MODE removes an entry unless PRESERVE-SNAPSHOT-P is tru
 
 (defun %raw-termios (termios)
   "Clear the input and local flags nshell's line editor needs off TERMIOS.
+NOFLSH is set so ^C keeps unread output.
 ICANON and ECHO give the editor character-at-a-time input and full control of
 what is displayed; IXON and IXOFF stop ^S/^Q from being eaten as flow control.
 Everything else -- notably ISIG and OPOST -- is left as the terminal had it; see
@@ -141,6 +145,11 @@ disabled so ^Y and ^O reach the editor."
             (logand (sb-alien:slot (sb-alien:deref native)
                                   #+linux 'local-flags #-linux 'sb-posix::lflag)
                     (lognot (logior sb-posix:icanon sb-posix:echo))))
+      (setf (sb-alien:slot (sb-alien:deref native)
+                          #+linux 'local-flags #-linux 'sb-posix::lflag)
+            (logior (sb-alien:slot (sb-alien:deref native)
+                                  #+linux 'local-flags #-linux 'sb-posix::lflag)
+                    sb-posix:noflsh))
       #+darwin
       ;; VDSUSP is c_cc[11] on Darwin; disable this control character alone.
       (setf (sb-alien:deref

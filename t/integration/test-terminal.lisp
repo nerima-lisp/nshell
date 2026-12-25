@@ -143,6 +143,25 @@ of a redraw leaves the cursor where the next redraw does not expect it."
              (expect (%read-available master) :to-equal "redraw"))
         (nshell.infrastructure.terminal:restore-terminal-mode slave))))
 
+  (it "sigint-discards-type-ahead-that-raw-mode-keeps"
+    "Input typed before Ctrl-C must not reach the next line."
+    #-(or darwin linux)
+    (skip "PTY-backed terminal tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (with-pty-pair (master slave)
+      (%unblock slave)
+      (nshell.infrastructure.terminal:enable-raw-mode slave)
+      (unwind-protect
+           (let ((nshell.infrastructure.acl::*terminal-input-fd* slave)
+                 (nshell.infrastructure.acl::*foreground-pgid* 0)
+                 (nshell.infrastructure.acl::*interrupt-requests* (list 0)))
+             (nshell.infrastructure.acl:pty-write master "typed")
+             (expect (sb-sys:wait-until-fd-usable slave :input 5) :to-be-truthy)
+             (nshell.infrastructure.acl:pty-write master (string (code-char 3)))
+             (nshell.infrastructure.acl::shell-sigint-handler nil nil nil)
+             (expect (%read-available slave) :to-equal ""))
+        (nshell.infrastructure.terminal:restore-terminal-mode slave))))
+
   (it "raw-mode-retains-snapshot-across-simulated-child-changes"
     "Simulate a foreground child changing PTY flags, then re-enable raw mode
 from the startup settings and check that final restoration returns those flags."

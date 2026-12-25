@@ -130,7 +130,7 @@
              (match-prefix (nshell.presentation::theme-color->ansi theme :search-match))
              (output (capture-standard-output
                        (nshell.presentation::render-search-results
-                        "log" '("git LOG") 1
+                        "log" '("git LOG" "tail -f x.log") 1
                         :terminal-width 80 :theme theme))))
         (expect (search (concatenate 'string
                                      "  "
@@ -597,6 +597,10 @@
                 (nshell.presentation::render-search-results
                  "cmd" matches selected :terminal-width 80 :height height
                  :theme (nshell.domain.configuration:default-theme)))))))
+    (it "cuts an unselected list to a low screen from its top"
+      (expect (nshell.presentation::%search-panel-window
+               '("header" "a" "b" "c" "d" "e") '("a" "b" "c" "d" "e") -1 5)
+              :to-equal '("header" "a" "b" "c" "d")))
     (it "selects the last match when the list shrank below the selection"
       (let ((output (render 40)))
         (expect (search "► cmd30" output) :to-be-truthy)

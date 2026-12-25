@@ -81,7 +81,12 @@
                         return (list stage stage-status stage-signal))))
           (if (and failure
                    (not *command-test-position-p*)
-                   (or *errexit-p* (not *interactive-top-level-p*)))
+                   (or *errexit-p* (not *interactive-top-level-p*))
+                   ;; The Ctrl-C a cleanup form holds back may have killed this
+                   ;; command. The rest of the form still has to run.
+                   (not (and (nshell.infrastructure.acl:evaluation-interrupt-held-p)
+                             (or (eql (third failure) sb-unix:sigint)
+                                 (= (second failure) (+ 128 sb-unix:sigint))))))
               (destructuring-bind (stage failure-status failure-signal) failure
                 (restart-case
                     (error 'command-failed

@@ -78,6 +78,22 @@ cpuslot -- python3 -B scripts/perf/soak.py --root SOAK_DIR --binary CANDIDATE_BI
 
 Run the command four times. Each =run-N.jsonl= records key and action latency, RSS, history records and bytes, and saved-output files and bytes. Each =run-N.json= records completion and final RSS. The state directory carries history and the machine output store between runs. The fourth invocation reports pass only when all four runs last at least six hours, none failed, and final RSS is at most 1.1 times the first run's final RSS. Shorter runs report incomplete. The exit code is 0 for pass, 1 for fail, and 3 for inconclusive or incomplete. Save the final results under =docs/= after the full measurement.
 
+** Opt-in series
+=--extra-series p4= and =--extra-series p10= (repeatable) add these after every other series; pass them through =compare.sh= and =noise.sh= with =--harness-arg=. None is gated. A noise run and the comparison that uses it need the same =--extra-series= options.
+
+| Metric                                   | Definition                                                                                              |
+|------------------------------------------+---------------------------------------------------------------------------------------------------------|
+| =hist.ctrl_r_open_<n>=                   | p4. Ctrl-R until the search panel shows a record. =<n>= is =h100=, =h10k= or =h100k= history records    |
+| =hist.ctrl_r_key_<n>=                    | p4. Typing =5= in that panel until the header shows the query                                           |
+| =hist.up_<n>=                            | p4. The first Up on an empty line until the newest record shows                                         |
+| =hist.exec_<n>=                          | p4. Enter on =echo= until the next prompt, including the history update                                 |
+| =hist.<operation>_<n>.instr=             | p4, macOS only. Millions of instructions for the same operation, read after 0.25 s without output       |
+| =picker.open_10k=                        | p10. Alt-T in a directory of 10,000 files until the first name shows                                    |
+| =idle.cpu_60s=, =idle.switches_60s=      | p10. CPU percent and context switches per second of an untouched prompt over =--idle-seconds= (60)      |
+| =prompt.long_path=                       | p10. =prompt.empty_enter= with 50 =PATH= elements                                                       |
+
+The B3 scenarios =bare-type-1-env50= and =bare-type-1-env500= add 50 and 500 exported variables. They run only when =B3_SCENARIOS= names them; set =B3_HISTORY_COUNT= to 0 and to 10000.
+
 * Result directory
 | File                                                     | Content                                                                               |
 |----------------------------------------------------------+---------------------------------------------------------------------------------------|

@@ -105,6 +105,29 @@
       (expect (search "\"spawn_per_key\":0,\"io_gate\":true}" json) :to-be-truthy)
       (expect (search "\"spawn_per_key\":0,\"io_gate\":false}" json) :to-be-truthy)))
 
+  (it "key-cost-environment-scenarios-are-opt-in-and-pad-the-environment"
+    "The padded scenarios are absent from the default set and add their variables."
+    (expect (find "bare-type-1-env50" (nshell.perf.key-cost:default-scenarios nil)
+                  :key #'nshell.perf.key-cost::scenario-name :test #'string=)
+            :to-be-null)
+    (let ((fixture (nshell.perf.key-cost:make-fixture :history-count 0
+                                                      :big-entry-count 0)))
+      (unwind-protect
+           (nshell.perf.key-cost:call-with-key-session
+            fixture
+            (lambda ()
+              (loop for scenario in (nshell.perf.key-cost:extra-scenarios)
+                    for count in '(50 500)
+                    do (funcall (nshell.perf.key-cost::scenario-setup scenario))
+                       (expect (count-if (lambda (entry)
+                                           (uiop:string-prefix-p
+                                            "B3_PAD_"
+                                            (nshell.domain.environment:env-entry-name entry)))
+                                         (nshell.domain.environment:env-list
+                                          nshell.presentation::*environment*))
+                               :to-equal count))))
+        (nshell.perf.key-cost:remove-fixture fixture))))
+
   (it "key-cost-drives-keys-through-an-isolated-repl-session"
     "Measured keys reach the REPL, allocate, and leave process state as it was."
     (let ((fixture (nshell.perf.key-cost:make-fixture :history-count 20

@@ -363,6 +363,11 @@
                                         (highlight-span-role span)
                                         (highlight-span-base span))))
 
+(defun %selection-invisible-p (theme)
+  "True when NO_COLOR or TERM=dumb leaves THEME's selection without any mark."
+  (and (eq (nshell.infrastructure.terminal:terminal-color-depth) :none)
+       (string= (theme-color->ansi theme :selection) "")))
+
 (defun %render-edit-buffer-line
     (line absolute-start theme selection-start selection-end matching-spans
      scan-result cursor-position)
@@ -405,9 +410,9 @@
                   (segment (nshell.infrastructure.terminal:terminal-visible-text
                             (subseq line local-start local-end))))
              (cond
-               (selected-p
+               ((and selected-p (not (%selection-invisible-p theme)))
                 (%write-styled segment :selection theme))
-               (matching-p
+               ((or selected-p matching-p)
                 (format t "~c[7m~a~c[0m"
                         (code-char 27) segment (code-char 27)))
                (t

@@ -161,9 +161,9 @@ while PID still exists. A failure to collect it is reported, not signalled."
        #\Space #\Newline
        (uiop:run-program
         (list "/bin/sh" "-c"
+              ;; No backslashes here: the Lisp reader would drop them.
               #+linux "for t in /proc/$1/task/*; do
-                         printf '[tid %s %s %s wchan=%s]\n' \"${t##*/}\" \"$(cat $t/comm)\" \
-                           \"$(sed -n 's/^State:[[:space:]]*//p' $t/status)\" \"$(cat $t/wchan)\"
+                         echo \"[tid ${t##*/} $(cat $t/comm) $(sed -n 's/^State:[[:space:]]*//p' $t/status) wchan=$(cat $t/wchan)]\"
                        done"
               #+darwin "/bin/ps -M -p $1; /usr/bin/sample $1 1 -mayDie 2>/dev/null | head -c 6000"
               #-(or linux darwin) ":"
@@ -2182,6 +2182,10 @@ child as running, so those reads must pause instead of counting as progress."
                    (format t "~&~A~%" message)
                    (expect (search "timed out; child alive" message) :to-be-truthy)
                    (expect (search "threads: " message) :to-be-truthy)
+                   #+linux
+                   (let ((threads (subseq message (or (search "threads: " message) 0))))
+                     (expect (search "(sleeping)" threads) :to-be-truthy)
+                     (expect (search "not found" threads) :to-be-null))
                    (expect (search (princ-to-string pid) message
                                    :start2 (or (search "threads: " message) 0))
                            :to-be-truthy))))

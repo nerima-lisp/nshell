@@ -12,6 +12,7 @@ Built-in rules are compiled into the image; user rules are injected through
     (:export #:classify-rule-catalog #:diagnose-failure)
   (:export
    #:doctor-problems
+     #:control-character-p
      #:*classify-max-inferences*
      #:*classify-deadline-seconds*
      #:*user-classify-rulebase*

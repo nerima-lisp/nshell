@@ -177,7 +177,7 @@ output of an AI run cannot rewrite the person's screen."
           for code = (char-code character)
           do (cond ((member character '(#\Newline #\Tab)) (write-char character out))
                    ((= code 27) (write-string "\\e" out))
-                   ((or (< code 32) (<= 127 code 159))
+                   ((nshell.feature.kb:control-character-p character)
                     (format out "\\u~4,'0X" code))
                    (t (write-char character out))))))
 

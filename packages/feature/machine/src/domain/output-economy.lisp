@@ -58,9 +58,8 @@ character that cannot occur in the sequence ends it and is kept."
                    final)))))))
 
 (defun %removed-control-p (char)
-  (let ((code (char-code char)))
-    (and (or (< code #x20) (<= #x7f code #x9f))
-         (not (member code '(#x09 #x0a))))))
+  (and (nshell.feature.kb:control-character-p char)
+       (not (member (char-code char) '(#x09 #x0a)))))
 
 (defun clean-output-text (string)
   "Return STRING without ANSI escape sequences and control characters other

@@ -39,10 +39,12 @@ generic S-expression."
 
 (defun %syntax-head (node)
   "The head of NODE when NODE is a command node whose head is written unquoted,
-or is a control keyword: a quoted one opens or closes a block too."
+or is a control keyword or opens a definition block: a quoted one opens or
+closes a block too."
   (and (command-node-p node)
        (or (null (command-node-command-quote-style node))
-           (control-flow-keyword-p (command-node-command node)))
+           (control-flow-keyword-p (command-node-command node))
+           (%definition-opening-command-p node))
        (command-node-command node)))
 
 (defun %rejected-head-row (node)

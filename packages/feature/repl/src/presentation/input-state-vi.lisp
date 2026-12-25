@@ -102,8 +102,11 @@ non-blank character belongs to one class."
         (%vi-word-run-end-position buffer current big))))
 
 (defun %vi-word-end-backward-position (buffer position &optional big)
-  "ge: the last character of the word before POSITION."
-  (let ((current position))
+  "ge: the last character of the word before POSITION. A POSITION past the last
+character, where D leaves the cursor, counts as on that character, as in fish."
+  (let ((current (if (< 0 (length buffer) (1+ position))
+                     (%vi-previous-position buffer (length buffer))
+                     position)))
     (when (plusp current)
       (unless (eq (%vi-class-at buffer current big) :space)
         (let ((class (%vi-class-at buffer current big)))

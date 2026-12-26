@@ -36,7 +36,7 @@
                                 #\Space))
                valid-p
                nil)))
-    ((#\e #\E #\f #\g #\G)
+    ((#\e #\E #\f #\F #\g #\G)
      (%printf-format-real argument conversion flags width precision))
     (otherwise (values "" nil nil))))
 

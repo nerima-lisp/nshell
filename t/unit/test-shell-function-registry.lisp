@@ -370,4 +370,15 @@
        "(defun scope-read () (echo $P2_PREFIX))"
        "(defun scope-pass () (with-env ((P2_PREFIX \"from-with-env\")) (scope-read)))")
       (expect (format nil "from-with-env~%") :to-equal
-              (%call-scope-test-function context "scope-pass")))))
+              (%call-scope-test-function context "scope-pass"))))
+
+  (it "passes a VAR=x prefix on a sourced line in a function to the function it calls"
+    (with-test-source-file (path)
+      (write-test-lines path '("P2_PREFIX=seen scope-read"))
+      (with-builtins-context (context)
+        (%define-scope-test-functions
+         context
+         "(defun scope-read () (echo $P2_PREFIX))"
+         (format nil "(defun scope-source () (source ~s))" (namestring path)))
+        (expect (format nil "seen~%") :to-equal
+                (%call-scope-test-function context "scope-source"))))))

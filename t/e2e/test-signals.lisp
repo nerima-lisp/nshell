@@ -1623,7 +1623,7 @@ can also hold what the parent prints next, so the next wait has to start from it
                             "/bin/bash"
                             (append
                              (list "-c"
-                                   "/bin/bash --norc --noprofile -ic '\"$0\" \"$@\"; bg >/dev/null; echo backgrounded; while [ ! -e \"$GO_FILE\" ]; do sleep 0.1; done' \"$0\" \"$@\"; echo parent-gone; sleep 30"
+                                   "/bin/bash --norc --noprofile -ic '\"$0\" \"$@\"; bg >/dev/null; echo backgrounded; for _ in {1..600}; do [ -e \"$GO_FILE\" ] && break; sleep 0.1; done' \"$0\" \"$@\"; echo parent-gone; sleep 30"
                                    program)
                              (%nshell-main-pty-arguments))
                             :environment

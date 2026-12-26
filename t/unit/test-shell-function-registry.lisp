@@ -367,21 +367,7 @@
     (with-builtins-context (context)
       (%define-scope-test-functions
        context
-       "(defun scope-read () (echo $P2_PREFIX))")
-      (nshell.application:register-shell-function
-       (nshell.application:context-shell-function-registry context)
-       "scope-pass"
-       (nshell.application:make-shell-function-binding
-        (lambda (call-context arguments position)
-          (declare (ignore arguments position))
-          (nshell.application::%call-with-function-scope
-           call-context
-           (lambda ()
-             (let ((output (nshell.application:source-lines-to-stream
-                            call-context '("P2_PREFIX=seen scope-read"))))
-               (when output
-                 (write-string output)))))
-          (values nil 0))
-        nil "scope-pass" nil nil))
-      (expect (format nil "seen~%") :to-equal
+       "(defun scope-read () (echo $P2_PREFIX))"
+       "(defun scope-pass () (with-env ((P2_PREFIX \"from-with-env\")) (scope-read)))")
+      (expect (format nil "from-with-env~%") :to-equal
               (%call-scope-test-function context "scope-pass")))))

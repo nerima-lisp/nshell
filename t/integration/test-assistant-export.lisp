@@ -298,6 +298,8 @@
           (last (list :text "first" :exit 0 :duration-ms 1))
           (names (list "EXAMPLE"))
           (values (list "example-value"))
+          (paths nil)
+          (commands nil)
           (session "reuse-session")
           (snapshots nil)
           (constructor (symbol-function (quote nshell.feature.assistant:make-assistant-snapshot))))
@@ -315,12 +317,12 @@
         (flet ((export-snapshot-test ()
                  (nshell.application:export-assistant-snapshot
                   :session-id session :cwd cwd :last last :env-names names
-                  :denylist-paths nil :denylist-commands nil :denylist-values values)
+                  :denylist-paths paths :denylist-commands commands :denylist-values values)
                  (expect (equalp (first snapshots)
                                  (nshell.feature.assistant:assistant-snapshot-payload
                                   (funcall constructor :session-id session :cwd cwd :last last
                                            :env-names names :git (list :branch branch :dirty nil :ready-p t)
-                                           :jobs jobs :ai ai :denylist-paths nil :denylist-commands nil
+                                           :jobs jobs :ai ai :denylist-paths paths :denylist-commands commands
                                            :denylist-values values)))
                          :to-be-truthy)))
           (export-snapshot-test)
@@ -357,7 +359,17 @@
           (expect 10 :to-be calls)
           (setf (aref values 0) "freshmarker")
           (export-snapshot-test)
-          (expect 11 :to-be calls))))))
+          (expect 11 :to-be calls)
+          (setf (getf last :text) "secret-command /tmp/private-file"
+                values nil)
+          (export-snapshot-test)
+          (expect 12 :to-be calls)
+          (setf paths (list "/tmp/private-file"))
+          (export-snapshot-test)
+          (expect 13 :to-be calls)
+          (setf commands (list "secret-command"))
+          (export-snapshot-test)
+          (expect 14 :to-be calls))))))
 
 (describe "assistant exports after input changes"
   (it "uses current environment values for audit and transcript"
@@ -375,6 +387,7 @@
                        :stop-fn (lambda () t))))
         (setf nshell.presentation::*interactive-terminal-installed-p* t
               nshell.presentation::*assistant-session-id* "current-session"
+              nshell.presentation::*last-command-text* "echo fresh-marker"
               nshell.presentation::*history-persistence-enabled-p* nil
               nshell.feature.assistant:*assistant-boundaries*
               (nshell.feature.assistant:make-assistant-boundary-context boundary))
@@ -395,7 +408,16 @@
              ((quote nshell.presentation::render-assistant-progress-panel)
               (lambda (started-at) (declare (ignore started-at)) nil)))
           (nshell.presentation::%export-prompt-state)
+          (expect (search "fresh-marker"
+                          (cdr (assoc "text" (cdr (assoc "last" snapshot-payload :test (function string=)))
+                                      :test (function string=))))
+                  :to-be-truthy)
           (repl-test-set-env "P9_VALUE" "fresh-marker" t)
+          (nshell.presentation::%export-prompt-state)
+          (expect (search "fresh-marker"
+                          (cdr (assoc "text" (cdr (assoc "last" snapshot-payload :test (function string=)))
+                                      :test (function string=))))
+                  :to-be-falsy)
           (repl-test-set-env "P9_ADDED" "new-marker" t)
           (nshell.presentation::%export-prompt-state)
           (expect (find "P9_ADDED" (cdr (assoc "env-names" snapshot-payload :test (function string=)))

@@ -1,6 +1,22 @@
 (in-package #:nshell/test)
 
 (describe "builtin-tests"
+  (it "printf-zero-padding-follows-numeric-signs"
+    (:tags (quote (:printf-zero-padding)))
+    (with-builtins-context (context)
+      (dolist (case (quote (("%05d" "-42" "-0042")
+                           ("%+06d" "42" "+00042")
+                           ("% 06i" "42" " 00042")
+                           ("%#06x" "255" "0x00ff")
+                           ("%#06X" "255" "0X00FF")
+                           ("%x" "255" "ff")
+                           ("%X" "255" "FF")
+                           ("%05.1f" "-1" "-01.0")
+                           ("%-05d" "-42" "-42  ")
+                           ("%05.3d" "-42" " -042"))))
+        (destructuring-bind (control argument expected) case
+          (assert-builtin-call (context "printf" (list control argument))
+            :code 0 :output expected)))))
   (it "printf-padding-does-not-capture-callers-lexical-variable"
     "The padding macro keeps its temporary binding hygienic."
     (let ((padded-text "caller-value"))
@@ -10,6 +26,7 @@
       (expect "caller-value" :to-equal padded-text)))
 
   (it "printf-limits-the-characters-widths-and-precisions-add"
+    (:tags (quote (:printf-zero-padding)))
     "One call adds at most +printf-fill-limit+ characters; past it, it fails."
     (with-builtins-context (context)
       (let ((limit nshell.application::+printf-fill-limit+)
@@ -149,13 +166,14 @@
           :code 0 :output (format nil "1~%")))))
 
   (it "printf-covers-escape-and-numeric-formatting"
+    (:tags (quote (:printf-zero-padding)))
     "printf expands shell escapes and applies the supported numeric directives."
     (with-builtins-context (context)
       (assert-builtin-call
        (context "printf"
                 '("%s|%d|%#x|%03d|%+.1f\\n" "text" "7" "15" "4" "2.5"))
        :code 0
-       :output (format nil "text|7|0xF|004|+2.5~%"))
+       :output (format nil "text|7|0xf|004|+2.5~%"))
       (assert-builtin-call (context "printf" '("%b" "a\\n\\0101\\cignored"))
         :code 0
         :output (format nil "a~%A"))
@@ -877,5 +895,4 @@
       (expect :type :to-equal (mode :type))
       (expect :force-path :to-equal (mode :path :force-path))
       (expect :path :to-equal (mode :path :type))
-      (expect :query :to-equal (mode :query :path :force-path :type))))
-)
+      (expect :query :to-equal (mode :query :path :force-path :type)))))

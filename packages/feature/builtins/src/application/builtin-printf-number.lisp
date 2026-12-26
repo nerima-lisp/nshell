@@ -29,9 +29,9 @@
                    ((= base 16) (format nil "~x" unsigned))
                    ((= base 8) (format nil "~o" unsigned))
                    (t (format nil "~d" unsigned))))
-         (digits (if (char= conversion #\X)
-                     (string-upcase digits)
-                     digits))
+         (digits (cond ((char= conversion #\x) (string-downcase digits))
+                       ((char= conversion #\X) (string-upcase digits))
+                       (t digits)))
          (digits (if precision
                      (concatenate 'string
                                   (%printf-padding (max 0 (- precision (length digits)))

@@ -636,6 +636,15 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
                 for metric in raw["metrics"]:
                     self.assertEqual((metric["errors"], metric["guard_failures"]), ([], []), metric["name"])
 
+    def test_q10_checks_path_entries_only_for_empty_command_completion(self):
+        args = argparse.Namespace(tab_blocks=1, tab_samples=1)
+        editor = fake_editor(self.root)
+        with patch.object(perfharness, "run_completion_list_session", return_value=[1.0]) as run:
+            perfharness.run_q10_series([], {"A": editor, "B": editor}, self.root, args)
+        checks = [(call.args[5], call.kwargs.get("check_command_path", False))
+                  for call in run.call_args_list]
+        self.assertEqual(checks, [(b"", True)] * 4 + [(b"cat ", False)] * 4)
+
 
 class JsonProbeTests(unittest.TestCase):
     def probe(self, action: str, timeout: float = perfharness.COMMAND_TIMEOUT):

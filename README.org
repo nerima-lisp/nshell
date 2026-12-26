@@ -43,7 +43,7 @@ The interactive =agent= builtin proposes commands for review. Every proposal, in
 
 Two operations allocate their whole result in one step, so a mistyped number could exhaust the heap (1024 MiB, fixed in the delivered executable) before Ctrl-C takes effect. Past these limits the command fails at once with a non-zero status:
 
-- One =printf= call adds at most 10,000,000 characters for field widths and integer precisions, summed over all its conversions. Argument text does not count.
+- One =printf= call adds at most 10,000,000 padding characters for field widths, integer precisions, and trailing zeroes added for real precisions, summed over all its conversions. Argument text and the real formatter’s bounded decimal prefix do not count.
 - =<<=, and =>>= with a negative count, cannot make a result longer than 16,777,216 (2^24) bits, about 5 million decimal digits. =**= fails when its result would have 2^24 or more factors of two, so =2 ** 16777215= is the largest power of two.
 
 Peak resident memory of v0.10.0 on aarch64-darwin, without the limits (idle: 224 MiB):
@@ -54,10 +54,13 @@ Peak resident memory of v0.10.0 on aarch64-darwin, without the limits (idle: 224
 | =printf '%.10000000d' 1= inside a command substitution  | 794            |
 | =printf '%16000000d' 1= inside a command substitution   | 966            |
 | =printf '%32000000d' 1= inside a command substitution   | heap exhausted |
+| =printf '%.999999999f' 1=                              | heap exhausted |
 | =echo $((1<<256000000))=, while converting to decimal   | heap exhausted |
 | =echo $((1<<999999999))=                                | heap exhausted |
 
-=/=, =%= and the precision of =%e=, =%f= and =%g= have no limit: at the sizes measured they can take very long, but do not exhaust the heap.
+With the real-precision limit, the printf unit tests, including the 10,000,000-character padding boundary and the existing width cases, peaked at 719 MiB on aarch64-darwin. The unlimited real-precision input above exhausted the heap before a Ctrl-C sent after two seconds.
+
+=/= and =%= have no limit: at the sizes measured they can take very long, but do not exhaust the heap.
 
 * Install
 #+begin_src sh

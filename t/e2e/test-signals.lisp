@@ -1020,8 +1020,17 @@ ENVIRONMENT entries are added to the child's environment."
         (%e2e-interrupt-hangup-and-expect-exit fd pid "(f)")
         (sleep 0.5)
         (expect nil :to-be (probe-file mark)))))
-  (define-interrupt-pty-test "Ctrl-C leaves printf with huge real precision" (fd pid)
-    (%e2e-interrupt-and-expect fd pid "printf '%.999999999f' 1" 130)))
+  (define-interrupt-pty-test "printf rejects huge real precision before heap exhaustion" (fd pid)
+    (let* ((started (%e2e-interrupt-run fd pid "printf '%.999999999f' 1"))
+           (marker (format nil "~c]133;C" #\Escape))
+           (after-marker (subseq started (+ (search marker started :from-end t)
+                                             (length marker))))
+           (output (%e2e-interrupt-read
+                    fd pid "printf: width and precision add more than 10000000 characters"
+                    :timeout 1.0 :initial-output after-marker)))
+      (%e2e-interrupt-read fd pid "interrupt-ready>" :initial-output output))
+    (%e2e-pty-write-line fd "echo status=$status")
+    (%e2e-interrupt-read fd pid "status=1")))
 
 (defun %e2e-interrupt-end-and-expect-cleanup (ending form &key lisp-mark)
   "Run FORM under UNWIND-PROTECT, end nshell by ENDING, and expect it to exit

@@ -47,6 +47,27 @@
         (assert-builtin-call (context "printf" '("%.999999999s" "x"))
           :code 0 :output "x"))))
 
+  (it "printf-limits-real-precision-padding"
+    (:tags (quote (:printf-zero-padding)))
+    (with-builtins-context (context)
+      (let ((message (format nil "printf: width and precision add more than 10000000 characters~%")))
+        (multiple-value-bind (output code)
+            (call-builtin context "printf" '("%.10000107f" "1"))
+          (expect 0 :to-equal code)
+          (expect 10000109 :to-equal (length output))
+          (expect 10000107 :to-equal (count #\0 output))
+          (expect "1." :to-equal (subseq output 0 2)))
+        (dolist (control '("%.10000108f" "%.10001000f" "%.10001000e"))
+          (multiple-value-bind (output code)
+              (call-builtin context "printf" (list control "1"))
+            (expect 1 :to-equal code)
+            (when (= code 1)
+              (expect message :to-equal output))))
+        (assert-builtin-call (context "printf" '("%100d%.10000107f" "1" "1"))
+          :code 1 :output message)
+        (assert-builtin-call (context "printf" '("%.999999999g" "1"))
+          :code 0 :output "1"))))
+
   (it "type-and-which-resolve-builtins-aliases-functions-and-path"
     "type reports aliases, functions, builtins, and commands discovered through PATH."
     (with-builtins-context (context)

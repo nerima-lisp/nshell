@@ -1062,6 +1062,11 @@
                 NSHELL_BIN = "${delivery}/bin/nshell";
                 # The t/golden case runner builds each case's PATH from this.
                 NSHELL_SPEC_BIN_DIR = "${specBinEnv}/bin";
+                # The nshell/spec run below has no C compiler on its PATH, so it
+                # must load what run-tests.lisp already compiled.
+                preCheck = (previous.preCheck or "") + ''
+                  export NSHELL_ASDF_OUTPUT_DIR="$TMPDIR/nshell-check-asdf/"
+                '';
                 postCheck =
                   (ctx.pkgs.lib.optionalString ((previous.postCheck or null) != null) "${previous.postCheck}\n")
                   + ''

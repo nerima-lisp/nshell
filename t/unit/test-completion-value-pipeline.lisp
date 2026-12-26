@@ -134,22 +134,30 @@
     (with-empty-completion-knowledge-base (kb)
       (let ((small-word (make-string 10000 :initial-element #\a))
             (large-word (make-string 100000 :initial-element #\a))
-            (small-times '())
-            (large-times '()))
+            (small-cpu-times '())
+            (large-cpu-times '())
+            (large-wall-times '()))
         (flet ((elapsed (word)
-                 (let ((start (get-internal-real-time)))
+                 (let ((wall-start (get-internal-real-time))
+                       (cpu-start (get-internal-run-time)))
                    (loop repeat 20
                          do (nshell.domain.completion:value-pipeline-complete kb word))
-                   (- (get-internal-real-time) start))))
+                   (values (- (get-internal-run-time) cpu-start)
+                           (- (get-internal-real-time) wall-start)))))
           (loop repeat 5
-                do (push (elapsed small-word) small-times)
-                   (push (elapsed large-word) large-times)))
-        (let ((small (reduce #'min small-times))
-              (large (reduce #'min large-times)))
-          ;; Ten times the input: linear work stays near 10, quadratic near 100.
-          (expect (<= large (* 20 (max 1 small))) :to-be-truthy)
-          ;; 20 calls a sample, so this still bounds one call by 0.05 seconds.
-          (expect (< large internal-time-units-per-second) :to-be-truthy))))))
+                do (multiple-value-bind (cpu wall) (elapsed small-word)
+                     (declare (ignore wall))
+                     (push cpu small-cpu-times))
+                   (multiple-value-bind (cpu wall) (elapsed large-word)
+                     (push cpu large-cpu-times)
+                     (push wall large-wall-times)))
+          (let ((small (reduce #'min small-cpu-times))
+                (large (reduce #'min large-cpu-times))
+                (large-wall (reduce #'min large-wall-times)))
+            ;; Ten times the input: linear work stays near 10, quadratic near 100.
+            (expect (<= large (* 20 (max 1 small))) :to-be-truthy)
+            ;; 20 calls a sample, so this still bounds one call by 0.05 seconds.
+            (expect (< large-wall internal-time-units-per-second) :to-be-truthy)))))))
 
 (describe "completion-value-pipeline-conformance"
   (it "offers a stage exactly when the stage runs on a value of that type"

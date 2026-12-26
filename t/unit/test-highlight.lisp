@@ -792,3 +792,22 @@ must not be stat-ed twice in a row."
       (replace input "echo $USER")
       (expect :variable :to-be
               (%highlight-span-role-at (nshell.presentation:highlight-line input) 5)))))
+
+(describe "highlight token reuse"
+  (it "preserves legacy spans and diagnostics for ordinary and here-document input"
+    (:tags (quote (:p9-highlight)))
+    (let ((nshell.presentation::*highlight-command-resolver* nil)
+          (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil)))
+      (dolist (input (list "" "echo apple" "echo |" "echo 'unterminated"
+                           "echo $USER --flag" "echo '<<'"
+                           (format nil "echo one~%echo two")
+                           (format nil "cat <<EOF~%body~%EOF")
+                           (format nil "cat <<EOF~%unfinished")
+                           (format nil "cat <<A <<B~%one~%A~%two~%B~%echo done")))
+        (let* ((tokens (nshell.domain.parsing:tokenization-result-tokens
+                        (nshell.domain.parsing:tokenize input)))
+               (diagnostics (nshell.domain.parsing:parse-errors
+                             (nshell.domain.parsing:parse-command-line input)))
+               (expected (nshell.presentation::%highlight-tokens input tokens diagnostics))
+               (actual (nshell.presentation:highlight-line input)))
+          (expect (equalp expected actual) :to-be-truthy))))))

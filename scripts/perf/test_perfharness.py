@@ -82,6 +82,9 @@ class ColdAndJsonTests(unittest.TestCase):
         session.data.extend(b"q")
         self.assertTrue(session.frame_showing("second")(0))
         self.assertEqual(session.frames_between(0, len(session.data)), 2)
+        self.assertFalse(session.frame_showing("first", "second")(0))
+        session.data.extend(b"first second\x1b[0 q")
+        self.assertTrue(session.frame_showing("first", "second")(0))
         session.data = bytearray(b"\x1b[ q\x1b[6q")
         self.assertFalse(session.frame_after(0))
 
@@ -220,7 +223,12 @@ while True:
             text, pending = pending[6:stop], pending[stop + 6:]
             if query is not None:
                 query += text
-                write(b"No matches\r\nFilter: " + query + END)
+                if %(command_list)s:
+                    names = sorted(os.fsencode(name) for name in os.listdir(os.environ["PATH"]))
+                    write(b"search: " + query + b"\r\n" + b"  ".join(
+                        [name for name in names if name.startswith(query)][:4]) + END)
+                else:
+                    write(b"No matches\r\nFilter: " + query + END)
                 continue
             line += text
             ghost = b"NSHELL_P07_RECORD_" if line.startswith(b"echo NSHELL") else b""
@@ -230,14 +238,20 @@ while True:
         if key == b"\x07":
             query = None
             write(prompt + line + END)
+        elif key == b"\x13" and %(command_list)s and not line:
+            query = b""
+            write(b"search: " + END)
         elif query is not None:
             continue
         elif key == b"\x15":
             line = b""
             write(prompt + END)
         elif key == b"\t":
-            directory = os.environ["PATH"] if not line else "."
-            write(b"  ".join(sorted(os.fsencode(name) for name in os.listdir(directory))[:%(listed)d]) + END)
+            if %(command_list)s and not line:
+                write(b"abbr  agent" + END)
+            else:
+                directory = os.environ["PATH"] if not line else "."
+                write(b"  ".join(sorted(os.fsencode(name) for name in os.listdir(directory))[:%(listed)d]) + END)
             query = b"" if %(pager)s else None
         elif key == b"\r":
             write(prompt + line + END + b"\r\n" + b" ".join(line.split()[1:]) + b"\r\n")
@@ -251,9 +265,10 @@ while True:
 
 
 def fake_editor(directory: Path, save: str = "True", listed: int = 4, pager: bool = False,
-                name: str = "editor") -> Path:
+                name: str = "editor", command_list: bool = False) -> Path:
     path = directory / name
-    path.write_text(FAKE_EDITOR % {"python": sys.executable, "save": save, "listed": listed, "pager": pager},
+    path.write_text(FAKE_EDITOR % {"python": sys.executable, "save": save, "listed": listed, "pager": pager,
+                                   "command_list": command_list},
                     encoding="utf-8")
     path.chmod(0o755)
     return path
@@ -309,8 +324,8 @@ while True:
                 # The suggestion worker answers in a later frame.
                 time.sleep(%(worker)r)
                 write(line + b"ue-target.txt" + END)
-            elif line == b"echo c" and not carried:
-                write(records[-1].replace(b"Capital", b"capital") + END)
+            elif line == b"echo n" and not carried:
+                write(records[-1].replace(b"Nope", b"nope") + END)
             continue
         if pending.startswith(b"\x1b[A"):
             pending = pending[3:]
@@ -466,12 +481,16 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
         self.assertEqual((noise_code, judge_code), (perfstats.EXIT_PASS,) * 2)
         self.assertTrue(noise["complete"])
 
-    def test_extra_only_run_skips_standard_metrics_and_stays_ungated(self):
+    def test_extra_series_follow_standard_metrics_and_stay_ungated(self):
         args = harness_args(extra_editor(self.root))
-        args.tab_blocks, args.prompt_blocks, args.key_blocks = 1, 1, 1
+        args.startup_blocks, args.tab_blocks, args.prompt_blocks, args.key_blocks = 0, 1, 1, 1
         args.extra_series = ["p4", "p10"]
-        args.only_extra_series = True
-        with patch.object(perfharness, "HISTORY_OPERATION_SIZES", [("h100", 3)]), \
+        with patch.object(perfharness, "HISTORY_COMMAND_VARIANTS", []), \
+             patch.object(perfharness, "CD_TAB_VARIANTS", []), \
+             patch.object(perfharness, "TAB_VARIANTS", []), \
+             patch.object(perfharness, "KEY_SCENARIOS", []), \
+             patch.object(perfharness, "json_support", return_value=None), \
+             patch.object(perfharness, "HISTORY_OPERATION_SIZES", [("h100", 3)]), \
              patch.object(perfharness, "PICKER_ENTRIES", 4), \
              patch.object(perfharness, "HISTORY_ENTRIES", 3), \
              patch.object(perfharness, "BIG_DIR_ENTRIES", 2):
@@ -484,7 +503,8 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
         added += ["suggest.miss_h0", "suggest.miss_h10k"]
         added += ["key.relative_path", "picker.open_10k", "idle.cpu_60s", "idle.switches_60s",
                   "prompt.long_path", "prompt.direnv"]
-        metrics = raw["metrics"]
+        self.assertIn("prompt.empty_enter", [metric["name"] for metric in raw["metrics"][:-len(added)]])
+        metrics = raw["metrics"][-len(added):]
         self.assertEqual([metric["name"] for metric in metrics], added)
         for metric in metrics:
             self.assertEqual((metric["errors"], metric["guard_failures"]), ([], []), metric["name"])
@@ -531,6 +551,17 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
             times.append(min(values))
         self.assertGreater(times[1] - times[0], 100)
 
+    def test_relative_path_keeps_the_executable_directory_relative(self):
+        def check_path(binary, fixtures, root, initial, key, warmup, samples, *, extra_env):
+            element = Path(extra_env["PATH"].split(os.pathsep)[-1])
+            self.assertFalse(element.is_absolute())
+            self.assertTrue(os.access(fixtures["work"] / element / initial, os.X_OK))
+            return {"latencies": [], "guard_failure": None}
+
+        with patch.object(perfharness, "run_key_session", side_effect=check_path) as run:
+            perfharness.run_relative_path_session(extra_editor(self.root), self.work, self.root, 0, 2)
+        run.assert_called_once()
+
     def test_direnv_time_includes_every_export(self):
         fixtures = {"work": self.work}
         editor = extra_editor(self.root)
@@ -568,24 +599,40 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
         with patch.object(perfharness, "COMMAND_TIMEOUT", 1.0), self.assertRaises(perfharness.HarnessError):
             perfharness.run_cd_tab_session(single, directory, self.root, 0, 1)
 
-    def test_empty_tab_lists_only_the_isolated_path(self):
+    def test_empty_command_tab_requires_path_entries_after_the_first_page(self):
         directory = self.root / "commands"
         directory.mkdir()
-        for name in ("perf-cmd-00000", "perf-cmd-00001"):
-            (directory / name).touch()
-        values = perfharness.run_completion_list_session(
-            fake_editor(self.root), self.work, self.root, 1, 2, b"",
-            ("perf-cmd-00000", "perf-cmd-00001"), extra_env={"PATH": str(directory)})
+        editor = fake_editor(self.root, command_list=True)
+
+        def run():
+            return perfharness.run_completion_list_session(
+                editor, self.work, self.root, 0, 2, b"", ("abbr", "agent"),
+                extra_env={"PATH": str(directory)}, check_command_path=True)
+
+        (directory / "perf-cmd-00000").touch()
+        with patch.object(perfharness, "COMMAND_TIMEOUT", 1.0), \
+             self.assertRaisesRegex(perfharness.HarnessError, "PATH entries"):
+            run()
+        (directory / "perf-cmd-00001").touch()
+        values = run()
         self.assertEqual(len(values), 2)
 
-    def test_case_suggestion_accepts_the_displayed_history_suffix(self):
-        history = self.root / "case-history"
-        perfharness.write_history_fixture(history, 4, schema_header=True,
-                                          latest=("echo capital older", "echo Capital newer"))
-        result = perfharness.run_suggestion_session(
-            extra_editor(self.root), {"work": self.work, "history": history}, self.root, 1, 2,
-            typed="echo c", suggestions=("echo capital older", "echo capital newer"))
-        self.assertEqual(len(result["values"]), 2)
+    def test_extra_only_run_dispatches_q10_and_bundle_d(self):
+        for series, editor, names in (
+            ("q10", fake_editor(self.root, command_list=True),
+             ["tab.empty_command_2k", "tab.empty_word_10k"]),
+            ("bundle-d", extra_editor(self.root), ["suggest.history_case_h10k"]),
+        ):
+            with self.subTest(series=series), \
+                 patch.object(perfharness, "BIG_DIR_ENTRIES", 2), \
+                 patch.object(perfharness, "COMMAND_TIMEOUT", 3.0):
+                args = harness_args(editor)
+                args.extra_series, args.only_extra_series, args.tab_blocks = [series], True, 1
+                raw = perfharness.run(args)
+                self.assertNotIn("fatal_error", raw)
+                self.assertEqual([metric["name"] for metric in raw["metrics"]], names)
+                for metric in raw["metrics"]:
+                    self.assertEqual((metric["errors"], metric["guard_failures"]), ([], []), metric["name"])
 
 
 class JsonProbeTests(unittest.TestCase):

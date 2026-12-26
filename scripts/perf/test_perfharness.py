@@ -337,8 +337,7 @@ while True:
             elif key == b"\r":
                 scan()
                 output = b" ".join(line.split()[1:])
-                if line:
-                    prompt_hooks()
+                prompt_hooks()
                 line = b""
                 write(b"\r\n" + output + b"\r\n" + prompt + END)
             elif search:

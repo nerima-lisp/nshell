@@ -22,7 +22,7 @@ Opt-in series (--extra-series), never gated:
   suggest.*   paste until the expected suggestion shows
   picker.*    Alt-T file picker over 10,000 files
   idle.*      CPU time and context switches of an idle prompt
-  prompt.long_path / prompt.direnv  Enter on echo with 50 PATH elements or direnv
+  prompt.long_path / prompt.direnv  Empty Enter with 50 PATH elements or direnv
   tab.empty_*  Tab from an empty command line or an empty argument
 """
 
@@ -978,16 +978,11 @@ def run_hook_session(binary: Path, fixtures: dict[str, Path], root: Path, path: 
         if verify_direnv and (not exports.is_file() or exports.stat().st_size != 1):
             raise HarnessError("expected one direnv export at the first prompt")
         values = []
-        tag = f"NSP{uuid.uuid4().hex[:8]}"
         for index in range(warmup + samples):
-            start, _ = session.send(PASTE_START + f"echo {tag}  {index}.".encode() + PASTE_END)
-            session.wait_for(session.frame_after, start, FRAME_TIMEOUT)
-            session.drain(0.1)
             start, t0 = session.send(b"\r")
-            t1 = session.wait_for(session.command_prompt_after(f"{tag} {index}.".encode(), marker),
-                                  start, COMMAND_TIMEOUT)
+            t1 = session.wait_for(session.prompt_frame_after(marker), start, FRAME_TIMEOUT)
             if verify_direnv and exports.stat().st_size != index + 2:
-                raise HarnessError(f"expected one direnv export on command {index + 1}")
+                raise HarnessError(f"expected one direnv export on prompt {index + 2}")
             if index >= warmup:
                 values.append((t1 - t0) / 1e6)
             session.drain(0.1)

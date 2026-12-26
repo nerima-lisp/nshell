@@ -431,12 +431,19 @@ CUT-WORD-P it also ends inside a word."
 
 (defun %highlight-line-legacy (input)
   "Parse INPUT and return highlight spans for fish-style syntax coloring."
-  (%highlight-tokens
-   input
-   (nshell.domain.parsing:tokenization-result-tokens
-    (nshell.domain.parsing:tokenize input))
-   (nshell.domain.parsing:parse-errors
-    (nshell.domain.parsing:parse-command-line input))))
+  (let* ((tokenization (nshell.domain.parsing:tokenize input))
+         (tokens (nshell.domain.parsing:tokenization-result-tokens tokenization))
+         (diagnostics
+           (if (search "<<" input)
+               (nshell.domain.parsing:parse-errors
+                (nshell.domain.parsing:parse-command-line input))
+               (when tokens
+                 (nshell.domain.parsing:parse-errors
+                  (nshell.domain.parsing::parse-tokens
+                   tokens
+                   (nshell.domain.parsing:tokenization-result-incomplete-p tokenization)
+                   :input-length (length input)))))))
+    (%highlight-tokens input tokens diagnostics)))
 
 (defun highlight-bare-source (source &key cut-p cut-word-p)
   "Highlight spans for the bare-line SOURCE of one or more lines, read once as a

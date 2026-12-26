@@ -256,7 +256,10 @@
                       ("%+u" "7" "7")
                       ("% o" "7" "7")
                       ("%+x" "255" "ff")
-                      ("%x" "-1" "ffffffffffffffff")))
+                      ("%x" "-1" "ffffffffffffffff")
+                      ("%u" "-1" "18446744073709551615")
+                      ("%o" "-1" "1777777777777777777777")
+                      ("%X" "-1" "FFFFFFFFFFFFFFFF")))
         (destructuring-bind (format argument expected) case
           (assert-builtin-call (context "printf" (list format argument))
             :code 0

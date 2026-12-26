@@ -259,7 +259,19 @@
                       ("%x" "-1" "ffffffffffffffff")
                       ("%u" "-1" "18446744073709551615")
                       ("%o" "-1" "1777777777777777777777")
-                      ("%X" "-1" "FFFFFFFFFFFFFFFF")))
+                      ("%X" "-1" "FFFFFFFFFFFFFFFF")
+                      ("%.2e" "9.999" "1.00e+01")
+                      ("%.0e" "9.9" "1e+01")
+                      ("%.6g" "999999.9" "1e+06")
+                      ("%.2050f" "1" ,(concatenate (quote string) "1." (make-string 2050 :initial-element #\0)))
+                      ("%.150f" "0.1"
+                       ,(concatenate 'string
+                                     "0.1000000000000000055511151231257827021181583404541015625"
+                                     (make-string 95 :initial-element #\0)))
+                      ("%.150e" "0.1"
+                       ,(concatenate 'string
+                                     "1.000000000000000055511151231257827021181583404541015625"
+                                     (make-string 96 :initial-element #\0) "e-01"))))
         (destructuring-bind (format argument expected) case
           (assert-builtin-call (context "printf" (list format argument))
             :code 0

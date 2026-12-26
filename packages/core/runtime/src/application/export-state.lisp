@@ -40,18 +40,39 @@
     :denylist-commands denylist-commands
     :denylist-values denylist-values)))
 
-(defun export-assistant-snapshot
-    (&key session-id cwd last env-names denylist-paths denylist-commands
-          denylist-values)
-  (nshell.feature.assistant:write-assistant-snapshot
-   (nshell.feature.assistant:make-assistant-snapshot
-    :cwd cwd
-    :git (%assistant-export-git-state cwd)
-    :jobs (%assistant-export-job-listings)
-    :last last
-    :env-names env-names
-    :session-id session-id
-    :ai (%assistant-export-ai-state)
-    :denylist-paths denylist-paths
-    :denylist-commands denylist-commands
-    :denylist-values denylist-values)))
+(progn
+  (defvar *assistant-snapshot-cache* nil)
+
+  (defun %copy-assistant-snapshot-key (value)
+    (typecase value
+      (string (copy-seq value))
+      (cons (cons (%copy-assistant-snapshot-key (car value))
+                  (%copy-assistant-snapshot-key (cdr value))))
+      (vector (copy-seq value))
+      (t value)))
+
+  (defun export-assistant-snapshot
+      (&key session-id cwd last env-names denylist-paths denylist-commands
+            denylist-values)
+    (let* ((git (%assistant-export-git-state cwd))
+           (jobs (%assistant-export-job-listings))
+           (ai (%assistant-export-ai-state))
+           (key (list session-id cwd last env-names denylist-paths denylist-commands
+                      denylist-values git jobs ai
+                      nshell.feature.assistant::+assistant-redacted-token+
+                      nshell.feature.assistant::+assistant-known-token-prefixes+))
+           (snapshot
+             (if (and *assistant-snapshot-cache*
+                      (equal key (car *assistant-snapshot-cache*)))
+                 (cdr *assistant-snapshot-cache*)
+                 (let ((snapshot
+                         (nshell.feature.assistant:make-assistant-snapshot
+                          :cwd cwd :git git :jobs jobs :last last
+                          :env-names env-names :session-id session-id :ai ai
+                          :denylist-paths denylist-paths
+                          :denylist-commands denylist-commands
+                          :denylist-values denylist-values)))
+                   (setf *assistant-snapshot-cache*
+                         (cons (%copy-assistant-snapshot-key key) snapshot))
+                   snapshot))))
+      (nshell.feature.assistant:write-assistant-snapshot snapshot))))

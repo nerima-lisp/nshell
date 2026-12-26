@@ -317,6 +317,8 @@ while True:
             elif search:
                 scan()
                 write(b"search: " + key + END)
+            else:
+                write((b"" if key == b"\x7f" else key) + END)
 """
 
 
@@ -435,13 +437,15 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
 
     def test_extra_series_run_only_on_request_and_stay_ungated(self):
         args = harness_args(extra_editor(self.root))
-        args.startup_blocks, args.tab_blocks, args.prompt_blocks = 0, 1, 1
+        args.startup_blocks, args.tab_blocks, args.prompt_blocks, args.key_blocks = 0, 1, 1, 1
         args.extra_series = ["p4", "p10"]
         with patch.object(perfharness, "HISTORY_COMMAND_VARIANTS", []), \
              patch.object(perfharness, "CD_TAB_VARIANTS", []), \
              patch.object(perfharness, "TAB_VARIANTS", []), \
              patch.object(perfharness, "HISTORY_OPERATION_SIZES", [("h100", 3)]), \
              patch.object(perfharness, "PICKER_ENTRIES", 4), \
+             patch.object(perfharness, "KEY_SCENARIOS", []), \
+             patch.object(perfharness, "HISTORY_ENTRIES", 3), \
              patch.object(perfharness, "BIG_DIR_ENTRIES", 2), \
              patch.object(perfharness, "json_support", return_value=None):
             raw = perfharness.run(args)
@@ -449,6 +453,7 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
         added = [f"hist.{name}_h100" for name in perfharness.HISTORY_OPERATIONS]
         if sys.platform == "darwin":
             added += [f"{name}.instr" for name in added]
+        added += [f"key.env{count}_{label}" for label in ("h0", "h10k") for count in (50, 500)]
         added += ["picker.open_10k", "idle.cpu_60s", "idle.switches_60s", "prompt.long_path"]
         metrics = raw["metrics"]
         self.assertEqual([metric["name"] for metric in metrics][-len(added):], added)

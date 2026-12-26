@@ -15,13 +15,15 @@ Metrics (see README.org for definitions):
               an echo command, with a history file of the named size)
   rss.*       resident set size of the interactive processes
 
-Opt-in series (--extra-series p4 / p10), never gated:
+Opt-in series (--extra-series), never gated:
   hist.*      history operations over 100 / 10,000 / 100,000 records
   key.env*    per-key latency with added variables, up to the first frame
-  suggest.*   paste until the suggestion worker's suggestion shows
+  key.relative_path  command-name edits with a relative PATH element
+  suggest.*   paste until the expected suggestion shows
   picker.*    Alt-T file picker over 10,000 files
   idle.*      CPU time and context switches of an idle prompt
-  prompt.long_path  Enter on an empty line with 50 PATH elements
+  prompt.long_path / prompt.direnv  Enter on echo with 50 PATH elements or direnv
+  tab.empty_*  Tab from an empty command line or an empty argument
 """
 
 from __future__ import annotations
@@ -425,14 +427,17 @@ class ColdLauncher:
 
 # --- fixtures -------------------------------------------------------------
 
-def write_history_fixture(path: Path, count: int, schema_header: bool = False) -> None:
+def write_history_fixture(path: Path, count: int, schema_header: bool = False,
+                          latest: tuple[str, ...] = ()) -> None:
     """Write COUNT records byte for byte as the shell's history writer prints them."""
     with path.open("xb") as stream:
         if schema_header:
             stream.write(b"#nshell-history schema_version=4\n")
         for index in range(count):
+            tail_index = index - (count - len(latest))
+            command = latest[tail_index] if tail_index >= 0 else f"echo NSHELL_P07_RECORD_{index:05d}"
             payload = (
-                f'(:TEXT "echo NSHELL_P07_RECORD_{index:05d}" :TIMESTAMP {1_700_000_000 + index} :CWD\n'
+                f'(:TEXT "{command}" :TIMESTAMP {1_700_000_000 + index} :CWD\n'
                 ' #A((4) BASE-CHAR . "/p07") :EXIT-CODE 0 :DURATION-MS 1 :ORIGIN :TYPED :HOST\n'
                 ' "p07")'
             ).encode("ascii")
@@ -720,16 +725,23 @@ def run_history_command_session(binary: Path, fixtures: dict[str, Path], root: P
 
 
 def run_cd_tab_session(binary: Path, directory: Path, root: Path, warmup: int, samples: int) -> dict[str, Any]:
-    session, isolation, _, _ = start_session([str(binary)], {"work": directory}, root)
     # An inline suggestion can show one name; only the list shows both.
     listed = (cd_entry_name(0), cd_entry_name(8))
+    return {"values": run_completion_list_session(binary, directory, root, warmup, samples, b"cd ", listed)}
+
+
+def run_completion_list_session(binary: Path, work: Path, root: Path, warmup: int, samples: int,
+                                prefill: bytes, listed: tuple[str, str],
+                                extra_env: dict[str, str] | None = None) -> list[float]:
+    session, isolation, _, _ = start_session([str(binary)], {"work": work}, root, extra_env=extra_env)
     try:
         session.drain(0.1)
         values = []
         for index in range(warmup + samples):
-            start, _ = session.send(PASTE_START + b"cd " + PASTE_END)
-            session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
-            session.drain(0.3)
+            if prefill:
+                start, _ = session.send(PASTE_START + prefill + PASTE_END)
+                session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
+                session.drain(0.3)
             start, t0 = session.send(b"\t")
 
             def completed(offset: int) -> bool:
@@ -746,7 +758,7 @@ def run_cd_tab_session(binary: Path, directory: Path, root: Path, warmup: int, s
                 start, _ = session.send(key)
                 session.wait_for(session.frame_after, start, COMMAND_TIMEOUT)
                 session.drain(0.1)
-        return {"values": values}
+        return values
     finally:
         session.close()
         isolation.remove()
@@ -873,22 +885,22 @@ def run_picker_session(binary: Path, directory: Path, root: Path, warmup: int, s
 
 
 def run_suggestion_session(binary: Path, fixtures: dict[str, Path], root: Path, warmup: int,
-                           samples: int) -> dict[str, Any]:
-    """Time a paste until the suggestion for a line that no history record matches shows.
+                           samples: int, typed: str = "cat small/uniq",
+                           suggestions: tuple[str, ...] = ("cat small/" + UNIQUE_NAME,)) -> dict[str, Any]:
+    """Time a paste until a frame shows one of the expected suggestions.
 
-    The suggestion worker computes it, so the first frame of the line does not
-    hold it. Ctrl-C clears the line between samples: it also drops the shown
-    suggestion, while Ctrl-U would turn suggestions off for the next paste.
+    An asynchronous suggestion may not be in the first frame. Ctrl-C clears the
+    line between samples without suppressing suggestions after the next paste.
     """
     session, isolation, _, _ = start_session([str(binary)], fixtures, root, True)
-    typed = "cat small/uniq"
-    suggested = "cat small/" + UNIQUE_NAME
     try:
         values = []
+        predicates = [session.frame_showing(suggestion) for suggestion in suggestions]
         for index in range(warmup + samples):
             session.drain(0.3)
             start, t0 = session.send(PASTE_START + typed.encode() + PASTE_END)
-            t1 = session.wait_for(session.frame_showing(suggested), start, COMMAND_TIMEOUT)
+            t1 = session.wait_for(lambda offset: any(match(offset) for match in predicates),
+                                  start, COMMAND_TIMEOUT)
             if index >= warmup:
                 values.append((t1 - t0) / 1e6)
             session.drain(0.1)
@@ -928,19 +940,58 @@ def long_path(root: Path) -> str:
     return ":".join(empty + standard)
 
 
-def run_long_path_session(binary: Path, fixtures: dict[str, Path], root: Path, path: str,
-                          warmup: int, samples: int) -> dict[str, Any]:
+def run_relative_path_session(binary: Path, work: Path, root: Path, warmup: int,
+                              samples: int) -> list[float]:
+    directory = work / "relative-bin"
+    directory.mkdir(exist_ok=True)
+    command = "perf-lookup"
+    for name in (command, command + "x"):
+        program = directory / name
+        program.write_text("#!/bin/sh\nexit 0\n")
+        program.chmod(0o755)
+    result = run_key_session(binary, {"work": work}, root, command, "x", warmup, samples,
+                             extra_env={"PATH": f"{long_path(root)}:relative-bin"})
+    if result["guard_failure"]:
+        raise HarnessError(result["guard_failure"])
+    return result["latencies"]
+
+
+def make_direnv_fixture(root: Path) -> tuple[str, Path]:
+    directory = root / "direnv-bin"
+    directory.mkdir()
+    program = directory / "direnv"
+    program.write_text(
+        '#!/bin/sh\n'
+        '[ "$#" -eq 2 ] && [ "$1" = export ] && [ "$2" = json ] || exit 2\n'
+        'printf \'{}\\n\' && printf x >> "$XDG_STATE_HOME/perf-direnv-exports"\n'
+    )
+    program.chmod(0o755)
+    return f"{directory}:{PATH_VALUE}", program
+
+
+def run_hook_session(binary: Path, fixtures: dict[str, Path], root: Path, path: str,
+                     warmup: int, samples: int, *, verify_direnv: bool = False) -> list[float]:
     session, isolation, marker, _ = start_session([str(binary)], fixtures, root, extra_env={"PATH": path})
     try:
         session.drain(0.1)
+        exports = isolation.home / "state" / "perf-direnv-exports"
+        if verify_direnv and (not exports.is_file() or exports.stat().st_size != 1):
+            raise HarnessError("expected one direnv export at the first prompt")
         values = []
+        tag = f"NSP{uuid.uuid4().hex[:8]}"
         for index in range(warmup + samples):
+            start, _ = session.send(PASTE_START + f"echo {tag}  {index}.".encode() + PASTE_END)
+            session.wait_for(session.frame_after, start, FRAME_TIMEOUT)
+            session.drain(0.1)
             start, t0 = session.send(b"\r")
-            t1 = session.wait_for(session.prompt_frame_after(marker), start, FRAME_TIMEOUT)
+            t1 = session.wait_for(session.command_prompt_after(f"{tag} {index}.".encode(), marker),
+                                  start, COMMAND_TIMEOUT)
+            if verify_direnv and exports.stat().st_size != index + 2:
+                raise HarnessError(f"expected one direnv export on command {index + 1}")
             if index >= warmup:
                 values.append((t1 - t0) / 1e6)
             session.drain(0.1)
-        return {"values": values}
+        return values
     finally:
         session.close()
         isolation.remove()
@@ -1041,6 +1092,13 @@ def run_p10_series(metrics: list[Metric], binaries: dict[str, Path], fixtures: d
             args.tab_blocks, binaries, lambda binary: {name: run_suggestion_session(
                 binary, {"work": fixtures["work"], "history": history}, root, 2, args.tab_samples)["values"]})
 
+    relative_work = root / "relative-work"
+    relative_work.mkdir()
+    _measure_series(
+        metrics, [Metric("key.relative_path", "prompt_history", "ms", 2 * args.key_blocks, required=True)],
+        args.key_blocks, binaries, lambda binary: {"key.relative_path": run_relative_path_session(
+            binary, relative_work, root, args.warmup_keys, args.keys)})
+
     directory = root / "picker"
     directory.mkdir()
     for index in range(PICKER_ENTRIES):
@@ -1062,8 +1120,59 @@ def run_p10_series(metrics: list[Metric], binaries: dict[str, Path], fixtures: d
     path = long_path(root)
     _measure_series(
         metrics, [Metric("prompt.long_path", "prompt_history", "ms", 2 * args.prompt_blocks, required=True)],
-        args.prompt_blocks, binaries, lambda binary: {"prompt.long_path": run_long_path_session(
-            binary, fixtures, root, path, 3, args.prompt_samples)["values"]})
+        args.prompt_blocks, binaries, lambda binary: {"prompt.long_path": run_hook_session(
+            binary, fixtures, root, path, 3, args.prompt_samples)})
+
+    direnv_path, _ = make_direnv_fixture(root)
+    _measure_series(
+        metrics, [Metric("prompt.direnv", "prompt_history", "ms", 2 * args.prompt_blocks, required=True)],
+        args.prompt_blocks, binaries, lambda binary: {"prompt.direnv": run_hook_session(
+            binary, fixtures, root, direnv_path, 3, args.prompt_samples, verify_direnv=True)})
+
+
+def run_q10_series(metrics: list[Metric], binaries: dict[str, Path], root: Path,
+                   args: argparse.Namespace) -> None:
+    path = root / "commands"
+    path.mkdir()
+    for index in range(2_000):
+        program = path / f"perf-cmd-{index:05d}"
+        program.touch(mode=0o755)
+
+    directory = root / "completion-files"
+    directory.mkdir()
+    for index in range(10_000):
+        (directory / f"file-{index:05d}.txt").touch()
+
+    blocks = args.tab_blocks
+    for name, work, prefill, listed, env in (
+        ("tab.empty_command_2k", root / "work", b"", ("perf-cmd-00000", "perf-cmd-00001"),
+         {"PATH": str(path)}),
+        ("tab.empty_word_10k", directory, b"cat ", ("file-00000.txt", "file-00001.txt"), None),
+    ):
+        _measure_series(
+            metrics, [Metric(name, "tab", "ms", 2 * blocks, required=True)], blocks, binaries,
+            lambda binary: {name: run_completion_list_session(
+                binary, work, root, 2, args.tab_samples, prefill, listed, extra_env=env)})
+
+
+def run_extra_series(metrics: list[Metric], binaries: dict[str, Path], fixtures: dict[str, Path],
+                     root: Path, args: argparse.Namespace) -> None:
+    if "p4" in args.extra_series:
+        run_p4_series(metrics, binaries, root, args)
+    if "p10" in args.extra_series:
+        run_p10_series(metrics, binaries, fixtures, root, args)
+    if "q10" in args.extra_series:
+        run_q10_series(metrics, binaries, root, args)
+    if "bundle-d" in args.extra_series:
+        history = root / "case-history"
+        write_history_fixture(history, HISTORY_ENTRIES, schema_header=True,
+                              latest=("echo capital older", "echo Capital newer"))
+        name = "suggest.history_case_h10k"
+        _measure_series(
+            metrics, [Metric(name, "prompt_history", "ms", 2 * args.tab_blocks, required=True)],
+            args.tab_blocks, binaries, lambda binary: {name: run_suggestion_session(
+                binary, {"work": fixtures["work"], "history": history}, root, 2, args.tab_samples,
+                typed="echo c", suggestions=("echo capital older", "echo capital newer"))["values"]})
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -1085,6 +1194,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "prompt_blocks": args.prompt_blocks, "prompt_samples": args.prompt_samples, "prompt_warmup": 3,
             "order": "ABBA within every block", "bootstrap": "hierarchical (block, process, value), 2000 iterations",
             "terminal": f"{TERMINAL_SIZE[1]}x{TERMINAL_SIZE[0]}", "path": PATH_VALUE,
+            "extra_series": args.extra_series, "only_extra_series": args.only_extra_series,
         },
         "metrics": [],
         "notes": [],
@@ -1093,6 +1203,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     try:
         fixtures = make_fixtures(root)
         log(f"fixtures ready in {root}")
+        if args.only_extra_series:
+            run_extra_series(metrics, binaries, fixtures, root, args)
+            return raw
         cold = {}
         cold_metric = Metric("startup.interactive_cold", "startup", "ms", 2 * args.startup_blocks)
         for arm, path in binaries.items():
@@ -1253,10 +1366,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         continue
                     metric.add(arm, result["values"])
 
-        if "p4" in args.extra_series:
-            run_p4_series(metrics, binaries, root, args)
-        if "p10" in args.extra_series:
-            run_p10_series(metrics, binaries, fixtures, root, args)
+        run_extra_series(metrics, binaries, fixtures, root, args)
     except KeyboardInterrupt:
         raw["fatal_error"] = "interrupted"
     except (HarnessError, OSError) as error:
@@ -1282,10 +1392,14 @@ def main() -> int:
     parser.add_argument("--tab-samples", type=int, default=15)
     parser.add_argument("--prompt-blocks", type=int, default=2)
     parser.add_argument("--prompt-samples", type=int, default=30)
-    parser.add_argument("--extra-series", action="append", choices=("p4", "p10"), default=[],
+    parser.add_argument("--extra-series", action="append", choices=("p4", "p10", "q10", "bundle-d"), default=[],
                         help="also measure the opt-in series (repeatable)")
+    parser.add_argument("--only-extra-series", action="store_true",
+                        help="skip the standard series and measure only selected opt-in series")
     parser.add_argument("--idle-seconds", type=float, default=60.0, help="window of the idle series")
     args = parser.parse_args()
+    if args.only_extra_series and not args.extra_series:
+        parser.error("--only-extra-series requires --extra-series")
     if args.idle_seconds <= 0:
         parser.error("--idle-seconds must be positive")
     for name in ("startup_blocks", "key_blocks", "path_key_blocks", "keys", "tab_blocks", "tab_samples",

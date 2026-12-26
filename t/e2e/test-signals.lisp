@@ -1019,7 +1019,9 @@ ENVIRONMENT entries are added to the child's environment."
         (sleep 1)
         (%e2e-interrupt-hangup-and-expect-exit fd pid "(f)")
         (sleep 0.5)
-        (expect nil :to-be (probe-file mark))))))
+        (expect nil :to-be (probe-file mark)))))
+  (define-interrupt-pty-test "Ctrl-C leaves printf with huge real precision" (fd pid)
+    (%e2e-interrupt-and-expect fd pid "printf '%.999999999f' 1" 130)))
 
 (defun %e2e-interrupt-end-and-expect-cleanup (ending form &key lisp-mark)
   "Run FORM under UNWIND-PROTECT, end nshell by ENDING, and expect it to exit

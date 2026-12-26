@@ -12,6 +12,10 @@ A bare line that starts a command with =and=, =or=, =not=, =break=, =continue=, 
 
 =abbr= registers an abbreviation that expands inline as you type, so history records the expanded command. Prefer it to =alias= when you want the short form only while typing.
 
+=history delete COMMAND= and =history clear= do not remove entries from archived or backup history files. When the history file grows past 100,000 records, nshell moves older records to =history.1= and shifts earlier archives to =history.2= and higher numbers. Nshell also keeps =history.corrupt-N= copies of damaged files and =history.pre-vVERSION-N= copies from before schema migration.
+
+These files are beside =$XDG_DATA_HOME/nshell/history= when =XDG_DATA_HOME= is an absolute path, or beside =~/.local/share/nshell/history= otherwise. A migrated legacy =~/.nshell_history= can also have backup copies beside it. To remove copies by hand, close nshell sessions, open the relevant directory in a file manager, and delete the archive or backup files you no longer need. Deleting a copy removes all entries in that file and prevents recovery from it.
+
 =ai= controls the assistant session. =ai status= shows the provider, its destination, sidecar state and usage, =ai check= probes the provider, =ai reset= clears the conversation, =ai log [N]= shows recent audit entries, and =ai set KEY VALUE= changes =provider=, =host=, =effort=, =model=, =max-steps=, or =budget=.
 
 =ai-provider PROVIDER [:model NAME] [:host URL]= selects the provider (=claude-code=, =codex=, or =ollama=) the same way; it is meant for =init.lisp=, as in =(ai-provider :ollama :model "qwen3")=.

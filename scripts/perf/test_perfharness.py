@@ -51,7 +51,7 @@ def harness_args(binary: Path, candidate: Path | None = None) -> argparse.Namesp
     # Startup only: one warm-up and one measured block.
     return argparse.Namespace(a=str(binary), b=str(candidate or binary), startup_blocks=1, key_blocks=0, path_key_blocks=0,
                               keys=2, warmup_keys=0, tab_blocks=0, tab_samples=1, prompt_blocks=0,
-                              prompt_samples=1, extra_series=[], idle_seconds=0.2)
+                              prompt_samples=1, extra_series=[], only_extra_series=False, idle_seconds=0.2)
 
 
 def judged_rows(raw: dict) -> dict:
@@ -236,7 +236,8 @@ while True:
             line = b""
             write(prompt + END)
         elif key == b"\t":
-            write(b"  ".join(sorted(os.fsencode(name) for name in os.listdir("."))[:%(listed)d]) + END)
+            directory = os.environ["PATH"] if not line else "."
+            write(b"  ".join(sorted(os.fsencode(name) for name in os.listdir(directory))[:%(listed)d]) + END)
             query = b"" if %(pager)s else None
         elif key == b"\r":
             write(prompt + line + END + b"\r\n" + b" ".join(line.split()[1:]) + b"\r\n")
@@ -261,7 +262,7 @@ def fake_editor(directory: Path, save: str = "True", listed: int = 4, pager: boo
 # Answers the keys of the opt-in series. PER_RECORD seconds are spent for each
 # history record on every history operation.
 EXTRA_EDITOR = r"""#!%(python)s
-import os, select, sys, time, tty
+import os, select, shutil, subprocess, sys, time, tty
 tty.setraw(0)
 prompt = os.environ["NSHELL_PROMPT"].encode()
 history = os.path.join(os.environ["XDG_DATA_HOME"], "nshell", "history")
@@ -274,10 +275,20 @@ def write(data):
     os.write(1, data)
 def scan():
     time.sleep(%(per_record)r * len(records))
+def prompt_hooks():
+    if %(hooks)r:
+        program = shutil.which("direnv")
+        if program:
+            subprocess.check_output([program, "export", "json"])
+def redraw():
+    if line.startswith(b"perf-lookup") and shutil.which(os.fsdecode(line)):
+        time.sleep(%(lookup)r)
+    write(b"\r\x1b[2K" + prompt + line + END)
 line, pending, search = b"", b"", False
 # nshell's rule: Ctrl-U leaves an empty line that gets no suggestion, a paste on
 # such a line carries that over, and typing ends it.
 suppressed = None
+prompt_hooks()
 write(prompt + END)
 while True:
     %(idle)s
@@ -298,6 +309,8 @@ while True:
                 # The suggestion worker answers in a later frame.
                 time.sleep(%(worker)r)
                 write(line + b"ue-target.txt" + END)
+            elif line == b"echo c" and not carried:
+                write(records[-1].replace(b"Capital", b"capital") + END)
             continue
         if pending.startswith(b"\x1b[A"):
             pending = pending[3:]
@@ -324,6 +337,8 @@ while True:
             elif key == b"\r":
                 scan()
                 output = b" ".join(line.split()[1:])
+                if line:
+                    prompt_hooks()
                 line = b""
                 write(b"\r\n" + output + b"\r\n" + prompt + END)
             elif search:
@@ -332,15 +347,16 @@ while True:
             else:
                 if key != b"\x7f":
                     suppressed = None
-                write((b"" if key == b"\x7f" else key) + END)
+                line = line[:-1] if key == b"\x7f" else line + key
+                redraw()
 """
 
 
 def extra_editor(directory: Path, per_record: float = 0.0, idle: str = "pass", name: str = "extra",
-                 worker: float = 0.0) -> Path:
+                 worker: float = 0.0, lookup: float = 0.0, hooks: bool = True) -> Path:
     path = directory / name
     path.write_text(EXTRA_EDITOR % {"python": sys.executable, "per_record": per_record, "idle": idle,
-                                    "worker": worker},
+                                    "worker": worker, "lookup": lookup, "hooks": hooks},
                     encoding="utf-8")
     path.chmod(0o755)
     return path
@@ -451,19 +467,15 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
         self.assertEqual((noise_code, judge_code), (perfstats.EXIT_PASS,) * 2)
         self.assertTrue(noise["complete"])
 
-    def test_extra_series_run_only_on_request_and_stay_ungated(self):
+    def test_extra_only_run_skips_standard_metrics_and_stays_ungated(self):
         args = harness_args(extra_editor(self.root))
-        args.startup_blocks, args.tab_blocks, args.prompt_blocks, args.key_blocks = 0, 1, 1, 1
+        args.tab_blocks, args.prompt_blocks, args.key_blocks = 1, 1, 1
         args.extra_series = ["p4", "p10"]
-        with patch.object(perfharness, "HISTORY_COMMAND_VARIANTS", []), \
-             patch.object(perfharness, "CD_TAB_VARIANTS", []), \
-             patch.object(perfharness, "TAB_VARIANTS", []), \
-             patch.object(perfharness, "HISTORY_OPERATION_SIZES", [("h100", 3)]), \
+        args.only_extra_series = True
+        with patch.object(perfharness, "HISTORY_OPERATION_SIZES", [("h100", 3)]), \
              patch.object(perfharness, "PICKER_ENTRIES", 4), \
-             patch.object(perfharness, "KEY_SCENARIOS", []), \
              patch.object(perfharness, "HISTORY_ENTRIES", 3), \
-             patch.object(perfharness, "BIG_DIR_ENTRIES", 2), \
-             patch.object(perfharness, "json_support", return_value=None):
+             patch.object(perfharness, "BIG_DIR_ENTRIES", 2):
             raw = perfharness.run(args)
         self.assertNotIn("fatal_error", raw)
         added = [f"hist.{name}_h100" for name in perfharness.HISTORY_OPERATIONS]
@@ -471,10 +483,11 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
             added += [f"{name}.instr" for name in added]
         added += [f"key.env{count}_{label}" for label in ("h0", "h10k") for count in (50, 500)]
         added += ["suggest.miss_h0", "suggest.miss_h10k"]
-        added += ["picker.open_10k", "idle.cpu_60s", "idle.switches_60s", "prompt.long_path"]
+        added += ["key.relative_path", "picker.open_10k", "idle.cpu_60s", "idle.switches_60s",
+                  "prompt.long_path", "prompt.direnv"]
         metrics = raw["metrics"]
-        self.assertEqual([metric["name"] for metric in metrics][-len(added):], added)
-        for metric in metrics[-len(added):]:
+        self.assertEqual([metric["name"] for metric in metrics], added)
+        for metric in metrics:
             self.assertEqual((metric["errors"], metric["guard_failures"]), ([], []), metric["name"])
         rows = [row for row in perfstats.build_report(raw, None, None, [], None)["rows"]
                 if row["metric"] in added]
@@ -510,6 +523,29 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
         self.assertEqual(len(elements), 50)
         self.assertEqual(elements[-2:], perfharness.PATH_VALUE.split(":"))
 
+    def test_relative_path_time_grows_with_a_lookup_delay(self):
+        times = []
+        for delay in (0.0, 0.2):
+            editor = extra_editor(self.root, lookup=delay, name=f"lookup-{delay}")
+            values = perfharness.run_relative_path_session(editor, self.work, self.root, 2, 2)
+            self.assertEqual(len(values), 2)
+            times.append(min(values))
+        self.assertGreater(times[1] - times[0], 100)
+
+    def test_direnv_time_includes_every_export(self):
+        fixtures = {"work": self.work}
+        editor = extra_editor(self.root)
+        path, program = perfharness.make_direnv_fixture(self.root)
+        fast = perfharness.run_hook_session(editor, fixtures, self.root, path, 1, 2, verify_direnv=True)
+        source = program.read_text()
+        program.write_text(source.replace("#!/bin/sh\n", "#!/bin/sh\nsleep 0.2\n"))
+        slow = perfharness.run_hook_session(editor, fixtures, self.root, path, 1, 2, verify_direnv=True)
+        self.assertEqual((len(fast), len(slow)), (2, 2))
+        self.assertGreater(min(slow) - max(fast), 100)
+        missing_hook = extra_editor(self.root, name="no-hook", hooks=False)
+        with self.assertRaisesRegex(perfharness.HarnessError, "direnv export"):
+            perfharness.run_hook_session(missing_hook, fixtures, self.root, path, 1, 2, verify_direnv=True)
+
     def test_idle_cpu_and_switches_see_busy_and_sleeping_processes(self):
         fixtures = {"work": self.work}
         quiet = perfharness.run_idle_session(extra_editor(self.root), fixtures, self.root, 1.0)
@@ -532,6 +568,25 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
         single = fake_editor(self.root, listed=1, name="single")
         with patch.object(perfharness, "COMMAND_TIMEOUT", 1.0), self.assertRaises(perfharness.HarnessError):
             perfharness.run_cd_tab_session(single, directory, self.root, 0, 1)
+
+    def test_empty_tab_lists_only_the_isolated_path(self):
+        directory = self.root / "commands"
+        directory.mkdir()
+        for name in ("perf-cmd-00000", "perf-cmd-00001"):
+            (directory / name).touch()
+        values = perfharness.run_completion_list_session(
+            fake_editor(self.root), self.work, self.root, 1, 2, b"",
+            ("perf-cmd-00000", "perf-cmd-00001"), extra_env={"PATH": str(directory)})
+        self.assertEqual(len(values), 2)
+
+    def test_case_suggestion_accepts_the_displayed_history_suffix(self):
+        history = self.root / "case-history"
+        perfharness.write_history_fixture(history, 4, schema_header=True,
+                                          latest=("echo capital older", "echo Capital newer"))
+        result = perfharness.run_suggestion_session(
+            extra_editor(self.root), {"work": self.work, "history": history}, self.root, 1, 2,
+            typed="echo c", suggestions=("echo capital older", "echo capital newer"))
+        self.assertEqual(len(result["values"]), 2)
 
 
 class JsonProbeTests(unittest.TestCase):

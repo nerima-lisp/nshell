@@ -169,7 +169,24 @@
             (expect (< (nshell.presentation:input-state-cursor-pos
                         nshell.presentation::*input-state*)
                        (position #\Newline multi))
-                    :to-be-truthy)))))))
+                    :to-be-truthy))))))
+  (it "keeps vi history search through a count before k"
+    (with-repl-test-state
+      (let ((nshell.presentation::*vi-mode-enabled* t)
+            (nshell.presentation::*history*
+              (%fish-walk-history "echo a1" "echo b2" "echo c3"))
+            (nshell.presentation::*input-state*
+              (input-state :buffer "" :cursor-pos 0 :mode :vi-command)))
+        (with-temporary-function
+            ((quote nshell.presentation::%request-current-input-state-suggestion)
+             (lambda () nil))
+          (capture-standard-output
+            (dolist (key (list #\k #\2 #\k))
+              (nshell.presentation::%process-input-event
+               (nshell.domain.input:make-key-event :char key nil nil)))))
+        (expect "echo a1" :to-equal
+                (nshell.presentation:input-state-buffer
+                 nshell.presentation::*input-state*))))))
 
 (describe "fish-search-panel window"
   (it "keeps the header and the selected row when the screen is short"

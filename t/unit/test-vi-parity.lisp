@@ -378,7 +378,7 @@ a bracketed paste."
                  (("t" :down "b") 0 :history-next "echo abc xbz" 5 :vi-command)
                  (("F" :up "e") 11 :history-prev "echo abc xbz" 0 :vi-command)
                  (("T" :up "k") 11 :history-prev "echo abc xbz" 11 :vi-command)
-                 (("v" "f" :up "c") 0 nil "echo abc xbz" 1 :vi-visual))
+                 (("v" "f" :up "c") 0 :history-prev "echo abc xbz" 1 :vi-visual))
           do (multiple-value-bind (state outputs)
                  (%vi-parity-keys "echo abc xbz" cursor keys)
                (expect (list keys (%vi-parity-line state))
@@ -811,7 +811,7 @@ make xy" 13 :vi-command)))))
       (list "one two three four five six seven" 8 '("v2" :left "d")
             "one twohree four five six seven" 6 :vi-command)
       (list "abc" 0 '("v" :left "d") "bc" 0 :vi-command))))
-  (it "moves by line with up and down and never recalls history"
+  (it "moves by line with up and down while the line has one that way"
     (%vi-parity-table
      (list
       (list (format nil "aa bb~%cc dd~%ee ff~%gg hh") 8 '("v" :up "d")
@@ -1022,9 +1022,23 @@ make xy" 13 :vi-command)))))
                      :to-equal (list keys expected)))))
 
 (describe "vi # after an unbound g"
-  (it "does not run the line"
+  (it "comments and runs the line, as # does"
     (multiple-value-bind (state outputs) (%vi-parity-keys "echo" 0 '("g#"))
-      (expect '("echo" 0 :vi-command) :to-equal (%vi-parity-line state))
+      (expect (%vi-parity-line (%vi-parity-keys "echo" 0 '("#")))
+              :to-equal (%vi-parity-line state))
+      (expect "#echo" :to-equal (nshell.presentation:input-state-buffer state))
+      (expect (member :execute outputs) :to-be-truthy))))
+
+(describe "vi Alt-# while a find waits for its target"
+  (it "runs the commented line when the target arrives"
+    (multiple-value-bind (state outputs)
+        (%vi-parity-keys "abc2def" 0 '("f" :alt-hash "2"))
+      (expect "#abc2def" :to-equal (nshell.presentation:input-state-buffer state))
+      (expect (member :execute outputs) :to-be-truthy)))
+  (it "drops it with the operator that waits"
+    (multiple-value-bind (state outputs)
+        (%vi-parity-keys "abc2def" 0 '("df" :alt-hash "2"))
+      (expect "abc2def" :to-equal (nshell.presentation:input-state-buffer state))
       (expect (member :execute outputs) :to-be nil))))
 
 (defun %vi-parity-expect-rows (rows)

@@ -21,7 +21,7 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 - fish の挙動を「キー列 → 入力欄とカーソルの結果」の表として書き出し、 =t/unit/data/= にデータとして置く。表のヘッダには fish のバージョンと SHA を書く。この表をそのまま reducer の単体テストにする。input-state は純粋な値なので端末なしで回る。
 - tmux で実物の fish を動かして表と照合する CI ジョブを足す。D18 で異なる既定キーは nshell の期待値を別に確かめる。
 - 表は =t/unit/data/fish-vi-table.json=、記録と照合は =scripts/fish-vi-table.sh record|check= (fish 4.9.3・tmux・jq が要る)。reducer 側の試験は =t/unit/test-vi-fish-table.lisp= で、意図的な例外以外は fish の値と照合する。
-- 対照表の 347 件では fish との差を 10 件に限る。redo と ins-ctrl-r は履歴検索、ins-ctrl-f は手元の Ctrl-F 割当を使う。combining-l、combining-x、wide-tilde は書記素を分断しない。hash-comment、multi-hash、v-hash、ins-alt-hash は nshell のコメント規則と確定までの reducer 契約を保つ。
+- 対照表の 408 件では fish との差を 11 件に限る。redo と ins-ctrl-r は履歴検索、ins-ctrl-f は手元の Ctrl-F 割当を使う。combining-l、combining-x、wide-tilde は書記素を分断しない。hash-comment、multi-hash、v-hash、ins-alt-hash、g-hash は nshell のコメント規則と確定までの reducer 契約を保つ。
 - 履歴に依存する行 (=n-j= =n-k= =n-up= =bracket-history= =n-alt-up/down= =ins-alt-up/down=) は履歴が空の状態で記録したため、「何も起きない」ことだけを確かめる。
 - fish に無い nshell 独自のキー (=.= など) は、この表の対象にしない。
 - 日本語などの全角文字・結合文字の上での移動と削除もテストに含める (既存の grapheme 処理を流用)。
@@ -70,7 +70,15 @@ vi モードは残し、fish の vi キー操作を基準にします。fish の
 
 operator 待ちで =g= の後に使えるのは =e= と =E= だけである。ほかのキーは、fish と同じく =g= を捨てて単独のキーとして読み、回数は 1 回だけ掛ける。2 つ目の =g= はもう一度次のキーを待つので、 =d g g e= は =d g e= と同じになる。 =g~= の待ちで =g~= と打つと取り消す。確認: 表の d-gg-e d-2gg-l d-gu-l d-gtilde gtilde-gu-w。
 
-履歴検索の一覧では、vi のキー設定のとき =C-n= は =Enter= と同じく選んだ行を入力欄に入れて閉じ、 =C-f= と =C-p= は何もしない。fish 4.9.3 の =/= で開いた一覧の動きに合わせる。確認: test-input-state-vi.lisp "accepts with C-n and ignores C-f and C-p, as fish's vi bindings do"。
+=g~= の動きは h l w W e E b B 0 ^ $ j k f F t T ; , である。 =g~= のあとの =~= =d= =c= =y= は何も変えず、 =i= は読み捨てる。確認: 表の gtilde-h gtilde-w-blank gtilde-semicolon gtilde-tilde gtilde-d gtilde-iw。
+
+=y= のカーソルは、動きのキーを =y= の直後に打つと、ヤンクした範囲の最後の文字に置く。回数・読み捨てるキー・ =g=・find を挟むと、範囲の直後に置く (w と W は変わらない)。確認: 表の y-1l y-2l y-zh y-b y-f y-k y-O-percent-semicolon。
+
+=d j= =d k= =d g j= =d g k= =c j= は、その向きに行がないときカーソル下の 1 文字を消す。確認: 表の d-gj-one-line d-gk-one-line d-j-end d-k-first-line c-j-one-line。 =g #= は =#= と同じ。確認: 表の g-hash g-hash-uncomment。
+
+visual モードの ↑ は、上の行がなければ normal モードと同じく履歴を呼び、選択の起点は元の位置に残る (=k= は呼ばない)。fish 4.9.3 の実測。確認: test-pbt-generators.lisp "vi history arrows in a selection"。
+
+履歴検索の一覧は、vi のキー設定のとき、開き方で 3 つのキーの意味が変わる。insert モードの =Ctrl-R= か =/= で開くと、 =C-n= は =Enter= と同じく選んだ行を入力欄に入れて閉じ、 =C-f= は古い候補へ進み、 =C-p= は何もしない。normal モードの =Ctrl-R= で開くと、3 つとも何もしない。手元の設定 (=bind -M insert \cr history-pager=) の fish 4.9.3 の実測に合わせる。確認: test-input-state-vi.lisp "vi history search keys"。
 
 対照表にない行途中の =gp= 繰り返しでは、直前に貼り付けた範囲だけをキルリングの次の項目で置き換える。fish 4.9.3 はこの操作で範囲外の文字も書き換える場合があるが、入力の意図しない変更を防ぐため、nshell は範囲外を保つ。
 

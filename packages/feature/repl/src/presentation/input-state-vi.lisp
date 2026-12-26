@@ -229,7 +229,7 @@ raised (:case-up)."
   "The key that repeats OPERATOR to make it act on whole lines."
   (ecase operator
     (:d #\d) (:c #\c) (:y #\y)
-    (:case-toggle #\~) (:case-down #\u) (:case-up #\U)))
+    (:case-toggle #\~)))
 
 (defun %vi-number-bounds (buffer position)
   "The start (including a minus sign) and end of the number at or after

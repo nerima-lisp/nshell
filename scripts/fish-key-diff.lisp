@@ -51,13 +51,28 @@
      "u with nothing to undo moves only fish's cursor; the line is put there by commandline -r")
     (:auto-pair
      "the user's fish does the same through the autopair plugin; the fish in CI has no plugin")
+    (:setup-undone
+     "u undoes the commandline -r that put the line there, so fish empties it; nshell starts with the line and nothing to undo")
     (:operator-quirk
      "observed in fish 4.9.3: after these keys a y leaves fish's cursor where nshell does not"))
   "Differences that are not defects of the line editor, as (NAME REASON).")
 
+(defparameter *key-diff-setup-undone*
+  '(("foo bar baz" 2) ("foo bar baz" 10) ("echo 'a b' (c) d" 15))
+  "As (BUFFER CURSOR): the starting lines, seen with seed 20261226, where u
+reaches the :SETUP-UNDONE difference.")
+
+(defun %key-diff-setup-undone-p (case fish nshell)
+  (destructuring-bind (mode buffer cursor keys) case
+    (declare (ignore mode))
+    (and (member (list buffer cursor) *key-diff-setup-undone* :test #'equal)
+         (member "u" keys :test #'string=)
+         (%key-diff-same-mode-p fish nshell)
+         (string= "" (first fish))
+         (string= buffer (first nshell)))))
+
 (defparameter *key-diff-operator-quirks*
-  '((:cursor "y" "Up") (:cursor "y" "%" ",") (:cursor "y" "O" ",")
-    (:cursor "y" "O" "%" ",")
+  '((:cursor "y" "Up")
     ;; fish swaps characters of the line here.
     (:swap "D" "y" "b") (:swap "D" "y" "h"))
   "As (SHAPE . KEYS): the key runs that reach an :OPERATOR-QUIRK difference, and
@@ -380,6 +395,8 @@ CASE as key-diff-fish-explained fills it."
                       :auto-pair)
                      ((%key-diff-undo-explains-p case fish nshell)
                       :undo-without-change)
+                     ((%key-diff-setup-undone-p case fish nshell)
+                      :setup-undone)
                      ((%key-diff-operator-quirk-p keys fish nshell)
                       :operator-quirk))))
     (second (assoc name *key-diff-known*))))

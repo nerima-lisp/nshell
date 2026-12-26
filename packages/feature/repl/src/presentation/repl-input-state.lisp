@@ -116,6 +116,5 @@ last character."
                             previous
                             :recalled t
                             :undo-stack (cons (%vi-snapshot previous)
-                                              (%vi-session-value previous :undo-stack))
-                            :redo-stack nil))))
+                                              (%vi-session-value previous :undo-stack))))))
         (make-repl-input-state :buffer text :proposal-origin proposal-origin))))

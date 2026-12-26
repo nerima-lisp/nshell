@@ -2,10 +2,10 @@ Kills: fish-vi-table > fish-vi-R-delete-then-insert-undo
 
 --- a/packages/feature/repl/src/presentation/input-state-vi-edit.lisp
 +++ b/packages/feature/repl/src/presentation/input-state-vi-edit.lisp
-@@ -1866,8 +1866,7 @@
+@@ -2171,8 +2171,7 @@
+                          state
                           :undo-stack (cons (%vi-snapshot state)
                                             (%vi-session-value state :undo-stack))
-                          :redo-stack nil
 -                         :undo-origin nil
 -                         :replace-run nil)
 +                         :undo-origin nil)

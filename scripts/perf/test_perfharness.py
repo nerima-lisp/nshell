@@ -275,6 +275,9 @@ def write(data):
 def scan():
     time.sleep(%(per_record)r * len(records))
 line, pending, search = b"", b"", False
+# nshell's rule: Ctrl-U leaves an empty line that gets no suggestion, a paste on
+# such a line carries that over, and typing ends it.
+suppressed = None
 write(prompt + END)
 while True:
     %(idle)s
@@ -287,9 +290,11 @@ while True:
             stop = pending.find(b"\x1b[201~")
             if stop < 0:
                 break
+            carried = suppressed == line
             line, pending = pending[6:stop], pending[stop + 6:]
+            suppressed = line if carried else None
             write(line + END)
-            if line == b"cat small/uniq":
+            if line == b"cat small/uniq" and not carried:
                 # The suggestion worker answers in a later frame.
                 time.sleep(%(worker)r)
                 write(line + b"ue-target.txt" + END)
@@ -308,9 +313,12 @@ while True:
                 scan()
                 write(b"search: \r\n" + records[-1] + END)
             elif key in (b"\x07", b"\x15"):
+                if key == b"\x15" and line:
+                    suppressed = b""
                 search, line = False, b""
                 write(prompt + END)
             elif key == b"\x03":
+                suppressed = b"" if line and suppressed == line else None
                 line = b""
                 write(b"\r\n" + prompt + END)
             elif key == b"\r":
@@ -322,6 +330,8 @@ while True:
                 scan()
                 write(b"search: " + key + END)
             else:
+                if key != b"\x7f":
+                    suppressed = None
                 write((b"" if key == b"\x7f" else key) + END)
 """
 
@@ -487,8 +497,12 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
         medians = {}
         for delay in (0.0, 0.2):
             editor = extra_editor(self.root, worker=delay, name=f"worker-{delay}")
-            result = perfharness.run_suggestion_session(editor, fixtures, self.root, 0, 1)
-            medians[delay] = result["values"][0]
+            # Later samples get a suggestion only if clearing the line between
+            # them leaves suggestions on.
+            with patch.object(perfharness, "COMMAND_TIMEOUT", 3.0):
+                result = perfharness.run_suggestion_session(editor, fixtures, self.root, 1, 2)
+            self.assertEqual(len(result["values"]), 2)
+            medians[delay] = min(result["values"])
         self.assertGreater(medians[0.2] - medians[0.0], 100)
 
     def test_long_path_has_fifty_elements(self):

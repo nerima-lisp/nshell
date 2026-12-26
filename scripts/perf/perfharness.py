@@ -877,7 +877,8 @@ def run_suggestion_session(binary: Path, fixtures: dict[str, Path], root: Path, 
     """Time a paste until the suggestion for a line that no history record matches shows.
 
     The suggestion worker computes it, so the first frame of the line does not
-    hold it. A paste on an empty line has no earlier suggestion to keep on screen.
+    hold it. Ctrl-C clears the line between samples: it also drops the shown
+    suggestion, while Ctrl-U would turn suggestions off for the next paste.
     """
     session, isolation, _, _ = start_session([str(binary)], fixtures, root, True)
     typed = "cat small/uniq"
@@ -891,7 +892,7 @@ def run_suggestion_session(binary: Path, fixtures: dict[str, Path], root: Path, 
             if index >= warmup:
                 values.append((t1 - t0) / 1e6)
             session.drain(0.1)
-            _settle(session, (CTRL_U,))
+            _settle(session, (CTRL_C,))
         return {"values": values}
     finally:
         session.close()

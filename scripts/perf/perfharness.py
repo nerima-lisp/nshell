@@ -17,6 +17,8 @@ Metrics (see README.org for definitions):
 
 Opt-in series (--extra-series p4 / p10), never gated:
   hist.*      history operations over 100 / 10,000 / 100,000 records
+  key.env*    per-key latency with added variables, up to the first frame
+  suggest.*   paste until the suggestion worker's suggestion shows
   picker.*    Alt-T file picker over 10,000 files
   idle.*      CPU time and context switches of an idle prompt
   prompt.long_path  Enter on an empty line with 50 PATH elements
@@ -870,6 +872,32 @@ def run_picker_session(binary: Path, directory: Path, root: Path, warmup: int, s
         isolation.remove()
 
 
+def run_suggestion_session(binary: Path, fixtures: dict[str, Path], root: Path, warmup: int,
+                           samples: int) -> dict[str, Any]:
+    """Time a paste until the suggestion for a line that no history record matches shows.
+
+    The suggestion worker computes it, so the first frame of the line does not
+    hold it. A paste on an empty line has no earlier suggestion to keep on screen.
+    """
+    session, isolation, _, _ = start_session([str(binary)], fixtures, root, True)
+    typed = "cat small/uniq"
+    suggested = "cat small/" + UNIQUE_NAME
+    try:
+        values = []
+        for index in range(warmup + samples):
+            session.drain(0.3)
+            start, t0 = session.send(PASTE_START + typed.encode() + PASTE_END)
+            t1 = session.wait_for(session.frame_showing(suggested), start, COMMAND_TIMEOUT)
+            if index >= warmup:
+                values.append((t1 - t0) / 1e6)
+            session.drain(0.1)
+            _settle(session, (CTRL_U,))
+        return {"values": values}
+    finally:
+        session.close()
+        isolation.remove()
+
+
 def run_idle_session(binary: Path, fixtures: dict[str, Path], root: Path, seconds: float) -> dict[str, float]:
     session, isolation, _, _ = start_session([str(binary)], fixtures, root)
     try:
@@ -1003,6 +1031,14 @@ def run_p10_series(metrics: list[Metric], binaries: dict[str, Path], fixtures: d
                 args.key_blocks, binaries, lambda binary: {name: run_key_session(
                     binary, {"work": fixtures["work"], "history": history}, root, "", "x",
                     args.warmup_keys, args.keys, True, variables)["latencies"]})
+
+    for label in ("h0", "h10k"):
+        name = f"suggest.miss_{label}"
+        history = root / f"env-history-{label}"
+        _measure_series(
+            metrics, [Metric(name, "prompt_history", "ms", 2 * args.tab_blocks, required=True)],
+            args.tab_blocks, binaries, lambda binary: {name: run_suggestion_session(
+                binary, {"work": fixtures["work"], "history": history}, root, 2, args.tab_samples)["values"]})
 
     directory = root / "picker"
     directory.mkdir()

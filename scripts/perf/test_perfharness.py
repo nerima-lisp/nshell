@@ -289,6 +289,10 @@ while True:
                 break
             line, pending = pending[6:stop], pending[stop + 6:]
             write(line + END)
+            if line == b"cat small/uniq":
+                # The suggestion worker answers in a later frame.
+                time.sleep(%(worker)r)
+                write(line + b"ue-target.txt" + END)
             continue
         if pending.startswith(b"\x1b[A"):
             pending = pending[3:]
@@ -322,9 +326,11 @@ while True:
 """
 
 
-def extra_editor(directory: Path, per_record: float = 0.0, idle: str = "pass", name: str = "extra") -> Path:
+def extra_editor(directory: Path, per_record: float = 0.0, idle: str = "pass", name: str = "extra",
+                 worker: float = 0.0) -> Path:
     path = directory / name
-    path.write_text(EXTRA_EDITOR % {"python": sys.executable, "per_record": per_record, "idle": idle},
+    path.write_text(EXTRA_EDITOR % {"python": sys.executable, "per_record": per_record, "idle": idle,
+                                    "worker": worker},
                     encoding="utf-8")
     path.chmod(0o755)
     return path
@@ -454,6 +460,7 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
         if sys.platform == "darwin":
             added += [f"{name}.instr" for name in added]
         added += [f"key.env{count}_{label}" for label in ("h0", "h10k") for count in (50, 500)]
+        added += ["suggest.miss_h0", "suggest.miss_h10k"]
         added += ["picker.open_10k", "idle.cpu_60s", "idle.switches_60s", "prompt.long_path"]
         metrics = raw["metrics"]
         self.assertEqual([metric["name"] for metric in metrics][-len(added):], added)
@@ -474,6 +481,15 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
             medians[delay] = {name: values[0] for name, values in result["times"].items()}
         for name in perfharness.HISTORY_OPERATIONS:
             self.assertGreater(medians[0.05][name] - medians[0.0][name], 100, name)
+
+    def test_suggestion_time_grows_with_a_worker_delay(self):
+        fixtures = {"work": self.work, "history": self.history}
+        medians = {}
+        for delay in (0.0, 0.2):
+            editor = extra_editor(self.root, worker=delay, name=f"worker-{delay}")
+            result = perfharness.run_suggestion_session(editor, fixtures, self.root, 0, 1)
+            medians[delay] = result["values"][0]
+        self.assertGreater(medians[0.2] - medians[0.0], 100)
 
     def test_long_path_has_fifty_elements(self):
         elements = perfharness.long_path(self.root).split(":")

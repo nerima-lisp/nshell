@@ -89,11 +89,14 @@ Run the command four times. Each =run-N.jsonl= records key and action latency, R
 | =hist.exec_<n>=                          | p4. Enter on =echo= until the next prompt, including the history update                                 |
 | =hist.<operation>_<n>.instr=             | p4, macOS only. Millions of instructions for the same operation, read after 0.25 s without output       |
 | =key.env<n>_<h>=                         | p10. =key.bare_1= with 50 or 500 added variables and 0 (=h0=) or 10,000 (=h10k=) history records        |
+| =suggest.miss_<h>=                       | p10. Paste =cat small/uniq=, which no record matches, until a frame shows the suggested file name       |
 | =picker.open_10k=                        | p10. Alt-T in a directory of 10,000 files until the first name shows                                    |
 | =idle.cpu_60s=, =idle.switches_60s=      | p10. CPU percent and context switches per second of an untouched prompt over =--idle-seconds= (60)      |
 | =prompt.long_path=                       | p10. =prompt.empty_enter= with 50 =PATH= elements                                                       |
 
 The shell keeps at most 10,000 history records in memory, so Ctrl-R and Up scan as much at =h100k= as at =h10k=; only work on the file grows past that. The =.instr= window includes the 0.25 s wait, so idle work is counted with the operation, and a delay that only sleeps does not raise it. =idle.switches_60s= counts context switches, not wakeups.
+
+=key.env<n>_<h>= ends at the first frame that shows the typed character. When no history record matches, the suggestion worker searches the history again and completes after the key; that work is not in the value, and =suggest.miss_<h>= measures it. B3 cannot: it reports no time and does not wait for the worker.
 
 The B3 scenarios =bare-type-1-env50= and =bare-type-1-env500= add 50 and 500 exported variables. They run only when =B3_SCENARIOS= names them; set =B3_HISTORY_COUNT= to 0 and to 10000. When named, B3 gates their consing and I/O counts like any scenario, so the noise run must name them too.
 

@@ -6,6 +6,56 @@
 ;;; self-contained. See PACKAGE_STANDARD.org "asd の書き方".
 (in-package #:asdf-user)
 
+(defun compact-nshell-sbcl-type-caches ()
+  (let ((ctype-cache (find-symbol "*CTYPE-LIST-HASHSET*" "SB-KERNEL"))
+        (eql-cache (find-symbol "*EQL-TYPE-CACHE*" "SB-KERNEL"))
+        (operations
+          (mapcar (lambda (name) (find-symbol name "SB-IMPL"))
+                  '("MAP-HASHSET" "HASHSET-COUNT" "HASHSET-FIND" "HASHSET-REHASH"
+                    "%MAKE-HASH-TABLE" "HASH-TABLE-FLAGS" "HASH-TABLE-TEST-FUN"
+                    "HASH-TABLE-HASH-FUN" "HASH-TABLE-HASH-FUN-STATE"))))
+    (unless (and ctype-cache (boundp ctype-cache)
+                 eql-cache (boundp eql-cache)
+                 (every (lambda (operation) (and operation (fboundp operation)))
+                        operations))
+      (format *error-output*
+              "~&nshell build: skipping SBCL type-cache compaction (unsupported internals in SBCL ~A).~%"
+              (lisp-implementation-version))
+      (return-from compact-nshell-sbcl-type-caches))
+    (destructuring-bind (map-set set-count find-key rehash-set
+                         make-table flags test-fun hash-fun hash-state)
+        (mapcar #'fdefinition operations)
+      (sb-ext:gc :full t)
+      (sb-sys:without-gcing
+        (let* ((set (symbol-value ctype-cache))
+               (count (funcall set-count set))
+               (keys nil))
+          (funcall map-set (lambda (key) (push key keys)) set)
+          (funcall rehash-set set count)
+          (unless (and (= count (length keys) (funcall set-count set))
+                       (every (lambda (key) (eq key (funcall find-key set key))) keys))
+            (error "nshell build: compacting the SBCL type-list cache changed its keys.")))
+        (let* ((old (symbol-value eql-cache))
+               (count (hash-table-count old))
+               (new (funcall make-table (funcall flags old)
+                             (hash-table-test old) (funcall test-fun old)
+                             (funcall hash-fun old) (funcall hash-state old)
+                             (max 8 count) (hash-table-rehash-size old)
+                             (hash-table-rehash-threshold old))))
+          (maphash (lambda (key value) (setf (gethash key new) value)) old)
+          (unless (and (eq (hash-table-test old) (hash-table-test new))
+                       (eq (sb-ext:hash-table-weakness old) (sb-ext:hash-table-weakness new))
+                       (eq (sb-ext:hash-table-synchronized-p old)
+                           (sb-ext:hash-table-synchronized-p new))
+                       (= count (hash-table-count old) (hash-table-count new)))
+            (error "nshell build: compacting the SBCL EQL type cache changed its properties."))
+          (maphash (lambda (key value)
+                     (multiple-value-bind (copy presentp) (gethash key new)
+                       (unless (and presentp (eq copy value))
+                         (error "nshell build: compacting the SBCL EQL type cache changed an entry."))))
+                   old)
+          (setf (symbol-value eql-cache) new))))))
+
 ;;; Metadata keys follow the org's canonical order:
 ;;;   :description :long-description :author :maintainer :license :version
 ;;;   :homepage :bug-tracker :source-control :depends-on :pathname :serial
@@ -491,6 +541,7 @@
   ;; before this file is read. `#'nshell:main` would NOT be -- it is a
   ;; read-time error, which is why the entry point is a string.
   :perform (asdf:program-op (o c)
+             (compact-nshell-sbcl-type-caches)
              (sb-ext:save-lisp-and-die
               (asdf:output-file o c)
               :executable t

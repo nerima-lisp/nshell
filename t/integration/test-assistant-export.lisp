@@ -372,7 +372,7 @@
           (expect 14 :to-be calls))))))
 
 (describe "assistant exports after input changes"
-  (it "uses current environment values for audit and transcript"
+  (it "uses current environment values for snapshot, audit and transcript"
     (:tags (quote (:p9-snapshot)))
     (with-repl-test-state
       (let ((nshell.application::*assistant-snapshot-cache* nil)

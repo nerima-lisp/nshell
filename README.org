@@ -64,8 +64,6 @@ Peak resident memory of v0.10.0 on aarch64-darwin, without the limits (idle: 224
 nix profile install github:nerima-lisp/nshell
 #+end_src
 
-The current documentation describes the default branch. The =v0.6.6= release predates this S-expression command language.
-
 * Documentation
 - [[https://nerima-lisp.github.io/nshell/getting-started/][Getting started]]
 - [[https://nerima-lisp.github.io/nshell/guide/concepts/][Core concepts]]

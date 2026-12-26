@@ -777,3 +777,18 @@ must not be stat-ed twice in a row."
         (let ((nord (nshell.domain.configuration:find-theme-preset "nord")))
           (expect (nshell.presentation:theme-color->ansi nord :operator) :to-equal
                   (ansi nord :logical-operator :operator)))))))
+
+(describe "highlight changed input"
+  (it "updates colors when the same input string changes"
+    (:tags (quote (:p9-highlight)))
+    (let ((nshell.presentation::*highlight-command-resolver* nil)
+          (nshell.presentation::*highlight-path-exists-p* (%constant-path-exists-p nil))
+          (input (copy-seq "echo apple")))
+      (expect :argument :to-be
+              (%highlight-span-role-at (nshell.presentation:highlight-line input) 5))
+      (replace input "echo -flag")
+      (expect :option :to-be
+              (%highlight-span-role-at (nshell.presentation:highlight-line input) 5))
+      (replace input "echo $USER")
+      (expect :variable :to-be
+              (%highlight-span-role-at (nshell.presentation:highlight-line input) 5)))))

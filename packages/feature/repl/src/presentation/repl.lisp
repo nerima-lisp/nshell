@@ -462,6 +462,7 @@ repeated crashes happens only after the cleanup has restored the terminal."
         (*interactive-output-private-p* private-p)
         (*interactive-output-collector* nil)
         (*file-picker-worker* nil)
+        (nshell.application::*assistant-snapshot-cache* nil)
         (nshell.application::*interactive-output-reader*
           (lambda (index)
             (when *interactive-output-collector*

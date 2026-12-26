@@ -516,7 +516,8 @@ ENVIRONMENT entries are added to the child's environment."
   (define-interrupt-pty-test "Ctrl-C leaves a command that asks for a huge amount" (fd pid)
     (dolist (line '("echo {1..999999999}"
                     "string repeat -n 999999999 x"
-                    "echo $((9**999999999))"))
+                    "echo $((9**999999999))"
+                    "echo $((3**100000000 > 0))"))
       (%e2e-interrupt-and-expect fd pid line 130))
     (%e2e-interrupt-and-expect fd pid "echo $((1<<4)) {1..999999999}" 130
                                :held-for "cannot be classified safely"))

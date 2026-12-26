@@ -37,8 +37,8 @@ the environment.")
 (defstruct (shell-context
             (:constructor %allocate-shell-context
                 (&key history config knowledge-base environment filesystem
-                      job-monitor alias-table sexp-alias-table abbreviation-table function-table
-                      function-source-table shell-function-registry
+                      job-monitor alias-table sexp-alias-table abbreviation-table
+                      shell-function-registry
                       execution-strategy pipefail-p running last-exit-code input-state
                       process-registry terminal-rows terminal-cols))
             (:copier nil))
@@ -52,8 +52,6 @@ the environment.")
   (alias-table nil :type hash-table)
   (sexp-alias-table nil :type hash-table)
   (abbreviation-table nil :type hash-table)
-  (function-table nil :type hash-table)
-  (function-source-table nil :type hash-table)
   (shell-function-registry (make-shell-function-registry)
                            :type shell-function-registry)
   (execution-strategy nil :type (member :cps :os-pipes))
@@ -80,8 +78,6 @@ the environment.")
                              (alias-table (make-hash-table :test #'equal))
                              (sexp-alias-table (make-hash-table :test #'equal))
                              (abbreviation-table (make-hash-table :test #'equal))
-                             (function-table (make-hash-table :test #'equal))
-                             (function-source-table (make-hash-table :test #'equal))
                              (shell-function-registry
                                (make-shell-function-registry))
                              (execution-strategy :cps)
@@ -112,9 +108,6 @@ the environment.")
            :alias-table (%shell-context-hash-table alias-table)
            :sexp-alias-table (%shell-context-hash-table sexp-alias-table)
            :abbreviation-table (%shell-context-hash-table abbreviation-table)
-           :function-table (%shell-context-hash-table function-table)
-           :function-source-table (%shell-context-hash-table
-                                   function-source-table)
            :shell-function-registry shell-function-registry
            :execution-strategy execution-strategy
            :pipefail-p pipefail-p
@@ -139,11 +132,6 @@ the environment.")
 
 
 
-(defun %remove-shell-function-definition (context name)
-  (remhash name (shell-context-function-table context))
-  (remhash name (shell-context-function-source-table context))
-  context)
-
 (defun %store-shell-process-registry-entry (context job-id processes)
   (setf (gethash job-id (shell-context-process-registry context)) processes)
   processes)
@@ -158,3 +146,18 @@ the environment.")
        (ignore-errors (nshell.feature.assistant:assistant-model-stop))
     (setf (shell-context-running context) nil))
   context)
+
+(defun %call-with-function-scope (context thunk)
+  "Run THUNK with a function-call scope: the callee sees its own locals and the
+global scope, never the caller's locals, and the caller's chain comes back
+afterwards with any global write the callee made."
+  (let ((caller (shell-context-environment context)))
+    (if (null caller)
+        (funcall thunk)
+        (progn
+          (setf (shell-context-environment context)
+                (nshell.domain.environment:env-push-call-scope caller))
+          (unwind-protect (funcall thunk)
+            (setf (shell-context-environment context)
+                  (nshell.domain.environment:env-restore-scopes
+                   (shell-context-environment context) caller)))))))

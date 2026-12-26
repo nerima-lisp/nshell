@@ -39,6 +39,26 @@ The interactive startup file is =$XDG_CONFIG_HOME/nshell/init.lisp= when =XDG_CO
 
 The interactive =agent= builtin proposes commands for review. Every proposal, including one classified as safe, requires Enter before execution; blocked commands cannot be approved. The assistant refuses to start unless it has no tools or only =StructuredOutput=, and no MCP servers. See [[file:docs/src/guide/recipes.org][Use the assistant]] for controls and session settings.
 
+* Limits
+
+Two operations allocate their whole result in one step, so a mistyped number could exhaust the heap (1024 MiB, fixed in the delivered executable) before Ctrl-C takes effect. Past these limits the command fails at once with a non-zero status:
+
+- One =printf= call adds at most 10,000,000 characters for field widths and integer precisions, summed over all its conversions. Argument text does not count.
+- =<<=, and =>>= with a negative count, cannot make a result longer than 16,777,216 (2^24) bits, about 5 million decimal digits. =**= fails when its result would have 2^24 or more factors of two, so =2 ** 16777215= is the largest power of two.
+
+Peak resident memory of v0.10.0 on aarch64-darwin, without the limits (idle: 224 MiB):
+
+| Input                                                   | Peak MiB       |
+|---------------------------------------------------------+----------------|
+| =printf '%10000000d' 1= inside a command substitution   | 745            |
+| =printf '%.10000000d' 1= inside a command substitution  | 794            |
+| =printf '%16000000d' 1= inside a command substitution   | 966            |
+| =printf '%32000000d' 1= inside a command substitution   | heap exhausted |
+| =echo $((1<<256000000))=, while converting to decimal   | heap exhausted |
+| =echo $((1<<999999999))=                                | heap exhausted |
+
+=/=, =%= and the precision of =%e=, =%f= and =%g= have no limit: at the sizes measured they can take very long, but do not exhaust the heap.
+
 * Install
 #+begin_src sh
 nix profile install github:nerima-lisp/nshell

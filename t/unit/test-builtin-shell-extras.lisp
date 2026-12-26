@@ -68,9 +68,8 @@
   (it "functions-with-no-arguments-lists-names-only-sorted"
     "Bare `functions` lists just the names, one per line."
     (with-builtins-context (context)
-      (let ((table (nshell.application:shell-context-function-table context)))
-        (setf (gethash "greet" table) '("echo hi")
-              (gethash "bye" table) '("echo bye")))
+      (define-test-shell-function context "greet" "echo hi")
+      (define-test-shell-function context "bye" "echo bye")
       (assert-builtin-call (context "functions" nil)
         :code 0
         :output (format nil "bye~%greet~%"))))
@@ -78,16 +77,17 @@
   (it "functions-with-a-name-prints-its-reconstructed-source"
     "functions NAME shows the source file (when known) and the function body."
     (with-builtins-context (context)
-      (let ((table (nshell.application:shell-context-function-table context))
-            (source-table (nshell.application:shell-context-function-source-table context)))
-        (setf (gethash "greet" table) '("echo hi")
-              (gethash "greet" source-table) "/tmp/greet.fish"))
+      (nshell.application:register-shell-function
+       (nshell.application:context-shell-function-registry context)
+       "greet"
+       (nshell.application:make-shell-function-binding
+        (lambda (context arguments position)
+          (declare (ignore context arguments position)))
+        nil "greet" "/tmp/greet.nsh" nil "(defun greet () (echo hi))"))
       (multiple-value-bind (output code) (call-builtin context "functions" '("greet"))
         (expect 0 :to-equal code)
-        (expect (search "# Defined in /tmp/greet.fish" output) :to-be-truthy)
-        (expect (search "function greet" output) :to-be-truthy)
-        (expect (search "echo hi" output) :to-be-truthy)
-        (expect (search "end" output) :to-be-truthy))
+        (expect (search "# Defined in /tmp/greet.nsh" output) :to-be-truthy)
+        (expect (search "(defun greet () (echo hi))" output) :to-be-truthy))
       (assert-builtin-call (context "functions" '("missing"))
         :code 1
         :contains '("functions: missing: not a function"))))
@@ -95,12 +95,10 @@
   (it "functions-erase-removes-a-defined-function"
     "functions -e NAME erases the function; without a name it reports usage."
     (with-builtins-context (context)
-      (let ((table (nshell.application:shell-context-function-table context)))
-        (setf (gethash "greet" table) '("echo hi")))
+      (define-test-shell-function context "greet" "echo hi")
       (assert-builtin-call (context "functions" '("-e" "greet"))
         :code 0 :output-null t)
-      (expect (nth-value 1 (gethash "greet"
-                                    (nshell.application:shell-context-function-table context)))
+      (expect (nth-value 1 (find-test-shell-function context "greet"))
               :to-be-falsy)
       (assert-builtin-call (context "functions" '("-e"))
         :code 2
@@ -110,8 +108,7 @@
     "builtin NAME dispatches straight to the registered handler, ignoring any
 function of the same name."
     (with-builtins-context (context)
-      (let ((table (nshell.application:shell-context-function-table context)))
-        (setf (gethash "echo" table) '("echo shadowed")))
+      (define-test-shell-function context "echo" "echo shadowed")
       (assert-builtin-call (context "builtin" '("echo" "real"))
         :code 0 :output (format nil "real~%"))
       (assert-builtin-call (context "builtin" '("not-a-builtin"))
@@ -413,10 +410,9 @@ failing the listing of every other entry in its directory."
   (it "a-local-variable-set-inside-a-function-does-not-leak-to-the-caller"
     "set -l inside a function call disappears once the call returns."
     (with-builtins-context (context)
-      (setf (gethash "f" (nshell.application:shell-context-function-table context))
-            '("set -l y 1" "echo $y"))
+      (%define-scope-test-functions context "(defun scope-f () (set -l y 1) (echo $y))")
       (multiple-value-bind (output code)
-          (nshell.application::%execute-command-by-name-in-context context "f" nil)
+          (%call-scope-test-function context "scope-f")
         (expect (format nil "1~%") :to-equal output)
         (expect 0 :to-equal code))
       (expect (nshell.domain.environment:env-defined-p
@@ -428,10 +424,9 @@ failing the listing of every other entry in its directory."
 updates it there, so the change is still visible after the call returns."
     (with-builtins-context (context)
       (assert-builtin-call (context "set" '("Y" "1")) :code 0 :output-null t)
-      (setf (gethash "f" (nshell.application:shell-context-function-table context))
-            '("set Y 2"))
+      (%define-scope-test-functions context "(defun scope-f () (set Y 2))")
       (multiple-value-bind (output code)
-          (nshell.application::%execute-command-by-name-in-context context "f" nil)
+          (%call-scope-test-function context "scope-f")
         (expect "" :to-equal output)
         (expect 0 :to-equal code))
       (expect "2" :to-equal
@@ -442,10 +437,9 @@ updates it there, so the change is still visible after the call returns."
     "set -g always targets the outermost scope, creating a variable that
 outlives the call even though it was never visible to the caller before."
     (with-builtins-context (context)
-      (setf (gethash "f" (nshell.application:shell-context-function-table context))
-            '("set -g Z 9"))
+      (%define-scope-test-functions context "(defun scope-f () (set -g Z 9))")
       (multiple-value-bind (output code)
-          (nshell.application::%execute-command-by-name-in-context context "f" nil)
+          (%call-scope-test-function context "scope-f")
         (expect "" :to-equal output)
         (expect 0 :to-equal code))
       (expect "9" :to-equal
@@ -456,10 +450,9 @@ outlives the call even though it was never visible to the caller before."
     "-lx combines local scope with export; the exported binding shows up in
 a bare `set` listing during the call and is gone once it returns."
     (with-builtins-context (context)
-      (setf (gethash "f" (nshell.application:shell-context-function-table context))
-            '("set -lx K v" "set"))
+      (%define-scope-test-functions context "(defun scope-f () (set -lx K v) (set))")
       (multiple-value-bind (output code)
-          (nshell.application::%execute-command-by-name-in-context context "f" nil)
+          (%call-scope-test-function context "scope-f")
         (expect 0 :to-equal code)
         (expect (search "set -x K v" output) :to-be-truthy))
       (expect (nshell.domain.environment:env-defined-p
@@ -471,10 +464,9 @@ a bare `set` listing during the call and is gone once it returns."
 erasing the local one with set -e reveals the shadowed outer value again."
     (with-builtins-context (context)
       (assert-builtin-call (context "set" '("N" "outer")) :code 0 :output-null t)
-      (setf (gethash "f" (nshell.application:shell-context-function-table context))
-            '("set -l N inner" "echo $N" "set -e N" "echo $N"))
+      (%define-scope-test-functions context "(defun scope-f () (set -l N inner) (echo $N) (set -e N) (echo $N))")
       (multiple-value-bind (output code)
-          (nshell.application::%execute-command-by-name-in-context context "f" nil)
+          (%call-scope-test-function context "scope-f")
         (expect (format nil "inner~%outer~%") :to-equal output)
         (expect 0 :to-equal code))
       (expect "outer" :to-equal
@@ -486,13 +478,12 @@ erasing the local one with set -e reveals the shadowed outer value again."
 variable of the same name, and the inner call's own set -g still reaches all
 the way to the top-level environment."
     (with-builtins-context (context)
-      (let ((table (nshell.application:shell-context-function-table context)))
-        (setf (gethash "inner" table)
-              '("set -l a inner-local" "set -g shared g-value"))
-        (setf (gethash "outer" table)
-              '("set -l a outer-local" "inner" "echo $a")))
+      (%define-scope-test-functions
+       context
+       "(defun scope-inner () (set -l a inner-local) (set -g shared g-value))"
+       "(defun scope-outer () (set -l a outer-local) (scope-inner) (echo $a))")
       (multiple-value-bind (output code)
-          (nshell.application::%execute-command-by-name-in-context context "outer" nil)
+          (%call-scope-test-function context "scope-outer")
         (expect (format nil "outer-local~%") :to-equal output)
         (expect 0 :to-equal code))
       (let ((environment (nshell.application:shell-context-environment context)))

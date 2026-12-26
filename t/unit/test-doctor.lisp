@@ -187,8 +187,8 @@
         (nshell.presentation::input-dispatch-set-binding "ctrl-l" "function-name arg" t)
         (nshell.presentation::input-dispatch-set-binding "ctrl-c" "missing-command arg" t)
         (setf (gethash :ctrl-b nshell.presentation::*input-dispatch-bindings*) :invalid-action
-              (gethash "alias-name" nshell.presentation::*aliases*) "echo alias"
-              (gethash "function-name" nshell.presentation::*functions*) '(lambda ()))
+              (gethash "alias-name" nshell.presentation::*aliases*) "echo alias")
+        (repl-test-define-function "function-name" '())
         (with-temporary-functions
             (('nshell.presentation::%doctor-command-path (lambda (name) (declare (ignore name)) nil)))
           (let ((problems (nshell.feature.kb:doctor-problems (nshell.presentation::%doctor-facts))))

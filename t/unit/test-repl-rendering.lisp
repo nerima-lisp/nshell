@@ -972,6 +972,40 @@ and moving LEFT-COUNT characters left."
                                      "abcd" (nshell.domain.configuration:default-theme)
                                      :selection-start 1 :selection-end 3)))
                           :to-be-truthy))))))
+  (it "marks the vi visual range of the input state without color"
+    (call-with-color-test-environment
+     "dumb" nil nil
+     (lambda ()
+       (with-repl-test-state
+         (with-stable-repl-prompt ()
+           (with-fixed-terminal-size (24 80)
+             (with-repl-render-state (:buffer "abcd" :cursor-pos 2
+                                      :mode :vi-visual :vi-visual-anchor 1)
+               (let ((nshell.infrastructure.terminal:*terminal-color-depth* nil))
+                 (with-temporary-function
+                     ('nshell.presentation::%request-current-input-state-suggestion
+                      (lambda () nil))
+                   (expect (search (format nil "~C[7mbc~C[0m" #\Esc #\Esc)
+                                   (capture-standard-output
+                                     (nshell.presentation::render-prompt-cont)))
+                           :to-be-truthy))))))))))
+  (it "keeps the user's selection style under NO_COLOR"
+    (call-with-color-test-environment
+     "xterm-256color" "truecolor" "1"
+     (lambda ()
+       (let ((nshell.infrastructure.terminal:*terminal-color-depth* nil)
+             (nshell.presentation::*highlight-command-resolver* nil))
+         (let ((output (capture-standard-output
+                         (nshell.presentation::render-edit-buffer
+                          "abcd"
+                          (nshell.domain.configuration:theme-set-color
+                           (nshell.domain.configuration:default-theme)
+                           :selection "normal --bold")
+                          :selection-start 1 :selection-end 3))))
+           (expect (search (format nil "~C[1mbc~C[0m" #\Esc #\Esc) output)
+                   :to-be-truthy)
+           (expect (search (format nil "~C[7m" #\Esc) output)
+                   :to-be-null))))))
   (it "draws the safety row of a recalled line exactly in its color"
     (dolist (code '(#x202e #x2066 #x2028))
       (with-repl-test-state

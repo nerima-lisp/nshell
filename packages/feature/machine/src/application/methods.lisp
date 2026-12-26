@@ -499,7 +499,8 @@ the order the line editor ranks them.  A CURSOR outside INPUT is E_PROTOCOL."
                   :path (nshell.domain.environment:env-get environment "PATH")
                   :filesystem (nshell.application:shell-context-filesystem context)
                   :alias-table (nshell.application:shell-context-alias-table context)
-                  :function-table (nshell.application:shell-context-function-table context)
+                  :function-table (nshell.application:shell-function-name-table
+                                   (nshell.application:context-shell-function-registry context))
                   :variable-names (mapcar (lambda (binding)
                                             (cons (nshell.domain.environment:env-binding-name binding)
                                                   (nshell.domain.environment:env-binding-value binding)))

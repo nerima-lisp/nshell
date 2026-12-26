@@ -145,26 +145,41 @@
   (setf nshell.infrastructure.acl::*interrupt-requests-seen-by-repl*
         (nshell.infrastructure.acl:interrupt-request-count)))
 
-(defun %interrupted-stage-cleanup-trace (requests)
+(defun %one-stage-byte-stream-state ()
+  (nshell.application::%make-byte-stream-execution-state
+   :stage-ios (list (nshell.application::make-pipeline-stage-io
+                     nil nil nil
+                     (list (cons 0 *standard-input*)
+                           (cons 1 *standard-output*)
+                           (cons 2 *error-output*))))
+   :processes (vector)
+   :threads (make-array 1 :initial-element nil)
+   :statuses (make-array 1 :initial-element nil)
+   :signals (make-array 1 :initial-element nil)
+   :failures (make-array 1 :initial-element nil)
+   :stream-caches (make-array 1 :initial-element nil)))
+
+(defun %run-one-stage-byte-stream (state stage &optional (started (lambda ())))
+  "Launch STAGE in a thread of STATE, call STARTED and wait for the stage, as the
+evaluator waits for a pipeline."
+  (nshell.application::%byte-stream-launch-thread state 0 stage)
+  (funcall started)
+  (nshell.application::%call-cleaning-up-interrupted-byte-stream
+   state
+   (lambda ()
+     (nshell.application::%join-byte-stream-stage-thread
+      (aref (nshell.application::%byte-stream-execution-state-threads state)
+            0)))))
+
+(defun %interrupted-stage-cleanup-trace (requests &key nested)
   "Interrupt a pipeline whose stage has a cleanup form of one second, the first
-time in the body and a second time, when REQUESTS is 2, in the form. Return how
-far the form came."
+time in the body and a second time, when REQUESTS is 2, in the form. With
+NESTED, that pipeline runs in the stage of another one, the one interrupted.
+Return how far the form had come when the wait returned."
   (%forget-global-interrupt-requests)
   (let* ((running-p nil)
          (trace nil)
-         (state
-           (nshell.application::%make-byte-stream-execution-state
-            :stage-ios (list (nshell.application::make-pipeline-stage-io
-                              nil nil nil
-                              (list (cons 0 *standard-input*)
-                                    (cons 1 *standard-output*)
-                                    (cons 2 *error-output*))))
-            :processes (vector)
-            :threads (make-array 1 :initial-element nil)
-            :statuses (make-array 1 :initial-element nil)
-            :signals (make-array 1 :initial-element nil)
-            :failures (make-array 1 :initial-element nil)
-            :stream-caches (make-array 1 :initial-element nil))))
+         (state (%one-stage-byte-stream-state)))
     (flet ((stage ()
              (unwind-protect
                   (loop (setf running-p t)
@@ -181,15 +196,16 @@ far the form came."
                  (push :finished trace)))))
       (%call-in-interruptible-scope
        (lambda ()
-         (nshell.application::%byte-stream-launch-thread state 0 #'stage)
-         (loop until running-p do (sleep 0.01))
-         (nshell.infrastructure.acl:request-evaluation-interrupt)
-         (nshell.application::%call-cleaning-up-interrupted-byte-stream
+         (%run-one-stage-byte-stream
           state
+          (if nested
+              (lambda ()
+                (%run-one-stage-byte-stream (%one-stage-byte-stream-state)
+                                            #'stage))
+              #'stage)
           (lambda ()
-            (nshell.application::%join-byte-stream-stage-thread
-             (aref (nshell.application::%byte-stream-execution-state-threads state)
-                   0)))))))
+            (loop until running-p do (sleep 0.01))
+            (nshell.infrastructure.acl:request-evaluation-interrupt))))))
     (reverse trace)))
 
 (describe "cleanup-interrupt-tests"
@@ -316,7 +332,14 @@ far the form came."
   (it "a long cleanup form of a pipeline stage finishes unless a second Ctrl-C comes"
     (:tags '(:slow))
     (expect '(:started :finished) :to-equal (%interrupted-stage-cleanup-trace 1))
-    (expect '(:started) :to-equal (%interrupted-stage-cleanup-trace 2))))
+    (expect '(:started) :to-equal (%interrupted-stage-cleanup-trace 2)))
+
+  (it "a long cleanup form of a nested pipeline stage finishes unless a second Ctrl-C comes"
+    (:tags '(:slow))
+    (expect '(:started :finished) :to-equal
+            (%interrupted-stage-cleanup-trace 1 :nested t))
+    (expect '(:started) :to-equal
+            (%interrupted-stage-cleanup-trace 2 :nested t))))
 
 (defun %leaves-at-check-p (count function)
   "Return true when FUNCTION, given a check, calls it at least COUNT times and is

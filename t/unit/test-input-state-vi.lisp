@@ -582,8 +582,8 @@ three"
                                         ((replaced) :char #\X))
         (expect "Xx" :to-equal (nshell.presentation:input-state-buffer replaced)))))
 
-  ;; Retained: undo, redo and dot repeat need :vi-command and a *vi-mode-enabled* binding.
-  (it "groups insert changes for undo, redo, and dot repeat"
+  ;; Retained: undo and dot repeat need :vi-command and a *vi-mode-enabled* binding.
+  (it "groups insert changes for undo and dot repeat"
     (let ((nshell.presentation::*vi-mode-enabled* t)
           (state (input-state :buffer "ab" :cursor-pos 0 :mode :vi-command)))
       (with-reduced-input-states state (((insert-mode) :char #\i)
@@ -591,13 +591,10 @@ three"
                                         ((second) :char #\Y)
                                         ((command) :escape)
                                         ((undone) :char #\u))
-        (multiple-value-bind (redone output) (nshell.presentation::%vi-redo undone)
-          (expect :redraw :to-be output)
-          (let ((repeated (reduce-once-state redone :char #\.)))
-            (expect "XYab" :to-equal (nshell.presentation:input-state-buffer command))
-            (expect "ab" :to-equal (nshell.presentation:input-state-buffer undone))
-            (expect "XYab" :to-equal (nshell.presentation:input-state-buffer redone))
-            (expect "XXYYab" :to-equal (nshell.presentation:input-state-buffer repeated))))))
+        (let ((repeated (reduce-once-state command :char #\.)))
+          (expect "XYab" :to-equal (nshell.presentation:input-state-buffer command))
+          (expect "ab" :to-equal (nshell.presentation:input-state-buffer undone))
+          (expect "XXYYab" :to-equal (nshell.presentation:input-state-buffer repeated)))))
     (let ((state (input-state :buffer "abc" :cursor-pos 0 :mode :vi-command)))
       (with-reduced-input-states state (((deleted) :char #\x)
                                         ((repeated) :char #\.)
@@ -1327,3 +1324,32 @@ ls" 10 :vi-command :any)))
      ("foo bar baz" (:escape "08lDdge") "foo ba" 5 :vi-command :any)
      ("foo bar baz" (:escape "08lDcge") "foo ba" 5 :insert :any)
      ("foo bar baz" (:escape "08lDyge") "foo bar " 7 :vi-command :any))))
+
+(describe "vi history search keys"
+  (it "accepts with C-n and ignores C-f and C-p, as fish's vi bindings do"
+    (with-repl-test-state
+      (let* ((nshell.presentation::*vi-mode-enabled* t)
+             (search (reduce-once-state (input-state :mode :vi-command) :char #\/))
+             (listed (nshell.presentation:apply-history-search-results-to-input-state
+                      search (list "echo three" "echo two" "echo one"))))
+        (dolist (key '(:ctrl-f :ctrl-p))
+          (with-reduced-input-state (kept output) (reduce-once listed key)
+            (expect :none :to-be output)
+            (expect :search :to-be (nshell.presentation:input-state-mode kept))
+            (expect (nshell.presentation::input-state-search-index listed)
+                    :to-equal (nshell.presentation::input-state-search-index kept))))
+        (with-reduced-input-state (accepted output) (reduce-once listed :ctrl-n)
+          (expect :suggest-update :to-be output)
+          (expect :insert :to-be (nshell.presentation:input-state-mode accepted))
+          (expect "echo three"
+                  :to-equal (nshell.presentation:input-state-buffer accepted))))))
+  (it "keeps C-n moving through the list without vi bindings"
+    (with-repl-test-state
+      (let* ((nshell.presentation::*vi-mode-enabled* nil)
+             (search (reduce-once-state (input-state) :ctrl-r))
+             (listed (nshell.presentation:apply-history-search-results-to-input-state
+                      search (list "echo three" "echo two"))))
+        (with-reduced-input-state (moved) (reduce-once listed :ctrl-n)
+          (expect :search :to-be (nshell.presentation:input-state-mode moved))
+          (expect (nshell.presentation::input-state-search-index listed)
+                  :not :to-equal (nshell.presentation::input-state-search-index moved)))))))

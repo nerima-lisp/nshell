@@ -30,18 +30,10 @@
       best))
 
   (defun %invoke-repl-abbreviation-function (function-name token)
-    (let* ((context (%make-repl-shell-context))
-           (function-body
-             (gethash function-name
-                      (nshell.application:shell-context-function-table context))))
+    (let ((context (%make-repl-shell-context)))
       (multiple-value-bind (output code)
           (%call-interruptibly
            (lambda ()
-             (cond
-            (function-body
-             (nshell.application::%execute-function-command-in-context
-              context function-body (list token)))
-            (t
              (multiple-value-bind (binding found-p)
                  (nshell.application:lookup-shell-function
                   (nshell.application:context-shell-function-registry context)
@@ -62,7 +54,7 @@
                         (or (and (stringp value) value)
                             (get-output-stream-string output-stream))
                         (if (integerp status) status 0))))
-                   (values nil 127))))))
+                   (values nil 127))))
            (lambda (signal) (values nil (+ 128 signal))))
         (%sync-repl-shell-context context code)
         (values output (zerop code)))))

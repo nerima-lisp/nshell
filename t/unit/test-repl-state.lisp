@@ -73,12 +73,14 @@
             do (expect value :to-equal (funcall accessor state)))))
 
   (it "creates isolated tables for each shell state"
-    (multiple-value-bind (aliases abbreviations functions sources processes)
+    (multiple-value-bind (aliases abbreviations registry warnings processes)
         (nshell.presentation::%make-repl-state-tables)
       (expect-repl-table-contract aliases (expect (eq (hash-table-test aliases) 'equal) :to-be-truthy))
       (expect-repl-table-contract abbreviations (expect (eq (hash-table-test abbreviations) 'equal) :to-be-truthy))
-      (expect-repl-table-contract functions (expect (eq (hash-table-test functions) 'equal) :to-be-truthy))
-      (expect-repl-table-contract sources (expect (eq (hash-table-test sources) 'equal) :to-be-truthy))
+      (expect (hash-table-count
+               (nshell.application:shell-function-name-table registry))
+              :to-equal 0)
+      (expect (eq (hash-table-test (cdr warnings)) 'equal) :to-be-truthy)
       (expect-repl-table-contract processes (expect (eq (hash-table-test processes) 'eql) :to-be-truthy))
       (expect (not (eq aliases abbreviations)) :to-be-truthy)))
 
@@ -145,23 +147,21 @@
   (it "binds fresh state without changing the caller tables"
     (let ((outer-aliases (make-hash-table :test #'equal))
           (outer-abbreviations (make-hash-table :test #'equal))
-          (outer-functions (make-hash-table :test #'equal))
-          (outer-sources (make-hash-table :test #'equal))
+          (outer-functions (nshell.application:make-shell-function-registry))
           (outer-processes (make-hash-table :test #'eql))
           (outer-cache (make-hash-table :test #'equal)))
       (setf (gethash "outer" outer-cache) t)
       (let ((nshell.presentation::*aliases* outer-aliases)
             (nshell.presentation::*abbreviations* outer-abbreviations)
-            (nshell.presentation::*functions* outer-functions)
-            (nshell.presentation::*function-sources* outer-sources)
+            (nshell.presentation::*function-registry* outer-functions)
             (nshell.presentation::*proc-registry* outer-processes)
             (nshell.presentation::*completion-help-cache* outer-cache))
         (with-fresh-repl-state-tables
           (setf (gethash "inner" nshell.presentation::*aliases*) t)
+          (expect (eq outer-functions nshell.presentation::*function-registry*)
+                  :to-be-falsy)
           (dolist (table (list nshell.presentation::*aliases*
-                               nshell.presentation::*abbreviations*
-                               nshell.presentation::*functions*
-                               nshell.presentation::*function-sources*))
+                               nshell.presentation::*abbreviations*))
             (expect (eq (hash-table-test table) 'equal) :to-be-truthy)
             (expect (<= (hash-table-count table) 1)
                     :to-be-truthy))
@@ -177,8 +177,6 @@
                   :to-be-truthy))
         (dolist (table (list outer-aliases
                              outer-abbreviations
-                             outer-functions
-                             outer-sources
                              outer-processes))
           (expect (zerop (hash-table-count table)) :to-be-truthy))
         (expect (gethash "outer" outer-cache) :to-be-truthy)))))
@@ -262,7 +260,7 @@
       (expect "git checkout" :to-equal
               (nshell.domain.abbreviation:abbreviation-expansion
                (repl-test-abbreviation "gco")))
-      (setf (gethash "hi" nshell.presentation::*functions*) '("echo hello"))
+      (repl-test-define-function "hi" '("echo hello"))
       (call-repl-builtin "functions" '("-e" "hi"))
       (expect (nth-value 1 (repl-test-function "hi")) :to-be-falsy)
       (call-repl-builtin "exit" nil)

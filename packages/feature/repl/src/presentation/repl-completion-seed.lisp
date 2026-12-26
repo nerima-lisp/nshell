@@ -21,8 +21,21 @@
     (when (zerop exit-code)
       (nshell.domain.completion:%git-porcelain-status-paths output))))
 
+(defun %seed-git-revision-lister (directory)
+  (multiple-value-bind (output exit-code)
+      (nshell.infrastructure.acl:%run-git
+       directory '("log" "--no-show-signature" "--all" "--max-count=50"
+                   "--pretty=tformat:%h%x09%<(64,trunc)%s")
+       :timeout-seconds 1)
+    (when (zerop exit-code)
+      ;; A commit subject is repository data and goes to the terminal as written.
+      (loop for (hash . subject) in (nshell.domain.completion::%git-revision-lines output)
+            collect (cons hash (nshell.infrastructure.terminal:terminal-visible-text
+                                subject))))))
+
 (defun seed-repl-completion-knowledge-base (knowledge-base)
-  (setf nshell.domain.completion:*git-branch-lister* (function %seed-git-branch-lister)
+  (setf nshell.domain.completion::*git-revision-lister* (function %seed-git-revision-lister)
+        nshell.domain.completion:*git-branch-lister* (function %seed-git-branch-lister)
         nshell.domain.completion:*git-modified-path-lister* (function %seed-git-modified-path-lister))
   (dolist (spec (append (nshell.domain.completion:builtin-completion-command-specs)
                         (nshell.domain.completion:external-completion-command-specs)

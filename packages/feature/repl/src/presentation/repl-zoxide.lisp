@@ -39,7 +39,7 @@
 
 (defun %zoxide-prompt-hook (directory status)
   (declare (ignore directory status))
-  (let* ((registry (%repl-shell-function-registry))
+  (let* ((registry *function-registry*)
          (binding (nshell.application:peek-shell-function registry "z"))
          (available (%repl-external-command-available-p "zoxide")))
     (cond

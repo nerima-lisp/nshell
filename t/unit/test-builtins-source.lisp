@@ -426,7 +426,9 @@ first, so the line that sets $pre never runs, and no function is defined."
                               condition))
                         pre-set-p
                         (hash-table-count
-                         (nshell.application:shell-context-function-table context)))
+                         (nshell.application:shell-function-name-table
+                          (nshell.application:context-shell-function-registry
+                           context))))
                   :to-equal (list lines "E_UNSUPPORTED_SYNTAX" "function" rewrite nil 0)))))))
 (describe "source-reader-function-split-tests"
   (it "the-split-keeps-the-prefix-and-its-separators"

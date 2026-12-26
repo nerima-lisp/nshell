@@ -99,18 +99,20 @@
                                (string= prefix "")
                                (not (%autosuggest-option-like-candidate-p
                                      candidate prefix)))))
-                    (%ui-completion-candidates
-                     #'nshell.domain.completion:complete
-                     knowledge-base
-                     input
-                     :path path
-                     :filesystem filesystem
-                     :alias-table alias-table
-                     :function-table function-table
-                     :variable-names variable-names
-                     :directory directory
-                     :home-directory home-directory
-                     :process-ids process-ids)))
+                    ;; fish reads no commits while typing.
+                    (let ((nshell.domain.completion::*git-revision-lister* nil))
+                      (%ui-completion-candidates
+                       #'nshell.domain.completion:complete
+                       knowledge-base
+                       input
+                       :path path
+                       :filesystem filesystem
+                       :alias-table alias-table
+                       :function-table function-table
+                       :variable-names variable-names
+                       :directory directory
+                       :home-directory home-directory
+                       :process-ids process-ids))))
                  (text (if (or (null candidates)
                                (some (lambda (candidate)
                                        (member

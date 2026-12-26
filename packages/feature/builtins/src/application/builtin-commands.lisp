@@ -97,7 +97,8 @@
               old-cwd
               (if (nshell.domain.environment:env-defined-p environment "OLDPWD")
                   (nshell.domain.environment:env-exported-p environment "OLDPWD")
-                  t)))
+                  t)
+              :scope (%persistent-write-scope environment "OLDPWD")))
            (environment
              (nshell.domain.environment:env-set
               environment
@@ -105,7 +106,8 @@
               new-cwd
               (if (nshell.domain.environment:env-defined-p environment "PWD")
                   (nshell.domain.environment:env-exported-p environment "PWD")
-                  t))))
+                  t)
+              :scope (%persistent-write-scope environment "PWD"))))
       (setf (shell-context-environment context) environment))))
 
 (defun %cd-target (environment args)

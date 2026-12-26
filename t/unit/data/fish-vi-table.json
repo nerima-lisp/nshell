@@ -4251,6 +4251,357 @@
       "buffer_after": "",
       "cursor_after": 0,
       "mode_after": "default"
+    },
+    {
+      "id": "d-2gg-l",
+      "mode": "normal",
+      "buffer": "abcdefghij klm",
+      "cursor": 2,
+      "keys": [
+        "d",
+        "2",
+        "g",
+        "g",
+        "l"
+      ],
+      "buffer_after": "abefghij klm",
+      "cursor_after": 2,
+      "mode_after": "default"
+    },
+    {
+      "id": "d-2gg-h",
+      "mode": "normal",
+      "buffer": "abcdefghij klm",
+      "cursor": 2,
+      "keys": [
+        "d",
+        "2",
+        "g",
+        "g",
+        "h"
+      ],
+      "buffer_after": "cdefghij klm",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "c-2gg-l",
+      "mode": "normal",
+      "buffer": "abcdefghij klm",
+      "cursor": 2,
+      "keys": [
+        "c",
+        "2",
+        "g",
+        "g",
+        "l"
+      ],
+      "buffer_after": "abefghij klm",
+      "cursor_after": 2,
+      "mode_after": "insert"
+    },
+    {
+      "id": "d-gg-e",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "d",
+        "g",
+        "g",
+        "e"
+      ],
+      "buffer_after": "for baz",
+      "cursor_after": 2,
+      "mode_after": "default"
+    },
+    {
+      "id": "d-gg-dollar",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "d",
+        "g",
+        "g",
+        "$"
+      ],
+      "buffer_after": "foo b",
+      "cursor_after": 4,
+      "mode_after": "default"
+    },
+    {
+      "id": "d-gg-textobj",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "d",
+        "g",
+        "g",
+        "i",
+        "w"
+      ],
+      "buffer_after": "foo bbaz",
+      "cursor_after": 5,
+      "mode_after": "default"
+    },
+    {
+      "id": "d-gg-wait",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "d",
+        "g",
+        "g"
+      ],
+      "buffer_after": "foo bar baz",
+      "cursor_after": 5,
+      "mode_after": "operator"
+    },
+    {
+      "id": "d-gu-wait",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "d",
+        "g",
+        "u"
+      ],
+      "buffer_after": "foo bar baz",
+      "cursor_after": 5,
+      "mode_after": "operator"
+    },
+    {
+      "id": "d-gu-l",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "d",
+        "g",
+        "u",
+        "l"
+      ],
+      "buffer_after": "foo br baz",
+      "cursor_after": 5,
+      "mode_after": "default"
+    },
+    {
+      "id": "d-gU-l",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "d",
+        "g",
+        "U",
+        "l"
+      ],
+      "buffer_after": "foo br baz",
+      "cursor_after": 5,
+      "mode_after": "default"
+    },
+    {
+      "id": "c-gu-l",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "c",
+        "g",
+        "u",
+        "l"
+      ],
+      "buffer_after": "foo br baz",
+      "cursor_after": 5,
+      "mode_after": "insert"
+    },
+    {
+      "id": "d-2gu-l",
+      "mode": "normal",
+      "buffer": "abcdefghij klm",
+      "cursor": 2,
+      "keys": [
+        "d",
+        "2",
+        "g",
+        "u",
+        "l"
+      ],
+      "buffer_after": "abefghij klm",
+      "cursor_after": 2,
+      "mode_after": "default"
+    },
+    {
+      "id": "d-gtilde",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "d",
+        "g",
+        "~"
+      ],
+      "buffer_after": "",
+      "cursor_after": 0,
+      "mode_after": "default"
+    },
+    {
+      "id": "d-gtilde-lines",
+      "mode": "normal",
+      "buffer": "one two\nthree four",
+      "cursor": 10,
+      "keys": [
+        "d",
+        "g",
+        "~"
+      ],
+      "buffer_after": "one two",
+      "cursor_after": 7,
+      "mode_after": "default"
+    },
+    {
+      "id": "c-gtilde",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "c",
+        "g",
+        "~"
+      ],
+      "buffer_after": "",
+      "cursor_after": 0,
+      "mode_after": "insert"
+    },
+    {
+      "id": "y-gtilde",
+      "mode": "normal",
+      "buffer": "abcdefghij klm",
+      "cursor": 2,
+      "keys": [
+        "y",
+        "g",
+        "~"
+      ],
+      "buffer_after": "abcdefghij klm",
+      "cursor_after": 13,
+      "mode_after": "default"
+    },
+    {
+      "id": "d-ghash-l",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "d",
+        "g",
+        "#",
+        "l"
+      ],
+      "buffer_after": "foo br baz",
+      "cursor_after": 5,
+      "mode_after": "default"
+    },
+    {
+      "id": "y-2gg-w-p",
+      "mode": "normal",
+      "buffer": "abcdefghij klm",
+      "cursor": 2,
+      "keys": [
+        "y",
+        "2",
+        "g",
+        "g",
+        "w",
+        "P"
+      ],
+      "buffer_after": "abcdefghij klcdefghij klmm",
+      "cursor_after": 24,
+      "mode_after": "default"
+    },
+    {
+      "id": "y-gu-w-p",
+      "mode": "normal",
+      "buffer": "foo bar baz",
+      "cursor": 5,
+      "keys": [
+        "y",
+        "g",
+        "u",
+        "w",
+        "P"
+      ],
+      "buffer_after": "foo barar  baz",
+      "cursor_after": 9,
+      "mode_after": "default"
+    },
+    {
+      "id": "gtilde-gg-w",
+      "mode": "normal",
+      "buffer": "abcdefghij klm",
+      "cursor": 2,
+      "keys": [
+        "g",
+        "~",
+        "g",
+        "g",
+        "w"
+      ],
+      "buffer_after": "abCDEFGHIJ klm",
+      "cursor_after": 11,
+      "mode_after": "default"
+    },
+    {
+      "id": "gtilde-gu-w",
+      "mode": "normal",
+      "buffer": "abcdefghij klm",
+      "cursor": 2,
+      "keys": [
+        "g",
+        "~",
+        "g",
+        "u",
+        "w"
+      ],
+      "buffer_after": "abCDEFGHIJ klm",
+      "cursor_after": 11,
+      "mode_after": "default"
+    },
+    {
+      "id": "gtilde-ghash-w",
+      "mode": "normal",
+      "buffer": "abcdefghij klm",
+      "cursor": 2,
+      "keys": [
+        "g",
+        "~",
+        "g",
+        "#",
+        "w"
+      ],
+      "buffer_after": "abCDEFGHIJ klm",
+      "cursor_after": 11,
+      "mode_after": "default"
+    },
+    {
+      "id": "gtilde-gz-w",
+      "mode": "normal",
+      "buffer": "abcdefghij klm",
+      "cursor": 2,
+      "keys": [
+        "g",
+        "~",
+        "g",
+        "z",
+        "w"
+      ],
+      "buffer_after": "abCDEFGHIJ klm",
+      "cursor_after": 11,
+      "mode_after": "default"
     }
   ]
 }

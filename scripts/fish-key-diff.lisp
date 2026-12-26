@@ -57,6 +57,7 @@
 
 (defparameter *key-diff-operator-quirks*
   '((:cursor "y" "Up") (:cursor "y" "%" ",") (:cursor "y" "O" ",")
+    (:cursor "y" "O" "%" ",")
     ;; fish swaps characters of the line here.
     (:swap "D" "y" "b") (:swap "D" "y" "h"))
   "As (SHAPE . KEYS): the key runs that reach an :OPERATOR-QUIRK difference, and

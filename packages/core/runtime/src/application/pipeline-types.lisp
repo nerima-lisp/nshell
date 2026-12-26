@@ -190,7 +190,7 @@
     (loop for stage in stages
           for index from 0
           for kind = (evaluated-command-stage-dispatch-kind stage)
-          when (or (member kind '(:external :source-function) :test #'eq)
+          when (or (eq kind :external)
                    (and (eq kind :builtin)
                         (eq :argv
                             (builtin-binding-argument-mode
@@ -217,15 +217,29 @@
         (flet ((deadline ()
                  (+ (get-internal-real-time)
                     (floor internal-time-units-per-second 2))))
-          (loop with deadline = (deadline)
-                while (and (some (lambda (thread)
-                                   (and thread (sb-thread:thread-alive-p thread)))
-                                 (%byte-stream-execution-state-threads state))
-                           (< (get-internal-real-time) deadline))
-                do (sleep 0.01)
-                   (when (some #'nshell.infrastructure.acl:evaluation-scope-finishing-cleanup-p
-                               (%byte-stream-execution-state-scopes state))
-                     (setf deadline (deadline))))))
+          ;; This thread may itself be a stage of an outer pipeline, whose wait
+          ;; reads this thread's scope: while it waits for a cleanup form, it is
+          ;; in one too.
+          (let ((in-cleanup-p nil)
+                (outer-cleanup-p nil))
+            (unwind-protect
+                 (loop with deadline = (deadline)
+                       while (and (some (lambda (thread)
+                                          (and thread
+                                               (sb-thread:thread-alive-p thread)))
+                                        (%byte-stream-execution-state-threads state))
+                                  (< (get-internal-real-time) deadline))
+                       do (sleep 0.01)
+                          (when (some #'nshell.infrastructure.acl:evaluation-scope-finishing-cleanup-p
+                                      (%byte-stream-execution-state-scopes state))
+                            (setf deadline (deadline))
+                            (unless in-cleanup-p
+                              (setf outer-cleanup-p
+                                    (nshell.infrastructure.acl:enter-evaluation-cleanup)
+                                    in-cleanup-p t))))
+              (when in-cleanup-p
+                (nshell.infrastructure.acl:leave-evaluation-cleanup
+                 outer-cleanup-p))))))
       (loop for thread across (%byte-stream-execution-state-threads state)
             when (and thread (sb-thread:thread-alive-p thread))
               do (ignore-errors (sb-thread:terminate-thread thread)))
@@ -422,7 +436,7 @@ execution errors that wrap it on the way out."
                 for index from 0
                 for kind = (evaluated-command-stage-dispatch-kind stage)
                 when (or (member kind
-                                 '(:builtin :shell-function :source-function)
+                                 '(:builtin :shell-function)
                                  :test #'eq)
                          (and (eq kind :external)
                               (null (aref resolved-commands index))))
@@ -472,7 +486,7 @@ execution errors that wrap it on the way out."
                                       (nshell.infrastructure.acl::%external-command-not-found-message
                                        command)
                                       *error-output*)))))))))
-                     ((:builtin :shell-function :source-function)
+                     ((:builtin :shell-function)
                       (let ((stage-to-dispatch stage)
                             (stage-io-to-dispatch stage-io)
                             (stage-index index))

@@ -787,8 +787,7 @@ CL EVAL in NSHELL.USER.")
   (it "returns definitions and command types as records"
     (let ((context (make-test-shell-context)))
       (nshell.application::%builtin-abbr context '("-a" "gs" "git" "status"))
-      (setf (gethash "demo" (nshell.application::shell-context-function-table context))
-            (list "echo hello"))
+      (define-test-shell-function context "demo" "echo hello")
       (flet ((evaluate (source)
                (first (nshell.application:evaluate-reader-result-in-context
                        context (first (nshell.domain.parsing:read-submission
@@ -1159,9 +1158,7 @@ CL EVAL in NSHELL.USER.")
     (expect (search "W_RESOLUTION_ORDER" output :start2 (1+ (search "W_RESOLUTION_ORDER" output))) :to-be-null))))
  (describe "migration warning session state"
   (it "shares warning and definition history between REPL contexts and resets for a new session"
-   (let ((nshell.presentation::*functions* (make-hash-table :test #'equal))
-         (nshell.presentation::*repl-shell-function-registry-owner* nil)
-         (nshell.presentation::*repl-shell-function-registry* nil))
+   (with-fresh-repl-state-tables
     (let* ((first (nshell.presentation::%make-repl-shell-context))
            (second (nshell.presentation::%make-repl-shell-context))
            (reader (%make-sexp-evaluator-test-reader-result "(last)"))
@@ -1172,9 +1169,11 @@ CL EVAL in NSHELL.USER.")
      (expect '(:function) :to-equal (nshell.application::%user-definition-history second "p2-session-name"))
      (expect (search "W_RESOLUTION_ORDER" output) :to-be-truthy)
      (expect (search "W_RESOLUTION_ORDER" output :start2 (1+ (search "W_RESOLUTION_ORDER" output))) :to-be-null)
-     (let* ((nshell.presentation::*functions* (make-hash-table :test #'equal))
-            (new (nshell.presentation::%make-repl-shell-context)))
-       (expect nil :to-equal (nshell.application::%user-definition-history new "p2-session-name"))))))))
+     (with-fresh-repl-state-tables
+       (expect nil :to-equal
+               (nshell.application::%user-definition-history
+                (nshell.presentation::%make-repl-shell-context)
+                "p2-session-name"))))))))
 (describe "l2 resolution order"
   (it "prefers a Lisp function over PATH without a warning"
     (let ((context (make-test-shell-context)))

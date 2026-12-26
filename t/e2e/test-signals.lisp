@@ -1600,3 +1600,57 @@ can also hold what the parent prints next, so the next wait has to start from it
          (%e2e-pty-write-line fd "exit 7")
          (%e2e-interrupt-read fd pid "EXIT=7" :timeout 15.0)
          (expect t :to-be t))))))
+
+(describe "e2e-orphaned-background-tests"
+  (it "an orphaned background nshell exits once its terminal closes"
+    #-(or darwin linux)
+    (skip "PTY tests are only supported on Darwin and Linux")
+    #+(or darwin linux)
+    (skip-when-pty-unavailable "launches real nshell under a PTY"
+      (host-kit:with-temporary-directory (directory)
+        (let ((program (%absolute-sbcl-executable))
+              (go-file (%e2e-interrupt-file directory "go"))
+              (pty nil)
+              (pid nil))
+          (unless program
+            (skip "requires an absolute SBCL runtime path"))
+          (unwind-protect
+               (progn
+                 ;; The outer bash keeps the session, and so the terminal, alive.
+                 ;; The inner one resumes the stopped nshell in the background
+                 ;; and leaves, which orphans its process group.
+                 (setf pty (%e2e-pty-spawn
+                            "/bin/bash"
+                            (append
+                             (list "-c"
+                                   "/bin/bash --norc --noprofile -ic '\"$0\" \"$@\"; bg >/dev/null; echo backgrounded; while [ ! -e \"$GO_FILE\" ]; do sleep 0.1; done' \"$0\" \"$@\"; echo parent-gone; sleep 30"
+                                   program)
+                             (%nshell-main-pty-arguments))
+                            :environment
+                            (append (list (format nil "GO_FILE=~a" go-file)
+                                          "NSHELL_PROMPT=orphan-ready>")
+                                    (%e2e-child-environment))
+                            :rows 24 :cols 200))
+                 (let ((fd (nshell.infrastructure.acl:pty-process-master-fd pty)))
+                   (%e2e-pty-read-until fd "orphan-ready>" :timeout 30.0 :strip-sgr t)
+                   ;; nshell takes the terminal at startup, so its process group
+                   ;; is the foreground one.
+                   (setf pid (nshell.infrastructure.acl::%tcgetpgrp fd))
+                   (sb-posix:kill pid sb-posix:sigstop)
+                   (%e2e-pty-read-until fd "backgrounded" :timeout 10.0 :strip-sgr t)
+                   (expect (= pid (nshell.infrastructure.acl::%tcgetpgrp fd)) :to-be nil)
+                   (with-open-file (out go-file :direction :output)
+                     (write-line "go" out))
+                   (%e2e-pty-read-until fd "parent-gone" :timeout 10.0 :strip-sgr t)
+                   (expect (sb-posix:kill pid 0) :to-equal 0)
+                   (%terminate-pty-process pty)
+                   (setf pty nil)
+                   (expect (loop repeat 500
+                                 unless (ignore-errors (sb-posix:kill pid 0) t)
+                                   return :exited
+                                 do (sleep 0.01)
+                                 finally (return :still-running))
+                           :to-be :exited)))
+            (when (and pid (plusp pid))
+              (ignore-errors (sb-posix:kill pid sb-unix:sigkill)))
+            (%terminate-pty-process pty)))))))

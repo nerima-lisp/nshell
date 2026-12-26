@@ -23,7 +23,7 @@
   (let ((name (%doctor-alias-target text)))
     (and name
          (or (nth-value 1 (gethash name *aliases*))
-             (nth-value 1 (gethash name *functions*))
+             (%repl-function-p name)
              (nshell.application:lookup-builtin name)
              (%doctor-command-path name)))))
 

@@ -636,8 +636,7 @@ the gate, and the executor see them."
           (let ((nshell.presentation::*environment*
                   (nshell.domain.environment:env-set
                    (nshell.domain.environment:make-environment)
-                   "XDG_CONFIG_HOME" (namestring directory) t))
-                (nshell.presentation::*functions* (make-hash-table :test #'equal)))
+                   "XDG_CONFIG_HOME" (namestring directory) t)))
             (expect (nshell.presentation::%assistant-proposal-level "echo hi")
                     :to-be :confirm)
             (expect (%safety-view-registered-count
@@ -801,9 +800,7 @@ the gate, and the executor see them."
                      (error "classification must not expand query targets")))
                 (with-repl-test-state
                   (let ((nshell.presentation::*environment*
-                          (nshell.application:shell-context-environment context))
-                        (nshell.presentation::*functions*
-                          (nshell.application:shell-context-function-table context)))
+                          (nshell.application:shell-context-environment context)))
                     (expect (list source (nshell.presentation::%assistant-proposal-level source))
                             :to-equal (list source :confirm))))
                 (expect
@@ -885,9 +882,7 @@ the gate, and the executor see them."
                          (error "classification must not expand query targets")))
                     (with-repl-test-state
                       (let ((nshell.presentation::*environment*
-                              (nshell.application:shell-context-environment context))
-                            (nshell.presentation::*functions*
-                              (nshell.application:shell-context-function-table context)))
+                              (nshell.application:shell-context-environment context)))
                         (eq :confirm (nshell.presentation::%assistant-proposal-level source)))))
                   (let ((nshell.application:*execution-origin* :proposal)
                         (nshell.application:*execution-approval* :safe)

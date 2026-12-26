@@ -74,6 +74,7 @@ permitted to know both the domain and infrastructure.")
             #:shell-function-scope-parent #:context-shell-function-registry
             #:active-shell-function-scope #:register-shell-function
             #:peek-shell-function #:lookup-shell-function
+            #:shell-function-name-table #:shell-function-binding-definition
             #:pipeline-execution-result #:pipeline-execution-result-p
             #:make-pipeline-execution-result
             #:pipeline-execution-result-status
@@ -107,7 +108,7 @@ permitted to know both the domain and infrastructure.")
             #:shell-context-filesystem
             #:shell-context-job-monitor
             #:shell-context-alias-table #:shell-context-abbreviation-table
-            #:shell-context-function-table #:shell-context-function-source-table
+            
             #:shell-context-execution-strategy #:shell-context-pipefail-p
             #:shell-context-running
             #:shell-context-last-exit-code #:shell-context-input-state

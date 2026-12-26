@@ -44,6 +44,8 @@
     (text) :query :text text)
 (define-history-search-edit make-history-search-selection-edit
     (motion) :selection :motion motion)
+(define-history-search-edit make-history-search-cursor-edit
+    (motion) :cursor :motion motion)
 (define-history-search-edit make-history-search-backspace-edit
     () :backspace)
 (define-history-search-edit make-history-search-kill-word-edit
@@ -51,7 +53,7 @@
 (define-history-search-edit make-history-search-kill-query-edit
     () :kill-query)
 
-(defun history-search-query-insertion-for-text (query text)
+(defun history-search-query-insertion-for-text (query text &optional (cursor (length query)))
   (let ((remaining (- +max-input-buffer-size+ (length query))))
     (if (or (not (stringp text))
             (zerop (length text))
@@ -64,7 +66,8 @@
                                  (subseq text 0 remaining)
                                  text)))
           (%make-history-search-query-insertion
-           :query (concatenate 'string query accepted-text)
+           :query (concatenate 'string (subseq query 0 cursor) accepted-text
+                               (subseq query cursor))
            :accepted-text accepted-text
            :ignored-p nil)))))
 
@@ -81,16 +84,31 @@
   (values (apply #'copy-input-state-clearing-completion state initargs)
           :search-update))
 
+(defun %history-search-cursor (state)
+  "The place in the search term where edits happen. It is kept as the number of
+characters after it, which no edit before it changes."
+  (max 0 (- (length (input-state-search-query state))
+            (input-state-search-cursor-tail state))))
+
 (defun %commit-history-search-query-edit (state plan)
-  (let ((insertion
-          (history-search-query-insertion-for-text
-           (input-state-search-query state)
-           (history-search-edit-plan-text plan))))
+  (let* ((cursor (%history-search-cursor state))
+         (literal-length (input-state-search-literal-length state))
+         (insertion
+           (history-search-query-insertion-for-text
+            (input-state-search-query state)
+            (history-search-edit-plan-text plan)
+            cursor)))
     (if (history-search-query-insertion-ignored-p insertion)
         (values state :none)
         (%history-search-update
          state
          :search-query (history-search-query-insertion-query insertion)
+         ;; Text put before the typed line keeps that line verbatim.
+         :search-literal-length
+         (if (< cursor literal-length)
+             (+ literal-length
+                (length (history-search-query-insertion-accepted-text insertion)))
+             literal-length)
          :search-index 0))))
 
 (defun history-search-next-index (motion index count)
@@ -118,17 +136,19 @@
                   (input-state-search-index state)
                   (input-state-search-match-count state))))
 
-(defun %history-search-shorten-query (state length)
-  "Cut the search term to its first LENGTH characters. A term that is already
-that short leaves the search as it is."
-  (let ((query (input-state-search-query state)))
-    (if (= length (length query))
+(defun %history-search-delete-before-cursor (state start)
+  "Cut the search term from START to its cursor. When nothing lies between them
+the search stays as it is."
+  (let ((query (input-state-search-query state))
+        (cursor (%history-search-cursor state))
+        (literal-length (input-state-search-literal-length state)))
+    (if (= start cursor)
         (values state :none)
         (%history-search-update
          state
-         :search-query (subseq query 0 length)
-         :search-literal-length (min (input-state-search-literal-length state)
-                                     length)
+         :search-query (concatenate 'string (subseq query 0 start) (subseq query cursor))
+         :search-literal-length (- literal-length
+                                   (max 0 (- (min cursor literal-length) start)))
          :search-index 0))))
 
 (defun commit-history-search-edit (state edit)
@@ -139,15 +159,23 @@ that short leaves the search as it is."
          (%commit-history-search-query-edit state plan))
         (:selection
          (%commit-history-search-selection-edit state plan))
+        (:cursor
+         (values (copy-input-state-clearing-completion
+                  state
+                  :search-cursor-tail
+                  (ecase (history-search-edit-plan-motion plan)
+                    (:start (length (input-state-search-query state)))
+                    (:end 0)))
+                 :none))
         (:backspace
-         (%history-search-shorten-query
-          state (max 0 (1- (length (input-state-search-query state))))))
+         (%history-search-delete-before-cursor
+          state (max 0 (1- (%history-search-cursor state)))))
         (:kill-word
-         (let ((query (input-state-search-query state)))
-           (%history-search-shorten-query
-            state (previous-path-component-start query (length query)))))
+         (%history-search-delete-before-cursor
+          state (previous-path-component-start (input-state-search-query state)
+                                               (%history-search-cursor state))))
         (:kill-query
-         (%history-search-shorten-query state 0))))))
+         (%history-search-delete-before-cursor state 0))))))
 
 (defun %history-search-finished-state (state)
   (copy-input-state-with
@@ -218,6 +246,10 @@ that short leaves the search as it is."
      (%make-history-search-key-command :kind :selection :motion :wrap-backward))
     (:ctrl-s
      (%make-history-search-key-command :kind :selection :motion :newer))
+    (:home
+     (%make-history-search-key-command :kind :cursor :motion :start))
+    (:end
+     (%make-history-search-key-command :kind :cursor :motion :end))
     ((:enter :ctrl-d)
      (%make-history-search-key-command :kind :finish :output :suggest-update))
     ((:escape :ctrl-g)
@@ -245,6 +277,10 @@ that short leaves the search as it is."
       (history-search-key-command-motion command)))
     (:backspace
      (%backspace-history-search-query state))
+    (:cursor
+     (commit-history-search-edit
+      state
+      (make-history-search-cursor-edit (history-search-key-command-motion command))))
     ((:kill-word :kill-query)
      (commit-history-search-edit
       state

@@ -13,7 +13,9 @@ spawns, so a stage's assignment reaches that stage's process alone.")
 (defun %shell-internal-command-p (context command-node)
   (let ((command (nshell.domain.parsing:command-node-command command-node)))
     (or (lookup-builtin command)
-        (nth-value 1 (gethash command (shell-context-function-table context))))))
+        (nth-value 1 (peek-shell-function
+                      (context-shell-function-registry context) command
+                      :scope (active-shell-function-scope))))))
 
 (defun %source-pipeline-required-p (context commands)
   "Return true when COMMANDS must use the source/CPS execution path."
@@ -330,9 +332,14 @@ NIL when the line was assignments only."
 (defun %call-with-prefix-assignments (context assignments thunk)
   (let ((saved (shell-context-environment context)))
     (setf (shell-context-environment context)
+          ;; Global so that a called function sees it, then the default scope
+          ;; so that a local of the same name does not shadow it.
           (reduce (lambda (environment assignment)
-                    (nshell.domain.environment:env-set
-                     environment (car assignment) (cdr assignment) t))
+                    (destructuring-bind (name . value) assignment
+                      (nshell.domain.environment:env-set
+                       (nshell.domain.environment:env-set
+                        environment name value t :scope :global)
+                       name value t)))
                   assignments
                   :initial-value saved))
     (unwind-protect (funcall thunk)

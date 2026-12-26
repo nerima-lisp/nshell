@@ -103,7 +103,7 @@
       (let ((tables (multiple-value-list
                       (nshell.presentation::%make-repl-state-tables))))
         (expect 5 :to-equal (length tables))
-        (expect t :to-be (every #'hash-table-p tables))
+        (expect t :to-be (nshell.application:shell-function-registry-p (third tables)))
         (expect 'equal :to-equal (hash-table-test (first tables)))
         (expect 'eql :to-equal (hash-table-test (fifth tables))))))
 

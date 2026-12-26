@@ -1803,12 +1803,8 @@ context environment for the pipeline instead of a per-stage environment."
              :reader-context :auto))))
     (expect (nshell.domain.environment:env-defined-p environment "X01_VALUE")
             :to-be-falsy)
-    (setf (gethash "x01-prefix-probe"
-                   (nshell.application:shell-context-function-table context))
-          '("prefix")
-          (gethash "x01-prefix-observer"
-                   (nshell.application:shell-context-function-table context))
-          '("observer"))
+    (define-test-shell-function context "x01-prefix-probe" "prefix")
+    (define-test-shell-function context "x01-prefix-observer" "observer")
     (with-temporary-functions
         (('nshell.application:source-lines-to-stream
           (lambda (stage-context function-body &optional source-path)
@@ -1906,10 +1902,8 @@ process; those children still need the shell's exported variables."
                (pipeline-output nil)
                (pipeline-status nil)
                (downstream-input :unset))
-          (setf (gethash "x01-downstream-capture"
-                         (nshell.application:shell-context-function-table
-                          pipeline-context))
-                '("consume"))
+          (define-test-shell-function pipeline-context "x01-downstream-capture"
+                                      "consume")
           (with-temporary-functions
               (('nshell.application:source-lines-to-stream
                 (lambda (context function-body &optional source-path)

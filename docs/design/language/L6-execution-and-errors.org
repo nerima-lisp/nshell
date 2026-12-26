@@ -38,6 +38,8 @@
 
 後始末の式 (unwind-protect の 2 番目以降の式) の実行中に最初の Ctrl-C が届いたときは、後始末が終わってから 130 で抜ける。後始末が終わる前にもう一度 Ctrl-C を押すと、後始末の途中でも抜ける。
 
+Lisp の式が Ctrl-C で抜けられるように、評価器は eval に渡す前の式へ中断の確認を差し込む (繰り返しの label、関数の本体の先頭、後始末の末尾)。差し込むためにマクロを展開する途中で error か warning (style-warning を含む) が出た式は、確認を差し込まず元の式のまま eval に渡し、eval が報告する。その式の中の繰り返しは Ctrl-C で抜けられない。
+
 失敗を無視したいときは (status CMD) か (ignore-errors …)。捕まえるなら (handler-case … (command-failed (c) …))。
 
 * 6.4 言語のエラーコード

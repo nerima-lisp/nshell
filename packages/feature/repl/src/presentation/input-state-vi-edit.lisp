@@ -594,30 +594,6 @@ touching the kill ring or the unnamed register's yank type."
                                            :vi-visual-anchor :clear)
                     :redraw)))))
 
-  (defun %vi-redo (state)
-    (let* ((session (input-state-vi-session state))
-           (redo-stack (getf session :redo-stack)))
-      (if (null redo-stack)
-          (values (%vi-command-state state) :none)
-          (let* ((snapshot (first redo-stack))
-                 (new-session (%vi-session-plist-with
-                  state
-                  :redo-stack (rest redo-stack)
-                  :undo-stack (cons (%vi-snapshot state)
-                                    (getf session :undo-stack))))
-                 (restored (%vi-restore-snapshot state snapshot))
-                 (restored (copy-input-state-with
-                            restored
-                            :cursor-pos (%vi-clamp-to-last-character
-                                         (input-state-buffer restored)
-                                         (input-state-cursor-pos restored)))))
-            (values (copy-input-state-with restored
-                                           :vi-session new-session
-                                           :mode :vi-command
-                                           :vi-count nil
-                                           :vi-visual-anchor :clear)
-                    :redraw)))))
-
   (defun %vi-replay-change (state events)
     "STATE after EVENTS, or NIL when the recorded change no longer applies.
 A replay ends at its first return to normal mode, because the rest of EVENTS
@@ -1014,30 +990,33 @@ then acts as if typed alone, except 1 to 9, which are lost with them."
 
   (defun %vi-unbound-g-key (state ch)
     "fish drops a g that begins no binding and reads CH on its own, keeping the
-count. A waiting d, c or y takes CH as its motion, as after an ignored key."
+count. A waiting operator takes CH as after an ignored key, so a second g waits
+for a third key again."
     (let ((ready (%vi-session-with state :pending nil)))
       (cond
-        ;; # runs the line, so a stray g before it keeps it from running.
-        ((char= ch #\#) (values (%vi-command-state state) :redraw))
-        ((not (%vi-operator-mode-p state))
-         (reduce-vi-input-state
-          ready (nshell.domain.input:make-key-event :char ch)))
-        ((member (%vi-operator state) '(:d :c :y))
+        ((%vi-operator-mode-p state)
          ;; CH multiplies the counts again, so give back the one from before g.
          (reduce-vi-input-state
           (copy-input-state-with (%vi-session-with ready :op-broken t)
                                  :vi-count (%vi-pending-value state :count))
           (nshell.domain.input:make-key-event :char ch)))
-        (t (values (%vi-command-state state) :redraw)))))
+        ;; # runs the line, so a stray g before it keeps it from running.
+        ((char= ch #\#) (values (%vi-command-state state) :redraw))
+        (t (reduce-vi-input-state
+            ready (nshell.domain.input:make-key-event :char ch))))))
 
   (defun %vi-pending-command (state ch)
     (case (%vi-pending-kind state)
       (:g
        (when (and (%vi-operator-mode-p state)
-                  (member (%vi-operator state) '(:case-toggle :case-down :case-up))
-                  (char= ch (%vi-operator-self-char (%vi-operator state))))
+                  (eq (%vi-operator state) :case-toggle)
+                  (char= ch #\~))
          (return-from %vi-pending-command
            (values (%vi-command-state state) :none)))
+       ;; While an operator waits, fish binds only g e and g E.
+       (when (and (%vi-operator-mode-p state)
+                  (not (member ch '(#\e #\E))))
+         (return-from %vi-pending-command (%vi-unbound-g-key state ch)))
        (when (and (member ch '(#\u #\U))
                   (eq (input-state-mode state) :vi-command))
          (return-from %vi-pending-command
@@ -1054,13 +1033,11 @@ count. A waiting d, c or y takes CH as its motion, as after an ignored key."
                  (values (%vi-start-operator state operator) :redraw)))))
        (when (eq (input-state-mode state) :vi-visual)
          (return-from %vi-pending-command (%vi-visual-g-command state ch)))
-       (when (and (member ch '(#\^ #\$))
-                  (not (%vi-operator-mode-p state)))
+       (when (member ch '(#\^ #\$))
          (return-from %vi-pending-command
            (%vi-common-motion (%vi-session-with state :pending nil)
                               ch (%vi-count state))))
-       (when (and (member ch '(#\p #\P))
-                  (not (%vi-operator-mode-p state)))
+       (when (member ch '(#\p #\P))
          (return-from %vi-pending-command
            (if (char= ch #\p)
                (%vi-yank-pop (%vi-session-with state :pending nil))
@@ -1100,12 +1077,10 @@ count. A waiting d, c or y takes CH as its motion, as after an ignored key."
                              output)))
                  (values (%vi-command-state state :cursor-pos target) :redraw)))
        (if (char= ch #\g)
-           (let* ((line (%vi-count state))
-                  (target (%vi-counted-line-position state line)))
-             (if (%vi-operator-mode-p state)
-                 (values (%vi-session-with state :pending nil) :redraw)
-                 (values (%vi-command-state state :cursor-pos target)
-                         :redraw)))
+           (values (%vi-command-state
+                    state
+                    :cursor-pos (%vi-counted-line-position state (%vi-count state)))
+                   :redraw)
            (%vi-unbound-g-key state ch))))
       (:register
        (values (if (member ch '(#\* #\+))
@@ -1896,6 +1871,15 @@ through a motion that cannot move forward, in normal and in visual mode."
         (:escape
          (values (%vi-command-state (%vi-insert-queued-pastes state)) :redraw))
         (otherwise (values state :none)))))
+
+  (defun %vi-reduce-search (state key-event)
+    "The history search under vi bindings. fish binds nothing to C-f and C-p in
+its pager there, and its C-n accepts the selected line, as Enter does."
+    (case (nshell.domain.input:key-event-type key-event)
+      (:ctrl-n (reduce-search-input-state
+                state (nshell.domain.input:make-key-event :enter)))
+      ((:ctrl-f :ctrl-p) (values state :none))
+      (otherwise (reduce-search-input-state state key-event))))
 
   (defun %vi-comment-mark-p (character)
     (member character '(#\# #\;)))

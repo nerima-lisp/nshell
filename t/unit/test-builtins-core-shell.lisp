@@ -479,18 +479,14 @@
         :code 1
         :contains '("abbr: usage:"))))
 
-  (it "functions-erase-clears-stored-source-body"
-    "functions -e removes generated body and original source table entry together."
+  (it "functions-erase-clears-the-definition"
+    "functions -e removes the definition from the registry."
     (with-builtins-context (context)
-      (let ((function-table (nshell.application:shell-context-function-table context))
-            (source-table (nshell.application:shell-context-function-source-table context)))
-        (setf (gethash "greet" function-table) '("echo hi")
-              (gethash "greet" source-table) "function greet; echo source; end")
-        (assert-builtin-call (context "functions" '("-e" "greet"))
-          :code 0
-          :output-null t)
-        (expect (nth-value 1 (gethash "greet" function-table)) :to-be-falsy)
-        (expect (nth-value 1 (gethash "greet" source-table)) :to-be-falsy))))
+      (define-test-shell-function context "greet" "echo hi")
+      (assert-builtin-call (context "functions" '("-e" "greet"))
+        :code 0
+        :output-null t)
+      (expect (nth-value 1 (find-test-shell-function context "greet")) :to-be-falsy)))
 
   (it "split-alias-assignment-extracts-name-and-value"
     "split-alias-assignment splits NAME=VALUE into (values NAME VALUE); nil for no equals or empty name."

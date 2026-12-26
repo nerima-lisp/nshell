@@ -93,6 +93,7 @@ SCROLL of NIL centres the selected row."
     (last-argument-index nil (or null integer) :override)
     (search-query "" string (:value ""))
     (search-literal-length 0 (integer 0) :supplied)
+    (search-cursor-tail 0 (integer 0) :supplied)
     (search-original-buffer "" string (:value ""))
     (search-original-cursor nil (or null integer) (:value nil))
     (search-original-mode :insert (member :insert :vi-command) (:value :insert))

@@ -3,8 +3,8 @@
 (defun %reset-repl-state-tables ()
   (multiple-value-setq (*aliases*
                         *abbreviations*
-                        *functions*
-                        *function-sources*
+                        *function-registry*
+                        *migration-warning-state*
                         *proc-registry*)
     (%make-repl-state-tables))
   (clrhash *completion-help-cache*)

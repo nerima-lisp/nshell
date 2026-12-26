@@ -135,7 +135,8 @@ wrapped line's other rows on screen as stale duplicates."
                  :path completion-path
                  :filesystem filesystem
                  :alias-table *aliases*
-                 :function-table *functions*
+                 :function-table (nshell.application:shell-function-name-table
+                                  *function-registry*)
                  (repl-completion-environment-arguments)))))
 
 (defun %assistant-boundary-ok-p (result)
@@ -842,7 +843,7 @@ failure to write the report is ignored: it must not stop the request."
          (and (plusp (length name)) (char= (char name 0) #\~)))
         ((eq path :sexp-head)
          (if (or (gethash name *aliases*)
-                 (gethash name *functions*)
+                 (%repl-function-p name)
                  (nth-value 1 (nshell.application:lookup-builtin-binding name)))
              :command-island
              (let ((symbol (find-symbol (string-upcase name) "COMMON-LISP")))
@@ -853,7 +854,7 @@ failure to write the report is ignored: it must not stop the request."
                    :host-form
                    :command-island))))
         ((or (nshell.domain.parsing:command-node-force-external-p node)
-             (gethash name *functions*))
+             (%repl-function-p name))
          (values (if (nshell.domain.parsing:command-node-force-external-p node)
                      :external
                      :shell-function)

@@ -1176,13 +1176,13 @@ def run_extra_series(metrics: list[Metric], binaries: dict[str, Path], fixtures:
     if "bundle-d" in args.extra_series:
         history = root / "case-history"
         write_history_fixture(history, HISTORY_ENTRIES, schema_header=True,
-                              latest=("echo nope older", "echo Nope newer"))
+                              latest=("echo Nope older", "echo Nope newer"))
         name = "suggest.history_case_h10k"
         _measure_series(
             metrics, [Metric(name, "prompt_history", "ms", 2 * args.tab_blocks, required=True)],
             args.tab_blocks, binaries, lambda binary: {name: run_suggestion_session(
                 binary, {"work": fixtures["work"], "history": history}, root, 2, args.tab_samples,
-                typed="echo n", suggestions=("echo nope older", "echo nope newer"))["values"]})
+                typed="echo n", suggestions=("echo nope newer",))["values"]})
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:

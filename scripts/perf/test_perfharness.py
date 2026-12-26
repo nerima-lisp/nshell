@@ -325,7 +325,9 @@ while True:
                 time.sleep(%(worker)r)
                 write(line + b"ue-target.txt" + END)
             elif line == b"echo n" and not carried:
-                write(records[-1].replace(b"Nope", b"nope") + END)
+                matching = [record for record in records if record.lower().startswith(line)]
+                if matching and len(matching) == len(records) and not any(record.startswith(line) for record in matching):
+                    write(line + matching[-1][len(line):] + END)
             continue
         if pending.startswith(b"\x1b[A"):
             pending = pending[3:]

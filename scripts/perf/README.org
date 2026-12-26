@@ -99,7 +99,7 @@ Use =perfharness.py --only-extra-series --extra-series NAME= followed by =perfst
 | =prompt.direnv=                          | p10. Same interval, with one verified =direnv export json= per prompt from an isolated fixture           |
 | =tab.empty_command_2k=                   | q10. Empty-line Tab to the first list frame showing =abbr= and =agent=, with 2,000 executables in the only =PATH= directory |
 | =tab.empty_word_10k=                     | q10. Tab on =cat = in a directory of 10,000 files                                                        |
-| =suggest.history_case_h10k=              | bundle-d. Paste =echo n=, which matches all 10,000 history records ignoring case, until =echo nope older= or =echo nope newer= is displayed |
+| =suggest.history_case_h10k=              | bundle-d. Paste =echo n= until =echo nope newer= is displayed. All 10,000 history records match ignoring case, and zero match case-sensitively, so both binaries apply the cwd filter to the same records. |
 
 After the last =tab.empty_command_2k= sample of each session, search the open list for =perf-cmd-0000= and require both =perf-cmd-00000= and =perf-cmd-00001=. This check is outside the timed interval.
 

@@ -518,7 +518,7 @@ ENVIRONMENT entries are added to the child's environment."
                     "string repeat -n 999999999 x"
                     "echo $((9**999999999))"))
       (%e2e-interrupt-and-expect fd pid line 130))
-    (%e2e-interrupt-and-expect fd pid "echo $((1<<999999999))" 130
+    (%e2e-interrupt-and-expect fd pid "echo $((1<<4)) {1..999999999}" 130
                                :held-for "cannot be classified safely"))
 
   (define-interrupt-pty-test "Ctrl-C leaves a command loop" (fd pid)

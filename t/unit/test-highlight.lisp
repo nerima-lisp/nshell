@@ -802,6 +802,7 @@ must not be stat-ed twice in a row."
                            "echo $USER --flag" "echo '<<'"
                            (format nil "echo one~%echo two")
                            (format nil "cat <<EOF~%body~%EOF")
+                           (format nil "cat <<EOF~%end~%EOF")
                            (format nil "cat <<EOF~%unfinished")
                            (format nil "cat <<A <<B~%one~%A~%two~%B~%echo done")))
         (let* ((tokens (nshell.domain.parsing:tokenization-result-tokens

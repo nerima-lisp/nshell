@@ -522,13 +522,19 @@ followed by a new empty one."
       (values output next))))
 
 (defun %line-editor-execute-key-p (event before)
-  "True for the keys that may run the line: Enter, Alt-#, and # as a vi command."
-  (case (nshell.domain.input:key-event-type event)
-    ((:enter :alt-hash) t)
-    (:char (and (eql #\# (nshell.domain.input:key-event-char event))
-                (member (nshell.presentation:input-state-mode before)
-                        '(:vi-command :vi-visual))
-                (null (nshell.presentation::%vi-pending-kind before))))))
+  "True for the keys that may run the line: Enter, Alt-#, # as a vi command (also
+after a g that binds nothing), and the target of a find that Alt-# was typed
+into, since fish 4.9.3 runs that Alt-# when the target arrives."
+  (let ((pending (nshell.presentation::%vi-pending-kind before)))
+    (or (member (nshell.domain.input:key-event-type event) '(:enter :alt-hash))
+        (and (eq pending :find)
+             (find :alt-hash (nshell.presentation::%vi-pending-value before :arrows)
+                   :key #'nshell.domain.input:key-event-type))
+        (and (eq :char (nshell.domain.input:key-event-type event))
+             (eql #\# (nshell.domain.input:key-event-char event))
+             (member (nshell.presentation:input-state-mode before)
+                     '(:vi-command :vi-visual))
+             (member pending '(nil :g))))))
 
 (defun %line-editor-around-word (state)
   "Return the text before and after the word that completion replaces.  Without
@@ -922,6 +928,45 @@ property breaks."
            (lambda () (ignore-errors (sleep 2))))
         (expect (search ":SLOW" (or (line-editor-fuzz-failure-text 1 1) ""))
                 :to-be-truthy)))))
+
+(describe "line editor keys that may run the line"
+  (it "counts only the keys after which fish 4.9.3 runs it"
+    (loop for (keys key expected) in '((() #\# t) ((#\g) #\# t) ((#\f) #\# nil)
+                                       ((#\d #\g) #\# nil) ((#\f :alt-hash) #\2 t)
+                                       ((#\t :alt-hash) #\2 t) ((#\f) #\2 nil))
+          do (let ((nshell.presentation::*vi-mode-enabled* t)
+                   (before (input-state :buffer "abc2def" :mode :vi-command)))
+               (dolist (event (%line-editor-events keys))
+                 (setf before (nth-value 0 (nshell.presentation:reduce-input-state
+                                            before event))))
+               (expect (list keys key
+                             (and (%line-editor-execute-key-p
+                                   (input-key-event :char key) before)
+                                  t))
+                       :to-equal (list keys key expected))))))
+
+(describe "vi history arrows in a selection"
+  (it "recall a line and keep the selection, as fish 4.9.3 does"
+    (loop for (buffer cursor keys expected)
+            in '(("" 0 (#\v :up) ("echo c3" 6 :vi-visual))
+                 ("" 0 (#\v :up :up) ("echo b2" 6 :vi-visual))
+                 ("" 0 (#\v :up :down) ("" 0 :vi-visual))
+                 ("echo" 1 (#\v :up #\d) ("e" 0 :vi-command)))
+          do (call-with-line-editor
+              *line-editor-fixed-history*
+              (lambda ()
+                (let ((*standard-output* (make-broadcast-stream))
+                      (nshell.presentation::*vi-mode-enabled* t)
+                      (nshell.presentation::*history-walk* nil)
+                      (nshell.presentation::*input-state*
+                        (input-state :buffer buffer :cursor-pos cursor
+                                     :mode :vi-command))
+                      (*line-editor-open-list* nil))
+                  (dolist (event (%line-editor-events keys))
+                    (%line-editor-press event nil))
+                  (expect (list keys (%line-editor-line
+                                      nshell.presentation::*input-state*))
+                          :to-equal (list keys expected))))))))
 
 (describe "vi history search"
   (it "ends a history search on , and on a find, but not on an unbound key"

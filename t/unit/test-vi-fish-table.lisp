@@ -47,7 +47,7 @@
 
 (defparameter +fish-vi-row-events+
   '(("hash-comment" :execute) ("v-hash" :execute) ("multi-hash" :execute)
-    ("ins-alt-hash" :execute)
+    ("ins-alt-hash" :execute) ("g-hash" :execute)
     ("n-up" :history-prev) ("n-k" :history-prev) ("n-j" :history-next))
   "The rows whose keys run the line or walk the history, with those outputs in
 order. Every other row must do neither.")
@@ -118,7 +118,8 @@ a row nshell does not reach yet."
            (row "hash-comment" "#echo hi" 8 "default")
            (row "multi-hash" (format nil "#abc~%#def") 9 "default")
            (row "v-hash" "#echo hi" 8 "visual")
-           (row "ins-alt-hash" "#echo hi" 8 "insert"))))
+           (row "ins-alt-hash" "#echo hi" 8 "insert")
+           (row "g-hash" "#abc def" 8 "default"))))
   "Rows where nshell deliberately differs from fish, grouped as (REASON ROW...).")
 
 (defun fish-vi-divergent-rows ()
@@ -177,9 +178,9 @@ a row nshell does not reach yet."
             (t (expect actual :to-equal (fish-vi-row-expected row)))))))))
 
 (describe "fish-vi-mode-parity exceptions"
-  (it "keeps exactly the ten contract exceptions"
+  (it "keeps exactly the eleven contract exceptions"
     (:tags (quote (:fish-vi-mode-parity)))
     (expect (sort (list "redo" "ins-ctrl-r" "ins-ctrl-f" "combining-l" "combining-x" "wide-tilde"
-                        "hash-comment" "multi-hash" "v-hash" "ins-alt-hash") (function string<))
+                        "hash-comment" "multi-hash" "v-hash" "ins-alt-hash" "g-hash") (function string<))
             :to-equal
             (sort (mapcar (function first) (fish-vi-divergent-rows)) (function string<)))))

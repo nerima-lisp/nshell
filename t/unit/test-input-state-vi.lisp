@@ -1326,23 +1326,40 @@ ls" 10 :vi-command :any)))
      ("foo bar baz" (:escape "08lDyge") "foo bar " 7 :vi-command :any))))
 
 (describe "vi history search keys"
-  (it "accepts with C-n and ignores C-f and C-p, as fish's vi bindings do"
-    (with-repl-test-state
-      (let* ((nshell.presentation::*vi-mode-enabled* t)
-             (search (reduce-once-state (input-state :mode :vi-command) :char #\/))
-             (listed (nshell.presentation:apply-history-search-results-to-input-state
-                      search (list "echo three" "echo two" "echo one"))))
-        (dolist (key '(:ctrl-f :ctrl-p))
-          (with-reduced-input-state (kept output) (reduce-once listed key)
-            (expect :none :to-be output)
-            (expect :search :to-be (nshell.presentation:input-state-mode kept))
-            (expect (nshell.presentation::input-state-search-index listed)
-                    :to-equal (nshell.presentation::input-state-search-index kept))))
-        (with-reduced-input-state (accepted output) (reduce-once listed :ctrl-n)
-          (expect :suggest-update :to-be output)
-          (expect :insert :to-be (nshell.presentation:input-state-mode accepted))
-          (expect "echo three"
-                  :to-equal (nshell.presentation:input-state-buffer accepted))))))
+  (flet ((listed (open-key &optional char (mode :vi-command))
+           (nshell.presentation:apply-history-search-results-to-input-state
+            (reduce-once-state (input-state :mode mode) open-key char)
+            (list "echo three" "echo two" "echo one")))
+         (expect-ignored (state key)
+           (with-reduced-input-state (kept output) (reduce-once state key)
+             (expect :none :to-be output)
+             (expect :search :to-be (nshell.presentation:input-state-mode kept))
+             (expect (nshell.presentation::input-state-search-index state)
+                     :to-equal
+                     (nshell.presentation::input-state-search-index kept))))
+         (expect-accepted (state)
+           (with-reduced-input-state (accepted output) (reduce-once state :ctrl-n)
+             (expect :suggest-update :to-be output)
+             (expect :insert :to-be (nshell.presentation:input-state-mode accepted))
+             (expect "echo three"
+                     :to-equal (nshell.presentation:input-state-buffer accepted)))))
+    (it "accepts with C-n, moves with C-f and ignores C-p, opened from insert mode or with /"
+      (with-repl-test-state
+        (let ((nshell.presentation::*vi-mode-enabled* t))
+          (dolist (state (list (listed :ctrl-r nil :insert) (listed :char #\/)))
+            (expect-ignored state :ctrl-p)
+            (with-reduced-input-state (moved) (reduce-once state :ctrl-f)
+              (expect :search :to-be (nshell.presentation:input-state-mode moved))
+              (expect (nshell.presentation::input-state-search-index state)
+                      :not :to-equal
+                      (nshell.presentation::input-state-search-index moved)))
+            (expect-accepted state)))))
+    (it "ignores C-n, C-f and C-p when C-r opened it from normal mode"
+      (with-repl-test-state
+        (let* ((nshell.presentation::*vi-mode-enabled* t)
+               (state (listed :ctrl-r)))
+          (dolist (key '(:ctrl-n :ctrl-f :ctrl-p))
+            (expect-ignored state key))))))
   (it "keeps C-n moving through the list without vi bindings"
     (with-repl-test-state
       (let* ((nshell.presentation::*vi-mode-enabled* nil)

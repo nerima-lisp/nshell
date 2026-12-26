@@ -77,16 +77,7 @@
                (append-zeroes (text count)
                  (if (zerop count)
                      text
-                     (with-output-to-string (out)
-                       (let ((chunk (make-string +printf-padding-chunk-length+
-                                                 :initial-element #\0)))
-                         (write-string text out)
-                         (loop for start from 0 below count
-                                 by +printf-padding-chunk-length+
-                               do (nshell.infrastructure.acl:check-evaluation-interrupt)
-                                  (write-string chunk out :end
-                                                (min +printf-padding-chunk-length+
-                                                     (- count start))))))))
+                     (%printf-padding count #\0 text t)))
                (scaled-round (scale)
                  (if (minusp scale)
                      (round (/ magnitude (expt 10 (- scale))))

@@ -95,7 +95,7 @@ Use =perfharness.py --only-extra-series --extra-series NAME= followed by =perfst
 | =key.relative_path=                     | p10. Alternate between two command names found through the final, relative =PATH= element               |
 | =picker.open_10k=                        | p10. Alt-T in a directory of 10,000 files until the first name shows                                    |
 | =idle.cpu_60s=, =idle.switches_60s=      | p10. CPU percent and context switches per second of an untouched prompt over =--idle-seconds= (60)      |
-| =prompt.long_path=                       | p10. Enter on =echo= until the next prompt, with 50 =PATH= elements                                      |
+| =prompt.long_path=                       | p10. =prompt.empty_enter= with 50 =PATH= elements                                                         |
 | =prompt.direnv=                          | p10. Same interval, with one verified =direnv export json= per prompt from an isolated fixture           |
 | =tab.empty_command_2k=                   | q10. Empty-line Tab with a directory of 2,000 executables as the entire =PATH=                           |
 | =tab.empty_word_10k=                     | q10. Tab on =cat = in a directory of 10,000 files                                                        |

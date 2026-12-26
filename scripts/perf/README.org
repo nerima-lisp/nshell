@@ -81,7 +81,7 @@ Run the command four times. Each =run-N.jsonl= records key and action latency, R
 ** Opt-in series
 =--extra-series p4= and =--extra-series p10= (repeatable) add these after every other series; pass them through =compare.sh= and =noise.sh= with =--harness-arg=. None is gated. A noise run and the comparison that uses it need the same =--extra-series= options.
 
-Use =perfharness.py --only-extra-series --extra-series NAME= followed by =perfstats.py judge= to run opt-in series by themselves. For A/A, pass the same binary for both arms and use the confidence intervals in the verdict for the informational rows. =noise.json= only contains gated statistics.
+Use =perfharness.py --only-extra-series --extra-series NAME= followed by =perfstats.py judge= to run opt-in series by themselves. Judge exit 3 is expected for informational rows. Check the sample counts and errors in the raw JSON and the rows in the verdict. For A/A, pass the same binary for both arms and use the confidence intervals in the verdict. =noise.json= only contains gated statistics.
 
 | Metric                                   | Definition                                                                                              |
 |------------------------------------------+---------------------------------------------------------------------------------------------------------|
@@ -97,9 +97,11 @@ Use =perfharness.py --only-extra-series --extra-series NAME= followed by =perfst
 | =idle.cpu_60s=, =idle.switches_60s=      | p10. CPU percent and context switches per second of an untouched prompt over =--idle-seconds= (60)      |
 | =prompt.long_path=                       | p10. =prompt.empty_enter= with 50 =PATH= elements                                                         |
 | =prompt.direnv=                          | p10. Same interval, with one verified =direnv export json= per prompt from an isolated fixture           |
-| =tab.empty_command_2k=                   | q10. Empty-line Tab with a directory of 2,000 executables as the entire =PATH=                           |
+| =tab.empty_command_2k=                   | q10. Empty-line Tab to the first list frame showing =abbr= and =agent=, with 2,000 executables in the only =PATH= directory |
 | =tab.empty_word_10k=                     | q10. Tab on =cat = in a directory of 10,000 files                                                        |
-| =suggest.history_case_h10k=              | bundle-d. Paste =echo c= until either of two case variants in a 10,000-record history is suggested      |
+| =suggest.history_case_h10k=              | bundle-d. Paste =echo n=, which matches all 10,000 history records ignoring case, until =echo nope older= or =echo nope newer= is displayed |
+
+After the last =tab.empty_command_2k= sample of each session, search the open list for =perf-cmd-0000= and require both =perf-cmd-00000= and =perf-cmd-00001=. This check is outside the timed interval.
 
 The shell keeps at most 10,000 history records in memory, so Ctrl-R and Up scan as much at =h100k= as at =h10k=; only work on the file grows past that. The =.instr= window includes the 0.25 s wait, so idle work is counted with the operation, and a delay that only sleeps does not raise it. =idle.switches_60s= counts context switches, not wakeups.
 

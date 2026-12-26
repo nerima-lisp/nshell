@@ -58,6 +58,7 @@ PASTE_END = b"\x1b[201~"
 CTRL_C = b"\x03"
 CTRL_G = b"\x07"
 CTRL_R = b"\x12"
+CTRL_S = b"\x13"
 UP = b"\x1b[A"
 ALT_T = b"\x1bt"
 CTRL_U = b"\x15"
@@ -221,15 +222,16 @@ class Session:
     def frame_after(self, start: int) -> bool:
         return FRAME_END.search(self.data, start) is not None
 
-    def frame_showing(self, text: str) -> Callable[[int], bool]:
-        """True once a complete frame after `start` shows `text` (ANSI sequences removed)."""
+    def frame_showing(self, *texts: str) -> Callable[[int], bool]:
+        """True once a complete frame after `start` shows all the given text."""
         def predicate(start: int) -> bool:
             segment_start = start
             while True:
                 match = FRAME_END.search(self.data, segment_start)
                 if match is None:
                     return False
-                if text in visible(bytes(self.data[segment_start:match.start()])):
+                shown = visible(bytes(self.data[segment_start:match.start()]))
+                if all(text in shown for text in texts):
                     return True
                 segment_start = match.end()
         return predicate
@@ -732,7 +734,8 @@ def run_cd_tab_session(binary: Path, directory: Path, root: Path, warmup: int, s
 
 def run_completion_list_session(binary: Path, work: Path, root: Path, warmup: int, samples: int,
                                 prefill: bytes, listed: tuple[str, str],
-                                extra_env: dict[str, str] | None = None) -> list[float]:
+                                extra_env: dict[str, str] | None = None, *,
+                                check_command_path: bool = False) -> list[float]:
     session, isolation, _, _ = start_session([str(binary)], {"work": work}, root, extra_env=extra_env)
     try:
         session.drain(0.1)
@@ -748,10 +751,21 @@ def run_completion_list_session(binary: Path, work: Path, root: Path, warmup: in
                 shown = visible(bytes(session.data[offset:]))
                 return all(name in shown for name in listed) and session.frame_after(offset)
 
-            t1 = session.wait_for(completed, start, COMMAND_TIMEOUT)
+            finish = session.frame_showing(*listed) if check_command_path else completed
+            t1 = session.wait_for(finish, start, COMMAND_TIMEOUT)
             if index >= warmup:
                 values.append((t1 - t0) / 1e6)
             session.drain(0.1)
+            if check_command_path and index == warmup + samples - 1:
+                # Filter the existing list after the last timed Tab.
+                start, _ = session.send(CTRL_S)
+                session.wait_for(session.frame_showing("search: "), start, COMMAND_TIMEOUT)
+                start, _ = session.send(PASTE_START + b"perf-cmd-0000" + PASTE_END)
+                names = session.frame_showing("perf-cmd-00000", "perf-cmd-00001")
+                try:
+                    session.wait_for(names, start, COMMAND_TIMEOUT)
+                except HarnessError as error:
+                    raise HarnessError(f"PATH entries missing from the completion list: {error}") from error
             # v0.7.0 opens a filter for a list taller than the screen, and the
             # filter ignores Ctrl-U; Ctrl-G closes the list in every version.
             for key in (CTRL_G, CTRL_U):
@@ -1140,14 +1154,15 @@ def run_q10_series(metrics: list[Metric], binaries: dict[str, Path], root: Path,
 
     blocks = args.tab_blocks
     for name, work, prefill, listed, env in (
-        ("tab.empty_command_2k", root / "work", b"", ("perf-cmd-00000", "perf-cmd-00001"),
+        ("tab.empty_command_2k", root / "work", b"", ("abbr", "agent"),
          {"PATH": str(path)}),
         ("tab.empty_word_10k", directory, b"cat ", ("file-00000.txt", "file-00001.txt"), None),
     ):
         _measure_series(
             metrics, [Metric(name, "tab", "ms", 2 * blocks, required=True)], blocks, binaries,
             lambda binary: {name: run_completion_list_session(
-                binary, work, root, 2, args.tab_samples, prefill, listed, extra_env=env)})
+                binary, work, root, 2, args.tab_samples, prefill, listed, extra_env=env,
+                check_command_path=not prefill)})
 
 
 def run_extra_series(metrics: list[Metric], binaries: dict[str, Path], fixtures: dict[str, Path],
@@ -1161,13 +1176,13 @@ def run_extra_series(metrics: list[Metric], binaries: dict[str, Path], fixtures:
     if "bundle-d" in args.extra_series:
         history = root / "case-history"
         write_history_fixture(history, HISTORY_ENTRIES, schema_header=True,
-                              latest=("echo capital older", "echo Capital newer"))
+                              latest=("echo nope older", "echo Nope newer"))
         name = "suggest.history_case_h10k"
         _measure_series(
             metrics, [Metric(name, "prompt_history", "ms", 2 * args.tab_blocks, required=True)],
             args.tab_blocks, binaries, lambda binary: {name: run_suggestion_session(
                 binary, {"work": fixtures["work"], "history": history}, root, 2, args.tab_samples,
-                typed="echo c", suggestions=("echo capital older", "echo capital newer"))["values"]})
+                typed="echo n", suggestions=("echo nope older", "echo nope newer"))["values"]})
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:

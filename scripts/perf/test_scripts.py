@@ -25,6 +25,7 @@ from test_perfstats import BASE, raw, startup_metric  # noqa: E402
 
 FAKE_PYTHON = """#!/bin/bash
 if [[ ${2-} == */perfharness.py ]]; then
+  printf '%%s\n' "$@" > "$HARNESS_ARGS"
   while [[ $# -gt 0 ]]; do
     if [[ $1 == --out ]]; then cp "$CANNED_RAW" "$2"; fi
     shift
@@ -79,7 +80,9 @@ class OutcomeTests(unittest.TestCase):
         python.write_text(FAKE_PYTHON, encoding="utf-8")
         python.chmod(0o755)
         self.canned = self.directory / "raw.json"
-        self.env = {"PYTHON": str(python), "CANNED_RAW": str(self.canned)}
+        self.harness_args = self.directory / "harness-args"
+        self.env = {"PYTHON": str(python), "CANNED_RAW": str(self.canned),
+                    "HARNESS_ARGS": str(self.harness_args)}
 
     def canned_raw(self, *metrics: dict) -> None:
         self.canned.write_text(json.dumps(raw(*metrics)), encoding="utf-8")
@@ -99,6 +102,16 @@ class OutcomeTests(unittest.TestCase):
         result = run(HERE / "noise.sh", "--out", str(out), "/usr/bin/true", env=self.env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(json.loads((out / "noise.json").read_text())["complete"])
+
+    def test_compare_forwards_extra_series_to_the_standard_harness(self):
+        self.canned_raw(startup_metric(BASE, list(BASE)))
+        result = run(HERE / "compare.sh", "--out", str(self.directory / "out"),
+                     "--harness-arg", "--extra-series", "--harness-arg", "q10",
+                     "/usr/bin/true", "/usr/bin/true", env=self.env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = self.harness_args.read_text().splitlines()
+        self.assertEqual(args[-2:], ["--extra-series", "q10"])
+        self.assertNotIn("--only-extra-series", args)
 
     def test_compare_with_noise_file_lacking_a_gated_metric_is_inconclusive(self):
         self.canned_raw(startup_metric(BASE, [value + 20 for value in BASE]))

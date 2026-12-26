@@ -10,31 +10,29 @@
 
 (define-condition printf-fill-limit-exceeded (error) ())
 
-(defun %printf-padding (length character)
-  "Return LENGTH times CHARACTER, checking for an interrupt between chunks.
-Signal PRINTF-FILL-LIMIT-EXCEEDED, before allocating, when LENGTH is more than
-the call may still add."
+(defun %printf-padding (length character &optional (text "") left-p)
+  "Return padding and TEXT, checking for an interrupt between chunks."
   (when *printf-fill-remaining*
     (when (> length *printf-fill-remaining*)
-      (error 'printf-fill-limit-exceeded))
+      (error (quote printf-fill-limit-exceeded)))
     (decf *printf-fill-remaining* length))
-  (let ((chunk (make-string (min length +printf-padding-chunk-length+)
-                            :initial-element character)))
-    (with-output-to-string (out)
-      (loop for start from 0 below length by +printf-padding-chunk-length+
-            do (nshell.infrastructure.acl:check-evaluation-interrupt)
-               (write-string chunk out
-                             :end (min (- length start)
-                                       +printf-padding-chunk-length+))))))
+  (let* ((text-length (length text))
+         (padding-start (if left-p text-length 0))
+         (result (make-string (+ length text-length))))
+    (replace result text :start1 (if left-p 0 length))
+    (loop for start from padding-start below (+ padding-start length)
+            by +printf-padding-chunk-length+
+          do (nshell.infrastructure.acl:check-evaluation-interrupt)
+             (fill result character :start start
+                   :end (min (+ start +printf-padding-chunk-length+)
+                             (+ padding-start length))))
+    result))
 
 (defun %printf-pad (text width left-p &optional (pad-character #\Space))
   (let ((padding (max 0 (- (or width 0) (length text)))))
     (if (zerop padding)
         text
-        (let ((padding-text (%printf-padding padding pad-character)))
-          (if left-p
-              (concatenate 'string text padding-text)
-              (concatenate 'string padding-text text))))))
+        (%printf-padding padding pad-character text left-p))))
 
 (defun %printf-flag-p (flags flag)
   (find flag flags :test #'char=))

@@ -11,10 +11,13 @@
 (define-condition printf-fill-limit-exceeded (error) ())
 
 (defun %printf-padding (length character &optional (text "") left-p)
-  "Return padding and TEXT, checking for an interrupt between chunks."
+  "Return LENGTH times CHARACTER and TEXT, checking for an interrupt between chunks.
+TEXT precedes the padding when LEFT-P is true and follows it otherwise.
+Signal PRINTF-FILL-LIMIT-EXCEEDED, before allocating, when LENGTH is more than
+the call may still add."
   (when *printf-fill-remaining*
     (when (> length *printf-fill-remaining*)
-      (error (quote printf-fill-limit-exceeded)))
+      (error 'printf-fill-limit-exceeded))
     (decf *printf-fill-remaining* length))
   (let* ((text-length (length text))
          (padding-start (if left-p text-length 0))

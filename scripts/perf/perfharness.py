@@ -107,6 +107,7 @@ CD_TAB_VARIANTS: list[tuple[str, int]] = [
 HISTORY_OPERATION_SIZES: list[tuple[str, int]] = [("h100", 100), ("h10k", 10_000), ("h100k", 100_000)]
 HISTORY_OPERATIONS = ("ctrl_r_open", "ctrl_r_key", "up", "exec")
 PICKER_ENTRIES = 10_000
+ENVIRONMENT_SIZES = (50, 500)
 LONG_PATH_ELEMENTS = 50
 
 
@@ -490,13 +491,11 @@ def new_marker() -> str:
 
 
 def start_session(argv: list[str], fixtures: dict[str, Path], root: Path, history: bool = False,
-                  history_large: bool = False, path: str | None = None) -> tuple[Session, Isolation, bytes, int]:
+                  history_large: bool = False,
+                  extra_env: dict[str, str] | None = None) -> tuple[Session, Isolation, bytes, int]:
     isolation = Isolation(root, fixtures["large_history" if history_large else "history"] if history else None)
     marker = new_marker()
-    env = isolation.env(marker)
-    if path is not None:
-        env["PATH"] = path
-    session = Session(argv, fixtures["work"], env)
+    session = Session(argv, fixtures["work"], {**isolation.env(marker), **(extra_env or {})})
     marker_bytes = marker.encode()
     try:
         ready_ns = session.wait_for(session.prompt_frame_after(marker_bytes), 0, PROMPT_TIMEOUT)
@@ -588,8 +587,9 @@ def json_support(binary: Path, fixtures: dict[str, Path], root: Path,
 
 
 def run_key_session(binary: Path, fixtures: dict[str, Path], root: Path, prefill: str, char: str,
-                    warmup_keys: int, keys: int) -> dict[str, Any]:
-    session, isolation, _, _ = start_session([str(binary)], fixtures, root)
+                    warmup_keys: int, keys: int, history: bool = False,
+                    extra_env: dict[str, str] | None = None) -> dict[str, Any]:
+    session, isolation, _, _ = start_session([str(binary)], fixtures, root, history, extra_env=extra_env)
     try:
         session.drain(0.1)
         rss_idle = session.rss_kb()
@@ -859,7 +859,7 @@ def run_picker_session(binary: Path, directory: Path, root: Path, warmup: int, s
         for index in range(warmup + samples):
             session.drain(0.3)
             start, t0 = session.send(ALT_T)
-            t1 = session.wait_for(_shows(session, "pick-00000"), start, COMMAND_TIMEOUT)
+            t1 = session.wait_for(session.frame_showing("pick-00000"), start, COMMAND_TIMEOUT)
             if index >= warmup:
                 values.append((t1 - t0) / 1e6)
             session.drain(0.1)
@@ -901,7 +901,7 @@ def long_path(root: Path) -> str:
 
 def run_long_path_session(binary: Path, fixtures: dict[str, Path], root: Path, path: str,
                           warmup: int, samples: int) -> dict[str, Any]:
-    session, isolation, marker, _ = start_session([str(binary)], fixtures, root, path=path)
+    session, isolation, marker, _ = start_session([str(binary)], fixtures, root, extra_env={"PATH": path})
     try:
         session.drain(0.1)
         values = []
@@ -992,6 +992,18 @@ def run_p4_series(metrics: list[Metric], binaries: dict[str, Path], root: Path, 
 
 def run_p10_series(metrics: list[Metric], binaries: dict[str, Path], fixtures: dict[str, Path], root: Path,
                    args: argparse.Namespace) -> None:
+    for label, records in (("h0", 0), ("h10k", HISTORY_ENTRIES)):
+        history = root / f"env-history-{label}"
+        write_history_fixture(history, records, schema_header=True)
+        for count in ENVIRONMENT_SIZES:
+            name = f"key.env{count}_{label}"
+            variables = {f"P07_PAD_{index}": "value" for index in range(count)}
+            _measure_series(
+                metrics, [Metric(name, "prompt_history", "ms", 2 * args.key_blocks, required=True)],
+                args.key_blocks, binaries, lambda binary: {name: run_key_session(
+                    binary, {"work": fixtures["work"], "history": history}, root, "", "x",
+                    args.warmup_keys, args.keys, True, variables)["latencies"]})
+
     directory = root / "picker"
     directory.mkdir()
     for index in range(PICKER_ENTRIES):

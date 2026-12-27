@@ -140,7 +140,7 @@ wrapped line's other rows on screen as stale duplicates."
                                 *function-registry*)
                (repl-completion-environment-arguments))
       (setf (input-state-suggestion *input-state*) suggestion
-            (input-state-suggestion-replacement *input-state*) replacement)
+            (input-state-suggestion-replacement *input-state*) (and suggestion replacement))
       (values suggestion replacement))))
 
 (defun %assistant-boundary-ok-p (result)

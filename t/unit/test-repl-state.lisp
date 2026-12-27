@@ -365,6 +365,27 @@
                          (expect 1 :to-equal cache-hits)
                          (expect 0 :to-equal adapter-creations))))))))
         (nshell.domain.completion::%invalidate-path-command-cache))))
+  (it "suggestion-refresh-ignores-completion-errors"
+    (with-repl-test-state
+      (let ((calls 0))
+        (setf nshell.presentation::*input-state*
+              (nshell.presentation:make-input-state
+               :buffer "unmatched" :suggestion " tail"
+               :suggestion-replacement "unmatched tail"))
+        (with-temporary-function
+            ((quote nshell.presentation::autosuggest-token-prefix)
+             (lambda (&rest arguments)
+               (declare (ignore arguments))
+               (incf calls)
+               (error "completion failed")))
+          (nshell.presentation::refresh-current-input-state-suggestion)
+          (expect 1 :to-equal calls)
+          (expect (nshell.presentation:input-state-suggestion
+                   nshell.presentation::*input-state*)
+                  :to-be-null)
+          (expect (nshell.presentation::input-state-suggestion-replacement
+                   nshell.presentation::*input-state*)
+                  :to-be-null)))))
   (it "repl-filesystem-boundary-uses-host-kit"
     "The REPL filesystem boundary distinguishes files from directories."
     (host-kit:with-temporary-directory (directory)

@@ -17,6 +17,14 @@
   (it "vi-escape-enters-command-mode-and-moves-left"
     (with-vi-command-state (cmd (input-state :buffer "echo hi" :cursor-pos 7))
       (is-vi-command-state cmd :cursor-pos 6)))
+  (it "vi-escape-l-accepts-case-insensitive-history-suggestion"
+    (with-vi-command-state
+        (command (input-state :buffer "ECHO f" :cursor-pos 6
+                              :suggestion "irst one"
+                              :suggestion-replacement "echo first one"))
+      (with-reduced-input-state (accepted) (reduce-once command :char #\l)
+        (expect "echo first one" :to-equal
+                (nshell.presentation:input-state-buffer accepted)))))
 
   ;; Retained: pins *vi-mode-enabled* NIL; gen-input-state never binds that global flag.
   (it "vi-escape-is-inert-without-vi-mode"

@@ -302,7 +302,8 @@ suggestion keeps it on screen until the worker answers; otherwise NIL."
          (subseq full (length text)))))
 
 (defun %schedule-current-input-state-suggestion (&optional text)
-  "Show the history suggestion immediately or schedule completion."
+  "Show a history suggestion immediately or schedule completion.
+Return the worker request generation when scheduled; otherwise return NIL."
   (when (and *input-state*
              (stringp (or text (input-state-buffer *input-state*))))
     (let* ((text (or text (input-state-buffer *input-state*)))

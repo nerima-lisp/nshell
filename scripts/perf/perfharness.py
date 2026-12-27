@@ -854,7 +854,10 @@ def run_history_operation_session(binary: Path, fixtures: dict[str, Path], root:
         if keep:
             times[name].append((t1 - t0) / 1e6)
             if before is not None:
-                counts[name].append((instructions(session.pid) - before) / 1e6)
+                delta = instructions(session.pid) - before
+                if delta <= 0:
+                    raise HarnessError(f"non-positive instruction delta for {name}: {delta}")
+                counts[name].append(delta / 1e6)
 
     try:
         newest = f"NSHELL_P07_RECORD_{count - 1:05d}"

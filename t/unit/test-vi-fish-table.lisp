@@ -74,12 +74,17 @@ and history outputs it produced on the way."
           (setf state
                 ;; The REPL runs the history word search; do the same here.
                 (case output
+                  ((:search-start :search-update)
+                   (nshell.presentation:apply-history-search-results-to-input-state
+                    next
+                    (history-kit:history-entry-texts
+                     (nshell.application:interactive-history-search-use-case
+                      history (nshell.presentation::input-state-search-query next)
+                      :literal-length (nshell.presentation::input-state-search-literal-length next)))))
                   (:history-token-older
-                   (nth-value 0 (nshell.presentation::history-token-search-state
-                                 next history :older)))
+                   (nth-value 0 (nshell.presentation::history-token-search-state next history :older)))
                   (:history-token-newer
-                   (nth-value 0 (nshell.presentation::history-token-search-state
-                                 next history :newer)))
+                   (nth-value 0 (nshell.presentation::history-token-search-state next history :newer)))
                   (otherwise next)))))
       (values (list (nshell.presentation:input-state-buffer state)
                     (nshell.presentation:input-state-cursor-pos state)

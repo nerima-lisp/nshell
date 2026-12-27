@@ -4,6 +4,17 @@
   "description": "fish 4.9.3 vi key bindings: key sequence -> buffer, cursor and mode. Regenerate with scripts/fish-vi-table.sh record.",
   "cases": [
     {
+      "id": "slash-history-search",
+      "mode": "normal",
+      "buffer": "",
+      "cursor": 0,
+      "keys": ["/", "h", "e", "l", "l", "o", "Enter"],
+      "history": ["echo hello world", "ls foo bar"],
+      "buffer_after": "echo hello world",
+      "cursor_after": 16,
+      "mode_after": "insert"
+    },
+    {
       "id": "w-basic",
       "mode": "normal",
       "buffer": "foo bar baz",

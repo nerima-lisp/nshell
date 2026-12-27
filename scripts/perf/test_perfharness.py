@@ -539,6 +539,23 @@ class HistoryAndCdSeriesTests(unittest.TestCase):
             medians[delay] = min(result["values"])
         self.assertGreater(medians[0.2] - medians[0.0], 100)
 
+    def test_zero_instruction_delta_fails(self):
+        session = mock.MagicMock()
+        session.pid = 123
+        session.send.return_value = (0, 0)
+        session.wait_for.return_value = 1
+        with patch.object(perfharness, "start_session", return_value=(session, mock.MagicMock(), "marker", None)), \
+             patch.object(perfharness, "instructions", return_value=10):
+            with self.assertRaisesRegex(perfharness.HarnessError, "instruction"):
+                perfharness.run_history_operation_session(Path("binary"), {}, self.root, 3, 0, 1)
+
+    def test_long_path_reaches_session(self):
+        path = perfharness.long_path(self.root)
+        with patch.object(perfharness, "Session", side_effect=RuntimeError("captured")) as session:
+            with self.assertRaisesRegex(RuntimeError, "captured"):
+                perfharness.run_hook_session(Path("binary"), {"work": self.work}, self.root, path, 0, 0)
+        self.assertEqual(session.call_args.args[2]["PATH"], path)
+
     def test_long_path_has_fifty_elements(self):
         elements = perfharness.long_path(self.root).split(":")
         self.assertEqual(len(elements), 50)

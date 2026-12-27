@@ -537,3 +537,30 @@
         (nshell.domain.completion:assert-rule! kb rule)
         (= 1 (length (nshell.domain.completion:prove-all
                       kb (list 'suggests-dir word))))))))
+
+(describe "subcommand description queries"
+  (it "queries matching subcommand descriptions once"
+    (let ((kb (make-empty-rule-kb))
+          (queries nil)
+          (original (symbol-function 'nshell.domain.completion::%prove-rulebase)))
+      (dolist (fact '((nshell.domain.completion::completes "tool" "match")
+                      (nshell.domain.completion::completes "tool" "other")
+                      (nshell.domain.completion::describes-subcommand "tool" "match" "matching command")))
+        (nshell.domain.completion:assert-fact!
+         kb (nshell.domain.completion:make-fact :predicate (first fact) :args (rest fact))))
+      (with-temporary-function
+          ('nshell.domain.completion::%prove-rulebase
+           (lambda (rulebase goal &optional bindings max-depth)
+             (when (and (listp goal)
+                        (some (lambda (item)
+                                (and (consp item)
+                                     (eq (first item) 'nshell.domain.completion::describes-subcommand)))
+                              goal))
+               (push (copy-tree goal) queries))
+             (funcall original rulebase goal bindings max-depth)))
+        (let ((candidates (nshell.domain.completion:complete kb "tool mat")))
+          (expect '("match") :to-equal (completion-texts candidates))
+          (expect "matching command" :to-equal
+                  (nshell.domain.completion:candidate-description (first candidates)))
+          (expect 1 :to-equal (length queries))
+          (expect '("match") :to-equal (third (first (first queries)))))))))

@@ -156,7 +156,7 @@ jobs:
           NSHELL_DELIVERY_BIN: ${{ runner.temp }}/nshell-bin/bin/nshell
           NSHELL_BIN: ${{ runner.temp }}/nshell-bin/bin/nshell
           NSHELL_SPEC_BIN_DIR: ${{ runner.temp }}/nshell-spec-bin/bin
-        run: nix develop -c sbcl --script run-tests.lisp
+        run: gnutimeout --signal=INT --kill-after=60s 30m nix develop -c sbcl --script run-tests.lisp
 
       - name: Verify dependency suites and private history storage
         env:
@@ -230,7 +230,7 @@ jobs:
       - name: Run Nix-free full test suite
         env:
           TMPDIR: ${{ runner.temp }}
-        run: scripts/bootstrap-without-nix.sh
+        run: gnutimeout --signal=INT --kill-after=60s 30m scripts/bootstrap-without-nix.sh
 
   coverage:
     # Keep coverage separate from the integration gate: the report instrumented
@@ -268,7 +268,7 @@ jobs:
         run: |
           coverage_dir="$RUNNER_TEMP/nshell-coverage"
           mkdir -p "$coverage_dir"
-          NSHELL_COVERAGE_DIR="$coverage_dir" nix develop -c sbcl --script scripts/coverage.lisp
+          NSHELL_COVERAGE_DIR="$coverage_dir" gnutimeout --signal=INT --kill-after=60s 41m nix develop -c sbcl --script scripts/coverage.lisp
           test -s "$coverage_dir/coverage-summary.json"
           perl -0777 -ne '
             die "coverage summary schema is incomplete\n"

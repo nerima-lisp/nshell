@@ -128,6 +128,16 @@
   (it "install-signal-handlers-does-not-crash"
     "Installing signal handlers should complete without killing the shell."
     (expect t :to-be (nshell.infrastructure.acl:install-signal-handlers)))
+  (it "sigint-handler-is-restored-after-previous-test"
+    (expect t :to-be
+            (block interrupted
+              (handler-bind ((sb-sys:interactive-interrupt
+                               (lambda (condition)
+                                 (declare (ignore condition))
+                                 (return-from interrupted t))))
+                (sb-posix:kill (sb-posix:getpid) sb-unix:sigint)
+                (sleep 0.1)
+                nil))))
   (it "sighup-handler-preserves-first-status-on-repeated-signals"
     "A later SIGTERM cannot replace an already pending SIGHUP exit status."
     (let ((calls nil)

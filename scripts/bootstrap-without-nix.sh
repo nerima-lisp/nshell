@@ -248,7 +248,7 @@ fi
 
 test_log="$test_root/run-tests.log"
 printf 'Running the full suite with isolated state in %s\n' "$test_root"
-sbcl --script run-tests.lisp 2>&1 | tee "$test_log"
+sbcl --script run-tests.lisp 2>&1 | tee -i "$test_log"
 if ! grep -Eq 'NSHELL_TESTS .*passed=T' "$test_log"; then
   printf 'The test runner did not report the passing NSHELL_TESTS marker.\n' >&2
   exit 1

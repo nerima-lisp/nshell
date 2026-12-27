@@ -20,9 +20,17 @@
 The handler declines, so the runner still receives the original condition."
   (let ((nshell.infrastructure.acl:*exported-environment* nil)
         (nshell.presentation::*fzf-available-p* nil)
-        (output *standard-output*))
-    (handler-bind ((host-kit:host-operation-failed
-                     (lambda (condition)
+        (output *standard-output*)
+        (diagnostics *error-output*))
+    (handler-bind ((sb-sys:interactive-interrupt
+                    (lambda (condition)
+                      (declare (ignore condition))
+                      (format diagnostics "~&Test interrupted; backtrace:~%")
+                      (sb-debug:print-backtrace :stream diagnostics :count 100)
+                      (finish-output diagnostics)
+                      (sb-ext:exit :code 1 :abort t)))
+                   (host-kit:host-operation-failed
+                    (lambda (condition)
                        (%report-host-operation-reason condition output))))
       (funcall next))))
 
@@ -109,8 +117,25 @@ duration of the attempt only while tests run one at a time."
         (finish-output stream)
         (setf previous now)))))
 
-(defun run-tests (&key exclude-tags)
-  "Run selected nshell tests through cl-weave.
+(progn
+  (defun %call-with-test-progress (run)
+    (let* ((name (quote cl-weave::run-test-case/internal))
+           (original (symbol-function name))
+           (output *standard-output*))
+      (unwind-protect
+           (progn
+             (setf (symbol-function name)
+                   (lambda (suite test)
+                     (let ((path (cl-weave::test-path suite test)))
+                       (format output "~&START ~{~A~^ > ~}~%" path)
+                       (finish-output output)
+                       (unwind-protect
+                            (funcall original suite test)
+                          (sb-sys:enable-interrupt
+                           sb-unix:sigint (function sb-unix::sigint-handler))))))
+             (funcall run))
+        (setf (symbol-function name) original))))
+  (defun run-tests (&key exclude-tags) "Run selected nshell tests through cl-weave.
 
 Runs single-threaded: many suites share process-global state (mock command
 tables, abbreviation/alias/history registries, shared mutable registries), so
@@ -119,23 +144,25 @@ Each test has a bounded execution time so a hung subprocess is reported as a
 test failure instead of blocking the entire verification indefinitely.
 Only the nshell/test system starts children that load nshell, so the run stops
 before its first test when such a child cannot start."
-  (let ((discovery-stream (make-string-output-stream)))
-    (let* ((plan (cl-weave:list-tests :reporter :sexp
-                                      :stream discovery-stream
-                                      :exclude-tags exclude-tags))
-           (selected-count (length plan)))
-      (unless (plusp selected-count)
-        (error "nshell test discovery selected no tests"))
-      (when (asdf:component-loaded-p "nshell/test")
-        (ensure-nshell-child-loads))
-      (let ((passed-p (run-all :reporter :spec
-                               :exclude-tags exclude-tags
-                               :max-workers 1
-                               :timeout-ms 120000
-                               :on-test-attempt-complete
-                               (%make-test-progress-reporter *standard-output*))))
-        (format t "~&NSHELL_TESTS selected=~D passed=~A~%"
-                selected-count
-                passed-p)
-        (finish-output)
-        (values passed-p selected-count)))))
+    (%call-with-test-progress
+     (lambda ()
+       (let ((discovery-stream (make-string-output-stream)))
+         (let* ((plan (cl-weave:list-tests :reporter :sexp
+                                           :stream discovery-stream
+                                           :exclude-tags exclude-tags))
+                (selected-count (length plan)))
+           (unless (plusp selected-count)
+             (error "nshell test discovery selected no tests"))
+           (when (asdf:component-loaded-p "nshell/test")
+             (ensure-nshell-child-loads))
+           (let ((passed-p (run-all :reporter :spec
+                                    :exclude-tags exclude-tags
+                                    :max-workers 1
+                                    :timeout-ms 120000
+                                    :on-test-attempt-complete
+                                    (%make-test-progress-reporter *standard-output*))))
+             (format t "~&NSHELL_TESTS selected=~D passed=~A~%"
+                     selected-count
+                     passed-p)
+             (finish-output)
+             (values passed-p selected-count))))))))

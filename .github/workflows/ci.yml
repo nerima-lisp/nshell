@@ -195,6 +195,7 @@ jobs:
           nix shell --inputs-from . nixpkgs#tlaplus --command bash scripts/check-fish-vi-focus.sh
           nix shell --inputs-from . nixpkgs#tlaplus --command tlc -workers 1 -metadir "$RUNNER_TEMP/tlc-recovery" t/models/HistoryRecovery.tla
           nix shell --inputs-from . nixpkgs#tlaplus --command tlc -workers 1 -metadir "$RUNNER_TEMP/tlc-rotation" t/models/HistoryRotation.tla
+          nix shell --inputs-from . nixpkgs#tlaplus --command tlc -workers 1 -metadir "$RUNNER_TEMP/tlc-suggestion" t/models/Suggestion.tla
 
   no-nix:
     name: no-Nix full suite (x86_64-linux)

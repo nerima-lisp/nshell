@@ -158,11 +158,9 @@ LITERAL-LENGTH characters and any non-blank characters glued to them."
       (first matches)))
 
 (defun history-suggestion (history input &key cwd unknown-command-line-p)
-  "The rest of the best history line that starts with INPUT, or NIL. Lines
-spelled with INPUT's letter case win over the current directory and success;
-without one, a lowercase INPUT matches any letter case.
-UNKNOWN-COMMAND-LINE-P is asked about the text of entries that exited 127 only;
-those it accepts are not suggested."
+  "Return the suffix and matching history text, or NIL.
+Exact letter case wins over directory and success; otherwise matching ignores
+letter case. UNKNOWN-COMMAND-LINE-P is asked only about entries that exited 127."
   (labels ((suffix-start (entry test)
              "Where the rest of ENTRY's first line starting with INPUT under
 TEST begins, or NIL."
@@ -187,13 +185,11 @@ TEST begins, or NIL."
                        (eql 127 (history-kit:history-entry-exit-code entry))
                        (funcall unknown-command-line-p
                                 (history-kit:history-entry-text entry))))
-                (history-kit:history-search history input :mode :line-prefix)))
+                (history-kit:history-search history (string-downcase input) :mode :line-prefix)))
              (typed-case-matches
                (remove-if-not (lambda (entry) (suffix-start entry #'string=))
                               matches))
-             (test (if (or typed-case-matches (some #'upper-case-p input))
-                       #'string=
-                       #'string-equal))
+             (test (if typed-case-matches #'string= #'string-equal))
              (candidates (or typed-case-matches matches))
              (cwd-matches
                (and (stringp cwd)
@@ -208,7 +204,7 @@ TEST begins, or NIL."
                  (text (history-kit:history-entry-text best))
                  (start (suffix-start best test)))
             (when (and start (< start (length text)))
-              (subseq text start))))))))
+              (values (subseq text start) (subseq text (- start (length input)))))))))))
 
 (defun search-history-use-case (history query mode &key (exit-code :any) cwd origin)
   (remove-if-not

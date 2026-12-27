@@ -169,6 +169,29 @@
                  (expect "docker ps" :to-equal
                          (nshell.presentation::input-state-buffer new-state))))
           (nshell.presentation::%stop-suggestion-worker)))))
+  (it "accepts a case-insensitive history suggestion"
+    (with-repl-test-state
+      (with-isolated-suggestion-worker
+        (unwind-protect
+             (progn
+               (history-kit:history-add nshell.presentation::*history* "echo first one")
+               (setf nshell.presentation::*input-state*
+                     (nshell.presentation:make-input-state :buffer "ECHO f" :cursor-pos 6))
+               (nshell.presentation::%schedule-current-input-state-suggestion)
+               (expect "irst one" :to-equal
+                       (nshell.presentation::input-state-suggestion
+                        nshell.presentation::*input-state*))
+               (expect "echo first one" :to-equal
+                       (nshell.presentation::input-state-suggestion-replacement
+                        nshell.presentation::*input-state*))
+               (multiple-value-bind (new-state output-event)
+                   (nshell.presentation:reduce-input-state
+                    nshell.presentation::*input-state*
+                    (nshell.domain.input:make-key-event :right))
+                 (declare (ignore output-event))
+                 (expect "echo first one" :to-equal
+                         (nshell.presentation::input-state-buffer new-state))))
+          (nshell.presentation::%stop-suggestion-worker)))))
 
   (it "accepts a suggestion whose calculation is still running"
     (with-repl-test-state

@@ -25,10 +25,11 @@
 
 (defstruct (%suggestion-worker-result
             (:constructor %make-suggestion-worker-result
-                (&key generation text suggestion condition)))
+                (&key generation text suggestion replacement condition)))
   generation
   text
   suggestion
+  replacement
   condition)
 
 (defstruct (%suggestion-worker-state
@@ -190,20 +191,20 @@ rebuilt on demand."
   ;; failed result instead of ending the worker with a request still marked
   ;; as in progress.
   (handler-case
-      (%make-suggestion-worker-result
-       :generation (%suggestion-worker-request-generation request)
-       :text (%suggestion-worker-request-text request)
-       :suggestion
-       (apply #'compute-suggestion
-              (%suggestion-worker-request-history request)
-              (%suggestion-worker-request-text request)
-              :knowledge-base
-              (%suggestion-worker-request-knowledge-base request)
-              :path (%suggestion-worker-request-path request)
-              :filesystem (%suggestion-worker-request-filesystem request)
-              :alias-table (%suggestion-worker-request-alias-table request)
-              :function-table (%suggestion-worker-request-function-table request)
-              (%suggestion-worker-request-environment-arguments request)))
+      (multiple-value-bind (suggestion replacement)
+          (apply #'compute-suggestion
+                 (%suggestion-worker-request-history request)
+                 (%suggestion-worker-request-text request)
+                 :knowledge-base (%suggestion-worker-request-knowledge-base request)
+                 :path (%suggestion-worker-request-path request)
+                 :filesystem (%suggestion-worker-request-filesystem request)
+                 :alias-table (%suggestion-worker-request-alias-table request)
+                 :function-table (%suggestion-worker-request-function-table request)
+                 (%suggestion-worker-request-environment-arguments request))
+        (%make-suggestion-worker-result
+         :generation (%suggestion-worker-request-generation request)
+         :text (%suggestion-worker-request-text request)
+         :suggestion suggestion :replacement replacement))
     (serious-condition (condition)
       (%make-suggestion-worker-result
        :generation (%suggestion-worker-request-generation request)
@@ -282,11 +283,13 @@ rebuilt on demand."
            (%suggestion-worker-state-semaphore state)))))
     state))
 
-(defun %show-suggestion (suggestion)
+(defun %show-suggestion (suggestion &optional replacement)
   (setf (input-state-suggestion *input-state*) suggestion
+        (input-state-suggestion-replacement *input-state*) (and suggestion replacement)
         *suggestion-shown-full-text*
         (and suggestion
-             (concatenate 'string (input-state-buffer *input-state*) suggestion))))
+             (concatenate (quote string)
+                          (input-state-buffer *input-state*) suggestion))))
 
 (defun %retained-suggestion (text)
   "The part of the shown suggestion still ahead of TEXT, so typing along the
@@ -299,29 +302,28 @@ suggestion keeps it on screen until the worker answers; otherwise NIL."
          (subseq full (length text)))))
 
 (defun %schedule-current-input-state-suggestion (&optional text)
-  "Show TEXT's history suggestion at once; without one, hand the completion
-part to the worker and return the request's generation."
+  "Show the history suggestion immediately or schedule completion."
   (when (and *input-state*
              (stringp (or text (input-state-buffer *input-state*))))
     (let* ((text (or text (input-state-buffer *input-state*)))
-           (environment-arguments (repl-completion-environment-arguments))
-           (history-suggestion
-             (compute-history-suggestion
-              *history* text
-              :directory (getf environment-arguments :directory))))
-      (if history-suggestion
-          (progn
-            (%invalidate-current-input-suggestion)
-            (%show-suggestion history-suggestion)
-            nil)
-          (%schedule-worker-suggestion text environment-arguments)))))
+           (environment-arguments (repl-completion-environment-arguments)))
+      (multiple-value-bind (suggestion replacement)
+          (compute-history-suggestion
+           *history* text :directory (getf environment-arguments :directory))
+        (if suggestion
+            (progn
+              (%invalidate-current-input-suggestion)
+              (%show-suggestion suggestion replacement)
+              nil)
+            (%schedule-worker-suggestion text environment-arguments))))))
 
 (defun %schedule-worker-suggestion (text environment-arguments)
   (let* ((state (%ensure-suggestion-worker))
          (request (%make-current-suggestion-request text environment-arguments))
          (signal-p nil)
          (generation nil))
-    (setf (input-state-suggestion *input-state*) (%retained-suggestion text))
+    (setf (input-state-suggestion *input-state*) (%retained-suggestion text)
+          (input-state-suggestion-replacement *input-state*) nil)
     (unless (input-state-suggestion *input-state*)
       (setf *suggestion-shown-full-text* nil))
     (sb-thread:with-mutex
@@ -387,9 +389,12 @@ suggestion changed."
           (format *error-output*
                   "nshell: suggestion calculation failed; input was preserved~%")
           t)
-        (let ((suggestion (%suggestion-worker-result-suggestion result)))
-          (unless (equal suggestion (input-state-suggestion *input-state*))
-            (%show-suggestion suggestion)
+        (let ((suggestion (%suggestion-worker-result-suggestion result))
+              (replacement (%suggestion-worker-result-replacement result)))
+          (unless (and (equal suggestion (input-state-suggestion *input-state*))
+                       (equal replacement
+                              (input-state-suggestion-replacement *input-state*)))
+            (%show-suggestion suggestion replacement)
             t)))))
 
 (defun %suggestion-acceptance-key-event-p (event)
@@ -457,7 +462,8 @@ shown. A dead worker cannot answer, so the suggestion is computed here."
                 ((not alive-p)
                  (%invalidate-current-input-suggestion)
                  (refresh-current-input-state-suggestion text)
-                 (%show-suggestion (input-state-suggestion *input-state*))
+                 (%show-suggestion (input-state-suggestion *input-state*)
+                                   (input-state-suggestion-replacement *input-state*))
                  (return t))
                 ((>= (get-internal-real-time) deadline)
                  (return nil))

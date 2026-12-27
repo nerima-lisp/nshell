@@ -215,23 +215,23 @@
           (clear-completion-session-state state)))))
 
 (defun %carried-suggestion (old-state reduced-state final-state output)
-  "fish keeps offering the autosuggestion across mode changes and keys that do
-nothing. It stays while the line is unchanged; an acceptance leaves what is
-still to be taken. A key that acts within insert mode decides for itself."
-  (let* ((vi-modes '(:vi-command :vi-visual :vi-d :vi-c :vi-replace))
+  "Carry suggestions across mode changes and no-op keys."
+  (let* ((vi-modes (quote (:vi-command :vi-visual :vi-d :vi-c :vi-replace)))
          (from (input-state-mode old-state))
          (to (input-state-mode final-state)))
-    (if (or (and (member to vi-modes) (or (eq from :insert) (member from vi-modes)))
+    (if (or (and (member to vi-modes)
+                 (or (eq from :insert) (member from vi-modes)))
             (and (eq to :insert) (member from vi-modes))
             (and (eq to :insert) (eq from :insert) (eq output :none)))
-        (copy-input-state-with
-         final-state
-         :suggestion (or (cond ((string= (input-state-buffer old-state)
-                                         (input-state-buffer final-state))
-                                (input-state-suggestion old-state))
-                               ((eq output :suggest-update)
-                                (input-state-suggestion reduced-state)))
-                         :clear))
+        (let* ((source (cond ((string= (input-state-buffer old-state)
+                                      (input-state-buffer final-state)) old-state)
+                             ((eq output :suggest-update) reduced-state)))
+               (suggestion (and source (input-state-suggestion source))))
+          (copy-input-state-with
+           final-state
+           :suggestion (or suggestion :clear)
+           :suggestion-replacement
+           (or (and suggestion (input-state-suggestion-replacement source)) :clear)))
         final-state)))
 
 (defun reduce-input-state (state key-event)

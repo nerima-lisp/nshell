@@ -409,6 +409,7 @@ git old"
       (expect "apital" :to-equal
               (nshell.application:history-suggestion
                (history-of "echo Capital") "echo c"))
-      (expect (nshell.application:history-suggestion
-               (history-of "git status") "GIT")
-              :to-be-null))))
+      (multiple-value-bind (suffix line)
+          (nshell.application:history-suggestion (history-of "git status") "GIT")
+        (expect " status" :to-equal suffix)
+        (expect "git status" :to-equal line)))))

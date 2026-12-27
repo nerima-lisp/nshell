@@ -31,6 +31,11 @@ NAME, its supplied-p flag, and OLD-BUFFER, NEW-BUFFER, OLD-CURSOR, NEW-CURSOR."
                                ((string= new-buffer old-buffer) ,current)))
           (:flag `(and (if ,supplied ,name ,current) t))
           (:override override)
+          (:suggestion-replacement
+           `(cond (,supplied (unless (eq ,name :clear) ,name))
+                  ((and (not suggestion-supplied-p)
+                        (string= new-buffer old-buffer))
+                   ,current)))
           (:anchor `(let ((anchor ,override))
                       (and anchor (clamp-cursor anchor new-buffer))))
           (:or `(or ,name ,current))

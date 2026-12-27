@@ -20,6 +20,14 @@
                     history
                     "gi"
                     :knowledge-base kb))))
+  (it "autosuggest-history-case-insensitive-suffix"
+    (with-history (history "echo first one")
+      (multiple-value-bind (suffix replacement)
+          (nshell.presentation::compute-history-suggestion history "ECHO f")
+        (expect "irst one" :to-equal suffix)
+        (expect "echo first one" :to-equal replacement))
+      (expect (nshell.presentation::compute-history-suggestion history "unknown")
+              :to-be-null)))
 
   (it "autosuggest-completes-argument-from-rules"
     (let ((history (history-kit:make-history))

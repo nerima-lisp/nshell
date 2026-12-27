@@ -268,14 +268,15 @@ spells. A word that needs expansion is never called unknown."
 
 (defun compute-suggestion
     (history input &key knowledge-base path
-                              (filesystem (nshell.infrastructure.acl:make-host-filesystem))
-                              alias-table function-table
-                              variable-names directory home-directory process-ids)
+                         (filesystem (nshell.infrastructure.acl:make-host-filesystem))
+                         alias-table function-table
+                         variable-names directory home-directory process-ids)
   (let ((scan-result (%suggestion-scan-result input)))
     (when scan-result
       ;; This runs on the suggestion worker too, so it resolves names from its
       ;; arguments instead of the session's memoized lookup.
-      (or (nshell.application:history-suggestion
+      (multiple-value-bind (suggestion replacement)
+          (nshell.application:history-suggestion
            history input
            :cwd directory
            :unknown-command-line-p
@@ -285,17 +286,16 @@ spells. A word that needs expansion is never called unknown."
               (lambda (name)
                 (%repl-snapshot-command-p
                  name path alias-table function-table)))))
-          (completion-suggestion knowledge-base
-                                 input
-                                 scan-result
-                                 :path path
-                                 :filesystem filesystem
-                                 :alias-table alias-table
-                                 :function-table function-table
-                                 :variable-names variable-names
-                                 :directory directory
-                                 :home-directory home-directory
-                                 :process-ids process-ids)))))
+        (if suggestion
+            (values suggestion replacement)
+            (completion-suggestion knowledge-base input scan-result
+                                   :path path :filesystem filesystem
+                                   :alias-table alias-table
+                                   :function-table function-table
+                                   :variable-names variable-names
+                                   :directory directory
+                                   :home-directory home-directory
+                                   :process-ids process-ids))))))
 
 
 (defun accept-suggestion (input suggestion)

@@ -124,20 +124,24 @@ wrapped line's other rows on screen as stale duplicates."
                  (/ (- end-time start-time)
                     internal-time-units-per-second)))))
 
-(defun refresh-current-input-state-suggestion (&optional (text (input-state-buffer *input-state*)))
+(defun refresh-current-input-state-suggestion
+    (&optional (text (input-state-buffer *input-state*)))
   (let ((completion-path
           (nshell.domain.environment:env-get (ensure-environment) "PATH"))
         (filesystem *repl-filesystem*))
-    (setf (input-state-suggestion *input-state*)
-          (apply #'compute-suggestion *history*
-                 text
-                 :knowledge-base *kb*
-                 :path completion-path
-                 :filesystem filesystem
-                 :alias-table *aliases*
-                 :function-table (nshell.application:shell-function-name-table
-                                  *function-registry*)
-                 (repl-completion-environment-arguments)))))
+    (multiple-value-bind (suggestion replacement)
+        (apply #'compute-suggestion *history*
+               text
+               :knowledge-base *kb*
+               :path completion-path
+               :filesystem filesystem
+               :alias-table *aliases*
+               :function-table (nshell.application:shell-function-name-table
+                                *function-registry*)
+               (repl-completion-environment-arguments))
+      (setf (input-state-suggestion *input-state*) suggestion
+            (input-state-suggestion-replacement *input-state*) replacement)
+      (values suggestion replacement))))
 
 (defun %assistant-boundary-ok-p (result)
   (eq :ok (nshell.feature.assistant:assistant-boundary-status result)))

@@ -489,6 +489,24 @@
       (setf nshell.presentation::*running* nil)
       (expect nshell.presentation::+repl-exit+ :to-be
               (nshell.presentation::render-prompt-cont))))
+  (it "repl-renders-case-insensitive-history-suggestion"
+    (with-repl-test-state
+      (let ((nshell.infrastructure.terminal:*terminal-color-depth* :none))
+        (with-stable-repl-prompt ()
+          (with-fixed-terminal-size (24 80)
+            (with-repl-render-state (:buffer "ECHO f" :cursor-pos 6
+                                     :suggestion "irst one"
+                                     :suggestion-replacement "echo first one")
+              (let ((output (capture-standard-output
+                              (nshell.presentation::render-prompt-cont))))
+                (expect (search (concatenate (quote string)
+                                             (esc-sequence "[1m") "ECHO"
+                                             (esc-sequence "[0m") " first one")
+                                output)
+                        :to-be-truthy)
+                (expect "ECHO f" :to-equal
+                        (nshell.presentation:input-state-buffer
+                         nshell.presentation::*input-state*)))))))))
   (it "repl-render-prompt-skips-delimiter-scan-with-no-candidate-at-cursor"
     "Shell redraws should scan only when the cursor can match a delimiter."
     (with-repl-test-state

@@ -29,6 +29,26 @@
 
   (it "input-state-end-at-eol-accepts-suggestion"
     (expect t :to-be (check-entire-suggestion "git" " status" :end)))
+  (it "input-state-case-insensitive-history-acceptance"
+    (let* ((state (input-state :buffer "ECHO f" :cursor-pos 6
+                               :suggestion "irst one"
+                               :suggestion-replacement "echo first one"))
+           (partial (nth-value 0 (reduce-once state :alt-right)))
+           (whole (nth-value 0 (reduce-once state :right)))
+           (after-partial (nth-value 0 (reduce-once partial :right)))
+           (words-only (nth-value 0 (reduce-once partial :alt-right)))
+           (undone (nth-value 0 (reduce-once whole :ctrl-underscore)))
+           (edited (nth-value 0 (reduce-once state :char #\x)))
+           (cleared (nshell.presentation::copy-input-state-with
+                     state :suggestion :clear)))
+      (expect "ECHO first" :to-equal (nshell.presentation:input-state-buffer partial))
+      (expect "echo first one" :to-equal (nshell.presentation:input-state-buffer whole))
+      (expect "echo first one" :to-equal (nshell.presentation:input-state-buffer after-partial))
+      (expect "ECHO first one" :to-equal (nshell.presentation:input-state-buffer words-only))
+      (expect "ECHO f" :to-equal (nshell.presentation:input-state-buffer undone))
+      (dolist (result (list whole words-only edited cleared))
+        (expect (nshell.presentation::input-state-suggestion-replacement result)
+                :to-be-null))))
 
   (it "input-state-ctrl-e-at-eol-accepts-suggestion"
     (expect t :to-be (check-entire-suggestion "git" " status" :ctrl-e)))

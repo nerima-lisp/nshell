@@ -104,7 +104,10 @@
    state
    :buffer (suggestion-append-edit-buffer edit (input-state-buffer state))
    :cursor-pos (suggestion-append-edit-cursor-pos edit)
-   :suggestion (or (suggestion-append-edit-remaining edit) :clear)))
+   :suggestion (or (suggestion-append-edit-remaining edit) :clear)
+   :suggestion-replacement (if (suggestion-append-edit-remaining edit)
+                               (input-state-suggestion-replacement state)
+                               :clear)))
 
 (defun suggestion-next-acceptance-segment (suggestion)
   "Return the next autosuggestion acceptance segment.
@@ -152,9 +155,16 @@ fish-style autosuggestion word acceptance for tails such as \" status --short\".
     (suggestion-acceptance-remaining acceptance))))
 
 (defun append-suggestion-to-input-state (state suggestion)
-  (commit-suggestion-acceptance
-   state
-   (%make-suggestion-acceptance suggestion "")))
+  (let ((replacement (input-state-suggestion-replacement state)))
+    (if (and replacement
+             (string-equal replacement
+                           (concatenate (quote string)
+                                        (input-state-buffer state) suggestion)))
+        (copy-input-state-clearing-completion
+         state :buffer replacement :cursor-pos (length replacement)
+         :suggestion :clear :suggestion-replacement :clear)
+        (commit-suggestion-acceptance
+         state (%make-suggestion-acceptance suggestion "")))))
 
 (defun accept-suggestion-at-eol (state)
   (with-normalized-input-state (state state)

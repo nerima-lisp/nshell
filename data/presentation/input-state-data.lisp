@@ -80,6 +80,7 @@ SCROLL of NIL centres the selected row."
     (last-candidates nil list :override)
     (completion-pager nil (or null completion-pager) :override)
     (suggestion nil (or null string) :override)
+    (suggestion-replacement nil (or null string) :suggestion-replacement)
     (mode :insert input-mode :or)
     (vi-count nil (or null integer) :override)
     (vi-visual-anchor nil (or null integer) :anchor)

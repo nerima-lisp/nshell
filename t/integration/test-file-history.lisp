@@ -1,5 +1,39 @@
 (in-package #:nshell/test)
 
+(describe "history-clear-backups"
+  (it "clear-removes-backups-but-delete-does-not"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((path (namestring (merge-pathnames "history" directory)))
+             (backups (mapcar (lambda (suffix) (concatenate 'string path suffix))
+                              '(".corrupt-1" ".pre-v0-1" ".pre-v42-12")))
+             (unrelated (concatenate 'string path ".corrupt-abc"))
+             (nshell.infrastructure.persistence:*history-file-path-override* path)
+             (nshell.infrastructure.persistence:*history-file-mutations-enabled-p* t))
+        (nshell.infrastructure.persistence:append-history-entry "example")
+        (dolist (file (cons unrelated backups))
+          (with-open-file (stream file :direction :output :if-exists :error)
+            (write-string "saved" stream)))
+        (expect t :to-be (nshell.infrastructure.persistence:delete-history-entry "example"))
+        (dolist (file backups) (expect (probe-file file) :to-be-truthy))
+        (expect t :to-be (nshell.infrastructure.persistence:clear-history-file))
+        (dolist (file backups) (expect (probe-file file) :to-be-null))
+        (expect (probe-file unrelated) :to-be-truthy))))
+  (it "clear-reports-a-backup-symlink-and-keeps-its-target"
+    (host-kit:with-temporary-directory (directory)
+      (let* ((path (namestring (merge-pathnames "history" directory)))
+             (target (namestring (merge-pathnames "target" directory)))
+             (link (concatenate 'string path ".corrupt-1"))
+             (nshell.infrastructure.persistence:*history-file-path-override* path)
+             (nshell.infrastructure.persistence:*history-file-mutations-enabled-p* t)
+             (*error-output* (make-string-output-stream)))
+        (nshell.infrastructure.persistence:append-history-entry "example")
+        (with-open-file (stream target :direction :output :if-exists :error)
+          (write-string "saved" stream))
+        (sb-posix:symlink target link)
+        (expect nil :to-be (nshell.infrastructure.persistence:clear-history-file))
+        (expect (search link (get-output-stream-string *error-output*)) :to-be-truthy)
+        (expect "saved" :to-equal (uiop:read-file-string target))))))
+
 (describe "file-history-tests"
   (it "file-history-append"
     "Appending to file history works"

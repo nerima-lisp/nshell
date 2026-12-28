@@ -114,7 +114,8 @@ NIL. Read and written only while the history file lock is held.")
   (or *history-file-path-override* (%default-history-file-path)))
 
 (defun %history-path-stamp (path)
-  (nshell.infrastructure.acl:path-stat-stamp (namestring path)))
+  (ignore-errors
+    (nshell.infrastructure.acl:path-stat-stamp (sb-ext:native-namestring path))))
 
 (defun history-file-stamp ()
   "Return the history file's device, inode, size, and subsecond mtime and ctime,
@@ -495,7 +496,7 @@ NIL otherwise. A record returned here equals the one the Lisp reader builds."
 
   (defun %escaped-history-path (path)
     (with-output-to-string (stream)
-      (loop for character across (namestring path)
+      (loop for character across (sb-ext:native-namestring path)
             for code = (char-code character)
             do (cond
                  ((char= character #\\) (write-string "\\\\" stream))
@@ -553,7 +554,7 @@ NIL otherwise. A record returned here equals the one the Lisp reader builds."
               (if (= (sb-posix:syscall-errno condition) sb-posix:eexist)
                   (sb-posix:open (namestring path) create-flags #o600)
                   (error condition))))
-          (sb-posix:open (namestring path) safe-flags))))
+          (sb-posix:open (sb-ext:native-namestring path) safe-flags))))
 
   (defun %open-history-stream (path &key append (fix-mode-p t))
   (let* ((fd
@@ -631,7 +632,7 @@ NIL otherwise. A record returned here equals the one the Lisp reader builds."
           finally (error "Unable to allocate a temporary history file.")))
 
   (defun %fsync-history-directory (path)
-    (let ((fd (sb-posix:open (namestring (uiop:pathname-directory-pathname path))
+    (let ((fd (sb-posix:open (sb-ext:native-namestring (uiop:pathname-directory-pathname path))
                              sb-posix:o-rdonly)))
       (unwind-protect (sb-posix:fsync fd)
         (sb-posix:close fd))))
@@ -644,7 +645,7 @@ NIL otherwise. A record returned here equals the one the Lisp reader builds."
              (let* ((remaining (sb-posix:stat-size (sb-posix:fstat input-fd)))
                     (output-fd
                       (loop for index from 1 to 1000000
-                            for backup = (format nil "~a~a~d" (namestring path) suffix index)
+                            for backup = (format nil "~a~a~d" (sb-ext:native-namestring path) suffix index)
                             do (handler-case
                                    (return (sb-posix:open
                                             backup
@@ -1301,7 +1302,7 @@ are the file's stamps before and after it."
                                       (push candidate failures))
                                 (error () (push candidate failures)))))
                 (sb-posix:closedir directory))))
-        (error () (push (namestring parent) failures)))
+        (error () (push (sb-ext:native-namestring parent) failures)))
       failures))
 
   (defun %history-base36-p (text)
@@ -1406,7 +1407,7 @@ are the file's stamps before and after it."
                                  (setf failures (nconc failures (%clear-history-rotation-directory
                                                                 (concatenate 'string (sb-ext:native-namestring parent) name))))))))
               (sb-posix:closedir directory)))
-        (error () (push (namestring parent) failures)))
+        (error () (push (sb-ext:native-namestring parent) failures)))
       failures))
 
   (defun %mutate-history-file (operation rewrite &key after-write)

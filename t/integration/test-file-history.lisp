@@ -233,6 +233,77 @@
                                          (sb-ext:parse-native-namestring backup)))))))
           (if old-home (sb-posix:setenv "HOME" old-home 1) (sb-posix:unsetenv "HOME"))
           (if old-xdg (sb-posix:setenv "XDG_DATA_HOME" old-xdg 1) (sb-posix:unsetenv "XDG_DATA_HOME"))))))
+  (it "clear-delete-and-load-read-the-legacy-source-under-special-character-home"
+    (:tags '(:history-legacy-clear))
+    (host-kit:with-temporary-directory (root)
+      (let ((old-home (sb-ext:posix-getenv "HOME"))
+            (old-xdg (sb-ext:posix-getenv "XDG_DATA_HOME"))
+            (nshell.infrastructure.persistence:*history-file-path-override* nil)
+            (nshell.infrastructure.persistence:*history-file-mutations-enabled-p* t))
+        (flet ((present-p (path)
+                 (nshell.infrastructure.persistence::%history-file-present-p
+                  (sb-ext:parse-native-namestring path)))
+               (texts ()
+                 (mapcar #'nshell.infrastructure.persistence:history-record-text
+                         (nshell.infrastructure.persistence:load-history-file))))
+          (unwind-protect
+               (loop for name in '("home[" "home*" "home?" "home\\")
+                     for number from 0
+                     do (dolist (operation '(:clear :delete :load))
+                          (let* ((case-root (format nil "~a~d-~(~a~)/"
+                                                    (namestring root) number operation))
+                                 (home (concatenate 'string case-root name))
+                                 (legacy (concatenate 'string home "/.nshell_history")))
+                            (sb-posix:mkdir case-root #o700)
+                            (sb-posix:mkdir home #o700)
+                            (sb-posix:setenv "HOME" home 1)
+                            (sb-posix:setenv "XDG_DATA_HOME"
+                                             (concatenate 'string case-root "data/") 1)
+                            (let ((fd (sb-posix:open legacy
+                                                     (logior sb-posix:o-creat sb-posix:o-wronly)
+                                                     #o600)))
+                              (with-open-stream (stream (sb-sys:make-fd-stream
+                                                         fd :output t :auto-close t))
+                                (format stream "# nshell-history-v2 10~%echo saved~%")))
+                            (ecase operation
+                              (:clear
+                               (expect t :to-be (nshell.infrastructure.persistence:clear-history-file))
+                               (expect nil :to-be (present-p legacy))
+                               (expect (texts) :to-be-null))
+                              (:delete
+                               (expect t :to-be (nshell.infrastructure.persistence:delete-history-entry
+                                                 "echo saved"))
+                               (expect (texts) :to-be-null))
+                              (:load
+                               (expect '("echo saved") :to-equal (texts))
+                               (expect t :to-be (present-p (concatenate 'string legacy ".pre-v0-1")))
+                               (expect '("echo saved") :to-equal (texts)))))))
+            (if old-home (sb-posix:setenv "HOME" old-home 1) (sb-posix:unsetenv "HOME"))
+            (if old-xdg (sb-posix:setenv "XDG_DATA_HOME" old-xdg 1) (sb-posix:unsetenv "XDG_DATA_HOME")))))))
+  (it "clear-reports-legacy-failures-without-namestring-escapes"
+    (:tags '(:history-legacy-clear))
+    (host-kit:with-temporary-directory (root)
+      (let* ((old-home (sb-ext:posix-getenv "HOME"))
+             (old-xdg (sb-ext:posix-getenv "XDG_DATA_HOME"))
+             (home (concatenate 'string (namestring root) "home["))
+             (legacy (concatenate 'string home "/.nshell_history"))
+             (target (concatenate 'string home "/target"))
+             (nshell.infrastructure.persistence:*history-file-path-override* nil)
+             (nshell.infrastructure.persistence:*history-file-mutations-enabled-p* t)
+             (*error-output* (make-string-output-stream)))
+        (unwind-protect
+             (progn
+               (sb-posix:mkdir home #o700)
+               (sb-posix:setenv "HOME" home 1)
+               (sb-posix:setenv "XDG_DATA_HOME" (concatenate 'string (namestring root) "data/") 1)
+               (nshell.infrastructure.persistence:append-history-entry "example")
+               (sb-posix:symlink target legacy)
+               (expect nil :to-be (nshell.infrastructure.persistence:clear-history-file))
+               (expect (search (format nil "unable to remove ~a:" legacy)
+                               (get-output-stream-string *error-output*))
+                       :to-be-truthy))
+          (if old-home (sb-posix:setenv "HOME" old-home 1) (sb-posix:unsetenv "HOME"))
+          (if old-xdg (sb-posix:setenv "XDG_DATA_HOME" old-xdg 1) (sb-posix:unsetenv "XDG_DATA_HOME"))))))
   (it "clear-reports-legacy-symlink"
     (:tags '(:history-legacy-clear))
     (host-kit:with-temporary-directory (root)

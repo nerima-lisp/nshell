@@ -1244,10 +1244,55 @@ are the file's stamps before and after it."
         (error (condition)
           (%report-history-error "append to" path condition)
           nil))))
-  (defun %mutate-history-file (operation rewrite)
+  (defun %history-decimal-p (text &key positive)
+    (and (plusp (length text))
+         (every (lambda (character) (char<= #\0 character #\9)) text)
+         (or (= (length text) 1) (char/= (char text 0) #\0))
+         (or (not positive)
+             (and (not (string= text "0"))
+                  (<= (length text) 7)
+                  (<= (parse-integer text) 1000000)))))
+
+  (defun %history-backup-suffix-p (suffix)
+    (cond
+      ((uiop:string-prefix-p ".corrupt-" suffix)
+       (%history-decimal-p (subseq suffix (length ".corrupt-")) :positive t))
+      ((uiop:string-prefix-p ".pre-v" suffix)
+       (let* ((start (length ".pre-v"))
+              (separator (position #\- suffix :start start)))
+         (and separator
+              (%history-decimal-p (subseq suffix start separator))
+              (%history-decimal-p (subseq suffix (1+ separator)) :positive t))))
+      (t nil)))
+
+  (defun %clear-history-backups (path)
+    (let* ((prefix (file-namestring (pathname path)))
+           (parent (uiop:pathname-directory-pathname path))
+           (failures nil))
+      (handler-case
+          (let ((directory (sb-posix:opendir (namestring parent))))
+            (unwind-protect
+                 (loop for entry = (sb-posix:readdir directory)
+                       until (sb-alien:null-alien entry)
+                       for name = (sb-posix:dirent-name entry)
+                       when (and (uiop:string-prefix-p prefix name)
+                                 (%history-backup-suffix-p (subseq name (length prefix))))
+                         do (let ((candidate (merge-pathnames name parent)))
+                              (handler-case
+                                  (if (sb-posix:s-isreg
+                                       (sb-posix:stat-mode (sb-posix:lstat (namestring candidate))))
+                                      (sb-posix:unlink (namestring candidate))
+                                      (push (namestring candidate) failures))
+                                (error () (push (namestring candidate) failures)))))
+              (sb-posix:closedir directory)))
+        (error () (push (namestring parent) failures)))
+      failures))
+
+  (defun %mutate-history-file (operation rewrite &key after-write)
   (if (not *history-file-mutations-enabled-p*)
       t
-      (let ((path (history-file-path)))
+      (let ((path (history-file-path))
+            (rewritten-p nil))
         (handler-case
             (progn
               (ensure-directories-exist path)
@@ -1267,17 +1312,26 @@ are the file's stamps before and after it."
                        (funcall rewrite records)
                      (when changed-p
                        (%write-history-records-atomically
-                        path updated-records))))))
+                        path updated-records)
+                       (setf rewritten-p t)
+                       (when after-write (funcall after-write path)))))))
               t)
           (error (condition)
             (%report-history-error operation path condition)
-            nil)))))
+            (values nil rewritten-p))))))
   (defun clear-history-file ()
   (%mutate-history-file
    "clear"
    (lambda (records)
      (declare (ignore records))
-     (values nil t))))
+     (values nil t))
+   :after-write
+   (lambda (path)
+     (let ((failures (%clear-history-backups path)))
+       (unless *history-file-path-override*
+         (setf failures (nconc failures (%clear-history-backups (%legacy-history-file-path)))))
+       (when failures
+         (error "Unable to remove history backups: ~{~a~^, ~}" failures))))))
   (defun delete-history-entry (text)
   (check-type text string)
   (%mutate-history-file

@@ -242,13 +242,13 @@
 
 (defun %history-clear (history args)
   (declare (ignore args))
-  (cond
-    ((null history) (values nil 0))
-    ((not (nshell.infrastructure.persistence:clear-history-file))
-     (values nil 1))
-    (t
-     (history-kit:history-clear history)
-     (values nil 0))))
+  (if (null history)
+      (values nil 0)
+      (multiple-value-bind (success-p rewritten-p)
+          (nshell.infrastructure.persistence:clear-history-file)
+        (when (or success-p rewritten-p)
+          (history-kit:history-clear history))
+        (values nil (if success-p 0 1)))))
 
 (defun %history-size (history args)
   (declare (ignore args))

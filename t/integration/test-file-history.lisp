@@ -2,6 +2,7 @@
 
 (describe "history-clear-backups"
   (it "clear-removes-backups-but-delete-does-not"
+    (:tags '(:history-session-clear))
     (host-kit:with-temporary-directory (directory)
       (let* ((path (namestring (merge-pathnames "history" directory)))
              (backups (mapcar (lambda (suffix) (concatenate 'string path suffix))
@@ -19,6 +20,7 @@
         (dolist (file backups) (expect (probe-file file) :to-be-null))
         (expect (probe-file unrelated) :to-be-truthy))))
   (it "clear-reports-a-backup-symlink-and-keeps-its-target"
+    (:tags '(:history-session-clear))
     (host-kit:with-temporary-directory (directory)
       (let* ((path (namestring (merge-pathnames "history" directory)))
              (target (namestring (merge-pathnames "target" directory)))
@@ -33,6 +35,30 @@
         (expect nil :to-be (nshell.infrastructure.persistence:clear-history-file))
         (expect (search link (get-output-stream-string *error-output*)) :to-be-truthy)
         (expect "saved" :to-equal (uiop:read-file-string target))))))
+
+(describe "history-clear-session"
+  (it "clears-session-when-backup-removal-fails"
+    (:tags '(:history-session-clear))
+    (host-kit:with-temporary-directory (directory)
+      (let* ((path (namestring (merge-pathnames "history" directory)))
+             (target (namestring (merge-pathnames "target" directory)))
+             (link (concatenate 'string path ".corrupt-1"))
+             (history (history-kit:make-history))
+             (nshell.infrastructure.persistence:*history-file-path-override* path)
+             (nshell.infrastructure.persistence:*history-file-mutations-enabled-p* t)
+             (*error-output* (make-string-output-stream)))
+        (history-kit:history-add history "example")
+        (nshell.infrastructure.persistence:append-history-entry "example")
+        (with-open-file (stream target :direction :output :if-exists :error)
+          (write-string "kept" stream))
+        (sb-posix:symlink target link)
+        (multiple-value-bind (output status)
+            (nshell.application::%history-clear history nil)
+          (declare (ignore output))
+          (expect 1 :to-equal status))
+        (expect (history-kit:history-entries history) :to-be-null)
+        (expect (nshell.infrastructure.persistence:load-history-file) :to-be-null)
+        (expect "kept" :to-equal (uiop:read-file-string target))))))
 
 (describe "file-history-tests"
   (it "file-history-append"

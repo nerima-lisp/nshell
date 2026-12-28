@@ -493,11 +493,22 @@ NIL otherwise. A record returned here equals the one the Lisp reader builds."
         (when (> (length text) limit)
           (write-string "..." stream)))))
 
-  (defun %report-history-error (operation path condition)
+  (defun %escaped-history-path (path)
+    (with-output-to-string (stream)
+      (loop for character across (namestring path)
+            for code = (char-code character)
+            do (cond
+                 ((char= character #\\) (write-string "\\\\" stream))
+                 ((or (< code 32) (<= 127 code 159))
+                  (format stream "\\u~4,'0X" code))
+                 (t (write-char character stream))))))
+
+  (defun %report-history-error (operation path condition &key full-path-p)
     (format *error-output*
             "nshell: history: unable to ~a ~a: ~a~%"
             operation
-            (%single-line-history-message (namestring path))
+            (if full-path-p (%escaped-history-path path)
+                (%single-line-history-message (namestring path)))
             (%single-line-history-message condition)))
 
 
@@ -1440,6 +1451,9 @@ are the file's stamps before and after it."
                  (setf failures (nconc failures (%remove-history-regular-file (namestring legacy)))))
              (error () (push (namestring legacy) failures)))))
        (when failures
+         (dolist (failure failures)
+           (%report-history-error "remove" (pathname failure) "unable to remove history artifact"
+                                  :full-path-p t))
          (error "Unable to remove history backups: ~{~a~^, ~}" failures))))))
   (defun delete-history-entry (text)
   (check-type text string)

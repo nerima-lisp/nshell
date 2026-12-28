@@ -1244,25 +1244,24 @@ are the file's stamps before and after it."
         (error (condition)
           (%report-history-error "append to" path condition)
           nil))))
-  (defun %history-decimal-p (text &key positive)
+  (defun %history-decimal-p (text &key positive bounded)
     (and (plusp (length text))
          (every (lambda (character) (char<= #\0 character #\9)) text)
          (or (= (length text) 1) (char/= (char text 0) #\0))
-         (or (not positive)
-             (and (not (string= text "0"))
-                  (<= (length text) 7)
-                  (<= (parse-integer text) 1000000)))))
+         (or (not positive) (not (string= text "0")))
+         (or (not bounded)
+             (and (<= (length text) 7) (<= (parse-integer text) 1000000)))))
 
   (defun %history-backup-suffix-p (suffix)
     (cond
       ((uiop:string-prefix-p ".corrupt-" suffix)
-       (%history-decimal-p (subseq suffix (length ".corrupt-")) :positive t))
+       (%history-decimal-p (subseq suffix (length ".corrupt-")) :positive t :bounded t))
       ((uiop:string-prefix-p ".pre-v" suffix)
        (let* ((start (length ".pre-v"))
               (separator (position #\- suffix :start start)))
          (and separator
               (%history-decimal-p (subseq suffix start separator))
-              (%history-decimal-p (subseq suffix (1+ separator)) :positive t))))
+              (%history-decimal-p (subseq suffix (1+ separator)) :positive t :bounded t))))
       (t nil)))
 
   (defun %clear-history-backups (path)
@@ -1284,6 +1283,110 @@ are the file's stamps before and after it."
                                       (sb-posix:unlink (namestring candidate))
                                       (push (namestring candidate) failures))
                                 (error () (push (namestring candidate) failures)))))
+              (sb-posix:closedir directory)))
+        (error () (push (namestring parent) failures)))
+      failures))
+
+  (defun %history-base36-p (text)
+    (and (plusp (length text))
+         (every (lambda (character)
+                  (or (char<= #\0 character #\9)
+                      (char<= #\a character #\z)
+                      (char<= #\A character #\Z)))
+                text)))
+
+  (defun %history-temporary-suffix-p (suffix)
+    (when (and (plusp (length suffix)) (char= (char suffix 0) #\.))
+      (let ((middle (position #\. suffix :start 1)))
+        (when middle
+          (let ((end (position #\. suffix :start (1+ middle))))
+            (and end
+                 (string= suffix ".tmp" :start1 end)
+                 (%history-decimal-p (subseq suffix 1 middle) :positive t)
+                 (%history-base36-p (subseq suffix (1+ middle) end))))))))
+
+  (defun %history-rotation-member-p (name)
+    (or (member name '("manifest" "original" "older" "newer") :test #'string=)
+        (and (uiop:string-prefix-p "archive-" name)
+             (%history-decimal-p (subseq name (length "archive-")) :positive t :bounded t))
+        (let ((dot (position #\. name)))
+          (and dot
+               (%history-temporary-suffix-p (subseq name dot))
+               (let ((base (subseq name 0 dot)))
+                 (or (member base '("original" "older" "newer") :test #'string=)
+                     (and (uiop:string-prefix-p "archive-" base)
+                          (%history-decimal-p (subseq base (length "archive-"))
+                                              :positive t :bounded t))))))))
+
+  (defun %history-rotation-directory-suffix-p (suffix)
+    (cond
+      ((uiop:string-prefix-p ".rotation-stage-" suffix)
+       (let ((token (subseq suffix (length ".rotation-stage-"))))
+         (and (= (length token) 6) (%history-base36-p token))))
+      ((uiop:string-prefix-p ".rotation.done." suffix)
+       (let* ((start (length ".rotation.done."))
+              (dot (position #\. suffix :start start)))
+         (and dot
+              (%history-decimal-p (subseq suffix start dot) :positive t)
+              (%history-base36-p (subseq suffix (1+ dot))))))
+      (t nil)))
+
+  (defun %history-artifact-file-suffix-p (suffix)
+    (or (and (plusp (length suffix)) (char= (char suffix 0) #\.)
+             (%history-decimal-p (subseq suffix 1) :positive t :bounded t))
+        (%history-temporary-suffix-p suffix)
+        (and (plusp (length suffix)) (char= (char suffix 0) #\.)
+             (let ((dot (position #\. suffix :start 1)))
+               (and dot
+                    (%history-decimal-p (subseq suffix 1 dot) :positive t :bounded t)
+                    (%history-temporary-suffix-p (subseq suffix dot)))))))
+
+  (defun %remove-history-regular-file (path)
+    (handler-case
+        (if (sb-posix:s-isreg (sb-posix:stat-mode (sb-posix:lstat path)))
+            (progn (sb-posix:unlink path) nil)
+            (list path))
+      (error () (list path))))
+
+  (defun %clear-history-rotation-directory (path)
+    (handler-case
+        (if (not (sb-posix:s-isdir (sb-posix:stat-mode (sb-posix:lstat path))))
+            (list path)
+            (let ((directory (sb-posix:opendir path))
+                  (failures nil))
+              (unwind-protect
+                   (loop for entry = (sb-posix:readdir directory)
+                         until (sb-alien:null-alien entry)
+                         for name = (sb-posix:dirent-name entry)
+                         when (%history-rotation-member-p name)
+                           do (setf failures
+                                    (nconc failures
+                                           (%remove-history-regular-file
+                                            (format nil "~a/~a" path name)))))
+                (sb-posix:closedir directory))
+              (handler-case (sb-posix:rmdir path)
+                (error () (push path failures)))
+              failures))
+      (error () (list path))))
+
+  (defun %clear-history-artifacts (path)
+    (let* ((prefix (file-namestring (pathname path)))
+           (parent (uiop:pathname-directory-pathname path))
+           (failures nil))
+      (handler-case
+          (let ((directory (sb-posix:opendir (namestring parent))))
+            (unwind-protect
+                 (loop for entry = (sb-posix:readdir directory)
+                       until (sb-alien:null-alien entry)
+                       for name = (sb-posix:dirent-name entry)
+                       when (uiop:string-prefix-p prefix name)
+                         do (let* ((suffix (subseq name (length prefix)))
+                                   (candidate (namestring (merge-pathnames name parent))))
+                              (cond
+                                ((%history-artifact-file-suffix-p suffix)
+                                 (setf failures (nconc failures (%remove-history-regular-file candidate))))
+                                ((%history-rotation-directory-suffix-p suffix)
+                                 (setf failures (nconc failures (%clear-history-rotation-directory candidate)))))))
               (sb-posix:closedir directory)))
         (error () (push (namestring parent) failures)))
       failures))
@@ -1327,7 +1430,8 @@ are the file's stamps before and after it."
      (values nil t))
    :after-write
    (lambda (path)
-     (let ((failures (%clear-history-backups path)))
+     (let ((failures (nconc (%clear-history-backups path)
+                            (%clear-history-artifacts path))))
        (unless *history-file-path-override*
          (setf failures (nconc failures (%clear-history-backups (%legacy-history-file-path)))))
        (when failures

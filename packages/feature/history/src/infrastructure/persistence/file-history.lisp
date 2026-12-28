@@ -1433,7 +1433,12 @@ are the file's stamps before and after it."
      (let ((failures (nconc (%clear-history-backups path)
                             (%clear-history-artifacts path))))
        (unless *history-file-path-override*
-         (setf failures (nconc failures (%clear-history-backups (%legacy-history-file-path)))))
+         (let ((legacy (%legacy-history-file-path)))
+           (setf failures (nconc failures (%clear-history-backups legacy)))
+           (handler-case
+               (when (%history-file-present-p legacy)
+                 (setf failures (nconc failures (%remove-history-regular-file (namestring legacy)))))
+             (error () (push (namestring legacy) failures)))))
        (when failures
          (error "Unable to remove history backups: ~{~a~^, ~}" failures))))))
   (defun delete-history-entry (text)

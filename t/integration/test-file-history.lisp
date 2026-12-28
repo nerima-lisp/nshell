@@ -138,6 +138,34 @@
         (expect (search link (get-output-stream-string *error-output*)) :to-be-truthy)
         (expect "kept" :to-equal (uiop:read-file-string target-file))))))
 
+(describe "history-clear-legacy"
+  (it "clear-removes-the-legacy-source-and-its-backups"
+    (:tags '(:history-legacy-clear))
+    (host-kit:with-temporary-directory (root)
+      (let* ((old-home (sb-ext:posix-getenv "HOME"))
+             (old-xdg (sb-ext:posix-getenv "XDG_DATA_HOME"))
+             (home (namestring root))
+             (data (namestring (merge-pathnames "data/" root)))
+             (legacy (namestring (merge-pathnames ".nshell_history" root)))
+             (backup (concatenate 'string legacy ".corrupt-1"))
+             (nshell.infrastructure.persistence:*history-file-mutations-enabled-p* t))
+        (unwind-protect
+             (progn
+               (ensure-directories-exist (merge-pathnames "data/file" root))
+               (sb-posix:setenv "HOME" home 1)
+               (sb-posix:setenv "XDG_DATA_HOME" data 1)
+               (let ((nshell.infrastructure.persistence:*history-file-path-override* legacy))
+                 (nshell.infrastructure.persistence:append-history-entry "legacy"))
+               (with-open-file (stream backup :direction :output :if-exists :error)
+                 (write-string "saved" stream))
+               (let ((nshell.infrastructure.persistence:*history-file-path-override* nil))
+                 (expect t :to-be (nshell.infrastructure.persistence:clear-history-file)))
+               (expect (probe-file legacy) :to-be-null)
+               (expect (probe-file backup) :to-be-null))
+          (if old-home (sb-posix:setenv "HOME" old-home 1) (sb-posix:unsetenv "HOME"))
+          (if old-xdg (sb-posix:setenv "XDG_DATA_HOME" old-xdg 1)
+              (sb-posix:unsetenv "XDG_DATA_HOME")))))))
+
 (describe "history-clear-session"
   (it "clears-session-when-backup-removal-fails"
     (:tags '(:history-session-clear))

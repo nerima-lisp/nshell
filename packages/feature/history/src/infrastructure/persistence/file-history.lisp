@@ -101,7 +101,7 @@ NIL. Read and written only while the history file lock is held.")
   (defun %history-file-present-p (path)
     (handler-case
         (progn
-          (sb-posix:lstat (namestring path))
+          (sb-posix:lstat (sb-ext:native-namestring path))
           t)
       (sb-posix:syscall-error (condition)
         (if (= (sb-posix:syscall-errno condition) sb-posix:enoent)
@@ -1275,26 +1275,32 @@ are the file's stamps before and after it."
               (%history-decimal-p (subseq suffix (1+ separator)) :positive t :bounded t))))
       (t nil)))
 
-  (defun %clear-history-backups (path)
+  (defun %clear-history-backups (path &key missing-ok-p)
     (let* ((prefix (file-namestring (pathname path)))
            (parent (uiop:pathname-directory-pathname path))
            (failures nil))
       (handler-case
-          (let ((directory (sb-posix:opendir (namestring parent))))
-            (unwind-protect
+          (let ((directory (handler-case
+                               (sb-posix:opendir (sb-ext:native-namestring parent))
+                             (sb-posix:syscall-error (condition)
+                               (unless (and missing-ok-p
+                                            (= (sb-posix:syscall-errno condition) sb-posix:enoent))
+                                 (error condition))))))
+            (when directory
+              (unwind-protect
                  (loop for entry = (sb-posix:readdir directory)
                        until (sb-alien:null-alien entry)
                        for name = (sb-posix:dirent-name entry)
                        when (and (uiop:string-prefix-p prefix name)
                                  (%history-backup-suffix-p (subseq name (length prefix))))
-                         do (let ((candidate (merge-pathnames name parent)))
+                         do (let ((candidate (concatenate 'string (sb-ext:native-namestring parent) name)))
                               (handler-case
                                   (if (sb-posix:s-isreg
-                                       (sb-posix:stat-mode (sb-posix:lstat (namestring candidate))))
-                                      (sb-posix:unlink (namestring candidate))
-                                      (push (namestring candidate) failures))
-                                (error () (push (namestring candidate) failures)))))
-              (sb-posix:closedir directory)))
+                                       (sb-posix:stat-mode (sb-posix:lstat candidate)))
+                                      (sb-posix:unlink candidate)
+                                      (push candidate failures))
+                                (error () (push candidate failures)))))
+                (sb-posix:closedir directory))))
         (error () (push (namestring parent) failures)))
       failures))
 
@@ -1391,13 +1397,14 @@ are the file's stamps before and after it."
                        until (sb-alien:null-alien entry)
                        for name = (sb-posix:dirent-name entry)
                        when (uiop:string-prefix-p prefix name)
-                         do (let* ((suffix (subseq name (length prefix)))
-                                   (candidate (namestring (merge-pathnames name parent))))
+                         do (let ((suffix (subseq name (length prefix))))
                               (cond
                                 ((%history-artifact-file-suffix-p suffix)
-                                 (setf failures (nconc failures (%remove-history-regular-file candidate))))
+                                 (setf failures (nconc failures (%remove-history-regular-file
+                                                                (concatenate 'string (sb-ext:native-namestring parent) name)))))
                                 ((%history-rotation-directory-suffix-p suffix)
-                                 (setf failures (nconc failures (%clear-history-rotation-directory candidate)))))))
+                                 (setf failures (nconc failures (%clear-history-rotation-directory
+                                                                (concatenate 'string (sb-ext:native-namestring parent) name))))))))
               (sb-posix:closedir directory)))
         (error () (push (namestring parent) failures)))
       failures))
@@ -1445,14 +1452,14 @@ are the file's stamps before and after it."
                             (%clear-history-artifacts path))))
        (unless *history-file-path-override*
          (let ((legacy (%legacy-history-file-path)))
-           (setf failures (nconc failures (%clear-history-backups legacy)))
+           (setf failures (nconc failures (%clear-history-backups legacy :missing-ok-p t)))
            (handler-case
                (when (%history-file-present-p legacy)
-                 (setf failures (nconc failures (%remove-history-regular-file (namestring legacy)))))
-             (error () (push (namestring legacy) failures)))))
+                 (setf failures (nconc failures (%remove-history-regular-file (sb-ext:native-namestring legacy)))))
+             (error () (push (sb-ext:native-namestring legacy) failures)))))
        (when failures
          (dolist (failure failures)
-           (%report-history-error "remove" (pathname failure) "unable to remove history artifact"
+           (%report-history-error "remove" (sb-ext:parse-native-namestring failure) "unable to remove history artifact"
                                   :full-path-p t))
          (error "Unable to remove history backups: ~{~a~^, ~}" failures))))))
   (defun delete-history-entry (text)

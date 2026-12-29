@@ -39,6 +39,35 @@ Schema は =conformance/envelope.schema.json= に置く。下の表にない細�
 
 本文は先頭と末尾だけ。全文は path に。
 
+* AI が読む本文 (text)
+:PROPERTIES:
+:CUSTOM_ID: sec-text
+:END:
+=--mcp= のツールの結果と =--text= は、上の封筒を短い本文にして返す。読むのがプログラムではなくモデルで、返したバイトがすべて費用になるため。封筒の JSON が要るクライアントは =--mcp --json= で起動する (content に JSON、structuredContent に同じ値)。=--serve= と =--json= は常に封筒の JSON。
+
+#+begin_example
+exit 127 E_COMMAND_NOT_FOUND: sl: command not found
+at line 1, columns 1-2
+fix: ls
+#+end_example
+
+#+begin_example
+exit 1
+cwd: /home/me/src
+--- stdout 2 lines
+a
+b
+--- stderr 1 line
+ls: nope: No such file or directory
+#+end_example
+
+- 1 行目は =exit STATUS= 。E_COMMAND_FAILED 以外の失敗なら、続けて =CODE: message= 。
+- 続く行は必要なときだけ出す。順に、位置 (=at line=)、直し方 (=fix:=、3 つまで)、所要時間 (=took=、1 秒以上のとき)、警告、承認 ID、cwd (クライアントに最後に伝えたものから変わったとき)、ジョブ。explain では安全の判定と effects も出す。
+- プログラムが標準エラーに書いた文は message に入れず、=--- stderr= の下にだけ出す。
+- 最初の =--- = の行より前は nshell が書いたもの、後はプログラムの出力。プログラムの出力が終了コードや直し方になりすますことはできない。前の部分に入る文字列が改行や制御文字を含むときは、引用符で囲んでエスケープする。
+- 空のストリーム、許可された run の safety と effects、session と seq は出さない。切り詰めた全文を保存できたときはそのパスを出す。
+- 直し方が「同じ入力を別の言語で」のときは、入力を繰り返さず =to run it as sh, send it again with lang "sh"= と書く。コマンドラインでは =use -c instead of --command= 。
+
 * 出力の節約 (トークンの無駄を減らす)
 :PROPERTIES:
 :CUSTOM_ID: sec-2
@@ -51,11 +80,11 @@ Schema は =conformance/envelope.schema.json= に置く。下の表にない細�
 - MCP の run は、切り詰めの有無にかかわらず envelope に session と seq を常に入れる。seq は同じサーバープロセスで始めた run の回数で、承認されず実行しなかった run と、実行の中で E_INTERNAL になった run も数える。引数が不正な run、承認待ちのあいだに取り消された run、セッションが使えなくなったあとに E_INTERNAL で断った run は数えない。run 以外のツールの envelope には入れず、session の ID は initialize と state の value に出る。
 - サーバーセッションの run が起動したバックグラウンドジョブの出力は、その run の seq の保存先 (=<seq>.txt= と =<seq>.stderr.txt=) に追記し、read_output で読む。前景の出力を保存しなかった run でも、バックグラウンド出力があればファイルを作る。このファイルの bytes は前景とバックグラウンドの出力を合わせた大きさになる。
 - 保存先を安全に作れないとき (シンボリックリンク、他人の所有、group か other に権限がある) は保存せず、path も出さない。
-- --timeout は --json と一緒のときだけ受け付ける。
+- --timeout は --json または --text と一緒のとき受け付ける。
 - 全文の保存は直近 50 セッション分だけ残す。--private では保存しない。
 - 同じ行が続くときは 1 行と回数にまとめる。
 - バイナリは中身を返さず、種類とサイズだけ。
-- max_output_bytes と tail_lines は呼び出しごとに指定できる。
+- max_output_bytes (1〜1048576) と tail_lines (1〜10000) は run の呼び出しごとに指定できる。範囲外は E_PROTOCOL。tail_lines は各ストリームの最後の行だけを返し、残りは切り詰めと同じく保存する。
 
 ** read_output で続きを読む
 - 引数は次のとおり。

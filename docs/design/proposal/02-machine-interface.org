@@ -53,13 +53,13 @@ $ nshell --serve          # stdio 上の JSON Lines。セッション状態を�
 - list_sessions と read_state は 1 リリースのあいだ非推奨として残す。
 - query は =(?- …)= の 1 つの form を読み取り専用で評価し、レコードの一覧を返す (06-F)。引数が不正なときは E_PROTOCOL、読めない文字列は E_PARSE、推論の上限か期限を超えたときは E_QUERY_LIMIT で、途中までの答えは返さない。
 - セッションは 1 つのサーバープロセスに 1 つ。cwd・変数・関数は run の呼び出しをまたいで続く。
-- ツールの結果は U6 の envelope。 =structuredContent= に envelope の object、 =content[0]= の text に同じ JSON を入れ、 =isError= は ok が false のときだけ true。
+- =--mcp --json= のツールの結果は U6 の envelope。 =structuredContent= に envelope の object、 =content[0]= の text に同じ JSON を入れ、 =isError= は ok が false のときだけ true。
 - 未知のツール名は JSON-RPC のエラー -32602。ツールの引数が不正なときは、E_PROTOCOL の ok:false の envelope を返す。
 - プロトコルの失敗は、JSON-RPC の整数のコードで返す (U6)。
 - JSON の object でないメッセージには、id を null にして -32600 を返す。
 - E_TIMEOUT の run で、その run を実行するスレッドを止められなかったときは、シェルの状態がまだ変わりうるため、サーバーのプロセスを起動し直すまで run・explain・complete・state は E_INTERNAL を返す。history・help・policy・initialize・query・read_output と非推奨のツールは使える。
 - 出力の保存先のセッションのディレクトリは、ほかのプロセスに消されても作り直す。保存に失敗したときは標準エラー出力にだけ知らせる。
-- run の引数は =input= と =timeout= (秒。既定は --json と同じ)。U6 の max_output_bytes と tail_lines は MCP の run ではまだ使わず、知らない引数は無視する。tools/list のツールの並びは、initialize ツールの value の =methods= と同じ順 (U5)。
+- run の引数は =input= と =timeout= (秒。既定は --json と同じ)。ほかに lang (下の「sh の入力」)、max_output_bytes、tail_lines (U6)。知らない引数は無視する。tools/list のツールの並びは、initialize ツールの value の =methods= と同じ順 (U5)。
 
 | run         | 入力を評価。status / stdout / stderr / value / error を返す                                                                                                                               |
 | explain     | 実行せずに AST・危険度 (safe / confirm / block)・理由を返す。forms には各形式の kind を入れる (名前解決の rule は言語仕様の実装 (P2) までは null)。CLI では =nshell [--json] explain '…'= |
@@ -71,6 +71,22 @@ $ nshell --serve          # stdio 上の JSON Lines。セッション状態を�
 | policy      | 安全規則の一覧 (U7)                                                                                                                                                                       |
 | read_output | 省略された出力の続き。不透明な id と offset で読み、出力の保存先の外は拒否する。引数・単位・上限・エラーは U6「read_output で続きを読む」                                                 |
 | query       | 履歴・ジョブ・補完の事実への論理クエリ (06-F)。引数は =query= (=(?- …)= の文字列) と =limit= (返すレコード数。正の整数)                                                                   |
+
+- =--json= を付けない =--mcp= のツールの結果は U6 の本文 (text)。tools/list はモデルが要る run と explain だけを返し、ほかのツールは名前で呼べば答える。=--mcp --json= は全部を返す。
+
+** sh の入力 (lang)
+AI が最もよく知っている書き方は sh なので、機械向けの入口は sh のスクリプトをそのまま受け取る。対話の言語と bare-line は変えない。
+
+- run と explain の lang は "nshell" (既定) か "sh"。コマンドラインでは =--json= か =--text= に =-c SCRIPT= を付けるか、スクリプトを標準入力で渡す。=-c= だけの挙動は変えない。
+- sh の入力は PATH の bash、なければ /bin/sh がスクリプトのファイルとして実行する。期限・端末入力の検出・出力の節約・封筒は nshell の入力と同じ。
+- スクリプトが終わったときの作業ディレクトリと export した変数を、同じセッションの次の run (どちらの言語でも) に引き継ぐ。関数・エイリアス・export していない変数・シェルのオプションは引き継がない。期限で止めたとき、exec したとき、スクリプトが EXIT の trap を置き換えたときは、セッションの状態を変えない。後の 2 つと、スクリプトの一時ディレクトリ ($0 の場所) に cd したときは W_SESSION_STATE の警告を付ける。後始末ではセッションの PATH から env を探し、見つからなければ /usr/bin/env を使う。状態の書き出しが途中で失敗したときも W_SESSION_STATE の警告を付ける。UTF-8 でない値もそのまま引き継ぐ。
+- 判定は safe にならない。含まれるコマンドのどれかが block なら block、それ以外は confirm (classify/sh-script)。文字列を区切って見る近似で、サンドボックスではない。リダイレクトや引用符、行の継続を含むありふれた書き方でも見落とすことがある。effects は空。
+- 人の端末につないだセッション (--attach) では E_NOT_IMPLEMENTED。
+- nshell の入力に、sh と意味が違うのにエラーにならない書き方 (={ …; }=、=[[=、trap、local、echo -n/-e、set -e/-u/-x、バッククォート、=${...}=、=$1=、=$#=、=$$=、=(...); COMMAND=、=(COMMAND; COMMAND)=、代入だけを並べた =x=1 y=2=、=$RANDOM= などの bash の変数、umask、ulimit、行末の =\= による継続) があれば、何も実行せず E_UNSUPPORTED_SYNTAX を返し、fixes で lang "sh" を示す。対話とスクリプトの実行には適用しない。利用者が同じ名前の関数やエイリアスを定義していれば拒否しない。S 式の後ろに 1 つの =;= で書いたコメントは =(...); COMMAND= と区別できないので、=;;= で書く。
+- セッションの作業ディレクトリが消えていたら、次の run は何も実行せず E_PROTOCOL を返し、セッションを残っている親ディレクトリへ移す。message に移った先を書く。run 自身が消したときは、結果を返して親へ移し、W_SESSION_STATE の警告で知らせる。
+
+** 起動時の承認
+=--serve= と =--mcp= に =--approve confirm= を付けて起動すると、confirm の入力を尋ねずに実行する。起動した人の事前の承認として扱う。block は付けても拒否する。要求の引数では有効にできない。この承認は、入力に含まれるコマンド置換と、入力が呼ぶ関数の中の confirm にも及ぶ。その中の block は拒否する。人が 1 件ずつ承認した入力では、その中の置換と関数の confirm には及ばない。--attach とは併用できない (つないだ端末の人が承認する)。initialize の value の policy.approval に "ask" か "preapproved" を入れる。
 
 ** MCP での承認
 - elicitation/create を送るのは、MCP の initialize 要求でネゴシエートした版が 2025-06-18 で、クライアントが elicitation の capability を宣言したときだけ。それ以外のクライアント (2024-11-05 のもの、capability を宣言しないもの) には、confirm の入力に E_NEEDS_APPROVAL を返す。 =requestedSchema= は ={approve: boolean}= 。
@@ -99,7 +115,7 @@ list_sessions と read_state の応答は envelope にせず、従来の形の�
 承認を求めるのは、NSHELL_AGENT=1 のとき、MCP、--serve の 3 つ。既存の origin 判定を通す。--json の単発実行は危険度を報告するだけで、承認は求めない。
 
 - safe: そのまま実行。MCP でも承認なしで実行する
-- confirm: 人の承認が必要。承認 ID がなければ E_NEEDS_APPROVAL を返し、実行しない。承認できる人がいないときは、承認 ID を付けずに E_NEEDS_APPROVAL を返す
+- confirm: 人の承認が必要。承認 ID がなければ E_NEEDS_APPROVAL を返し、実行しない。承認できる人がいないときは、承認 ID を付けずに E_NEEDS_APPROVAL を返し、許可できるのは起動した人だけだと message に書く。--approve confirm で起動したサーバーは尋ねずに実行する
 - block: 常に拒否 (E_BLOCKED_BY_POLICY)
 - 危険度は 06-A の規則で判定する。redaction (秘匿化) は既存のものをそのまま流用
 
@@ -110,7 +126,7 @@ list_sessions と read_state の応答は envelope にせず、従来の形の�
 | コマンド名・すべての引数・リダイレクト・代入の前置きが許可仕様 (spec) に一致するもの | safe    |
 | 未知のコマンドや spec に一致しないもの                                               | confirm |
 | ルート以外への rm -r (rm -rf build など)                                             | confirm |
-| ルートの再帰削除                                                                     | block   |
+| ルート、ホーム、カレントディレクトリの再帰削除 (=/*= と =~/*= を含む)                | block   |
 
 承認 ID は =ap_= と 16 進 16 桁で、有効期限は 120 秒、1 回だけ使える。セッション・入力のバイト列・cwd に結びつけるので、どれかが違えば使えない。期限が切れていれば、新しい ID つきの E_NEEDS_APPROVAL を返す (U7)。
 
@@ -157,7 +173,7 @@ list_sessions と read_state の応答は envelope にせず、従来の形の�
 
 警告には W_ で始まるコードを付ける。v0.7 の AI の承認ゲートは 126 で終了するが、P1 で E_NEEDS_APPROVAL の 3 と E_BLOCKED_BY_POLICY の 4 に変え、リリースノートに書く。
 
-v0.8 の警告コードは次の 12 個。
+警告コードは次の 13 個。
 
 | コード              | 当たる規則                                                                     |
 |---------------------+--------------------------------------------------------------------------------|
@@ -173,6 +189,7 @@ v0.8 の警告コードは次の 12 個。
 | W_REDEFINITION      | L7.2「L2.2 の名前の再定義」 (defun・define-shell-function・alias・abbr のとき) |
 | W_BARE_LINE_UNQUOTE | L7.2「bare-line の ,expr」                                                     |
 | W_NAME_CONFLICT     | L2.1「同じ名前を defun と、defcmd または alias の両方で定義したとき」          |
+| W_SESSION_STATE     | =lang: "sh"= のスクリプトの作業ディレクトリか export を引き継がなかったとき    |
 
 追加
 
@@ -185,6 +202,7 @@ v0.8 の警告コードは次の 12 個。
 - 出力が上限を超えたら先頭と末尾を残して truncated: true。切り詰めの印は英語で固定
 - --json の全出力は =$XDG_CACHE_HOME/nshell/out/<session>/= に保存する。ディレクトリは mkdtemp で 0700 に作り、ファイルは 0600。直近 50 セッション分だけ残し、--private では保存しない
 - --timeout SEC は実行全体の期限。--json の既定は 120 秒で、超えたらプロセスグループごと止めて E_TIMEOUT を返す。既定値は initialize の応答で知らせる。通常のバッチは今のまま (外部コマンドごとに 3600 秒)。停止には既存の SIGTERM → SIGKILL エスカレーションを流用
+- 機械向けの入口 (=--json=、=--text=、=--serve=、=--mcp=) が SIGINT、SIGTERM、SIGHUP を受けたら、実行中のコマンドも止め、128 + シグナル番号で終わる。後始末の間に届いた 2 つ目のシグナルは無視する。起動時に SIGHUP が無視されていれば (nohup)、そのまま無視する。
 - 入力待ちは、子を PTY と背景プロセスグループで動かし、SIGTTIN と WUNTRACED で検出する。全画面のプログラムは、コマンド名の表と =ESC[?1049h= で検出する
 - 対話モードでは OSC 133 (セマンティックプロンプト) を出し、端末上のエージェントがプロンプト・入力・出力を区別できるようにする
 

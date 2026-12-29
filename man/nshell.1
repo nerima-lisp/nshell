@@ -145,7 +145,19 @@ commands. Private mode also suppresses local assistant transcript, snapshot,
 and audit persistence.
 .TP
 .B \-\-mcp
-Run the standard-input/standard-output MCP server.
+Run the standard-input/standard-output MCP server. Tool results are short
+text; with
+.B \-\-json
+they are the JSON response envelope.
+.TP
+.B \-\-approve confirm
+With
+.B \-\-serve
+or
+.BR \-\-mcp ,
+run input classified confirm without asking, including the substitutions and
+functions it runs. Input classified block is still refused. This cannot be combined with
+.BR \-\-attach .
 .TP
 .B \-\-json
 With
@@ -162,18 +174,48 @@ unless
 is given. When
 .B NSHELL_AGENT=1
 is set, input classified confirm or block is not run and exits 3 or 4.
+With
+.B \-c
+instead of
+.BR \-\-command ,
+COMMAND is a script for bash, or
+.I /bin/sh
+when PATH has no bash. Without either, that script is read from standard
+input.
 .B \-\-json
-requires
-.B \-\-command
-and cannot be combined with
-.BR \-c ,
-.BR \-\-mcp ,
+cannot be combined with
+.B \-\-text
 or
 .BR \-i .
 .TP
+.B \-\-text
+Like
+.BR \-\-json ,
+but print the result as short text for an AI reader: the exit status, the
+error, its place and fixes, then the output.
+.TP
+.BI \-\-tail\-lines " N"
+With
+.B \-\-json
+or
+.BR \-\-text ,
+show only the last N lines (1 to 10000) of each stream. The exit status stays
+that of the command. When the full output is saved, the result names its file.
+Output is not saved with \-\-private or when the storage directory cannot be
+made secure.
+.TP
+.BI \-\-max\-output\-bytes " N"
+With
+.B \-\-json
+or
+.BR \-\-text ,
+show at most N bytes of each stream (1 to 1048576; default 32768).
+.TP
 .BI \-\-timeout " SEC"
 With
-.BR \-\-json ,
+.B \-\-json
+or
+.BR \-\-text ,
 stop the whole run after SEC seconds (a positive number; default 120). Every
 process the run started is stopped with its process group, and the envelope
 reports E_TIMEOUT with exit status 124 and the output produced so far.

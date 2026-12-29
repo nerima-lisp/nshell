@@ -116,6 +116,23 @@ Every request the client makes appears in your terminal as =ai ❯ COMMAND=, and
 
 The socket is =$XDG_RUNTIME_DIR/nshell/SESSION.sock=, or under =${TMPDIR:-/tmp}/nshell-UID/= without it. The directory is mode 0700 and the socket 0600, and both sides refuse a peer with another user id. Child processes of your shell get the path in =NSHELL_SESSION_SOCKET=. Without =--attach=, =--serve= starts its own AI-only session. Commands the client runs are saved to your history with origin =ai=; search them with =origin:ai= in Ctrl-R, which also matches the older origins =proposal= and =agent=.
 
+* Give an AI agent its own nshell
+
+=nshell --mcp= serves one session: the working directory and exported variables stay between calls. The agent writes ordinary sh with =lang: "sh"=, and reads back the exit status, the error with its place and a fix, and the output.
+
+#+begin_src sh
+nshell --mcp                      # asks your client before input that may change something
+nshell --mcp --approve confirm    # you allow such input beforehand; blocked input is still refused
+nshell --text -c 'for f in *.org; do wc -l "$f"; done'
+nshell --text --tail-lines 20 -c 'make test'    # the end of the output, the status of make
+nshell --text explain -c 'make install'         # judge it; run nothing
+nshell --text <<'EOF'                           # no quoting: the script is standard input
+for f in *.org; do echo "it's $f"; done
+EOF
+#+end_src
+
+Use =--approve confirm= only where you would let the agent run any command, such as a container or a disposable checkout. The block rule is a safeguard against accidents, not a sandbox. A program that parses results should start =nshell --mcp --json= or =nshell --serve= and read the envelope.
+
 * Run the test suite
 To run the hermetic gate used by CI, covering both suites plus formatting and documentation:
 

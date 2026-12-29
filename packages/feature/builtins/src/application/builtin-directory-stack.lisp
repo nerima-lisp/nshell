@@ -30,9 +30,9 @@ working directory."
          (old-cwd
            (%logical-current-directory
             environment
-            (ignore-errors (host-kit:getcwd))))
+            (ignore-errors (nshell.infrastructure.acl:current-working-directory))))
          (new-cwd (%normalize-directory-path target old-cwd)))
-    (host-kit:chdir new-cwd)
+    (nshell.infrastructure.acl:change-working-directory new-cwd)
     (%update-directory-environment context environment old-cwd new-cwd)
     new-cwd))
 
@@ -43,7 +43,7 @@ working directory."
                     (cons
                       (%logical-current-directory
                        environment
-                       (ignore-errors (host-kit:getcwd)))
+                       (ignore-errors (nshell.infrastructure.acl:current-working-directory)))
                       *directory-stack*)))))
 
 (define-builtin %builtin-dirs (context args) ()
@@ -58,7 +58,7 @@ working directory."
      (let ((current
              (%logical-current-directory
               (shell-context-environment context)
-              (ignore-errors (host-kit:getcwd)))))
+              (ignore-errors (nshell.infrastructure.acl:current-working-directory)))))
        (handler-case
            (progn
              (%directory-stack-chdir context (first args))
@@ -72,7 +72,7 @@ working directory."
            (current
              (%logical-current-directory
               (shell-context-environment context)
-              (ignore-errors (host-kit:getcwd)))))
+              (ignore-errors (nshell.infrastructure.acl:current-working-directory)))))
        (handler-case
            (progn
              (%directory-stack-chdir context target)

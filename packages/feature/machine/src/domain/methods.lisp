@@ -123,7 +123,7 @@ initialize announces it.")
 
 (defun initialize-value (&key version methods cwd os
                               (rules (nshell.feature.kb:classify-rule-catalog))
-                              (user-rules 0) session-id)
+                              (user-rules 0) session-id preapproved-p sh-path)
   "Return the value of the initialize response (ux/U5): the version, the
 implemented METHODS, the limits, a count of the RULES per level, and the
 session's CWD and OS, and its SESSION-ID when there is one."
@@ -132,11 +132,16 @@ session's CWD and OS, and its SESSION-ID when there is one."
      (list (cons "version" version)
            (cons "methods" (coerce methods 'vector))
            (cons "limits" (json-kit:make-json-object
-                           (list (cons "timeout_s" +json-default-timeout-seconds+))))
+                           (list (cons "timeout_s" +json-default-timeout-seconds+)
+                                 (cons "max_output_bytes" +default-max-output-bytes+))))
+           (cons "languages" (json-kit:make-json-object
+                              (list (cons "nshell" version)
+                                    (cons "sh" (or sh-path json-kit:+json-null+)))))
            (cons "policy" (json-kit:make-json-object
                            (list (cons "block" (rules-at :block))
                                  (cons "confirm" (rules-at :confirm))
-                                 (cons "user_rules" user-rules))))
+                                 (cons "user_rules" user-rules)
+                                 (cons "approval" (if preapproved-p "preapproved" "ask")))))
            (cons "session" (json-kit:make-json-object
                             (append
                              (and session-id (list (cons "id" session-id)))

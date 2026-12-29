@@ -321,7 +321,29 @@ Its running time is exponential in the number of stars, so keep inputs short."
                 nil))))
       (expect (nshell.domain.expansion:expand-glob "/tmp/*.txt" filesystem)
               :to-equal '("/tmp/one.txt"))
-      (expect '((:files "/tmp/")) :to-equal (nreverse calls))))
+      (expect '((:files "/tmp/") (:subdirs "/tmp/")) :to-equal (nreverse calls))))
+
+  (it "expand-glob-matches-directories"
+    "A non-recursive glob lists directories once, with a slash only when the pattern ends in one."
+    (let ((filesystem (make-test-filesystem
+                       :directory-files (lambda (directory)
+                                          (declare (ignore directory))
+                                          (list "/tmp/a" "/tmp/link"))
+                       :subdirectories (lambda (directory)
+                                         (declare (ignore directory))
+                                         (list #P"/tmp/dir/" "/tmp/link/" "/tmp/.git/")))))
+      (expect (nshell.domain.expansion:expand-glob "/tmp/*" filesystem)
+              :to-equal '("/tmp/a" "/tmp/dir" "/tmp/link"))
+      (expect (nshell.domain.expansion:expand-glob "/tmp/*/" filesystem)
+              :to-equal '("/tmp/dir/" "/tmp/link/"))))
+
+  (it "expand-glob-keeps-an-explicit-dot-slash"
+    "./*.txt gives names that begin with ./ as sh does."
+    (let ((filesystem (make-test-filesystem
+                       :directory-files (constantly (list #p"./alpha.txt" #p"./beta.log"))
+                       :subdirectories (constantly nil))))
+      (expect (nshell.domain.expansion:expand-glob "./*.txt" filesystem)
+              :to-equal '("./alpha.txt"))))
 
   (it "expand-glob-uses-recursive-directory-scope"
     "A ** pattern recursively enumerates candidates through expand-glob."

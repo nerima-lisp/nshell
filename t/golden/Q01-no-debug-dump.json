@@ -5,7 +5,20 @@
     "effects": [],
     "error": {
       "code": "E_PARSE",
-      "message": "the input could not be parsed"
+      "fixes": [
+        {
+          "input": ")",
+          "lang": "sh",
+          "rule": "machine/sh",
+          "why": "run it as sh: lang \"sh\", or -c instead of --command"
+        }
+      ],
+      "message": "Unsupported bare-line token.",
+      "span": {
+        "column": 1,
+        "end": 2,
+        "line": 1
+      }
     },
     "nshell_api": 1,
     "ok": false,

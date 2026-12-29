@@ -221,14 +221,14 @@ NAME resolved to a builtin or an executable, NIL when it was not found."
 (defun %value-pwd (context args)
   (declare (ignore args))
   (values (%logical-current-directory (shell-context-environment context)
-                                      (ignore-errors (host-kit:getcwd)))
+                                      (ignore-errors (nshell.infrastructure.acl:current-working-directory)))
           0))
 
 (defun %value-dirs (context args)
   (if args
       (values nil 2)
       (values (cons (%logical-current-directory (shell-context-environment context)
-                                              (ignore-errors (host-kit:getcwd)))
+                                              (ignore-errors (nshell.infrastructure.acl:current-working-directory)))
                     (copy-list *directory-stack*))
               0)))
 

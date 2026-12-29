@@ -761,6 +761,10 @@ C-STRING type would refuse such a character."
     (error "Subprocess argument or environment contains NUL"))
   t)
 
+(defparameter +child-output-external-format+ '(:utf-8 :replacement #\ufffd)
+  "How characters are read from a child's output: a byte that is not UTF-8 is
+shown as U+FFFD, so binary output does not hide the child's exit status.")
+
 (defun %spawn-parent-stream (channel owned-fds &optional close-copy-source-p)
   (let ((fd (%native-spawn-channel-parent-fd channel)))
     (cond
@@ -776,7 +780,7 @@ C-STRING type would refuse such a character."
                                                 :external-format :default
                                                 :buffering :line :auto-close t)
                          (sb-sys:make-fd-stream fd :input t :element-type :default
-                                                :external-format :default
+                                                :external-format +child-output-external-format+
                                                 :buffering :line :auto-close t)))
                (values stream nil (remove fd owned-fds :test #'eql)))
            (error (condition)
@@ -818,7 +822,7 @@ C-STRING type would refuse such a character."
                       fd :input t
                       :element-type (%spawn-copy-element-type
                                      (%native-spawn-channel-copy-destination channel))
-                      :external-format :default :auto-close t)
+                      :external-format +child-output-external-format+ :auto-close t)
                      owned-fds (remove fd owned-fds :test #'eql)
                      thread
                      (%start-output-copier

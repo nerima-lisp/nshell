@@ -72,7 +72,8 @@ temporary directory, and the input that creates it."
 order."
   (let ((output (make-string-output-stream)))
     (with-input-from-string (input (format nil "~{~A~%~}" lines))
-      (expect (nshell.feature.machine:run-mcp-server :input input :output output)
+      (expect (nshell.feature.machine:run-mcp-server :input input :output output
+                                                            :json-p t)
               :to-equal 0))
     (with-input-from-string (stream (get-output-stream-string output))
       (loop for line = (read-line stream nil nil)

@@ -44,3 +44,4 @@ nshell names each error and warning with a stable code. Errors start with =E_= a
 | =W_REDEFINITION= | Redefining a reserved Lisp name such as if, let, or defun causes E_PARSE. | - |
 | =W_BARE_LINE_UNQUOTE= | ,expr in a bare line causes E_PARSE. | - |
 | =W_NAME_CONFLICT= | The same name is defined by defun and by defcmd or alias; the later definition wins. | - |
+| =W_SESSION_STATE= | The working directory or exports of a sh script were not kept for the next run. | Leave the EXIT trap alone and do not end the script with exec. |

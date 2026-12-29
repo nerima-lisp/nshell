@@ -70,25 +70,13 @@ closes.  Return the exit status."
       (format error-output "nshell: ~A~%" condition)
       1)))
 
-(defun attach-json-value (value)
-  "Return the parsed JSON VALUE (objects as alists, arrays as vectors) in the
-form JSON-KIT:STRINGIFY accepts."
-  (cond
-    ((stringp value) value)
-    ((and (consp value) (mcp-object-p value))
-     (json-kit:make-json-object
-      (loop for (key . member) in value collect (cons key (attach-json-value member)))))
-    ((null value) (json-kit:make-json-object '()))
-    ((vectorp value) (map 'vector #'attach-json-value value))
-    (t value)))
-
 (defun attach-remote-call (remote id method arguments)
   "Send METHOD with ARGUMENTS on the REMOTE session stream and return the parsed
 answer object, or NIL when the session closed."
   (write-line (json-kit:stringify
                (json-kit:make-json-object
                 (list (cons "id" id) (cons "method" method)
-                      (cons "params" (attach-json-value arguments)))))
+                      (cons "params" (mcp-json-value arguments)))))
               remote)
   (finish-output remote)
   (let ((line (read-line remote nil nil)))

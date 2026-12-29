@@ -150,4 +150,9 @@
     ("W_NAME_CONFLICT" :warning nil
      "The same name is defined by defun and by defcmd or alias; the later definition wins."
      "同じ名前を defun と、defcmd または alias の両方で定義した。後の定義を採る"
-     nil nil)))
+     nil nil)
+    ("W_SESSION_STATE" :warning nil
+     "The working directory or exports of a sh script were not kept for the next run."
+     "sh のスクリプトの作業ディレクトリまたは export した変数を次の実行に引き継がなかった"
+     "Leave the EXIT trap alone and do not end the script with exec."
+     "EXIT の trap を置き換えず、exec で終えない")))

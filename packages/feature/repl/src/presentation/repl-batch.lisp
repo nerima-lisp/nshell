@@ -162,7 +162,7 @@ condition and whether the user's own Lisp code signalled it."
    command arguments (exported-environment-strings)))
 
 (defun %read-repl-script-source-text (path)
-  (with-open-file (stream path :direction :input)
+  (with-open-file (stream (nshell.application::source-file-location path) :direction :input)
     (format nil "~{~a~^~%~}"
             (nshell.application:collect-source-lines stream))))
 
@@ -192,7 +192,11 @@ diagnostics of the script, not crashes, so no crash log is written for them."
 (defun run-repl-script (path &optional script-args)
   "Execute the script file at PATH (multiline blocks supported, via the same
 block-aware reader as the source builtin). SCRIPT-ARGS are exposed to the
-script as $argv. Returns the exit status of the last command."
+script as $argv. Returns the exit status of the last command, or 127 when
+PATH does not exist."
+  (unless (ignore-errors (sb-posix:stat path))
+    (format *error-output* "nshell: ~a: no such file~%" path)
+    (return-from run-repl-script (setf *last-exit-code* 127)))
   (%initialize-batch-state)
   (handler-case
       (call-with-crash-capture
@@ -203,6 +207,7 @@ script as $argv. Returns the exit status of the last command."
                  (call-with-crash-capture
                   (lambda ()
                     (with-open-file (stream path :direction :input)
+                      (nshell.application::note-source-file path)
                       (nshell.application:source-lines-to-stream
                        context
                        (nshell.application:collect-source-lines stream)

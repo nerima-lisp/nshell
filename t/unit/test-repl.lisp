@@ -799,7 +799,7 @@
               (script-error
                 (with-output-to-string (*error-output*)
                   (expect 1 :to-equal
-                          (nshell.presentation:run-repl-script "ignored")))))
+                          (nshell.presentation:run-repl-script "/dev/null")))))
           (expect (search "nshell error: forced execution failure" batch-error)
                   :to-be-truthy)
           (expect (search "nshell: forced execution failure" script-error)

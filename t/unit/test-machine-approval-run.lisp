@@ -50,6 +50,25 @@ DIRECTORY is a fresh directory name the body can `cd` to."
                      ,@body)
            (sb-posix:chdir original))))))
 
+(describe "run after the working directory was deleted"
+  (it "runs nothing, says where the session is, and then goes on"
+    (with-approval-run-state (directory)
+      (let ((session (%approval-run-session))
+            (gone (format nil "~A/gone" directory)))
+        (sb-posix:mkdir gone #o700)
+        (sb-posix:chdir gone)
+        (setf nshell.presentation::*environment*
+              (nshell.domain.environment:env-set
+               nshell.presentation::*environment* "PWD" gone t))
+        (sb-posix:rmdir gone)
+        ;; Asking about the input first does not lose the refusal.
+        (nshell.feature.machine::%machine-method-envelope
+         session "explain" (json-kit:parse "{\"input\":\"ls\"}" :object-type :alist))
+        (let ((refused (%approval-run session "echo x")))
+          (expect "E_PROTOCOL" :to-equal (%approval-error-code refused))
+          (expect directory :to-equal (gethash "cwd" (gethash "state" refused))))
+        (expect nil :to-equal (%approval-error-code (%approval-run session "echo x")))))))
+
 (describe "run with approval ids"
   (it "returns E_NEEDS_APPROVAL without an id when no one can approve"
     (with-approval-run-state (directory)

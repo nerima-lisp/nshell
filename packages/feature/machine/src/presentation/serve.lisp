@@ -89,8 +89,10 @@ input; the third value is true when a line was read."
                              "E_INTERNAL"
                              (princ-to-string condition)))))
 
-(defun run-serve-server (&key (input *standard-input*) (output *standard-output*))
-  "Serve the machine methods on INPUT and OUTPUT until INPUT ends; return 0."
+(defun run-serve-server (&key (input *standard-input*) (output *standard-output*)
+                             preapproved-p)
+  "Serve the machine methods on INPUT and OUTPUT until INPUT ends; return 0.
+PREAPPROVED-P runs :confirm input without asking; :block stays refused."
   (let ((server (%make-serve-server input output))
         ;; Bound, not assigned, as run-json-command binds them: a caller in the
         ;; same image keeps its own.
@@ -112,6 +114,7 @@ input; the third value is true when a line was read."
                              (output-session-id session)
                              (%machine-fallback-session-id))
              :output-session session
+             :preapproved-p preapproved-p
              :server-name "serve"))
       (unwind-protect
            (loop

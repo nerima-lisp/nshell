@@ -8,13 +8,15 @@
 
 (defvar *execution-origin* :typed)
 (defvar *execution-approval* nil
-  "Level the user approved for the line being executed: NIL, :SAFE or :CONFIRM.")
+  "Level the user approved for the line being executed: NIL, :SAFE, :CONFIRM, or
+:CONFIRM-NESTED, which also covers the substitutions and functions it runs.")
 (defvar *execution-gate-stopped-p* nil
   "Set to true when the AI execution gate refuses a command; the caller binds it.")
 (defvar *execution-gate-parent-kind* nil)
 (defvar *execution-gate-refusal* nil
   "NIL, or a cons whose car the AI execution gate sets to the error code of
-each refusal: E_NEEDS_APPROVAL or E_BLOCKED_BY_POLICY. The caller binds a fresh
+each refusal, E_NEEDS_APPROVAL or E_BLOCKED_BY_POLICY, and whose cdr it sets
+to the reason. The caller binds a fresh
 cons; pipeline stage threads share it, so a refusal in a stage reaches it.")
 
 (defvar *full-screen-program-guard* nil
@@ -188,11 +190,15 @@ evaluated reader stage, the program exec runs) to their dispatch kind."
 (defun %gate-refusal (code message-control &rest arguments)
   "Return the gate's (MESSAGE STATUS) refusal for error CODE, whose status is
 the code's exit status in the error-code table, and record CODE."
-  (when *execution-gate-refusal*
-    (setf (car *execution-gate-refusal*) code))
-  (list (apply #'format nil message-control arguments)
-        (nshell.domain.error-codes:error-code-exit-code
-         (nshell.domain.error-codes:find-error-code code))))
+  (let ((message (apply #'format nil message-control arguments)))
+    (when *execution-gate-refusal*
+      (setf (car *execution-gate-refusal*) code
+            (cdr *execution-gate-refusal*)
+            (string-trim '(#\Newline)
+                         (if (eql 0 (search "nshell: " message)) (subseq message 8) message))))
+    (list message
+          (nshell.domain.error-codes:error-code-exit-code
+           (nshell.domain.error-codes:find-error-code code)))))
 
 (defun %assistant-gate-active-p ()
   "True while executing a line that came from an AI proposal or agent step."
@@ -257,11 +263,11 @@ CONTEXT. A full-screen program machine mode refuses is refused first."
                     :resolve (or resolve (assistant-command-resolver context))))))
       (let* ((classification (classify-effective ast))
              (agent-p (eq *execution-origin* :agent))
-             (approval (and (or (null *execution-gate-parent-kind*)
-                                (member *execution-gate-parent-kind*
-                                        '(:sequence :pipeline)
-                                        :test #'eq))
-                            *execution-approval*))
+             (approval (cond ((eq *execution-approval* :confirm-nested) :confirm)
+                             ((member *execution-gate-parent-kind*
+                                      '(nil :sequence :pipeline)
+                                      :test #'eq)
+                              *execution-approval*)))
              (stop
                (case (nshell.feature.assistant:assistant-safety-result-classification
                       classification)

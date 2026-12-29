@@ -61,7 +61,14 @@
          (file (glob-match-subject-file subject))
          (candidate (if (pathnamep file) (namestring file) file)))
     (cond
-      ((string= root "./") (if (string-prefix-p "./" candidate) (subseq candidate 2) candidate))
+      ((string= root "./")
+       (let ((name (if (string-prefix-p "./" candidate) (subseq candidate 2) candidate))
+             (pattern (glob-match-subject-pattern subject)))
+         (if (and (< 1 (length pattern))
+                  (char= #\. (%decode-fragment-character (char pattern 0)))
+                  (char= #\/ (%decode-fragment-character (char pattern 1))))
+             (concatenate 'string "./" name)
+             name)))
       ((string-prefix-p root candidate) candidate)
       (t (concatenate 'string root candidate)))))
 

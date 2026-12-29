@@ -31,6 +31,10 @@
   ;; The stream to a person's shared session (--attach), or NIL; tool calls go
   ;; there instead of to MACHINE.
   (remote nil)
+  ;; True when results are the envelope as JSON (--mcp --json), not text.
+  (json-p nil)
+  ;; The working directory the client was last told.
+  (last-cwd "")
   (remote-count 0))
 
 ;;; Messages
@@ -96,10 +100,10 @@ first."
 (defun %mcp-request-approval (server input verdict)
   "Ask the client's user whether INPUT, which classified as VERDICT, may run.
 Return :APPROVED only when they accepted with approve true, :CANCELLED when
-the client cancelled the tools/call being handled, and NIL otherwise.  Without
-elicitation nobody can be asked.  Other messages read meanwhile are kept for
-later, except a request the client cancels meanwhile; end of input is no
-approval."
+the client cancelled the tools/call being handled, :DECLINED for another
+answer, and NIL when nobody can be asked: without elicitation, or at the end
+of input.  Other messages read meanwhile are kept for later, except a request
+the client cancels meanwhile."
   (when (%mcp-elicitation-available-p server)
     (let ((id (format nil "nshell-elicitation-~D"
                       (incf (mcp-server-elicitation-count server)))))
@@ -109,7 +113,7 @@ approval."
           (let ((cancelled (and (not error) (%mcp-cancelled-id message))))
             (cond ((not present-p) (return nil))
                   ((and (not error) (%mcp-answer-to-p message id))
-                   (return (and (mcp-elicitation-approved-p message) :approved)))
+                   (return (if (mcp-elicitation-approved-p message) :approved :declined)))
                   ((and cancelled (equal cancelled (mcp-server-request-id server)))
                    (return :cancelled))
                   (cancelled
@@ -142,16 +146,27 @@ approval."
        (mcp-error-response id -32603
                            (or (mcp-field (mcp-field answer "error") "message")
                                "the shared session refused the request")))
-      (t
-       (let* ((result (mcp-field answer "result"))
-              (structured (attach-json-value result)))
-         (mcp-response id (%mcp-object
-                           "content" (vector (%mcp-object "type" "text"
-                                                          "text" (json-kit:stringify structured)))
-                           "structuredContent" structured
-                           "isError" (if (eq (mcp-field result "ok") t)
-                                         json-kit:+json-false+
-                                         t))))))))
+      (t (mcp-response id (%mcp-tool-result server name arguments
+                                            (mcp-field answer "result")))))))
+
+(defun %mcp-tool-result (server name arguments envelope)
+  "Return the tools/call result of the parsed ENVELOPE in the server's form."
+  (let ((ok-p (eq t (mcp-field envelope "ok"))))
+    (if (mcp-server-json-p server)
+        (let ((structured (mcp-json-value envelope)))
+          (%mcp-object "content" (vector (%mcp-object "type" "text"
+                                                      "text" (json-kit:stringify structured)))
+                       "structuredContent" structured
+                       "isError" (if ok-p json-kit:+json-false+ t)))
+        (mcp-text-tool-result
+         (prog1 (envelope-text-result envelope
+                                      :method name
+                                      :input (mcp-field arguments "input")
+                                      :last-cwd (mcp-server-last-cwd server))
+           (setf (mcp-server-last-cwd server)
+                 (or (mcp-field (mcp-field envelope "state") "cwd")
+                     (mcp-server-last-cwd server))))
+         ok-p))))
 
 (defun %mcp-tool-call (server request id)
   (let* ((params (mcp-field request "params"))
@@ -164,8 +179,12 @@ approval."
        (handler-case
            (if (mcp-server-remote server)
                (%mcp-remote-tool-result server name (mcp-field params "arguments") id)
-               (mcp-response id (mcp-envelope-tool-result
-                                 (%mcp-tool-envelope server name (mcp-field params "arguments")))))
+               (mcp-response
+                id (%mcp-tool-result
+                    server name (mcp-field params "arguments")
+                    (parse-envelope
+                     (envelope-to-json
+                      (%mcp-tool-envelope server name (mcp-field params "arguments")))))))
          ;; MCP cancellation: a cancelled request gets no response.
          (%mcp-request-cancelled () nil)))
       (t (mcp-error-response id -32602 "Unknown tool")))))
@@ -200,17 +219,22 @@ approval."
                            (asdf:component-version (asdf:find-system "nshell"))))))
       ((string= method "ping") (mcp-response id (json-kit:make-json-object '())))
       ((string= method "tools/list")
-       (mcp-response id (%mcp-object "tools" (mcp-tool-descriptors))))
+       (mcp-response id (%mcp-object "tools" (if (mcp-server-json-p server)
+                                          (mcp-tool-descriptors)
+                                          (mcp-text-tool-descriptors)))))
       ((string= method "tools/call") (%mcp-tool-call server request id))
       (t (mcp-error-response id -32601 "Method not found")))))
 
 ;;; Session
 
 (defun run-mcp-server (&key (input *standard-input*) (output *standard-output*)
-                         (attach nil attach-p) (error-output *error-output*))
+                         (attach nil attach-p) preapproved-p json-p
+                         (error-output *error-output*))
   "Serve the MCP tools on INPUT and OUTPUT until INPUT ends; return 0.
 With ATTACH (a path, an id, or T for the default), tool calls run in the
-person's shared session instead; return 1 when it cannot be reached."
+person's shared session instead; return 1 when it cannot be reached.
+PREAPPROVED-P runs :confirm input without asking; :block stays refused.
+JSON-P answers tool calls with the envelope as JSON instead of text."
   (let ((server (%make-mcp-server input output))
         ;; Bound, not assigned, as run-json-command binds them: a caller in the
         ;; same image keeps its own.
@@ -223,6 +247,10 @@ person's shared session instead; return 1 when it cannot be reached."
         (*standard-input* (make-string-input-stream ""))
         (*standard-output* *error-output*)
         (*terminal-io* (make-two-way-stream (make-string-input-stream "") *error-output*)))
+    (setf (mcp-server-json-p server) json-p)
+    ;; The client started this server here; a shared session may be elsewhere.
+    (unless attach-p
+      (setf (mcp-server-last-cwd server) (ignore-errors (%current-directory))))
     (when attach-p
       (handler-case
           (setf (mcp-server-remote server)
@@ -240,6 +268,7 @@ person's shared session instead; return 1 when it cannot be reached."
                              (%machine-fallback-session-id))
              :output-session session
              :server-name "mcp"
+             :preapproved-p preapproved-p
              :approval-function
              (lambda (input verdict)
                (let ((answer (%mcp-request-approval server input verdict)))

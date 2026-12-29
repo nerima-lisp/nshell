@@ -6,6 +6,8 @@
 (defconstant +default-max-output-bytes+ 32768)
 (defconstant +default-head-lines+ 10)
 (defconstant +default-tail-lines+ 10)
+(defconstant +maximum-max-output-bytes+ 1048576)
+(defconstant +maximum-tail-lines+ 10000)
 
 ;;; Cleaning
 
@@ -181,18 +183,39 @@ single line keeps up to MAX-BYTES/2 bytes from each end."
                            tail)
               t))))
 
+(defun last-output-lines (text count max-bytes)
+  "Return the last COUNT lines of cleaned TEXT, at most MAX-BYTES of them, after
+an omission marker line, and whether anything was cut."
+  (let* ((lines (%split-lines text))
+         (omitted (max 0 (- (length lines) count)))
+         (kept (apply #'concatenate 'string (nthcdr omitted lines)))
+         (shown (%utf-8-suffix kept max-bytes))
+         (bytes (- (%utf-8-length text) (%utf-8-length shown))))
+    (if (zerop bytes)
+        (values text nil)
+        (values (format nil "~A~A"
+                        (if (= (length shown) (length kept))
+                            (format nil "… ~:D lines omitted …~%" omitted)
+                            (format nil "… ~:D bytes omitted …~%" bytes))
+                        shown)
+                t))))
+
 (defun envelope-output-for-text (raw-text &key path
                                                (max-bytes +default-max-output-bytes+)
                                                (head-lines +default-head-lines+)
-                                               (tail-lines +default-tail-lines+))
+                                               (tail-lines +default-tail-lines+)
+                                               last-lines)
   "Return the ENVELOPE-OUTPUT for RAW-TEXT: cleaned and economized text, with
 BYTES and LINES counting the whole cleaned text. PATH, where the caller saved
-that cleaned text, is kept only when the text was cut."
+that cleaned text, is kept only when the text was cut. LAST-LINES, when not
+NIL, shows only that many lines from the end."
   (let ((cleaned (clean-output-text raw-text)))
     (multiple-value-bind (shown truncated)
-        (economize-output-text cleaned :max-bytes max-bytes
-                                       :head-lines head-lines
-                                       :tail-lines tail-lines)
+        (if last-lines
+            (last-output-lines cleaned last-lines max-bytes)
+            (economize-output-text cleaned :max-bytes max-bytes
+                                           :head-lines head-lines
+                                           :tail-lines tail-lines))
       (make-envelope-output :text shown
                             :bytes (length (nshell.util:utf-8-octets cleaned))
                             :lines (%line-count cleaned)

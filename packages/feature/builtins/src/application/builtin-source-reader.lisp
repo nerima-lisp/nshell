@@ -63,11 +63,23 @@ collector."
            (not (nshell.domain.parsing:parse-errors result)))))
 
 (defun %comment-or-blank-source-line-p (line)
-  "True for blank, shell-comment, or Lisp-comment lines and shebangs."
-  (let ((trimmed (string-trim (quote (#\Space #\Tab #\Newline #\Return)) line)))
-    (or (string= trimmed "")
-        (char= (char trimmed 0) #\#)
-        (char= (char trimmed 0) #\;))))
+  "True when LINE, which can hold several lines, has only blank lines, shell
+and Lisp comments and shebangs."
+  (loop with start = 0
+        for end = (position #\Newline line :start start)
+        for trimmed = (string-trim '(#\Space #\Tab #\Return) (subseq line start end))
+        always (or (string= trimmed "") (find (char trimmed 0) "#;"))
+        while end
+        do (setf start (1+ end))))
+
+(defun %leading-comment-end (line)
+  "Return the start of the first line of LINE that is not blank or a comment,
+or NIL when it is the first."
+  (loop with start = 0
+        for end = (position #\Newline line :start start)
+        while (and end (%comment-or-blank-source-line-p (subseq line start end)))
+        do (setf start (1+ end))
+        finally (return (and (plusp start) start))))
 
 (defun %source-reader-scan-result (context source &optional definitions)
   (nshell.domain.parsing:scan-input
@@ -443,7 +455,11 @@ collector."
              ;; A definition that opens after another command on the same
              ;; line: the text before it and the definition, as two entries.
              (let ((line (car entry))
-                   (line-offset (cdr entry)))
+                   (line-offset (cdr entry))
+                   (comment-end (%leading-comment-end (car entry))))
+               (when comment-end
+                 (return-from split-entry
+                   (list (cons (subseq line comment-end) (+ line-offset comment-end)))))
                (unless (%function-start-p line)
                  (multiple-value-bind (prefix definition)
                      (source-line-function-split line)

@@ -167,7 +167,7 @@
                             (t "error"))
                       start end code (single-line message))))))))
 (defun %read-repl-source-text (path)
-  (with-open-file (stream path :direction :input)
+  (with-open-file (stream (nshell.application::source-file-location path) :direction :input)
     (format nil "~{~a~^~%~}"
             (nshell.application:collect-source-lines stream))))
 (defun format-sexpr-source-diagnostic-for-input (condition fallback-source)
@@ -222,7 +222,7 @@
                             (nshell.infrastructure.terminal:terminal-control-sequences-supported-p)))
            (uri (and path (ignore-errors
                             (%file-uri-for-path
-                             (namestring (merge-pathnames (pathname path) (uiop:getcwd)))))))
+                             (namestring (merge-pathnames (pathname path) (nshell.infrastructure.acl:current-working-directory)))))))
            (hyperlink-p (and *terminal-capabilities*
                              (eq :osc-8 (nshell.infrastructure.terminal:terminal-feature-form
                                           *terminal-capabilities* :hyperlink)))))

@@ -226,7 +226,10 @@ Pure domain function - callers should provide OS values via inject-os-environmen
     (dolist (entry entries)
       (%inject-os-environment-entry global entry))
     (let* ((raw-pwd
-             (handler-case (namestring (funcall getcwd))
+             (handler-case (let ((directory (funcall getcwd)))
+                             (if (pathnamep directory)
+                                 (sb-ext:native-namestring directory)
+                                 directory))
                (error ()
                  (let ((var (gethash "PWD" global)))
                    (and var (%env-var-value var))))))

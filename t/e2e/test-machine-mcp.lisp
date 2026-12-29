@@ -156,17 +156,17 @@ answered."
       (%mcp-e2e-check-session
        (append (list (current-sbcl-executable) "--noinform")
                (%asdf-bootstrap-forms root)
-               (list "--eval" (%nshell-main-form '("--mcp")))))))
+               (list "--eval" (%nshell-main-form '("--mcp" "--json")))))))
 
   (it "serves one session from the built executable"
-    (%mcp-e2e-check-session (list (%json-golden-binary) "--mcp")))
+    (%mcp-e2e-check-session (list (%json-golden-binary) "--mcp" "--json")))
 
   (it "keeps *terminal-io* off the protocol streams"
     (let ((root (namestring (asdf:system-source-directory :nshell))))
       (%mcp-e2e-check-terminal-io
        (append (list (current-sbcl-executable) "--noinform")
                (%asdf-bootstrap-forms root)
-               (list "--eval" (%nshell-main-form '("--mcp")))))))
+               (list "--eval" (%nshell-main-form '("--mcp" "--json")))))))
 
   (it "keeps *terminal-io* off the protocol streams in the built executable"
-    (%mcp-e2e-check-terminal-io (list (%json-golden-binary) "--mcp"))))
+    (%mcp-e2e-check-terminal-io (list (%json-golden-binary) "--mcp" "--json"))))

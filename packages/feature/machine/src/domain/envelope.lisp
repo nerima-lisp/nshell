@@ -76,8 +76,9 @@ string keys, one per job."
 (defstruct (envelope-span (:constructor make-envelope-span (&key line column end)))
   line column end)
 
-(defstruct (envelope-fix (:constructor make-envelope-fix (&key input why rule)))
-  input why rule)
+(defstruct (envelope-fix (:constructor make-envelope-fix (&key input why rule lang)))
+  "LANG is the run language INPUT is written in when it is not nshell."
+  input why rule lang)
 
 (defstruct (envelope-error-object
             (:conc-name envelope-error-)
@@ -264,7 +265,9 @@ each is shown as U+FFFD; the saved output keeps the octet."
            "why" (%optional (envelope-fix-why fix)
                             (lambda (why) (%string why "fix why")))
            "rule" (%optional (envelope-fix-rule fix)
-                             (lambda (rule) (%string rule "fix rule")))))
+                             (lambda (rule) (%string rule "fix rule")))
+           "lang" (%optional (envelope-fix-lang fix)
+                             (lambda (lang) (%string lang "fix lang")))))
 
 (defun %coded-json (code allowed message span fixes what)
   (%check (member code allowed :test #'equal)

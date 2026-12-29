@@ -35,6 +35,24 @@
               :to-equal
               (nshell.infrastructure.acl:current-working-directory))))
 
+  (it "keeps a directory name that is not a Lisp pattern as it is"
+    (let ((original (sb-posix:getcwd)))
+      (host-kit:with-temporary-directory (parent)
+        (dolist (name '("a[b" "[id]" "a*b?" "a\\b"))
+          (let ((path (format nil "~A/~A"
+                              (string-right-trim "/" (sb-ext:native-namestring (truename parent)))
+                              name)))
+            (sb-posix:mkdir (sb-ext:parse-native-namestring path) #o700)
+            (unwind-protect
+                 (progn
+                   (nshell.infrastructure.acl:change-working-directory path)
+                   (expect (string-right-trim
+                            "/" (sb-ext:native-namestring
+                                 (nshell.infrastructure.acl:current-working-directory)))
+                           :to-equal path))
+              (sb-posix:chdir original)
+              (sb-posix:rmdir (sb-ext:parse-native-namestring path))))))))
+
   (it "prefers explicitly exported environment entries"
     (let ((nshell.infrastructure.acl:*exported-environment*
             '("NSHELL_TEST_VALUE=explicit")))

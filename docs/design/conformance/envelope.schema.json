@@ -86,7 +86,8 @@
             "properties": {
               "input": { "type": "string" },
               "why": { "type": "string" },
-              "rule": { "type": "string" }
+              "rule": { "type": "string" },
+              "lang": { "enum": ["sh"] }
             }
           }
         }
@@ -111,7 +112,8 @@
               "W_NO_MATCH",
               "W_REDEFINITION",
               "W_BARE_LINE_UNQUOTE",
-              "W_NAME_CONFLICT"
+              "W_NAME_CONFLICT",
+              "W_SESSION_STATE"
             ]
           },
           "message": { "type": "string" },
@@ -132,7 +134,8 @@
               "properties": {
                 "input": { "type": "string" },
                 "why": { "type": "string" },
-                "rule": { "type": "string" }
+                "rule": { "type": "string" },
+                "lang": { "enum": ["sh"] }
               }
             }
           }

@@ -133,7 +133,9 @@ Returns an empty list when nothing matches."
                           (%glob-file-candidate pattern root file))))
           (when (matches-path-p candidate)
             (push candidate matches))))
-      (sort matches #'string< :key #'%decode-fragment-data))))
+      ;; A link to a directory can be listed as a file as well.
+      (delete-duplicates (sort matches #'string< :key #'%decode-fragment-data)
+                         :test #'equal))))
 
 (defun expand-glob (pattern &optional filesystem)
   "Expand PATTERN containing *, ?, [abc], or ** into matching path strings.
@@ -191,7 +193,27 @@ Returns a one-element list containing PATTERN when it has no glob syntax or no m
                       (nshell.domain.filesystem:filesystem-directory-map filesystem))))
               (recursive-directory-files root filtered-filesystem)))
           nil)
-      (immediate-directory-files root filesystem)))
+      (append (immediate-directory-files root filesystem)
+              (%immediate-directories pattern root filesystem))))
+
+(defun %immediate-directories (pattern root filesystem)
+  "Return the directories in ROOT as candidates for PATTERN, with the slash at
+their end only when PATTERN has one."
+  (let ((subdirectories
+          (and filesystem
+               (nshell.domain.filesystem:filesystem-subdirectories filesystem)))
+        (slash (if (eql #\/ (%decode-fragment-character
+                             (char pattern (1- (length pattern)))))
+                   "/"
+                   "")))
+    (when (functionp subdirectories)
+      (mapcar (lambda (directory)
+                (concatenate 'string
+                             (string-right-trim "/" (if (pathnamep directory)
+                                                        (namestring directory)
+                                                        directory))
+                             slash))
+              (ignore-errors (funcall subdirectories (pathname root)))))))
 
 (defun %glob-file-candidate (pattern root file)
   "Return the normalized candidate string for FILE under ROOT -- the same string

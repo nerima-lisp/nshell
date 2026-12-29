@@ -25,9 +25,48 @@ Set by the REPL from the current shell environment.")
   (check-type name string)
   (host-kit:getenv name))
 
+(defvar *lisp-files-follow-working-directory-p* nil
+  "True in the nshell program: relative names in Lisp's file functions follow
+cd.  SBCL otherwise resolves them where the process started.")
+
+(defun %native-directory-pathname (directory)
+  (sb-ext:parse-native-namestring directory nil #P"" :as-directory t))
+
+(defun %pattern-characters-p (name)
+  "True when NAME holds a character that Lisp's pathname syntax gives a meaning."
+  (find-if (lambda (character) (find character "*?[\\")) name))
+
 (defun current-working-directory ()
-  "Return the current process working directory as a pathname or string."
-  (host-kit:getcwd))
+  "Return the current process working directory as a pathname."
+  (let ((name (ignore-errors (sb-posix:getcwd))))
+    (if (and name (%pattern-characters-p name))
+        (%native-directory-pathname name)
+        (host-kit:getcwd))))
+
+(defun follow-working-directory ()
+  "Resolve relative names in Lisp's file functions in the working directory."
+  (when *lisp-files-follow-working-directory-p*
+    (let ((directory (ignore-errors (%native-directory-pathname (sb-posix:getcwd)))))
+      (when directory
+        ;; This thread may have a binding of its own; later threads see the
+        ;; global value.
+        (setf *default-pathname-defaults* directory
+              (sb-ext:symbol-global-value '*default-pathname-defaults*) directory)))))
+
+(defun change-working-directory (directory)
+  "Make DIRECTORY, a name in which * ? [ and \\ stand for themselves, the
+working directory."
+  (handler-case
+      (host-kit:chdir (if (%pattern-characters-p directory)
+                          (%native-directory-pathname directory)
+                          directory))
+    (host-kit:host-operation-failed (condition)
+      (let ((reason (host-kit:host-operation-failed-reason condition)))
+        (error "~A: ~A" directory
+               (if (typep reason 'sb-posix:syscall-error)
+                   (sb-int:strerror (sb-posix:syscall-errno reason))
+                   reason)))))
+  (follow-working-directory))
 
 (defun external-command-environment ()
   "The environment a child process should receive: the shell's exported

@@ -26,11 +26,11 @@
 (defun %normalize-directory-path (path &optional base)
   (let* ((path (etypecase path
                  (string path)
-                 (pathname (namestring path))))
+                 (pathname (sb-ext:native-namestring path))))
          (absolute-p (and (plusp (length path))
                           (char= (char path 0) #\/)))
          (base (unless absolute-p
-                 (or base (namestring (host-kit:getcwd)))))
+                 (or base (sb-ext:native-namestring (nshell.infrastructure.acl:current-working-directory)))))
          (combined (concatenate 'string
                                 (if absolute-p
                                     path
@@ -57,10 +57,10 @@
     (or (string= left right)
         (let ((canonical-left
                 (ignore-errors
-                  (%normalize-directory-path (truename left))))
+                  (%normalize-directory-path (truename (sb-ext:parse-native-namestring left)))))
               (canonical-right
                 (ignore-errors
-                  (%normalize-directory-path (truename right)))))
+                  (%normalize-directory-path (truename (sb-ext:parse-native-namestring right))))))
           (and canonical-left
                canonical-right
                (string= canonical-left canonical-right))))))
@@ -83,7 +83,7 @@
     (format nil "~a~%"
             (%logical-current-directory
              (shell-context-environment context)
-             (ignore-errors (host-kit:getcwd))))
+             (ignore-errors (nshell.infrastructure.acl:current-working-directory))))
     0))
 
 (defun %update-directory-environment (context environment old-cwd new-cwd)
@@ -135,10 +135,10 @@
                  (old-cwd
                    (%logical-current-directory
                     environment
-                    (ignore-errors (host-kit:getcwd))))
+                    (ignore-errors (nshell.infrastructure.acl:current-working-directory))))
                  (target (%cd-target environment args))
                  (new-cwd (%normalize-directory-path target old-cwd)))
-            (host-kit:chdir new-cwd)
+            (nshell.infrastructure.acl:change-working-directory new-cwd)
             (%update-directory-environment context environment old-cwd new-cwd)
             (run-shell-hooks :cd old-cwd new-cwd)
             (values (%cd-output args new-cwd) 0)))
@@ -290,4 +290,4 @@ exec uses it; the default quits the process instead."
 (defun context-current-directory (context)
   "Return the directory pwd prints in CONTEXT."
   (%logical-current-directory (shell-context-environment context)
-                              (ignore-errors (host-kit:getcwd))))
+                              (ignore-errors (nshell.infrastructure.acl:current-working-directory))))

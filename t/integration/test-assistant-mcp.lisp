@@ -41,10 +41,8 @@ handler above answers only its deprecated tools."
            (tools (%assistant-mcp-test-field
                    (%assistant-mcp-test-field response "result")
                    "tools")))
-      (expect 12 :to-equal (length tools))
-      (expect '("list_sessions" "read_state") :to-equal
-              (mapcar (lambda (tool) (%assistant-mcp-test-field tool "name"))
-                      (last tools 2)))))
+      (expect '("run" "explain") :to-equal
+              (map 'list (lambda (tool) (%assistant-mcp-test-field tool "name")) tools))))
 
   (it "returns-bounded-state-content-through-the-read-tool"
     (let* ((response

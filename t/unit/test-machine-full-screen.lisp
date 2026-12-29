@@ -365,18 +365,22 @@ exit status and standard error."
 
 (describe "child output copy failures"
   ;; Retained: Checks decoding failures on actual child-output copy routes.
-  (it "fails a batch run whose child output cannot be decoded, on every copy route"
+  (it "replaces child output that is not UTF-8 the same way on every copy route"
     (with-noninteractive-test-state ()
       (multiple-value-bind (plain-out plain-status plain-err)
-          (%copy-failure-batch-run "sh -c 'printf \"\\377after\"'")
-        (expect (/= plain-status 0) :to-be-truthy)
-        (expect (search "nshell error:" plain-err) :to-be-truthy)
-        (dolist (line '("X=1 sh -c 'printf \"\\377after\"'"
-                        "sh -c 'printf \"\\377after\" >&2'"))
-          (multiple-value-bind (out status err) (%copy-failure-batch-run line)
-            (expect out :to-equal plain-out)
-            (expect status :to-equal plain-status)
-            (expect (search "nshell error:" err) :to-be-truthy)))))))
+          (%copy-failure-batch-run "sh -c 'printf \"\377after\"'")
+        (expect plain-status :to-equal 0)
+        (expect plain-err :to-equal "")
+        (expect (search "after" plain-out) :to-be-truthy)
+        (multiple-value-bind (out status)
+            (%copy-failure-batch-run "X=1 sh -c 'printf \"\377after\"'")
+          (expect out :to-equal plain-out)
+          (expect status :to-equal 0))
+        (multiple-value-bind (out status err)
+            (%copy-failure-batch-run "sh -c 'printf \"\377after\" >&2'")
+          (expect out :to-equal "")
+          (expect status :to-equal 0)
+          (expect (search "after" err) :to-be-truthy))))))
 
 (defun machine-full-screen-argument-property (prefix suffix)
   (let ((match #'nshell.feature.machine::%argument-matches-p))

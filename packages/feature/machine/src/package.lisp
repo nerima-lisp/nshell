@@ -60,7 +60,7 @@ of ux/U6, its builders, and its JSON serialization.")
              #:explain-envelope
              #:build-envelope-response
              #:envelope-json-object
-             #:envelope-to-json
+             #:envelope-to-json #:envelope-text-result #:parse-envelope
              ;; Output economy
              #:+default-max-output-bytes+
              #:+default-head-lines+

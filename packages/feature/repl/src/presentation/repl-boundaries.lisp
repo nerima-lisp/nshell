@@ -15,7 +15,7 @@
 (defstruct (repl-boundaries
             (:constructor make-repl-boundaries
                 (&key (hostname-fn #'host-kit:hostname)
-                      (directory-fn #'host-kit:getcwd)
+                      (directory-fn #'nshell.infrastructure.acl:current-working-directory)
                       (monotonic-fn #'get-internal-real-time))))
   "Functions of no arguments for the REPL edge's host effects: the hostname
 string (or NIL), the working directory pathname, and a monotonic tick in
@@ -43,7 +43,7 @@ freshly-constructed real boundaries.")
 (defun boundary-current-directory ()
   "Current working directory namestring, falling back to shell PWD when getcwd fails."
   (handler-case
-      (namestring (funcall (repl-boundaries-directory-fn (%boundaries))))
+      (sb-ext:native-namestring (funcall (repl-boundaries-directory-fn (%boundaries))))
     (error (condition)
       (let ((pwd (nshell.domain.environment:env-get
                   (ensure-environment) "PWD")))

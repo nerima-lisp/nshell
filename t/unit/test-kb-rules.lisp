@@ -18,6 +18,12 @@
    (%kb-classify-line line)))
 
 (describe "knowledge-base classify rules"
+  (it "treats everything directly in the root or home as the root itself"
+    (dolist (word '("/" "/*" "~" "~/*" "$HOME/*" "."))
+      (expect (nshell.feature.kb::root-path-p word) :to-be-truthy))
+    (dolist (word '("~/build" "~/build/*" "$HOME/a" "./*" "*" "/tmp/*"))
+      (expect (nshell.feature.kb::root-path-p word) :to-be-falsy)))
+
   ;; Retained: the delete-dir reason text and both accessor values are fixed diagnostics.
   (it "reports the rule that decided the level"
     (let ((result (%kb-classify-line "rm -r target/")))

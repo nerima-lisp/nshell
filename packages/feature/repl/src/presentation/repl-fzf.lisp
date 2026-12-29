@@ -56,7 +56,7 @@
   (%stop-file-picker-worker)
   (when *file-picker-worker* (return-from %start-file-picker-worker nil))
   (let* ((worker (%make-file-picker-worker))
-         (root (namestring (host-kit:getcwd))))
+         (root (namestring (nshell.infrastructure.acl:current-working-directory))))
     (setf *file-picker-worker* worker
           (%file-picker-worker-thread worker)
           (sb-thread:make-thread

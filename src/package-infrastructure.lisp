@@ -34,6 +34,8 @@ tests rebind these boundary functions when they need deterministic behavior.")
            #:external-command-environment
            #:current-environment-entries #:current-environment-value
            #:current-working-directory
+           #:change-working-directory #:follow-working-directory
+           #:*lisp-files-follow-working-directory-p*
            #:map-path-command-directories #:make-host-filesystem #:read-regular-file-bytes
            #:clear-directory-listing-cache
            #:path-stat-stamp #:missing-path-p

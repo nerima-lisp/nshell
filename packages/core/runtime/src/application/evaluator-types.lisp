@@ -18,8 +18,11 @@
                 :reader sexp-evaluation-syntax-error-source-span)
    (source-path :initarg :source-path
                 :reader sexp-evaluation-syntax-error-source-path)
-   (cause :initarg :cause :reader sexp-evaluation-syntax-error-cause))
-  (:default-initargs :error-code "E_PARSE"))
+   (cause :initarg :cause :initform nil :reader sexp-evaluation-syntax-error-cause))
+  (:default-initargs :error-code "E_PARSE")
+  (:report (lambda (condition stream)
+             (princ (or (sexp-evaluation-syntax-error-cause condition) "syntax error")
+                    stream))))
 
 (define-condition lisp-evaluation-error
     (error nshell.domain.error-codes:nshell-error-code-mixin)

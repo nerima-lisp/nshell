@@ -42,8 +42,8 @@ whether a `..' tried to climb above the first one."
     (values (nreverse stack) escaped)))
 
 (defun root-path-p (word)
-  "True when WORD names the filesystem root, the home directory, or the
-current directory after lexical normalization.  `//', `/./', `/..', and
+  "True when WORD names the filesystem root, the home directory, everything
+directly in one of them, or the current directory after lexical normalization.  `//', `/./', `/..', and
 `/x/..' are the root; a `..' above the root stays at the root.  The
 filesystem is not consulted."
   (and (stringp word)
@@ -55,7 +55,10 @@ filesystem is not consulted."
              (and (member (first parts) '("~" "$HOME" ".") :test #'string=)
                   (multiple-value-bind (rest escaped)
                       (%normalize-path-components (rest parts))
-                    (and (null rest) (not escaped))))))))
+                    (and (not escaped)
+                         (or (null rest)
+                             (and (equal rest '("*"))
+                                  (string/= "." (first parts)))))))))))
 
 (defun harmless-environment-name-p (name)
   "True for environment names that only change locale, time zone, or

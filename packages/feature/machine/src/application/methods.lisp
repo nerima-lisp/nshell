@@ -343,10 +343,11 @@ and --json both report these effects."
     (values (knowledge-base-effects effects) result)))
 
 (defun %explain-parse-error (text start end message started cwd
-                             &optional (code "E_PARSE"))
+                             &optional (code "E_PARSE") fixes)
   ;; Without an AST the classifier gives its verdict on unparsable input.
   (error-envelope code
                   :message message
+                  :fixes fixes
                   :span (source-span text start end)
                   :duration-ms (%elapsed-ms started)
                   :stdout (output-from-text "")
@@ -354,6 +355,25 @@ and --json both report these effects."
                   :safety (classification-safety
                            (nshell.feature.assistant:classify-ast nil))
                   :state (make-envelope-state :cwd cwd)))
+
+(defun %explain-reader-message (condition)
+  "Return the reason in CONDITION without the place and the code, which the
+envelope has in fields of their own."
+  (let ((message (princ-to-string (nshell.domain.parsing:sexp-reader-error-cause condition)))
+        (code (nshell.domain.error-codes:condition-error-code condition)))
+    (if (eql 0 (search (format nil "~A: " code) message))
+        (subseq message (+ 2 (length code)))
+        message)))
+
+(defun session-word-predicate (context)
+  "Return a predicate that is true of the command names CONTEXT's session
+defined as functions or aliases.  It loads no function file."
+  (lambda (word)
+    (or (nth-value 1 (nshell.application::peek-shell-function
+                      (nshell.application::context-shell-function-registry context) word))
+        (nth-value 1 (gethash word (nshell.application::shell-context-alias-table context)))
+        (nth-value 1 (gethash word (nshell.application::shell-context-sexp-alias-table
+                                    context))))))
 
 (defun explain-input (context text &key cwd)
   "Return the explain envelope of TEXT in CONTEXT without running it: one
@@ -364,6 +384,11 @@ be read, or that holds no form, is E_PARSE; input the reader rejects with its
 own code, such as E_UNSUPPORTED_SYNTAX, keeps that code."
   (let ((started (get-internal-real-time))
         (cwd (or cwd (nshell.application:context-current-directory context))))
+    (multiple-value-bind (name start end) (sh-only-construct text (session-word-predicate context))
+      (when name
+        (return-from explain-input
+          (%explain-parse-error text start end (sh-construct-message name) started cwd
+                                "E_UNSUPPORTED_SYNTAX" (list (sh-language-fix text))))))
     (handler-case
         (let ((reader-results
                 (nshell.domain.parsing:read-submission
@@ -391,10 +416,13 @@ own code, such as E_UNSUPPORTED_SYNTAX, keeps that code."
           (%explain-parse-error text
                                 (if (consp span) (first span) 0)
                                 (if (consp span) (second span) (length text))
-                                (princ-to-string condition)
+                                (%explain-reader-message condition)
                                 started cwd
                                 (nshell.domain.error-codes:condition-error-code
-                                 condition)))))))
+                                 condition)
+                                (when (eq :bare-line
+                                          (nshell.domain.parsing:submission-reader-context text))
+                                  (list (sh-language-fix text)))))))))
 
 (defun %user-rule-count ()
   (length (nshell.feature.kb:classify-rule-catalog
@@ -410,16 +438,19 @@ own code, such as E_UNSUPPORTED_SYNTAX, keeps that code."
 
 (defun initialize-envelope (&key (cwd (nshell.application:context-current-directory
                                        (make-machine-context)))
-                                 session-id)
+                                 session-id preapproved-p sh-path)
   "Return the initialize response (ux/U5) in the envelope's value.  SESSION-ID
-names the session of a server that keeps one."
+names the session of a server that keeps one, PREAPPROVED-P says whether it
+runs :confirm input without asking, and SH-PATH is the shell of lang \"sh\"."
   (%method-envelope
    (initialize-value :version (asdf:component-version (asdf:find-system "nshell"))
                      :methods *machine-methods*
                      :cwd cwd
                      :os (string-downcase (software-type))
                      :user-rules (%user-rule-count)
-                     :session-id session-id)
+                     :session-id session-id
+                     :preapproved-p preapproved-p
+                     :sh-path sh-path)
    cwd))
 
 (defun policy-envelope (&key (cwd (nshell.application:context-current-directory

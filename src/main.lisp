@@ -31,6 +31,9 @@ result representation."
     (cl-cli:make-option :key :attach :name "attach" :kind :optional-value
                         :description
                         "With --serve or --mcp, join the interactive session at PATH or ID.")
+    (cl-cli:make-option :key :approve :name "approve" :kind :value
+                        :description
+                        "With --serve or --mcp, run input of LEVEL confirm without asking.")
     (cl-cli:make-option :key :interactive :name "interactive" :short #\i :kind :flag
                         :description "Force the interactive line editor.")
     (cl-cli:make-option :key :errexit :name "errexit" :short #\e :kind :flag
@@ -49,15 +52,24 @@ result representation."
     (cl-cli:make-option :key :private :name "private" :kind :flag
                         :description
                         "Read history without saving this session's commands.")
+    (cl-cli:make-option :key :text :name "text" :kind :flag
+                        :description
+                        "With --command or -c, print the result as short text for an AI reader.")
     (cl-cli:make-option :key :json :name "json" :kind :flag
                         :description
                         "With --command, print one JSON response envelope.")
     (cl-cli:make-option :key :timeout :name "timeout" :kind :value
                         :description
                         "With --json, the whole run's deadline in seconds.")
+    (cl-cli:make-option :key :tail-lines :name "tail-lines" :kind :value
+                        :description
+                        "With --json or --text, show the last N lines of each stream.")
+    (cl-cli:make-option :key :max-output-bytes :name "max-output-bytes" :kind :value
+                        :description
+                        "With --json or --text, show at most N bytes of each stream.")
     (cl-cli:make-option :key :shell-command :name "shell-command" :short #\c
                         :kind :value :stop-parsing-p t
-                        :description "Delegate COMMAND and ARGS to /bin/sh.")
+                        :description "Run COMMAND with /bin/sh; with --text or --json, with bash.")
     (cl-cli:make-option :key :command :name "command" :kind :value
                         :stop-parsing-p t
                         :description
@@ -77,7 +89,8 @@ result representation."
 
 The combined login command spelling expands only its flag token; COMMAND and
 the remaining argv elements pass unchanged to the parser. The second value is
-true when cl-cli rejected the arguments as a usage error."
+true when cl-cli rejected the arguments as a usage error; the third is then the
+reason."
   (let ((normalized-arguments
           (if (and (stringp (first arguments))
                    (string= (first arguments) "-ilc"))
@@ -88,8 +101,52 @@ true when cl-cli rejected the arguments as a usage error."
                  (%build-cli-app)
                  (cons "nshell" normalized-arguments))
                 nil)
-      (cl-cli:cli-usage-error ()
-        (values nil t)))))
+      (cl-cli:cli-usage-error (condition)
+        (values nil t (princ-to-string condition))))))
+
+(defun %nearest-name (name candidates)
+  "Return the one of CANDIDATES a typing slip or two away from NAME, or NIL."
+  (loop with best = nil
+        with best-distance = (min 3 (max 1 (floor (length name) 2)))
+        for candidate in candidates
+        for distance = (nshell.feature.kb::edit-distance name candidate)
+        when (< distance best-distance)
+          do (setf best candidate best-distance distance)
+        finally (return best)))
+
+(defun %option-name-p (name)
+  "True when --NAME is an option."
+  (loop for option in (cl-cli:app-global-options (%build-cli-app))
+          thereis (member name (cl-cli:option-names option)
+                          :key (lambda (spelling) (string-left-trim "-" spelling))
+                          :test #'string=)))
+
+(defun %exit-on-signal (signal info context)
+  "End nshell with the status sh gives a signal, running the pending cleanups,
+which a second signal does not cut short."
+  (declare (ignore info context))
+  (dolist (other (list sb-unix:sighup sb-unix:sigint sb-unix:sigterm))
+    (sb-sys:enable-interrupt other :ignore))
+  (sb-ext:exit :code (+ 128 signal) :timeout 2))
+
+(defun %signal-ignored-p (signal)
+  "True when SIGNAL is ignored, as nohup has SIGHUP ignored."
+  (sb-alien:with-alien ((action (array sb-alien:unsigned-long 32)))
+    (and (zerop (sb-alien:alien-funcall
+                 (sb-alien:extern-alien "sigaction"
+                                        (function sb-alien:int sb-alien:int
+                                                  sb-sys:system-area-pointer
+                                                  sb-sys:system-area-pointer))
+                 signal (sb-sys:int-sap 0) (sb-alien:alien-sap action)))
+         ;; The handler is the first field; SIG_IGN is 1.
+         (= 1 (sb-alien:deref action 0)))))
+
+(defun %exit-on-signals ()
+  "Make a signal that ends a machine run or server remove what the run made and
+report failure, as SBCL ends with status 0 on SIGTERM."
+  (dolist (signal (list sb-unix:sighup sb-unix:sigint sb-unix:sigterm))
+    (unless (and (= signal sb-unix:sighup) (%signal-ignored-p signal))
+      (sb-sys:enable-interrupt signal #'%exit-on-signal))))
 
 (defun %print-usage (&optional (stream *standard-output*))
   (nshell.feature.command-line:print-usage stream))
@@ -259,10 +316,40 @@ return NIL when the socket cannot be created safely."
           (not (null (cl-cli:option-value invocation :errexit)))
           (not (null (cl-cli:option-value invocation :safe)))))
 
+(defun %short-line (text)
+  "Return TEXT as one line of visible characters, cut when an argument in it is
+too long to help the reader."
+  (let ((line (nshell.feature.machine::%one-line text)))
+    (if (> (length line) 160)
+        (concatenate 'string (subseq line 0 160) "…")
+        line)))
+
 (defun %print-startup-option-error (message)
-  (format *error-output* "nshell: ~a~%" message)
-  (%print-usage *error-output*)
+  (format *error-output* "nshell: ~a~%~a~%See nshell --help.~%"
+          (%short-line message) (nshell.feature.command-line:usage-synopsis))
   1)
+
+(defun %run-script (path arguments)
+  "Run the script at PATH; when it does not exist, also say what PATH may mean."
+  (let ((status (nshell.presentation:run-repl-script path arguments)))
+    (when (and (eql status 127) (null (ignore-errors (sb-posix:stat path))))
+      (let* ((names (mapcar #'first (nshell.feature.command-line:subcommand-summaries)))
+             (meant (%nearest-name path names)))
+        (format *error-output* "~a~%"
+                (cond ((member path names :test #'string=)
+                       (format nil "~a is a subcommand; write it first: nshell ~:*~a" path))
+                      ((%option-name-p path) (format nil "Did you mean nshell --~a?" path))
+                      (meant (format nil "Did you mean nshell ~a?" meant))
+                      ((or (find #\Space path) (not (or (find #\/ path) (find #\. path))))
+                       "To run a command, write nshell -c 'COMMAND'.")
+                      (t "See nshell --help.")))))
+    status))
+
+(defun %print-subcommand-help (name)
+  (format t "nshell ~a: ~a~%" name
+          (second (assoc name (nshell.feature.command-line:subcommand-summaries)
+                         :test #'string=)))
+  0)
 
 (defun %env-boolean-p (name)
   "Return true when environment variable NAME is set to a value other than
@@ -293,13 +380,91 @@ optional decimal fraction, or NIL."
              (nshell.infrastructure.acl::ensure-timeout-seconds
               seconds "--timeout"))))))
 
+(defun %machine-output-p (invocation)
+  (or (cl-cli:option-value invocation :json) (cl-cli:option-value invocation :text)))
+
+(defun %machine-output-flag (invocation)
+  (if (cl-cli:option-value invocation :text) "--text" "--json"))
+
+(defun %parse-bounded-integer (text maximum)
+  "Return the integer from 1 to MAXIMUM that TEXT spells in digits, or NIL."
+  (when (and (<= 1 (length text) 10) (every #'digit-char-p text))
+    (let ((value (parse-integer text)))
+      (and (<= 1 value maximum) value))))
+
+(defun %machine-limit-error (invocation machine-p)
+  "Return the error message for a misused output limit, or NIL."
+  (loop for (key flag maximum)
+          in `((:tail-lines "--tail-lines" ,nshell.feature.machine::+maximum-tail-lines+)
+               (:max-output-bytes "--max-output-bytes"
+                                  ,nshell.feature.machine::+maximum-max-output-bytes+))
+        for text = (cl-cli:option-value invocation key)
+        when (and text (not machine-p))
+          return (format nil "~a requires --json or --text" flag)
+        when (and text (null (%parse-bounded-integer text maximum)))
+          return (format nil "~a must be a whole number from 1 to ~d, got ~s"
+                         flag maximum text)))
+
+(defun %standard-input-text ()
+  "Return all of standard input, or NIL when it is not UTF-8."
+  (let ((stream (sb-sys:make-fd-stream 0 :element-type '(unsigned-byte 8) :buffering :full))
+        (buffer (make-array 65536 :element-type '(unsigned-byte 8))))
+    (handler-case
+        (sb-ext:octets-to-string
+         (apply #'concatenate '(vector (unsigned-byte 8))
+                (loop for end = (read-sequence buffer stream)
+                      while (plusp end) collect (subseq buffer 0 end)))
+         :external-format :utf-8)
+      (sb-int:character-decoding-error () nil))))
+
+(defun %standard-input-script (seconds)
+  "Return the script on standard input, or NIL and the reason there is none.
+The wait for its end is bounded by SECONDS."
+  (if (tty-p)
+      (values nil "standard input is a terminal")
+      (handler-case
+          (let ((text (sb-sys:with-deadline (:seconds seconds)
+                        (%standard-input-text))))
+            (cond ((null text)
+                   (values nil "standard input is not UTF-8 text"))
+                  ((not (find-if-not (lambda (c) (find c '(#\Space #\Tab #\Newline #\Return)))
+                                     text))
+                   (values nil "standard input is empty"))
+                  (t text)))
+        (sb-sys:deadline-timeout ()
+          (values nil (format nil "standard input did not end within ~a s" seconds))))))
+
+(defun %unused-arguments-error (invocation)
+  "Return the error message when arguments follow a command that cannot refer
+to them, as in --command echo hello, which would run echo alone; or NIL."
+  (let ((command (or (cl-cli:option-value invocation :command)
+                     (cl-cli:option-value invocation :shell-command)))
+        (arguments (cl-cli:positional-value invocation :command-args)))
+    (when (and command arguments (not (find #\$ command)) (not (search "argv" command)))
+      (format nil "~a takes the whole command as one argument, in quotes; ~s was given apart from it"
+              (if (cl-cli:option-value invocation :command) "--command" "-c")
+              (first arguments)))))
+
 (defun %json-option-error (invocation)
   "Return the startup error message for a misused --json or --timeout, or NIL."
-  (let ((json-p (cl-cli:option-value invocation :json))
-        (timeout (cl-cli:option-value invocation :timeout)))
+  (let ((json-p (%machine-output-p invocation))
+        (flag (%machine-output-flag invocation))
+        (timeout (cl-cli:option-value invocation :timeout))
+        (approve (cl-cli:option-value invocation :approve)))
     (cond
+      ((and (cl-cli:option-value invocation :json) (cl-cli:option-value invocation :text))
+       "--json cannot be combined with --text")
+      ((and approve (string/= approve "confirm"))
+       (format nil "--approve takes confirm, got ~s" approve))
+      ((and approve
+            (not (cl-cli:option-value invocation :serve))
+            (not (cl-cli:option-value invocation :mcp)))
+       "--approve requires --serve or --mcp")
+      ((and approve (cl-cli:option-value invocation :attach))
+       "--approve cannot be combined with --attach; the attached person approves")
       ((and timeout (not json-p))
-       "--timeout requires --json")
+       "--timeout requires --json or --text")
+      ((%machine-limit-error invocation json-p))
       ((and (cl-cli:option-value invocation :attach)
             (not (cl-cli:option-value invocation :serve))
             (not (cl-cli:option-value invocation :mcp)))
@@ -308,7 +473,7 @@ optional decimal fraction, or NIL."
             (cl-cli:option-value invocation :mcp))
        "--serve cannot be combined with --mcp")
       ((and (cl-cli:option-value invocation :serve) json-p)
-       "--serve cannot be combined with --json")
+       (format nil "--serve cannot be combined with ~a" flag))
       ((and (cl-cli:option-value invocation :serve)
             (cl-cli:option-value invocation :shell-command))
        "--serve cannot be combined with -c/--shell-command")
@@ -319,34 +484,85 @@ optional decimal fraction, or NIL."
             (cl-cli:option-value invocation :command))
        "--serve cannot be combined with --command")
       ((not json-p) nil)
+      ((and (cl-cli:option-value invocation :mcp)
+            (cl-cli:option-value invocation :text))
+       "--mcp already answers in text")
       ((cl-cli:option-value invocation :mcp)
-       "--json cannot be combined with --mcp")
-      ((cl-cli:option-value invocation :shell-command)
-       "--json cannot be combined with -c/--shell-command")
+       (when (or (cl-cli:option-value invocation :command)
+                 (cl-cli:option-value invocation :shell-command))
+         "--mcp cannot be combined with --command or -c"))
+      ((and (cl-cli:option-value invocation :shell-command)
+            (cl-cli:option-value invocation :command))
+       "--command cannot be combined with -c/--shell-command")
+      ((%unused-arguments-error invocation))
+      ((and (cl-cli:option-value invocation :errexit)
+            (null (cl-cli:option-value invocation :command)))
+       "--errexit applies to --command; in a sh script write set -e")
       ((cl-cli:option-value invocation :interactive)
-       "--json cannot be combined with --interactive")
-      ((null (cl-cli:option-value invocation :command))
-       "--json requires --command")
+       (format nil "~a cannot be combined with --interactive" flag))
+      ((and (null (or (cl-cli:option-value invocation :command)
+                      (cl-cli:option-value invocation :shell-command)))
+            (cl-cli:positional-value invocation :command-args))
+       (format nil "~a takes a sh script after -c or on standard input: nshell ~:*~a < ~a"
+               flag (first (cl-cli:positional-value invocation :command-args))))
       ((and timeout (null (%parse-timeout-seconds timeout)))
        (format nil "--timeout must be a positive number of seconds, got ~s"
                timeout)))))
 
+(defun %starting-directory ()
+  "Return the working directory without a slash at its end, or NIL when it was
+deleted."
+  (let ((directory (ignore-errors (sb-posix:getcwd))))
+    (and directory (string-right-trim "/" directory))))
+
 (defun %run-json-invocation (invocation errexit-p)
-  "Print the envelope of the --command run and return its status."
-  (let ((timeout (cl-cli:option-value invocation :timeout)))
-    (multiple-value-bind (json status)
-        (nshell.feature.machine:run-json-command
-         (cl-cli:option-value invocation :command)
-         :timeout (if timeout
+  "Print the result of the --command, -c or standard-input run and return its status."
+  (let* ((timeout (cl-cli:option-value invocation :timeout))
+         (seconds (if timeout
                       (%parse-timeout-seconds timeout)
-                      nshell.feature.machine:+json-default-timeout-seconds+)
-         :private (not (null (cl-cli:option-value invocation :private)))
-         :environment-agent-p (%env-boolean-p "NSHELL_AGENT")
-         :errexit-p errexit-p
-         :script-args (cl-cli:positional-value invocation :command-args))
-      (write-line json *standard-output*)
-      (finish-output *standard-output*)
-      status)))
+                      nshell.feature.machine:+json-default-timeout-seconds+))
+         (command (cl-cli:option-value invocation :command))
+         (script (cl-cli:option-value invocation :shell-command))
+         (arguments (cl-cli:positional-value invocation :command-args))
+         (directory (%starting-directory)))
+    (unless directory
+      (return-from %run-json-invocation
+        (%print-startup-option-error
+         "the working directory no longer exists; start nshell in another one")))
+    (unless (or command script)
+      (multiple-value-bind (text reason) (%standard-input-script seconds)
+        (unless text
+          (return-from %run-json-invocation
+            (%print-startup-option-error
+             (format nil "~a requires --command, -c SCRIPT or a script on standard input; ~a"
+                     (%machine-output-flag invocation) reason))))
+        (setf script text)))
+    (flet ((limit (key default maximum)
+             (let ((text (cl-cli:option-value invocation key)))
+               (if text (%parse-bounded-integer text maximum) default))))
+      (multiple-value-bind (json status)
+          (nshell.feature.machine:run-json-command
+           (or script command)
+           :lang (if script :sh :nshell)
+           :timeout seconds
+           :private (not (null (cl-cli:option-value invocation :private)))
+           :environment-agent-p (%env-boolean-p "NSHELL_AGENT")
+           :errexit-p errexit-p
+           :tail-lines (limit :tail-lines nil nshell.feature.machine::+maximum-tail-lines+)
+           :max-output-bytes (limit :max-output-bytes
+                                    nshell.feature.machine::+default-max-output-bytes+
+                                    nshell.feature.machine::+maximum-max-output-bytes+)
+           ;; As for sh -c, the first argument after the script is $0.
+           :script-args (if script (rest arguments) arguments))
+        (write-line (if (cl-cli:option-value invocation :text)
+                        (nshell.feature.machine:envelope-text-result
+                         (nshell.feature.machine:parse-envelope json)
+                         :method "run" :input (or script command) :last-cwd directory
+                         :sh-hint "use -c instead of --command")
+                        json)
+                    *standard-output*)
+        (finish-output *standard-output*)
+        status))))
 
 (defun %run-parsed-invocation (invocation)
   "Dispatch a parsed CLI INVOCATION to the matching entry point."
@@ -371,10 +587,14 @@ optional decimal fraction, or NIL."
                    (if config "--config" "--attach"))))
          ((cl-cli:option-value invocation :mcp)
           (if attach
-              (nshell.feature.machine:run-mcp-server :attach attach)
-              (nshell.feature.machine:run-mcp-server)))
+              (nshell.feature.machine:run-mcp-server
+               :attach attach :json-p (cl-cli:option-value invocation :json))
+              (nshell.feature.machine:run-mcp-server
+               :json-p (cl-cli:option-value invocation :json)
+               :preapproved-p (not (null (cl-cli:option-value invocation :approve))))))
          (attach (nshell.feature.machine:run-attach-proxy attach))
-         (t (nshell.feature.machine:run-serve-server)))))
+         (t (nshell.feature.machine:run-serve-server
+             :preapproved-p (not (null (cl-cli:option-value invocation :approve))))))))
     (t
      (multiple-value-bind (interactive-p no-config-p config-path no-history-p
                            private-p errexit-p safe-flag-p)
@@ -399,7 +619,7 @@ optional decimal fraction, or NIL."
                  interactive-p)
             (%print-startup-option-error
              "--interactive cannot be combined with --command"))
-           (shell-command
+           ((and shell-command (not (%machine-output-p invocation)))
             (if interactive-p
                 (nshell.presentation:run-repl-shell-command
                  shell-command command-args
@@ -408,7 +628,7 @@ optional decimal fraction, or NIL."
                 (nshell.infrastructure.acl:run-shell-command
                  shell-command command-args
                  (nshell.infrastructure.acl:current-environment-entries))))
-           ((cl-cli:option-value invocation :json)
+           ((%machine-output-p invocation)
             (%run-json-invocation invocation errexit-p))
            ((cl-cli:option-value invocation :command)
             ;; --command executes nshell syntax; -c is reserved for /bin/sh.
@@ -418,9 +638,7 @@ optional decimal fraction, or NIL."
              :errexit-p errexit-p))
            ((and command-args (first command-args))
             (let ((nshell.application:*errexit-p* errexit-p))
-              (nshell.presentation:run-repl-script
-               (first command-args)
-               (rest command-args))))
+              (%run-script (first command-args) (rest command-args))))
            (t
             (%run-default-invocation
              :interactive-p interactive-p
@@ -453,21 +671,36 @@ optional decimal fraction, or NIL."
 (nshell.feature.command-line:register-subcommand
  "doctor" "Check configuration, terminal keys, and AI providers." '%run-doctor)
 
-(defun %run-explain (arguments)
-  "Run `nshell [--json] explain INPUT`: print INPUT's explain envelope as one
-line of JSON and run nothing.  The exit status is the envelope's status."
-  (if (/= 1 (length arguments))
-      (%print-startup-option-error "explain takes exactly one INPUT argument")
-      (let ((envelope (nshell.feature.machine:explain-input
-                       (nshell.feature.machine:make-machine-context)
-                       (first arguments))))
-        (write-line (nshell.feature.machine:envelope-to-json envelope))
-        (finish-output)
-        (nshell.feature.machine:envelope-status envelope))))
+(defun %run-explain (arguments &key text-p)
+  "Run `nshell [--json|--text] explain [-c] INPUT`: print INPUT's explain result
+and run nothing.  With -c INPUT is a sh script.  The exit status is the
+envelope's status."
+  (let* ((sh-p (equal "-c" (first arguments)))
+         (operands (if sh-p (rest arguments) arguments)))
+    (when (equal arguments '("--help"))
+      (return-from %run-explain (%print-subcommand-help "explain")))
+    (if (/= 1 (length operands))
+        (%print-startup-option-error "explain takes exactly one INPUT argument")
+        (let* ((context (nshell.feature.machine:make-machine-context))
+               (input (first operands))
+               (envelope (if sh-p
+                             (nshell.feature.machine::explain-sh-input
+                              input (nshell.application:context-current-directory context))
+                             (nshell.feature.machine:explain-input context input)))
+               (json (nshell.feature.machine:envelope-to-json envelope)))
+          (write-line (if text-p
+                          (nshell.feature.machine:envelope-text-result
+                           (nshell.feature.machine:parse-envelope json)
+                           :method "explain" :input input
+                           :sh-hint "put -c before the input"
+                           :last-cwd (%starting-directory))
+                          json))
+          (finish-output)
+          (nshell.feature.machine:envelope-status envelope)))))
 
 (nshell.feature.command-line:register-subcommand
  "explain"
- "Classify INPUT and print its explain envelope as JSON; run nothing."
+ "Classify INPUT, or the sh script after -c, and print the result as JSON; run nothing."
  '%run-explain)
 
 (defvar *fish-import-history-limit* 100000)
@@ -596,10 +829,15 @@ line of JSON and run nothing.  The exit status is the envelope's status."
 
 (defun main ()
   "Entry point for the nshell binary."
+  (setf nshell.infrastructure.acl:*lisp-files-follow-working-directory-p* t)
   (let* ((arguments (%current-process-arguments))
          (exit-code
            (let ((nshell.presentation:*noninteractive-batch-p*
                   (%env-boolean-p "NSHELL_AGENT")))
+             ;; First, so that no signal of the start-up ends in status 0.
+             (when (intersection arguments '("--text" "--json" "--mcp" "--serve")
+                                 :test #'equal)
+               (%exit-on-signals))
              (handler-case
                  ;; A leading non-flag token names a SCRIPT to run; the remaining
                  ;; arguments become $argv verbatim (including flag-like ones), so
@@ -611,30 +849,30 @@ line of JSON and run nothing.  The exit status is the envelope's status."
                     (%establish-safe-mode nil)
                     (%run-default-invocation))
                    ;; language/L2 2.5: `nshell --json explain INPUT'.  explain
-                   ;; always answers in JSON, so --json only selects it here.
-                   ((and (equal "--json" (first arguments))
+                   ;; answers in JSON without --text.
+                   ((and (member (first arguments) '("--json" "--text") :test #'equal)
                          (equal "explain" (second arguments)))
-                    (%run-explain (rest (rest arguments))))
+                    (%run-explain (rest (rest arguments))
+                                  :text-p (equal "--text" (first arguments))))
                    ((not (%flag-argument-p (first arguments)))
                     ;; A registered subcommand name wins over a script of the
                     ;; same name (D-53); ./NAME and -- NAME reach the script.
                     (let ((subcommand (nshell.feature.command-line:find-subcommand
                                        (first arguments))))
                       (if subcommand
-                          (funcall subcommand (rest arguments))
+                          (if (member (rest arguments) '(("--help") ("-h")) :test #'equal)
+                              (%print-subcommand-help (first arguments))
+                              (funcall subcommand (rest arguments)))
                           (progn
                             (%establish-safe-mode nil)
-                            (nshell.presentation:run-repl-script
-                             (first arguments) (rest arguments))))))
+                            (%run-script (first arguments) (rest arguments))))))
                    (t
                     (multiple-value-bind
-                          (invocation usage-error-p)
+                          (invocation usage-error-p reason)
                         (%parse-cli-arguments arguments)
                       (if usage-error-p
-                          (progn
-                            ;; Unknown flag / missing -c value / unexpected argument.
-                            (%print-usage *error-output*)
-                            1)
+                          ;; Unknown flag / missing -c value / unexpected argument.
+                          (%print-startup-option-error reason)
                           (%run-parsed-invocation invocation)))))
                (error (error)
                  (%fatal-error error))))))

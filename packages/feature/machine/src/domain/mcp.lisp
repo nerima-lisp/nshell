@@ -35,6 +35,18 @@
   (json-kit:make-json-object
    (loop for (key value) on pairs by #'cddr collect (cons key value))))
 
+(defun mcp-json-value (value)
+  "Return the parsed JSON VALUE (objects as alists, arrays as vectors) in the
+form JSON-KIT:STRINGIFY accepts."
+  (cond
+    ((stringp value) value)
+    ((and (consp value) (mcp-object-p value))
+     (json-kit:make-json-object
+      (loop for (key . member) in value collect (cons key (mcp-json-value member)))))
+    ((null value) (json-kit:make-json-object '()))
+    ((vectorp value) (map 'vector #'mcp-json-value value))
+    (t value)))
+
 (defun mcp-negotiate-protocol-version (requested)
   (if (and (stringp requested)
            (member requested +mcp-supported-protocol-versions+ :test #'string=))
@@ -54,13 +66,10 @@
   (%mcp-object "jsonrpc" "2.0" "id" id
                "error" (%mcp-object "code" code "message" message)))
 
-(defun mcp-envelope-tool-result (envelope)
-  "Return the tools/call result of ENVELOPE: the envelope as structured
-content and as the text of the one content item, an error when it is not ok."
-  (%mcp-object "content" (vector (%mcp-object "type" "text"
-                                              "text" (envelope-to-json envelope)))
-               "structuredContent" (envelope-json-object envelope)
-               "isError" (if (envelope-ok-p envelope) json-kit:+json-false+ t)))
+(defun mcp-text-tool-result (text ok-p)
+  "Return the tools/call result whose one content item is TEXT."
+  (%mcp-object "content" (vector (%mcp-object "type" "text" "text" text))
+               "isError" (if ok-p json-kit:+json-false+ t)))
 
 (defun mcp-elicitation-request (id message)
   "Return the elicitation/create request asking the client's user to approve
@@ -159,6 +168,18 @@ property names to (TYPE DESCRIPTION) and :REQUIRED to a list of names."
                               "default" nshell.feature.assistant:+assistant-mcp-default-transcript-tail-lines+))
                "required" (vector "session_id")))))
 
+(defparameter +mcp-text-tool-names+ '("run" "explain")
+  "The tools announced to a model that reads text results.  The others answer
+too, but each announced tool costs the model its description.")
+
+(defun mcp-text-tool-descriptors ()
+  (remove-if-not (lambda (tool)
+                   (member (mcp-field (json-kit:parse (json-kit:stringify tool)
+                                                       :object-type :alist)
+                                       "name")
+                           +mcp-text-tool-names+ :test #'equal))
+                 (mcp-tool-descriptors)))
+
 (defun mcp-tool-descriptors ()
   "Return the tools tools/list announces: the machine methods in the order of
 *MACHINE-METHODS* (ux/U5), then the deprecated tools of the earlier server."
@@ -169,14 +190,18 @@ property names to (TYPE DESCRIPTION) and :REQUIRED to a list of names."
                 "Return nshell's version, methods, limits, policy summary and session."
                 (%mcp-schema))
      (%mcp-tool "run"
-                "Run nshell input in this server's session and return the result envelope. Input that needs approval asks the client's user first."
-                (%mcp-schema "input" '("string" "The nshell input to run")
-                             "timeout" '("number" "Whole-run deadline in seconds")
+                "Run a script and return its exit status, error and output. Give lang sh for any shell script; without it the input is nshell's own language, which reads only simple command lines and S-expressions. The working directory and exported variables stay for the next run. Start a background process with >FILE 2>&1 &. Input that needs approval asks the client's user first."
+                (%mcp-schema "input" '("string" "The input to run")
+                             "lang" '("string" "sh for a bash or sh script, nshell (the default) for nshell's own language")
+                             "timeout" '("number" "Whole-run deadline in seconds; 120 by default")
+                             "tail_lines" '("integer" "Show only this many lines from the end of each stream; a cut result names the file that holds the rest")
+                             "max_output_bytes" '("integer" "Bytes of each stream to show; 32768 by default")
                              "approval" '("string" "The approval id an earlier E_NEEDS_APPROVAL gave, once the person approved it")
                              :required '("input")))
      (%mcp-tool "explain"
-                "Classify nshell input without running it: forms, effects and safety."
-                (%mcp-schema "input" '("string" "The nshell input to explain")
+                "Classify input without running it: forms, effects and safety."
+                (%mcp-schema "input" '("string" "The input to explain")
+                             "lang" '("string" "sh or nshell, as for run")
                              :required '("input")))
      (%mcp-tool "complete"
                 "Return completion candidates for a command line at a cursor position."

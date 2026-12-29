@@ -39,7 +39,7 @@ session.")
   ;; directory and expires quickly, since a path that appears while the line is
   ;; being typed should still colour as one.
   (and (plusp (length path))
-       (let ((directory (ignore-errors (namestring (host-kit:getcwd))))
+       (let ((directory (ignore-errors (namestring (nshell.infrastructure.acl:current-working-directory))))
              (now (get-universal-time)))
          (unless (%highlight-path-probe-cache-valid-p directory now)
            (clrhash *highlight-path-probe-cache*)

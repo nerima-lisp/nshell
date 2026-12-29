@@ -334,8 +334,8 @@ identity for positive rationals, so the model needs no clamping."
     (let ((envelope (json-command "(echo")))
       (expect (json-at envelope "status") :to-equal 2)
       (expect (json-at envelope "error" "code") :to-equal "E_PARSE")
-      (expect (json-at envelope "error" "message")
-              :to-equal "the input could not be parsed")
+      (expect (json-at envelope "error" "message") :to-equal "Unterminated list.")
+      (expect (json-at envelope "error" "span" "column") :to-equal 1)
       ;; Unreadable input is block, as at Enter on an AI proposal.
       (expect (json-at envelope "safety" "level") :to-equal "block")
       (expect (json-at envelope "safety" "reasons" 0 "rule")
@@ -577,7 +577,7 @@ identity for positive rationals, so the model needs no clamping."
                 (expect (list input (json-at envelope "status")
                               (json-at envelope "error" "code"))
                         :to-equal (list input status code))
-                (expect (search "nshell: AI proposal"
+                (expect (search "AI proposal"
                                 (json-at envelope "error" "message"))
                         :to-be-truthy))))
           (expect (probe-file marker) :to-be-truthy)))))
@@ -724,10 +724,25 @@ identity for positive rationals, so the model needs no clamping."
       (expect (nshell::%parse-timeout-seconds text) :to-be-null)))
 
   (it "reports misused --json and --timeout as startup option errors"
-    (dolist (case '((("--json") "--json requires --command")
-                    (("--timeout" "5" "--command" "true") "--timeout requires --json")
-                    (("--json" "--mcp") "--json cannot be combined with --mcp")
-                    (("--json" "-c" "true") "--json cannot be combined with -c")
+    (dolist (case '((("--json")
+                     "--json requires --command, -c SCRIPT or a script on standard input; standard input is empty")
+                    (("--text" "true") "--text takes a sh script after -c or on standard input: nshell --text < true")
+                    (("--text" "--command" "echo" "hello")
+                     "--command takes the whole command as one argument, in quotes; \"hello\" was given")
+                    (("--json" "-c" "echo" "hello") "-c takes the whole command as one argument")
+                    (("--timeout" "5" "--command" "true") "--timeout requires --json or --text")
+                    (("--tail-lines" "2" "-c" "true") "--tail-lines requires --json or --text")
+                    (("--text" "--tail-lines" "0" "-c" "true")
+                     "--tail-lines must be a whole number from 1 to 10000")
+                    (("--text" "--max-output-bytes" "1k" "-c" "true")
+                     "--max-output-bytes must be a whole number from 1 to")
+                    (("--json" "--text" "--command" "true")
+                     "--json cannot be combined with --text")
+                    (("--text" "--mcp") "--mcp already answers in text")
+                    (("--approve" "confirm") "--approve requires --serve or --mcp")
+                    (("--approve" "block" "--serve") "--approve takes confirm")
+                    (("--approve" "confirm" "--serve" "--attach")
+                     "--approve cannot be combined with --attach")
                     (("--json" "-i" "--command" "true")
                      "--json cannot be combined with --interactive")
                     (("--json" "--timeout" "0" "--command" "true")
@@ -737,6 +752,7 @@ identity for positive rationals, so the model needs no clamping."
       (destructuring-bind (arguments message) case
         (let* ((status nil)
                (stdout nil)
+               (*standard-input* (make-string-input-stream ""))
                (stderr (with-output-to-string (*error-output*)
                          (setf stdout
                                (with-output-to-string (*standard-output*)
@@ -747,7 +763,54 @@ identity for positive rationals, so the model needs no clamping."
           (expect status :to-equal 1)
           (expect stdout :to-equal "")
           (expect (search message stderr) :to-be-truthy)
-          (expect (search "Usage: nshell" stderr) :to-be-truthy)))))
+          (expect (search "Usage: nshell" stderr) :to-be-truthy)
+          (expect (count #\Newline stderr) :to-equal 3)))))
+
+  (it "runs the script on standard input with the limits the options set"
+    (with-json-cache-home (root)
+      (declare (ignorable root))
+      (let* ((status nil)
+             (text (with-output-to-string (*standard-output*)
+                     (with-temporary-functions
+                         (('nshell::tty-p (lambda (&rest arguments)
+                                            (declare (ignore arguments))
+                                            nil))
+                          ('nshell::%standard-input-text
+                           (lambda ()
+                             (format nil "for i in 1 2 3; do~%  echo \"n $i\"~%done~%exit 5~%"))))
+                       (setf status
+                             (nshell::%run-parsed-invocation
+                              (nth-value 0 (nshell::%parse-cli-arguments
+                                            '("--text" "--tail-lines" "1")))))))))
+        (expect status :to-equal 5)
+        (expect (eql 0 (search (format nil "exit 5~%--- stdout 3 lines, cut from 12 bytes; all in ") text))
+                :to-be-truthy)
+        (expect (search (format nil "~%… 2 lines omitted …~%n 3~%") text) :to-be-truthy))))
+
+  (it "explains a script after -c and an unreadable line in text"
+    (flet ((explain (&rest arguments)
+             (with-output-to-string (*standard-output*)
+               (nshell::%run-explain arguments :text-p t))))
+      (expect (explain "-c" "for i in 1; do ls; done")
+              :to-equal (format nil "exit 0~%safety: confirm; runs as a bash or sh script (classify/sh-script)~%"))
+      (let ((text (explain "for i in 1; do ls; done")))
+        (expect (eql 0 (search "exit 2 E_UNSUPPORTED_SYNTAX: bare-line `for` is not supported" text))
+                :to-be-truthy)
+        (expect (search "fix: to run it as sh, put -c before the input" text)
+                :to-be-truthy))))
+
+  (it "says what a missing script may have meant"
+    (loop for (path expected) in '(("explian" "Did you mean nshell explain?")
+                                   ("mcp" "Did you mean nshell --mcp?")
+                                   ("ls -l" "write nshell -c 'COMMAND'")
+                                   ("no-such.nsh" "See nshell --help."))
+          do (let* ((status nil)
+                    (stderr (with-output-to-string (*error-output*)
+                              (setf status (nshell::%run-script path nil)))))
+               (expect status :to-equal 127)
+               (expect (search (format nil "nshell: ~A: no such file" path) stderr) :to-equal 0)
+               (expect (search expected stderr) :to-be-truthy)
+               (expect (count #\Newline stderr) :to-equal 2))))
 
   (it "prints one envelope line and exits with its status"
     (labels ((invoke (arguments)

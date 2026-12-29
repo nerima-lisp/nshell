@@ -58,8 +58,9 @@
               "W_RESOLUTION_ORDER" "W_VALUE_POSITION" "W_KEYWORD_ARGUMENT"
               "W_MID_WORD_SPECIAL" "W_BRACE_EXPANSION" "W_LIST_SPLICE"
               "W_STATUS_AS_VALUE" "W_DEFUN_WORD_ARGS" "W_NO_MATCH"
-              "W_REDEFINITION" "W_BARE_LINE_UNQUOTE" "W_NAME_CONFLICT")))
-      (expect (length required) :to-equal 32)
+              "W_REDEFINITION" "W_BARE_LINE_UNQUOTE" "W_NAME_CONFLICT"
+              "W_SESSION_STATE")))
+      (expect (length required) :to-equal 33)
       (expect (mapcar #'nshell.domain.error-codes:error-code-name
                       nshell.domain.error-codes:+error-codes+)
               :to-equal required)))

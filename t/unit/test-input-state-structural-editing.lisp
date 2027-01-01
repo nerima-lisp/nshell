@@ -17,6 +17,34 @@
               (expect after :to-equal (nshell.presentation:input-state-buffer result))
               (let ((undone (nshell.presentation::undo-input-state result)))
                 (is-input-state undone :buffer before :cursor-pos pos))))))))
+  (it "supports both normal mode bindings and undoes each edit in one step"
+    (with-repl-test-state
+      (let ((nshell.presentation::*vi-mode-enabled* t)
+            (flat "(list alpha beta)")
+            (wrapped "(list (alpha) beta)")
+            (nested "(list (alpha beta))"))
+        (dolist (row (list (list flat 6 :alt-ctrl-down #\j wrapped 7)
+                           (list wrapped 7 :alt-ctrl-up #\k flat 6)
+                           (list wrapped 7 :alt-ctrl-right #\l nested 7)
+                           (list nested 7 :alt-ctrl-left #\h wrapped 7)))
+          (destructuring-bind (before pos arrow letter after point) row
+            (let ((state (input-state :buffer before :cursor-pos pos :mode :vi-command)))
+              (dolist (result (list (reduce-once-state state arrow)
+                                    (reduce-once-state (reduce-once-state state :char #\g)
+                                                       :char letter)))
+                (is-input-state result :buffer after :cursor-pos point :mode :vi-command)
+                (is-input-state (reduce-once-state result :char #\u)
+                                :buffer before :cursor-pos pos :mode :vi-command))))))))
+  (it "keeps g motions on shell commands and consumes g after a refused edit"
+    (with-repl-test-state
+      (let ((nshell.presentation::*vi-mode-enabled* t))
+        (dolist (text '("echo alpha" "(list alpha" "(list \"abc\")"))
+          (let* ((state (input-state :buffer text :cursor-pos 8 :mode :vi-command))
+                 (pending (reduce-once-state state :char #\g))
+                 (result (reduce-once-state pending :char #\h)))
+            (is-input-state result :buffer text :mode :vi-command
+                            :cursor-pos (if (char= (char text 0) #\() 8 7))
+            (expect nil :to-be (nshell.presentation::%vi-pending-kind result)))))))
   (it "preserves token boundaries when moving a closing parenthesis"
     (dolist (row '(("((a)b)" :alt-ctrl-right "((a b))")
                    ("((a b)c)" :alt-ctrl-left "((a) b c)")

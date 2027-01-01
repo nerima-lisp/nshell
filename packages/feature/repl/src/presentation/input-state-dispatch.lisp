@@ -347,13 +347,16 @@ default binding in place, or NIL."
                      (cdr (assoc type +default-input-dispatch-bindings+))))
         (%input-dispatch-action-for-name (cdr override))))))
 
+(defun %list-transform-key (key)
+  (case key
+    ((:alt-ctrl-up #\k) :splice-sexp)
+    ((:alt-ctrl-down #\j) :wrap-sexp)
+    ((:alt-ctrl-right #\l) :slurp-forward)
+    ((:alt-ctrl-left #\h) :barf-forward)))
+
 (defun %insert-key-event-action (state key-event)
   (let* ((key (nshell.domain.input:key-event-type key-event))
-         (transform (case key
-                      (:alt-ctrl-up :splice-sexp)
-                      (:alt-ctrl-down :wrap-sexp)
-                      (:alt-ctrl-right :slurp-forward)
-                      (:alt-ctrl-left :barf-forward))))
+         (transform (%list-transform-key key)))
     (or (and transform (not (gethash key *input-dispatch-user-keys*))
              (%auto-pair-sexp-text-p (input-state-buffer state))
              (%input-dispatch-action-for-name transform))

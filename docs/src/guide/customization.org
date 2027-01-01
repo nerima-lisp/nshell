@@ -76,14 +76,14 @@ Structural editing moves through S-expressions and deletes a form at the cursor.
 | =alt-ctrl-k=      | =delete-forward-sexp=  |
 | =alt-ctrl-delete= | =delete-backward-sexp= |
 
-In insert mode, use Ctrl and Alt with the arrow keys inside a complete S-expression. These four keys leave bare command lines alone. Explicit bindings take priority.
+Inside a complete S-expression, press Ctrl+Alt with an arrow in insert or vi normal mode. On macOS, use Option for Alt. Explicit arrow bindings take priority. In vi normal mode, you can also press =g= followed by a direction key. Press =u= to undo one edit. On a bare command line, the usual vi motions still apply.
 
-| Key             | Action          | Effect                                              |
-|-----------------+-----------------+-----------------------------------------------------|
-| =alt-ctrl-down= | =wrap-sexp=     | Enclose the form at or after the cursor in a list.   |
-| =alt-ctrl-up=   | =splice-sexp=   | Remove the enclosing pair of plain parentheses.     |
-| =alt-ctrl-right= | =slurp-forward= | Move the next sibling into the current list.       |
-| =alt-ctrl-left= | =barf-forward=  | Move the last element out of the list.                |
+| Insert or normal | Normal | Action          | Effect                                             |
+|------------------+--------+-----------------+----------------------------------------------------|
+| =alt-ctrl-down=  | =gj=   | =wrap-sexp=     | Enclose the form at or after the cursor in a list. |
+| =alt-ctrl-up=    | =gk=   | =splice-sexp=   | Remove the enclosing pair of plain parentheses.   |
+| =alt-ctrl-right= | =gl=   | =slurp-forward= | Move the next sibling into the current list.       |
+| =alt-ctrl-left=  | =gh=   | =barf-forward=  | Move the last element out of the list.             |
 
 For example, place the cursor on =a= in =(list alpha beta)=. Ctrl-Alt-Down gives =(list (alpha) beta)=. Ctrl-Alt-Right then gives =(list (alpha beta))=. Use Ctrl-Alt-Left and Ctrl-Alt-Up to return to the original line. If the terminal intercepts an arrow chord, bind the action to another key with =bind alt-l wrap-sexp=.
 

@@ -1,6 +1,15 @@
 (in-package #:nshell/test)
 
 (describe "Structured provider explanations"
+  (it "splits an escaped check label in a diagnosis but keeps literal backslashes"
+    (let* ((reason "原因: C:\\new\\name\\n確認：パス")
+           (payload (nshell.feature.assistant::assistant-proposal-result-payload
+                     (list (cons "reason" reason))))
+           (nshell.presentation::*assistant-request-kind* :why))
+      (expect (nshell.presentation::%assistant-explain-text payload)
+              :to-equal (format nil "原因: C:\\new\\name~%確認：パス"))
+      (let ((nshell.presentation::*assistant-request-kind* :ask))
+        (expect (nshell.presentation::%assistant-explain-text payload) :to-equal reason))))
   (it "displays the reason without accepting the proposed command"
     (check-property (:trials 30) ((length (gen-in-range 1 80)))
       (let* ((reason (make-string length :initial-element #\a))

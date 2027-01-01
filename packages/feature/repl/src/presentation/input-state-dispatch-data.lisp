@@ -70,6 +70,10 @@
     (:forward-kill-word :forward-kill-word nil)
     (:toggle-sudo-prefix :toggle-sudo-prefix nil)
     (:toggle-comment :toggle-comment nil)
+    (:wrap-sexp :list-transform :wrap-sexp)
+    (:splice-sexp :list-transform :splice-sexp)
+    (:slurp-forward :list-transform :slurp-forward)
+    (:barf-forward :list-transform :barf-forward)
     (:redraw :redraw nil)))
 
 (defparameter +default-input-dispatch-bindings+

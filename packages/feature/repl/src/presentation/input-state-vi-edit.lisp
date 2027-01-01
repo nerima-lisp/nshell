@@ -374,7 +374,8 @@ included, and rests where CH lands. h leaves out the character under the cursor.
                   :clear-completion-p t)))
            (values new-state
                    (cond ((zerop (length text)) :none)
-                         ((eq (%vi-session-value state :register) :clipboard)
+                         ((or (eq (input-state-mode state) :vi-visual)
+                              (eq (%vi-session-value state :register) :clipboard))
                           :copy)
                          (t :redraw)))))
         ((= start end)

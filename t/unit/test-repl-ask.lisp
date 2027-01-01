@@ -1,5 +1,15 @@
 (in-package #:nshell/test)
 
+(describe "Structured provider explanations"
+  (it "displays the reason without accepting the proposed command"
+    (check-property (:trials 30) ((length (gen-in-range 1 80)))
+      (let* ((reason (make-string length :initial-element #\a))
+             (payload (nshell.feature.assistant::assistant-proposal-result-payload
+                       (list (cons "reason" reason) (cons "command" "false")
+                             (cons "risk" "low")))))
+        (and (equal reason (nshell.presentation::%assistant-explain-text payload))
+             (null (nshell.presentation::%assistant-explain-candidates payload)))))))
+
 (describe "AI panel explanation integration" (it "opens the suggested next step in the panel"
     (with-repl-test-state
       (with-repl-input-state (:mode :ask-waiting :buffer "question" :cursor-pos 8)

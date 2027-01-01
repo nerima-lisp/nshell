@@ -80,6 +80,20 @@
                 :to-equal (%vi-parity-summary
                            nshell.presentation::*input-state*))))))
 
+(describe "vi prompt mode colors"
+  (it "uses fish roles for pending and continuous edits"
+    (with-repl-test-state
+      (let ((nshell.presentation::*vi-mode-enabled* t))
+        (dolist (row '((#\r :prompt-mode-insert) (#\R :prompt-mode-replace)
+                       (#\f :prompt-mode-replace) (#\d :prompt-mode-replace)
+                       (#\h :prompt-mode-normal)))
+          (let ((nshell.presentation::*input-state*
+                  (reduce-once-state (input-state :buffer "abc" :cursor-pos 1 :mode :vi-command)
+                                     :char (first row))))
+            (expect (second row) :to-be
+                    (nshell.presentation::%vi-mode-segment-role
+                     (nshell.presentation::%vi-mode-prompt-text)))))))))
+
 (describe "vi pending replace shows replace mode"
   (it "shows the [R] mark and the underline cursor until the character arrives"
     (with-repl-test-state
@@ -141,6 +155,26 @@
   ;; (start-cursor keys cursor-after), measured on fish 4.9.3.
   '((15 "vby" 15) (12 "vby" 13) (5 "vey" 8) (13 "vey" 15)
     (6 "vy" 7) (0 "vy" 1) (5 "veoy" 8)))
+
+(describe "vi visual yank clipboard"
+  (it "copies the selected word once and keeps it available for put"
+    (with-repl-test-state
+      (let* ((nshell.presentation::*vi-mode-enabled* t)
+             (copied nil)
+             (nshell.infrastructure.terminal::*clipboard-host-writer*
+               (lambda (text) (push text copied)))
+             (state (input-state :buffer "echo foo bar" :cursor-pos 5 :mode :vi-command)))
+        (loop for ch across "vey"
+              do (multiple-value-bind (next output) (reduce-once state :char ch)
+                   (setf state next)
+                   (when (eq output :copy)
+                     (let ((nshell.presentation::*input-state* next))
+                       (with-stable-repl-prompt (:text "PROMPT> ")
+                         (with-fixed-terminal-size (24 80)
+                           (capture-process-output-event output)))))))
+        (expect '("foo") :to-equal copied)
+        (is-input-state state :buffer "echo foo bar" :cursor-pos 8
+                        :mode :vi-command :kill-ring '("foo"))))))
 
 (describe "vi visual yank cursor"
   (it "lands just past the selection as fish does"

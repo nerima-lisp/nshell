@@ -1,4 +1,43 @@
 (in-package #:nshell/test)
+
+(describe "Quoted S-expression highlighting"
+  (it "does not resolve literal list elements as shell commands"
+    (let ((nshell.presentation::*highlight-command-resolver*
+            (lambda (name) (when (string= name "echo") :builtin))))
+      (dolist (prefix '("'" "'  " "(quote " "'(outer " "'(outer (nested " "#("))
+        (dolist (head '("1" "10" "-3" "echo" "bogus" "日本語" "foo/bar"))
+          (let* ((source (format nil "(list ~a(~a 2)~a)" prefix head
+                                 (make-string (count #\( prefix) :initial-element #\))))
+                 (scan (nshell.domain.parsing:scan-input
+                        source :reader-context :sexp
+                        :head-classifier (lambda (word)
+                                           (if (member word '("list" "quote") :test #'string=)
+                                               :host-form :command-island))))
+                 (roles (nshell.presentation:highlight-line source :scan-result scan))
+                 (index (+ 7 (length prefix))))
+            (expect :argument :to-be
+                    (nshell.presentation:highlight-span-role
+                     (find index roles :key #'nshell.presentation:highlight-span-start)))))))))
+(describe "Boundaries of quoted highlighting"
+  (it "keeps command resolution outside the quoted form"
+    (let ((nshell.presentation::*highlight-command-resolver*
+            (lambda (name) (when (string= name "echo") :builtin))))
+      (dolist (source '("(list '(echo) (echo ok))"
+                        "(list (quote (echo)) (echo ok))"
+                        "(list '(echo (echo)) (echo ok))"
+                        "(list '(echo \"quoted\") (echo ok))"
+                        "(list '(echo) (echo ok"))
+        (let* ((scan (nshell.domain.parsing:scan-input
+                      source :reader-context :sexp
+                      :head-classifier (lambda (word)
+                                         (if (string= word "echo") :command-island :host-form))))
+               (roles (nshell.presentation:highlight-line source :scan-result scan)))
+          (flet ((role (start)
+                   (nshell.presentation:highlight-span-role
+                    (find start roles :key #'nshell.presentation:highlight-span-start))))
+            (expect :argument :to-be (role (search "echo" source)))
+            (expect :builtin :to-be (role (search "echo" source :from-end t)))))))))
+
 (defun call-with-color-test-environment (term colorterm no-color function)
   (let* ((names '("TERM" "COLORTERM" "NO_COLOR"))
          (values (list term colorterm no-color))

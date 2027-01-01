@@ -236,9 +236,15 @@ mode is off: [N] normal, [I] insert, [V] visual, [R] replace."
   "The role for the {vi-mode} segment TEXT, see %VI-MODE-PROMPT-TEXT."
   (case (and (> (length text) 1) (char text 1))
     (#\I :prompt-mode-insert)
-    (#\N :prompt-mode-normal)
+    (#\N (if (and *input-state*
+                  (or (%vi-operator-mode-p *input-state*)
+                      (eq :find (%vi-pending-kind *input-state*))))
+             :prompt-mode-replace
+             :prompt-mode-normal))
     (#\V :prompt-mode-visual)
-    (#\R :prompt-mode-replace)
+    (#\R (if (and *input-state* (eq :replace (%vi-pending-kind *input-state*)))
+             :prompt-mode-insert
+             :prompt-mode-replace))
     (t :normal)))
 
 (defun %segment-ansi (theme kind text)

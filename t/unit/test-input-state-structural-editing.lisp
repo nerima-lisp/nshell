@@ -1,5 +1,42 @@
 (in-package #:nshell/test)
 
+(describe "Structural list transformations"
+  (it "wraps, splices, slurps and barfs whole forms"
+    (dolist (atom '("alpha" "日本語" "\"a b\"" "'abc" "(list 1 2)"))
+      (let* ((flat (format nil "(list ~a beta)" atom))
+             (wrapped (format nil "(list (~a) beta)" atom))
+             (nested (format nil "(list (~a beta))" atom)))
+        (dolist (row (list (list flat 6 :alt-ctrl-down wrapped)
+                           (list wrapped 7 :alt-ctrl-up flat)
+                           (list wrapped 7 :alt-ctrl-right nested)
+                           (list nested 7 :alt-ctrl-left wrapped)))
+          (destructuring-bind (before pos key after) row
+            (multiple-value-bind (result action)
+                (reduce-once (input-state :buffer before :cursor-pos pos) key)
+              (expect :suggest-update :to-be action)
+              (expect after :to-equal (nshell.presentation:input-state-buffer result))
+              (let ((undone (nshell.presentation::undo-input-state result)))
+                (is-input-state undone :buffer before :cursor-pos pos))))))))
+  (it "preserves token boundaries when moving a closing parenthesis"
+    (dolist (row '(("((a)b)" :alt-ctrl-right "((a b))")
+                   ("((a b)c)" :alt-ctrl-left "((a) b c)")
+                   ("((a))" :alt-ctrl-left "(() a)")))
+      (destructuring-bind (before key after) row
+        (let ((result (reduce-once (input-state :buffer before :cursor-pos 2) key)))
+          (is-input-state result :buffer after :cursor-pos 2)))))
+  (it "leaves strings and comments alone when editing their contents"
+    (dolist (buffer '("(list (\"abc\") beta)" "(list (;abc
+a) beta)" "(list (#|abc|# a) beta)"))
+      (dolist (key '(:alt-ctrl-up :alt-ctrl-down :alt-ctrl-left :alt-ctrl-right))
+        (let* ((pos (position #\b buffer))
+               (result (reduce-once (input-state :buffer buffer :cursor-pos pos) key)))
+          (is-input-state result :buffer buffer :cursor-pos pos)))))
+  (it "preserves incomplete forms and leaves bare commands untouched"
+    (dolist (buffer '("(list alpha" "echo hello" ")"))
+      (dolist (key '(:alt-ctrl-up :alt-ctrl-down :alt-ctrl-left :alt-ctrl-right))
+        (let ((result (reduce-once (input-state :buffer buffer :cursor-pos 1) key)))
+          (is-input-state result :buffer buffer :cursor-pos 1))))))
+
 (describe "input-state-structural-editing-tests"
   ;; Property: Moving forward and backward restores the symbol start.
   (it "pbt-sexp-navigation-round-trip"

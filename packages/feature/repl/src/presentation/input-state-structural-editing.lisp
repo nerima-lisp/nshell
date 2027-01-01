@@ -363,6 +363,91 @@
                (%sexp-delete-action state expressions tokens :backward))
               (otherwise (values state :none)))))))
 
+(defun %sexp-list-transform (state scan action)
+  (let* ((source (input-state-buffer state))
+         (cursor (input-state-cursor-pos state))
+         (forms (%sexp-structural-expressions scan))
+         (tokens (nshell.domain.parsing:scan-result-tokens scan))
+         (parent (%sexp-innermost-list-containing forms cursor)))
+    (labels ((start (x) (%sexp-structural-expression-start x))
+             (end (x) (%sexp-structural-expression-end x))
+             (commit (text point)
+               (let ((result (%auto-pair-scan text)))
+                 (when (and result (eq :complete (nshell.domain.parsing:scan-result-status result)))
+                   (return-from %sexp-list-transform
+                     (values (copy-input-state-clearing-completion
+                              state :buffer text :cursor-pos point)
+                             :suggest-update)))))
+             (move-close (from to)
+               (let ((gap (if (or (= (1+ from) (length source))
+                                  (find (char source (1+ from))
+                                        '(#\Space #\Tab #\Newline #\( #\)))
+                                  (find (char source (1- from))
+                                        '(#\Space #\Tab #\Newline #\( #\))))
+                              "" " ")))
+                 (cond
+                   ((< from to)
+                    (commit (concatenate 'string (subseq source 0 from) gap
+                                         (subseq source (1+ from) to) ")" (subseq source to))
+                            cursor))
+                   ((< to from)
+                    (commit (concatenate 'string (subseq source 0 to)
+                                         (if (and (char= #\( (char source (1- to)))
+                                                  (not (find (char source to) '(#\Space #\Tab #\Newline))))
+                                             ") " ")")
+                                         (subseq source to from) gap (subseq source (1+ from)))
+                            (min cursor to)))))))
+      (case action
+        (:wrap-sexp
+         (let ((form (%sexp-select-expression forms tokens cursor :forward)))
+           (when (and form (<= cursor (end form))
+                      (not (and parent (eq parent form))))
+             (commit (concatenate 'string (subseq source 0 (start form))
+                                  "(" (subseq source (start form) (end form)) ")"
+                                  (subseq source (end form)))
+                     (1+ (start form))))))
+        (otherwise
+         (when parent
+           (let* ((open (%sexp-structural-expression-open-start parent))
+                  (close (%sexp-structural-expression-close-start parent))
+                  (outer (%sexp-innermost-list-containing forms open)))
+             (case action
+               (:splice-sexp
+                (when (and (= open (start parent))
+                           (or (zerop open) (find (char source (1- open)) '(#\( #\Space #\Tab #\Newline)))
+                           (or (= (end parent) (length source))
+                               (find (char source (end parent)) '(#\) #\Space #\Tab #\Newline))))
+                  (commit (concatenate 'string (subseq source 0 open)
+                                       (subseq source (1+ open) close)
+                                       (subseq source (1+ close)))
+                          (1- cursor))))
+               (:slurp-forward
+                (let ((next (%sexp-trivia-neighbor forms tokens (end parent) :forward)))
+                  (when (and next (or (null outer) (< (end next) (end outer))))
+                    (move-close close (end next)))))
+               (:barf-forward
+                (let ((children (%sexp-list-children forms parent)))
+                  (when children
+                    (move-close close (if (rest children)
+                                          (end (first (last children 2)))
+                                          (1+ open)))))))))))
+      (values state :none))))
+
+(defun %reduce-list-transform (state action)
+  (let* ((buffer (input-state-buffer state))
+         (scan (and (%auto-pair-sexp-text-p buffer) (%auto-pair-scan buffer))))
+    (if (and scan (eq :complete (nshell.domain.parsing:scan-result-status scan))
+             (let* ((pos (input-state-cursor-pos state))
+                    (token (%sexp-token-at-position
+                            (nshell.domain.parsing:scan-result-tokens scan) pos)))
+               (not (and token
+                         (< (%sexp-token-start token) pos)
+                         (member (nshell.domain.parsing:scan-token-kind token)
+                                 '(:string :escaped-symbol :character-literal
+                                   :line-comment :block-comment))))))
+        (%sexp-list-transform state scan action)
+        (values state :none))))
+
 (defun %reduce-sexp-structural-edit (state action)
   (let* ((state (normalize-input-state state))
          (context (%make-repl-shell-context))

@@ -76,5 +76,18 @@ Structural editing moves through S-expressions and deletes a form at the cursor.
 | =alt-ctrl-k=      | =delete-forward-sexp=  |
 | =alt-ctrl-delete= | =delete-backward-sexp= |
 
+In insert mode, use Ctrl and Alt with the arrow keys inside a complete S-expression. These four keys leave bare command lines alone. Explicit bindings take priority.
+
+| Key             | Action          | Effect                                              |
+|-----------------+-----------------+-----------------------------------------------------|
+| =alt-ctrl-down= | =wrap-sexp=     | Enclose the form at or after the cursor in a list.   |
+| =alt-ctrl-up=   | =splice-sexp=   | Remove the enclosing pair of plain parentheses.     |
+| =alt-ctrl-right= | =slurp-forward= | Move the next sibling into the current list.       |
+| =alt-ctrl-left= | =barf-forward=  | Move the last element out of the list.                |
+
+For example, place the cursor on =a= in =(list alpha beta)=. Ctrl-Alt-Down gives =(list (alpha) beta)=. Ctrl-Alt-Right then gives =(list (alpha beta))=. Use Ctrl-Alt-Left and Ctrl-Alt-Up to return to the original line. If the terminal intercepts an arrow chord, bind the action to another key with =bind alt-l wrap-sexp=.
+
 ** Vi mode
+In visual mode, =y= copies the selection to the system clipboard and keeps it available for =p=. For example, place the cursor at the start of a word and type =vey= to copy it. nshell tries =pbcopy= on macOS, =wl-copy= on Wayland and =xclip= or =xsel= on X11. If no host command succeeds, the terminal must support OSC 52. A plain normal-mode =yy= still uses the internal register.
+
 Interactive sessions start with Vi key bindings in insert mode. You can run =set -o vi= or =set +o vi= during an interactive session. The terminal cursor is a block in normal and visual modes, a bar while inserting, and an underline in replace mode; disabling Vi mode restores the terminal's default cursor shape. In normal mode, =Ctrl-R= opens history search rather than redo, =Ctrl-O= selects an existing ghq repository or worktree, and =Ctrl-_= opens the external editor. Explicit =bind= settings take precedence. Normal mode has no working redo key: neither =bind ctrl-r redo= nor =Alt-R= restores an edit undone there.

@@ -322,6 +322,7 @@ presentation package."
       (:toggle-sudo-prefix (from (toggle-sudo-prefix state)))
       (:toggle-comment (from (%vi-toggle-comment state t)))
       (:redraw (from (%redraw-input-state state)))
+      (:list-transform (from (%reduce-list-transform state (input-dispatch-action-value action))))
       (:forward-sexp (from (%reduce-sexp-structural-edit state :forward-sexp)))
       (:backward-sexp (from (%reduce-sexp-structural-edit state :backward-sexp)))
       (:up-list (from (%reduce-sexp-structural-edit state :up-list)))
@@ -346,9 +347,18 @@ default binding in place, or NIL."
                      (cdr (assoc type +default-input-dispatch-bindings+))))
         (%input-dispatch-action-for-name (cdr override))))))
 
-(defun %insert-key-event-action (key-event)
-  (or (%vi-insert-override-action key-event)
-      (input-dispatch-action-for-key-event key-event)))
+(defun %insert-key-event-action (state key-event)
+  (let* ((key (nshell.domain.input:key-event-type key-event))
+         (transform (case key
+                      (:alt-ctrl-up :splice-sexp)
+                      (:alt-ctrl-down :wrap-sexp)
+                      (:alt-ctrl-right :slurp-forward)
+                      (:alt-ctrl-left :barf-forward))))
+    (or (and transform (not (gethash key *input-dispatch-user-keys*))
+             (%auto-pair-sexp-text-p (input-state-buffer state))
+             (%input-dispatch-action-for-name transform))
+        (%vi-insert-override-action key-event)
+        (input-dispatch-action-for-key-event key-event))))
 
 (defparameter +vi-completion-list-closing-key-event-types+
   '(:home :end :ctrl-d :ctrl-k :ctrl-u :ctrl-w :ctrl-y
@@ -364,7 +374,7 @@ default binding in place, or NIL."
     (case (input-state-mode state)
       (:insert
        (or (eq type :alt-backspace)
-           (let ((action (%insert-key-event-action key-event)))
+           (let ((action (%insert-key-event-action state key-event)))
              (or (member (input-dispatch-action-kind action) '(:none :redraw))
                  (member (input-dispatch-action-value action)
                          '(:history-prev :history-next :file-picker))))))
@@ -374,7 +384,7 @@ default binding in place, or NIL."
             (eq :none (nth-value 1 (reduce-vi-input-state state key-event))))))))
 
 (defun %reduce-insert-input-state-editing (state key-event)
-  (reduce-insert-input-state-action state (%insert-key-event-action key-event)))
+  (reduce-insert-input-state-action state (%insert-key-event-action state key-event)))
 
 (defun reduce-insert-input-state (state key-event)
   (%reduce-insert-input-state-editing state key-event))

@@ -270,12 +270,45 @@ when reading past a comment #."
       ((:line-comment :block-comment) :comment)
       (:invalid :error)
       (otherwise :normal))))
+(defun %literal-scan-tokens (tokens)
+  (let ((literal (make-hash-table :test #'eq))
+        (levels nil)
+        (level 0)
+        (head-p nil)
+        (prefix nil))
+    (dolist (token tokens literal)
+      (let ((kind (nshell.domain.parsing:scan-token-kind token))
+            (text (nshell.domain.parsing:scan-token-text token)))
+        (case kind
+          ((:whitespace :line-comment :block-comment))
+          (:reader-prefix
+           (cond ((member text '("'" "#") :test #'equal) (setf prefix :quoted))
+                 ((and (equal text "`") (numberp (or prefix level)))
+                  (setf prefix (1+ (or prefix level))))))
+          (:comma-unquote
+           (when (numberp (or prefix level))
+             (setf prefix (max 0 (1- (or prefix level))))))
+          (:delimiter-open
+           (push level levels)
+           (setf level (or prefix level) head-p t prefix nil))
+          (:delimiter-close
+           (setf level (or (pop levels) 0) head-p nil prefix nil))
+          (otherwise
+           (when (and (member kind '(:argument :host-form :command-head))
+                      (not (eql (or prefix level) 0)))
+             (setf (gethash token literal) t))
+           (setf prefix (and head-p (eql level 0) (null prefix)
+                             (member kind '(:host-form :command-head))
+                             (string-equal text "quote") :quoted)
+                 head-p nil)))))))
+
 (defun highlight-line-from-scanner (input scan-result cursor-position absolute-start
                                     &key cut-p cut-word-p)
   "Highlight spans for INPUT from SCAN-RESULT. With CUT-P the scanned source is
 the start of a longer one, and errors that the missing rest could explain are
 not marked. With CUT-WORD-P it also ends inside a word."
   (let ((line-end (+ absolute-start (length input)))
+        (literal-tokens (%literal-scan-tokens (nshell.domain.parsing:scan-result-tokens scan-result)))
         (matching-spans (make-hash-table :test #'equal))
         (unmatched-spans (make-hash-table :test #'equal))
         (depth 0)
@@ -320,6 +353,7 @@ not marked. With CUT-WORD-P it also ends inside a word."
                     (if (char= (char input (- start absolute-start)) #\")
                         :quote
                         :normal))
+                   ((gethash token literal-tokens) :argument)
                    ((and cut-word-p (eq kind :command-head) (= end line-end)) :normal)
                    (t (%scanner-token-highlight-role token))))
                 spans))))

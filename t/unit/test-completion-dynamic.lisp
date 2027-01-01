@@ -471,6 +471,9 @@ expanded rather than listed literally."
   (it "offers only logical pass names and keeps redirect targets separate"
     (let* ((visited nil)
            (fs (nshell.domain.filesystem:make-filesystem
+                :directory-files (constantly nil)
+                :subdirectories (constantly nil)
+                :executable-p (constantly nil)
                 :completion-entries
                 (lambda (directory)
                   (push directory visited)

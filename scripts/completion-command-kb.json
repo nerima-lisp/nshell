@@ -149,7 +149,6 @@
     {"command": "chmod", "flags": ["-R", "-f", "-v"]},
     {"command": "ps", "flags": ["-a", "-e", "-f", "-o", "-p", "-u", "-x"]},
     {"command": "wc", "flags": ["-l", "-w", "-c", "-m"]},
-    {"command": "echo", "flags": ["-n"]},
     {"command": "pbcopy", "flags": ["-pboard"]},
     {"command": "pbpaste", "flags": ["-pboard", "-Prefer"]},
     {"command": "dig", "flags": ["-4", "-6", "-p", "-t", "-x", "+short", "+trace", "+noall", "+answer"]},

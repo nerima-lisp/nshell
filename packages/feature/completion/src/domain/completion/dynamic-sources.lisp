@@ -276,14 +276,22 @@ rename's arrow to its destination path."
                (when (and (plusp (length name)) (not (find (char name 0) "-~"))
                           (%candidate-match-stage prefix name))
                  (push (make-candidate name :kind :option :description description) result)))
+             (ordered-entries (root relative)
+               (let ((items (%safe-file-completion-list
+                             entries (concatenate 'string root relative))))
+                 (if (or (string= prefix "") (not (member source '(:pass :repo))))
+                     items
+                     (loop for entry in items repeat remaining
+                           for name = (nshell.domain.filesystem:filesystem-completion-entry-name entry)
+                           for path = (concatenate 'string relative name)
+                           if (or (%starts-with-p path prefix) (%starts-with-p prefix path))
+                             collect entry into direct
+                           else collect entry into others
+                           finally (return (nconc direct others))))))
              (visit (root relative depth)
-               (when (and root (plusp directories) (plusp remaining)
-                          (or (not (position #\/ prefix))
-                              (%starts-with-p relative prefix)
-                              (%starts-with-p prefix relative)))
+               (when (and root (plusp directories) (plusp remaining))
                  (decf directories)
-                 (dolist (entry (%safe-file-completion-list
-                                 entries (concatenate 'string root relative)))
+                 (dolist (entry (ordered-entries root relative))
                    (when (minusp (decf remaining)) (return))
                    (let* ((name (nshell.domain.filesystem:filesystem-completion-entry-name entry))
                           (kind (nshell.domain.filesystem:filesystem-completion-entry-kind entry))

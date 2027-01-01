@@ -143,7 +143,6 @@
                ("chmod" :flags ("-R" "-f" "-v"))
                ("ps" :flags ("-a" "-e" "-f" "-o" "-p" "-u" "-x"))
                ("wc" :flags ("-l" "-w" "-c" "-m"))
-               ("echo" :flags ("-n"))
                ("pbcopy" :flags ("-pboard"))
                ("pbpaste" :flags ("-pboard" "-Prefer"))
                ("dig" :flags ("-4" "-6" "-p" "-t" "-x" "+short" "+trace" "+noall" "+answer"))

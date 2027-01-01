@@ -185,12 +185,18 @@
       (%separate-option-value-prefix-value-prefix separate-prefix)))))
 
 (defun %available-kb-argument-names (kb command prefix argument-words)
-  (kb-grammar-filter-tokens
-   kb command
-   (%argument-words-without-value-prefix argument-words prefix)
-   (loop for name in (%unique-kb-argument-names kb command)
-         when (%candidate-match-stage prefix name)
-           collect name)))
+  (let ((hide-flags
+          (and (not (%starts-with-p "-" prefix))
+               (member command '("rm" "mv" "cp" "cat" "mkdir" "touch" "ls" "chmod" "open"
+                                 "nvim" "vim" "vi" "emacs" "emacsclient" "bat" "wc" "diff")
+                       :test #'string=))))
+    (kb-grammar-filter-tokens
+     kb command
+     (%argument-words-without-value-prefix argument-words prefix)
+     (loop for name in (%unique-kb-argument-names kb command)
+           when (and (not (and hide-flags (%starts-with-p "-" name)))
+                     (%candidate-match-stage prefix name))
+             collect name))))
 
 (defun %argument-name-candidate (name description)
   (make-candidate name

@@ -107,7 +107,10 @@
     "pnpm" "yarn" "bun" "aws" "gcloud" "ghq" "tmux" "ollama" "codex" "claude"
     "ccusage" "opencode" "terraform" "brew" "deno" "wrangler" "devenv" "uv"
     "launchctl" "buf" "composer" "orb" "paredit" "aitools" "zoxide" "direnv"
-    "tailscale" "aerospace" "rustup" "supabase" "sqlx" "ngrok" "swift")
+    "tailscale" "aerospace" "rustup" "supabase" "sqlx" "ngrok" "swift"
+    "darwin-rebuild" "nixos-rebuild" "home-manager" "systemctl" "helm" "podman"
+    "gbrain" "cachix" "tofu" "pipx" "pip3" "gem" "bundle"
+    "rails" "poetry" "pyenv" "corepack" "docker-compose" "ast-grep" "kitten")
   "Commands whose subcommand slot takes no path, including nested subcommands.")
 
 (defun %option-awaits-value-p (word value-options)

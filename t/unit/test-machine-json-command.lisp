@@ -783,7 +783,7 @@ identity for positive rationals, so the model needs no clamping."
                               (nth-value 0 (nshell::%parse-cli-arguments
                                             '("--text" "--tail-lines" "1")))))))))
         (expect status :to-equal 5)
-        (expect (eql 0 (search (format nil "exit 5~%--- stdout 3 lines, cut from 12 bytes; all in ") text))
+        (expect (eql 0 (search (format nil "exit 5 E_COMMAND_FAILED~%--- stdout 3 lines, cut from 12 bytes; all in ") text))
                 :to-be-truthy)
         (expect (search (format nil "~%… 2 lines omitted …~%n 3~%") text) :to-be-truthy))))
 

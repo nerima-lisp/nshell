@@ -41,7 +41,7 @@ the result already says with MESSAGE."
   "True when the MESSAGE of a failure with CODE is what a program wrote to
 STDERR, which is shown as its output and never as nshell's words."
   (and (plusp (length stderr))
-       (or (member code '("E_COMMAND_FAILED" "E_PERMISSION" "E_INTERRUPTED") :test #'equal)
+       (or (member code '("E_PERMISSION" "E_INTERRUPTED") :test #'equal)
            (loop with start = 0
                  for end = (position #\Newline stderr :start start)
                  for line = (subseq stderr start end)
@@ -56,7 +56,9 @@ STDERR, which is shown as its output and never as nshell's words."
          (span (%text-member failure "span"))
          (stderr (or (%text-member envelope "stderr" "text") "")))
     (format out " ~A~@[: ~A~]" code
-            (and message (not (%program-words-p code message stderr))
+            (and message
+                 (not (equal code "E_COMMAND_FAILED"))
+                 (not (%program-words-p code message stderr))
                  (%one-line message)))
     (when span
       (format out "~%at line ~D, columns ~D-~D" (mcp-field span "line")

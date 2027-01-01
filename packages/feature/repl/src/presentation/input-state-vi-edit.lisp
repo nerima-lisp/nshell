@@ -1853,20 +1853,27 @@ through a motion that cannot move forward, in normal and in visual mode."
   (defun reduce-vi-input-state (state key-event)
     (let((type (nshell.domain.input:key-event-type key-event))
           (mode (input-state-mode state)))
-      (let ((key (case (%vi-pending-kind state)
-                   ((nil) type)
-                   (:g (and (eq type :char)
-                            (nshell.domain.input:key-event-char key-event))))))
-        (when (and (eq mode :vi-command) (%list-transform-key key))
+      (let* ((key (case (%vi-pending-kind state)
+                    ((nil) type)
+                    (:g (and (eq type :char)
+                             (nshell.domain.input:key-event-char key-event)))))
+             (transform (and (eq mode :vi-command) (%list-transform-key key))))
+        (when transform
           (when (and (eq key type) (gethash type *input-dispatch-user-keys*))
             (return-from reduce-vi-input-state (%vi-shared-editing-key state key-event)))
           (when (%auto-pair-sexp-text-p (input-state-buffer state))
-            (multiple-value-bind (edited output)
-                (%reduce-list-transform state (%list-transform-key key))
-              (let ((point (%vi-clamp-to-last-character
-                            (input-state-buffer edited) (input-state-cursor-pos edited))))
+            (multiple-value-bind (edited output) (%reduce-list-transform state transform)
+              (let* ((point (%vi-clamp-to-last-character
+                             (input-state-buffer edited) (input-state-cursor-pos edited)))
+                     (ready (%vi-command-state edited :cursor-pos point)))
                 (return-from reduce-vi-input-state
-                  (values (%vi-command-state edited :cursor-pos point) output)))))))
+                  (values (if (string= (input-state-buffer state) (input-state-buffer edited))
+                              ready
+                              (%vi-session-with
+                               ready :undo-origin nil
+                               :undo-stack (cons (%vi-snapshot state)
+                                                 (%vi-session-value state :undo-stack))))
+                          output)))))))
       (when (eq type :paste)
         (return-from reduce-vi-input-state (%vi-paste state key-event)))
       (when (and (eq type :tab) (eq (%vi-pending-kind state) :replace))

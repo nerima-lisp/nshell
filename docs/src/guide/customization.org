@@ -76,7 +76,7 @@ Structural editing moves through S-expressions and deletes a form at the cursor.
 | =alt-ctrl-k=      | =delete-forward-sexp=  |
 | =alt-ctrl-delete= | =delete-backward-sexp= |
 
-Inside a complete S-expression, press Ctrl+Alt with an arrow in insert or vi normal mode. On macOS, use Option for Alt. Explicit arrow bindings take priority. In vi normal mode, you can also press =g= followed by a direction key. Press =u= to undo one edit. On a bare command line, the usual vi motions still apply.
+Inside a complete S-expression, press Ctrl+Alt with an arrow in insert or vi normal mode. On macOS, use Option for Alt. Explicit arrow bindings take priority. In vi normal mode, press =g= followed by a direction key for the same edits, or =u= to undo one edit. On a bare command line, the usual vi motions still apply.
 
 | Insert or normal | Normal | Action          | Effect                                             |
 |------------------+--------+-----------------+----------------------------------------------------|

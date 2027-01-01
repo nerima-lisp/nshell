@@ -5,6 +5,7 @@
 ;;; pattern SEARCH-HISTORY.LISP uses for a later-loaded file's functions.
 (declaim (ftype function %variable-completion-word-prefix
                 %variable-completion-candidates
+                %tool-name-candidates
                 %git-branch-argument-position-p
                 %git-described-subcommands
                 %git-dynamic-candidates
@@ -102,10 +103,12 @@
   "Commands that take one name, followed by the arguments of what it names.")
 
 (defparameter +subcommand-only-commands+
-  '("git" "jj" "jj bookmark" "jj git" "nix" "nix flake" "docker" "kubectl" "cargo" "gh" "go"
-    "npm" "pip" "ai")
-  "Commands whose subcommand slot takes no path, as fish declares for them. Any other
-command with subcommands offers files beside them.")
+  '("git" "jj" "nix" "docker" "kubectl" "cargo" "gh" "go" "npm" "pip" "ai"
+    "pnpm" "yarn" "bun" "aws" "gcloud" "ghq" "tmux" "ollama" "codex" "claude"
+    "ccusage" "opencode" "terraform" "brew" "deno" "wrangler" "devenv" "uv"
+    "launchctl" "buf" "composer" "orb" "paredit" "aitools" "zoxide" "direnv"
+    "tailscale" "aerospace" "rustup" "supabase" "sqlx" "ngrok" "swift")
+  "Commands whose subcommand slot takes no path, including nested subcommands.")
 
 (defun %option-awaits-value-p (word value-options)
   "True when WORD is a value option, alone or closing a group of short options."
@@ -133,9 +136,9 @@ command with subcommands offers files beside them.")
 
 (defun %subcommand-position-p (kb command words prefix positionals)
   (and (typep kb 'rule-knowledge-base)
+       (member command +subcommand-only-commands+ :test #'string=)
        (let ((resolved (%resolved-kb-command kb command words prefix)))
-         (and (member resolved +subcommand-only-commands+ :test #'string=)
-              (kb-command-subcommands kb resolved)
+         (and (kb-command-subcommands kb resolved)
               (null (nthcdr (count #\Space resolved) positionals))))))
 
 (defun %name-argument-position-p (kb query)
@@ -287,6 +290,8 @@ directories, as in fish."
                                   (t (%fallback-candidates query path)))))))
           (cond
             (redirection-p candidates)
+            ((%tool-name-source (completion-query-context query))
+             (%tool-name-candidates query variable-names home-directory directory))
             (command-position-p
              (%merge-candidates candidates
                                 (%runtime-command-candidates alias-table function-table command)))

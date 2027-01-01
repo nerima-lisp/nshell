@@ -467,6 +467,46 @@ expanded rather than listed literally."
               :to-equal
               (nshell.presentation:apply-completion "git stt" candidate)))))
 
+(describe "Tool-specific argument completion"
+  (it "offers only logical pass names and keeps redirect targets separate"
+    (let* ((visited nil)
+           (fs (nshell.domain.filesystem:make-filesystem
+                :completion-entries
+                (lambda (directory)
+                  (push directory visited)
+                  (loop for (name kind) in
+                        (cond ((equal directory "/vault/")
+                               '(("work" :directory) ("archive" :symbolic-link)
+                                 ("readme" :regular-file) (".hidden.gpg" :regular-file)))
+                              ((equal directory "/vault/work/")
+                               '(("mail.gpg" :regular-file) ("alias.gpg" :symbolic-link)))
+                              (t '(("unrelated" :regular-file))))
+                        collect (nshell.domain.filesystem:make-filesystem-completion-entry
+                                 :name name :kind kind))))))
+      (flet ((names (input)
+               (completion-texts
+                (nshell.domain.completion:complete
+                 nil input :filesystem fs :home-directory "/home"
+                 :variable-names '(("PASSWORD_STORE_DIR" . "/vault"))))))
+        (dolist (line '("pass show " "pass show -c " "pass show --clip wml" "pass edit work/"))
+          (expect (names line) :to-equal '("work/mail")))
+        (expect (names "pass show -c missing") :to-be-null)
+        (expect (names "pass show work/mail ") :to-be-null)
+        (expect (set-difference visited '("/vault/" "/vault/work/") :test #'equal) :to-be-null)
+        (let ((nshell.domain.completion::*tool-name-completion-enabled* nil))
+          (expect (names "pass show ") :to-be-null))
+        (expect (names "pass show work/mail > ") :to-equal '("unrelated")))))
+  (it "completes nested commands without mixing in local paths"
+    (with-seeded-completion-knowledge-base (kb)
+      (let ((*completion-test-filesystem*
+              (make-test-filesystem :directory-files (constantly '("unrelated")))))
+        (dolist (row '(("codex mcp " "list") ("jj workspace " "add")
+                       ("gh run " "watch") ("docker compose " "up") ("aws s3 " "sync")
+                       ("pass show -" "--clip") ("ollama " "run") ("ghq " "list")))
+          (let ((names (completion-texts-for kb (first row))))
+            (expect (member (second row) names :test #'equal) :to-be-truthy)
+            (expect (member "unrelated" names :test #'equal) :to-be-null)))))))
+
 (describe "scenario-kill-completion-tests"
   (it "completes signal names from a bare dash"
     (assert-completion-texts-include

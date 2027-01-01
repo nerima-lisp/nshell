@@ -100,7 +100,8 @@
                                (not (%autosuggest-option-like-candidate-p
                                      candidate prefix)))))
                     ;; fish reads no commits while typing.
-                    (let ((nshell.domain.completion::*git-revision-lister* nil))
+                    (let ((nshell.domain.completion::*git-revision-lister* nil)
+                          (nshell.domain.completion::*tool-name-completion-enabled* nil))
                       (%ui-completion-candidates
                        #'nshell.domain.completion:complete
                        knowledge-base

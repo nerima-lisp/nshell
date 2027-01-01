@@ -97,6 +97,38 @@
          (loop for name in '("GNUmakefile" "Makefile" "makefile")
                append (%seed-bounded-lines (merge-pathnames name base) 262144 8192))))))
 
+  (defun %seed-project-targets (directory source)
+    (let ((base (uiop:ensure-directory-pathname directory)))
+      (flet ((read-text (name)
+               (let ((bytes (nshell.infrastructure.acl:read-regular-file-bytes
+                             (merge-pathnames name base) 262145 :purpose :project)))
+                 (when (and bytes (<= (length bytes) 262144))
+                   (sb-ext:octets-to-string bytes :external-format :utf-8)))))
+        (ecase source
+          (:script
+           (let* ((text (read-text "package.json"))
+                  (object (and text (json-kit:parse text :object-type :hash-table
+                                                         :array-type :vector)))
+                  (scripts (and (hash-table-p object) (gethash "scripts" object))))
+             (when (hash-table-p scripts)
+               (loop for name being the hash-keys of scripts using (hash-value value)
+                     when (and (stringp value) (every #'graphic-char-p name))
+                       collect name))))
+          (:recipe
+           (let ((text (or (read-text "justfile") (read-text "Justfile")
+                           (read-text ".justfile"))))
+             (when text
+               (with-input-from-string (stream text)
+                 (loop for line = (read-line stream nil)
+                       while line
+                       for colon = (position #\: line)
+                       for name = (first (nshell.domain.completion::%completion-text-words
+                                           (subseq line 0 colon)))
+                       when (and name colon (alpha-char-p (char line 0))
+                                 (not (eql (position #\= line) (1+ colon)))
+                                 (every (lambda (ch) (or (alphanumericp ch) (find ch "-_"))) name))
+                         collect name)))))))))
+
   (defun %seed-usernames ()
     (loop for line in (%seed-bounded-lines #P"/etc/passwd" 1048576 8192)
           for separator = (position #\: line)
@@ -105,5 +137,6 @@
 
   (setf nshell.domain.completion::*ssh-host-lister* (function %seed-ssh-hosts)
         nshell.domain.completion::*make-target-lister* (function %seed-make-targets)
+        nshell.domain.completion::*project-target-lister* (function %seed-project-targets)
         nshell.domain.completion::*username-lister* (function %seed-usernames)))
 

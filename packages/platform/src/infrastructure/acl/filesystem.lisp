@@ -150,7 +150,7 @@ unavailable."
   (let ((ignored dirent))
     (declare (ignore ignored))
     nil))
-(defun read-regular-file-bytes (pathname byte-limit)
+(defun read-regular-file-bytes (pathname byte-limit &key (purpose :preview))
   (when (and (integerp byte-limit) (plusp byte-limit))
     (let ((fd nil)
           (stream nil))
@@ -173,7 +173,9 @@ unavailable."
                               :element-type (quote (unsigned-byte 8))
                               :auto-close t))
                        (setf fd nil)
-                       (let* ((limit (min byte-limit 4096))
+                       (let* ((limit (min byte-limit (ecase purpose
+                                                       (:preview 4096)
+                                                       (:project 262145))))
                               (bytes
                                 (make-array limit
                                             :element-type

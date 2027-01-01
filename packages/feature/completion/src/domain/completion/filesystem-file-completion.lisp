@@ -244,6 +244,42 @@ carrying its own trailing slash (%ENSURE-DIRECTORY-CANDIDATE-SUFFIX)."
                       (append +directory-only-completion-commands+ '("source" "."))
                       :test #'string=))))))
 
+(declaim (ftype function %argument-words-without-value-prefix))
+
+(defun %tool-name-source (context)
+  (let ((command (completion-context-command context))
+        (prefix (completion-context-argument-prefix context)))
+    (when (and (not (completion-context-command-position-p context))
+               (not (completion-context-redirection-target-p context))
+               (not (%starts-with-p "-" prefix))
+               (member command '("pass" "open" "ghq" "ollama" "just" "npm" "pnpm" "yarn" "bun")
+                       :test #'string=))
+      (let* ((words (%argument-words-without-value-prefix
+                     (completion-context-argument-words context) prefix))
+             (subcommand (first words)))
+        (cond
+          ((string= command "just") (when (null words) :recipe))
+          ((member command '("npm" "pnpm" "yarn" "bun") :test #'string=)
+           (when (and (equal subcommand "run")
+                      (every (lambda (word) (%starts-with-p "-" word)) (rest words)))
+             :script))
+          ((string= command "pass")
+           (when (or (member subcommand '("show" "edit" "rm" "remove" "delete" "mv" "cp"
+                                         "move" "copy" "otp") :test #'equal)
+                     (and subcommand (%starts-with-p "-" subcommand)))
+             (if (every (lambda (word) (%starts-with-p "-" word)) (rest words))
+                 :pass :none)))
+          ((string= command "open")
+           (when (equal (car (last words)) "-a") :app))
+          ((and (string= command "ghq")
+                (member subcommand '("list" "rm") :test #'equal)
+                (every (lambda (word) (%starts-with-p "-" word)) (rest words)))
+           :repo)
+          ((and (string= command "ollama")
+                (member subcommand '("run" "show" "stop" "rm" "cp" "push") :test #'equal)
+                (every (lambda (word) (%starts-with-p "-" word)) (rest words)))
+           :model))))))
+
 (defun completion-filesystem-mode (context)
   "Return the filesystem completion mode implied by CONTEXT."
   (cond
@@ -251,6 +287,8 @@ carrying its own trailing slash (%ENSURE-DIRECTORY-CANDIDATE-SUFFIX)."
     ((completion-context-command-position-p context)
      (if (%command-prefix-has-directory-p (completion-context-command context))
          :command-path :directories))
+    ((or (string= (completion-context-command context) "pass")
+         (%tool-name-source context)) nil)
     ((member (completion-context-command context) +directory-only-completion-commands+
              :test #'string=)
      :directories)

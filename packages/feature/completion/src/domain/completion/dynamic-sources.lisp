@@ -240,6 +240,87 @@ rename's arrow to its destination path."
 
 (defun %git-porcelain-status-paths (output)
   (remove-if #'null (mapcar (function %git-porcelain-status-path) (%git-output-lines output))))
+
+(defvar *tool-name-completion-enabled* t)
+
+(defun %tool-name-roots (source variables home)
+  (flet ((under-home (suffix)
+           (when (and (stringp home) (plusp (length home)))
+             (concatenate 'string (%ensure-directory-candidate-suffix home) suffix)))
+         (setting (name)
+           (let ((value (cdr (assoc name variables :test #'string=))))
+             (and (stringp value) (plusp (length value)) value))))
+    (case source
+      (:pass (list (or (setting "PASSWORD_STORE_DIR") (under-home ".password-store"))))
+      (:repo (list (or (setting "GHQ_ROOT") (under-home "ghq"))))
+      (:app (list "/Applications" "/System/Applications" "/System/Applications/Utilities"
+                  (under-home "Applications")))
+      (:model
+       (let ((models (or (setting "OLLAMA_MODELS") (under-home ".ollama/models"))))
+         (when models
+           (list (concatenate 'string (%ensure-directory-candidate-suffix models)
+                              "manifests/registry.ollama.ai/library"))))))))
+
+(defvar *project-target-lister* nil)
+
+(defun %tool-name-candidates (query variables home directory)
+  (let* ((source (%tool-name-source (completion-query-context query)))
+         (prefix (completion-query-arg-prefix query))
+         (fs (completion-query-filesystem query))
+         (entries (and (nshell.domain.filesystem:filesystem-p fs)
+                       (nshell.domain.filesystem:filesystem-completion-entries fs)))
+         (directories 256)
+         (remaining 8192)
+         (result nil))
+    (labels ((offer (name description)
+               (when (and (plusp (length name)) (not (find (char name 0) "-~"))
+                          (%candidate-match-stage prefix name))
+                 (push (make-candidate name :kind :option :description description) result)))
+             (visit (root relative depth)
+               (when (and root (plusp directories) (plusp remaining)
+                          (or (not (position #\/ prefix))
+                              (%starts-with-p relative prefix)
+                              (%starts-with-p prefix relative)))
+                 (decf directories)
+                 (dolist (entry (%safe-file-completion-list
+                                 entries (concatenate 'string root relative)))
+                   (when (minusp (decf remaining)) (return))
+                   (let* ((name (nshell.domain.filesystem:filesystem-completion-entry-name entry))
+                          (kind (nshell.domain.filesystem:filesystem-completion-entry-kind entry))
+                          (dir (eq kind :directory)))
+                     (when (and (plusp (length name)) (char/= (char name 0) #\.)
+                                (not (find #\/ name)) (every #'graphic-char-p name))
+                       (let ((path (concatenate 'string relative name)))
+                         (case source
+                           (:pass
+                            (cond ((and dir (< depth 16))
+                                   (visit root (concatenate 'string path "/") (1+ depth)))
+                                  ((and (eq kind :regular-file) (uiop:string-suffix-p name ".gpg"))
+                                   (offer (subseq path 0 (- (length path) 4)) "pass"))))
+                           (:repo
+                            (when dir
+                              (cond ((uiop:string-suffix-p name ".git")
+                                     (offer (subseq path 0 (- (length path) 4)) "ghq"))
+                                    ((= depth 2) (offer path "ghq"))
+                                    (t (visit root (concatenate 'string path "/") (1+ depth))))))
+                           (:app
+                            (when (and (member kind '(:directory :symbolic-link))
+                                       (uiop:string-suffix-p name ".app"))
+                              (offer (subseq name 0 (- (length name) 4)) "application")))
+                           (:model
+                            (cond ((and dir (zerop depth))
+                                   (visit root (concatenate 'string path "/") 1))
+                                  ((and (= depth 1) (member kind '(:regular-file :symbolic-link)))
+                                   (offer (concatenate 'string (string-right-trim "/" relative)
+                                                       ":" name) "Ollama"))))))))))))
+      (when (and *tool-name-completion-enabled* (member source '(:recipe :script))
+                 directory (functionp *project-target-lister*))
+        (dolist (name (ignore-errors (funcall *project-target-lister* directory source)))
+          (offer name (if (eq source :recipe) "recipe" "script"))))
+      (when (and *tool-name-completion-enabled* entries)
+        (dolist (root (%tool-name-roots source variables home))
+          (when root (visit (%ensure-directory-candidate-suffix root) "" 0))))
+      (%merge-candidates result))))
 (progn
   (defvar *ssh-host-lister* nil)
   (defvar *make-target-lister* nil)

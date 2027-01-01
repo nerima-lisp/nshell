@@ -19,13 +19,15 @@
          (elapsed-ms (%assistant-progress-elapsed-ms started-at now))
          (elapsed-seconds (floor elapsed-ms 1000)))
     (list
-     (format nil "~a · AI usage: ~a"
-             (if (>= elapsed-ms +assistant-progress-choice-threshold-ms+)
-                 (format nil
-                         "thinking… ~Ds · ⌃C cancel · まだ待つ / 諦める"
-                         elapsed-seconds)
-                 (format nil "thinking… ~Ds · ⌃C cancel" elapsed-seconds))
-             (nshell.feature.assistant:assistant-usage-short-text)))))
+     (if (eq *assistant-request-kind* :why)
+         "原因を確認中… · Ctrl-C 中断"
+         (format nil "~a · AI usage: ~a"
+                 (if (>= elapsed-ms +assistant-progress-choice-threshold-ms+)
+                     (format nil
+                             "thinking… ~Ds · ⌃C cancel · まだ待つ / 諦める"
+                             elapsed-seconds)
+                     (format nil "thinking… ~Ds · ⌃C cancel" elapsed-seconds))
+                 (nshell.feature.assistant:assistant-usage-short-text))))))
 
 (defun render-assistant-progress-panel
     (started-at &key current-time (terminal-width (terminal-width))

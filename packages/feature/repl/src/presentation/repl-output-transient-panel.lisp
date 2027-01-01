@@ -481,7 +481,7 @@ than another transient redraw."
                                       (format nil "rule: ~a" rule))
                                 (when details-p (list (format nil "why: ~a" reason)))
                                 (list "Enter run · Alt-E edit · Tab details · Esc discard · Ctrl-C cancel"))
-                        (list title reason "Esc discard · Ctrl-C cancel"))
+                        (list (format nil "~a · Esc 閉じる" title) reason))
         append (loop for part in (%transient-panel-lines line)
                      append (funcall (if (and (null proposal) (%rich-ai-display-p))
                                      (function %wrap-ai-explanation-line)

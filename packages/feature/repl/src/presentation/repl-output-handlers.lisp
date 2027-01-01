@@ -584,9 +584,9 @@ wrapped line's other rows on screen as stale duplicates."
         fallback)))
 
 (defun %return-from-ask-with-message (message)
-  (when (eq *assistant-request-kind* :agent)
-    (return-from %return-from-ask-with-message
-      (%finish-agent-session message)))
+  (case *assistant-request-kind*
+    (:agent (return-from %return-from-ask-with-message (%finish-agent-session message)))
+    (:why (return-from %return-from-ask-with-message (%return-from-explain-with-message message))))
   (clear-rendered-completions)
   (clear-rendered-transient-panel)
   (clear-rendered-prompt)
@@ -687,9 +687,13 @@ failure to write the report is ignored: it must not stop the request."
 
 (defun %process-ask-submit-output-event ()
   (clear-rendered-completions)
-  (let* ((text (if (member *assistant-request-kind* (quote (:explain :why)))
-                   "Explain the last failed command and suggest up to three next steps."
-                   (input-state-buffer *input-state*)))
+  (let* ((text (cond
+                 ((and (eq *assistant-request-kind* :why)
+                       (eq (nshell.feature.assistant:assistant-selected-provider) :ollama))
+                  "Explain the last failure. Put two short Japanese lines in reason, starting with 原因 and 確認. Give one safe check. Leave command and risk empty.")
+                 ((member *assistant-request-kind* '(:explain :why))
+                  "Explain the last failed command and suggest up to three next steps.")
+                 (t (input-state-buffer *input-state*))))
          (generation
            (setf *assistant-turn-generation*
                  (nshell.feature.assistant:next-assistant-turn-generation
@@ -793,7 +797,9 @@ failure to write the report is ignored: it must not stop the request."
        (clear-rendered-completions)
        (clear-rendered-transient-panel)
        (clear-rendered-prompt)
-       (setf *input-state* (make-repl-input-state)
+       (setf *input-state* (if (eq *assistant-request-kind* :why)
+                               (copy-input-state-with *input-state* :mode :insert)
+                               (make-repl-input-state))
              *assistant-model-event-handler* nil
              *assistant-turn-started-at* nil
              *assistant-last-event-at* nil

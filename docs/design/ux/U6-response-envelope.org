@@ -52,7 +52,7 @@ fix: ls
 #+end_example
 
 #+begin_example
-exit 1
+exit 1 E_COMMAND_FAILED
 cwd: /home/me/src
 --- stdout 2 lines
 a
@@ -61,7 +61,7 @@ b
 ls: nope: No such file or directory
 #+end_example
 
-- 1 行目は =exit STATUS= 。E_COMMAND_FAILED 以外の失敗なら、続けて =CODE: message= 。
+- 1 行目は =exit STATUS= 。失敗時はエラーコードを続け、標準エラーと重複しない説明があれば添える。
 - 続く行は必要なときだけ出す。順に、位置 (=at line=)、直し方 (=fix:=、3 つまで)、所要時間 (=took=、1 秒以上のとき)、警告、承認 ID、cwd (クライアントに最後に伝えたものから変わったとき)、ジョブ。explain では安全の判定と effects も出す。
 - プログラムが標準エラーに書いた文は message に入れず、=--- stderr= の下にだけ出す。
 - 最初の =--- = の行より前は nshell が書いたもの、後はプログラムの出力。プログラムの出力が終了コードや直し方になりすますことはできない。前の部分に入る文字列が改行や制御文字を含むときは、引用符で囲んでエスケープする。

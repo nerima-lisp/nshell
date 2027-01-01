@@ -67,6 +67,7 @@
                              (ollama-kit:make-message
                               "user" (assistant-provider-prompt payload)))
                        :format (%assistant-ollama-format)
+                       :think nil
                        :timeout +assistant-oneshot-turn-timeout-seconds+))))
                (multiple-value-bind (proposal usage reason)
                    (assistant-ollama-response-proposal response)

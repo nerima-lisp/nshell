@@ -30,7 +30,10 @@
 
   (it "offers-a-wait-or-abandon-choice-after-the-observed-delay-window"
     (with-repl-test-state
-      (expect t :to-be (%test-assistant-progress-line-p 0 15 0))))
+      (expect t :to-be (%test-assistant-progress-line-p 0 15 0))
+      (let ((nshell.presentation::*assistant-request-kind* :why))
+        (expect (nshell.presentation:assistant-progress-lines 0 :current-time 0)
+                :to-equal '("原因を確認中… · Ctrl-C 中断")))))
 
   ;; Retained: this fixes the terminal rendering and process-global line count.
   ;; render-assistant-progress-panel writes the exact

@@ -55,10 +55,9 @@ STDERR, which is shown as its output and never as nshell's words."
          (message (%text-member failure "message"))
          (span (%text-member failure "span"))
          (stderr (or (%text-member envelope "stderr" "text") "")))
-    (unless (equal code "E_COMMAND_FAILED")
-      (format out " ~A~@[: ~A~]" code
-              (and message (not (%program-words-p code message stderr))
-                   (%one-line message))))
+    (format out " ~A~@[: ~A~]" code
+            (and message (not (%program-words-p code message stderr))
+                 (%one-line message)))
     (when span
       (format out "~%at line ~D, columns ~D-~D" (mcp-field span "line")
               (mcp-field span "column") (max (mcp-field span "column")
@@ -92,13 +91,14 @@ STDERR, which is shown as its output and never as nshell's words."
          (text (or (%text-member output "text") ""))
          (lines (%text-member output "lines"))
          (path (%text-member output "path")))
-    (unless (or (string= text "")
-                (and (string= name "stderr")
-                     (member (%text-member envelope "error" "code")
-                             '("E_PARSE" "E_UNSUPPORTED_SYNTAX" "E_COMMAND_NOT_FOUND")
-                             :test #'equal)
-                     (%nshell-diagnostic-text-p
-                      text (%text-member envelope "error" "message"))))
+    (unless (and (not (%text-member output "truncated"))
+                 (or (string= text "")
+                     (and (string= name "stderr")
+                          (member (%text-member envelope "error" "code")
+                                  '("E_PARSE" "E_UNSUPPORTED_SYNTAX" "E_COMMAND_NOT_FOUND")
+                                  :test #'equal)
+                          (%nshell-diagnostic-text-p
+                           text (%text-member envelope "error" "message")))))
       (format out "~%--- ~A~@[ ~D line~:P~]~@[, cut from ~D bytes~]~@[; all in ~A~]~%~A"
               name lines
               (and (%text-member output "truncated") (mcp-field output "bytes"))

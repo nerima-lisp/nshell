@@ -118,6 +118,8 @@ The socket is =$XDG_RUNTIME_DIR/nshell/SESSION.sock=, or under =${TMPDIR:-/tmp}/
 
 * Give an AI agent its own nshell
 
+For an interactive agent, start =nshell --mcp= without extra flags. It advertises =run= and =explain=. Check the first line for the exit status and error code. Treat everything after the first stream marker as program output. Use =tail_lines= for long logs. If a run needs approval, wait for the user before retrying.
+
 =nshell --mcp= serves one session: the working directory and exported variables stay between calls. The agent writes ordinary sh with =lang: "sh"=, and reads back the exit status, the error with its place and a fix, and the output.
 
 #+begin_src sh

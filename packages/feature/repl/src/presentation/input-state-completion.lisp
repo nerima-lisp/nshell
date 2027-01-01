@@ -355,9 +355,14 @@ to -1, no selection, and no selection leads to the end of the last column."
                   (eq (completion-pager-phase pager) :list)
                   (minusp (completion-pager-index pager))
                   (null (completion-pager-moved-cursor pager))
+                  (null (completion-pager-saved pager))
                   (member (nshell.domain.input:key-event-type key-event) '(:char :paste)))
-         (setf state (%reduce-fish-completion-pager
-                      state (nshell.domain.input:make-key-event :ctrl-s nil nil nil))))
+         (let ((search-state (%reduce-fish-completion-pager
+                              state (nshell.domain.input:make-key-event :ctrl-s nil nil nil))))
+           (multiple-value-bind (filtered output)
+               (%reduce-fish-completion-pager search-state key-event)
+             (when (completion-pager-filtered-candidates filtered)
+               (return-from reduce-completion-pager-input-state (values filtered output))))))
        (%reduce-fish-completion-pager state key-event))
       (:file-picker (%reduce-file-picker-pager state key-event)))))
 

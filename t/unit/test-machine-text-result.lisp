@@ -18,7 +18,10 @@
   (it "is the status and the output of a successful run"
     (expect (%text-result (%text-envelope :stdout (format nil "hi~%")) :last-cwd "/w")
             :to-equal (format nil "exit 0~%--- stdout 1 line~%hi"))
-    (expect (%text-result (%text-envelope) :last-cwd "/w") :to-equal "exit 0"))
+    (expect (%text-result (%text-envelope) :last-cwd "/w") :to-equal "exit 0")
+    (expect (%text-result
+             "{\"status\":0,\"duration_ms\":1,\"stdout\":{\"text\":\"\",\"bytes\":7,\"lines\":1,\"truncated\":true,\"path\":\"/out\"}}")
+            :to-equal (format nil "exit 0~%--- stdout 1 line, cut from 7 bytes; all in /out~%")))
 
   (it "tells the working directory only when it changed"
     (expect (%text-result (%text-envelope) :last-cwd "/")
@@ -29,7 +32,7 @@
              (%text-envelope :status 1 :stderr (format nil "ls: x: none~%")
                              :error "{\"code\":\"E_COMMAND_FAILED\",\"message\":\"ls: x: none\"}")
              :last-cwd "/w")
-            :to-equal (format nil "exit 1~%--- stderr 1 line~%ls: x: none")))
+            :to-equal (format nil "exit 1 E_COMMAND_FAILED~%--- stderr 1 line~%ls: x: none")))
 
   (it "names the code, the place and at most three fixes"
     (expect (%text-result

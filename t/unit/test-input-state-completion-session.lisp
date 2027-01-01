@@ -763,6 +763,28 @@
                       (reduce-once-state state :char key)
                       (reduce-once-state state key))))))
 
+(describe "incremental Tab search"
+  (it "filters on the first character, cycles and commits without executing"
+    (let* ((base (%fish-arrow-list '("alpha" "git-checkout-main" "git-commit" "gamma")))
+           (found (%fish-arrow-keys base #\g #\c #\m))
+           (next (%fish-arrow-keys found :tab)))
+      (expect (nshell.presentation::completion-pager-filtered-candidates found)
+              :to-equal '("git-checkout-main" "git-commit"))
+      (expect (nshell.presentation:input-state-buffer found) :to-equal "cat git-checkout-main ")
+      (expect (nshell.presentation:input-state-buffer (%fish-arrow-keys found :escape))
+              :to-equal "cat ")
+      (multiple-value-bind (accepted output) (reduce-once next :enter)
+        (expect output :to-be :suggest-update)
+        (expect (nshell.presentation:input-state-buffer accepted) :to-equal "cat git-commit "))))
+  (it "matches pasted terms across name and description in either order"
+    (let* ((item (nshell.domain.completion:make-candidate "checkout" :description "Switch branch"))
+           (base (%fish-arrow-list (list "status" item)))
+           (found (reduce-once base :paste nil nil (list :text "brch ckt"))))
+      (expect (nshell.presentation::completion-pager-filtered-candidates found)
+              :to-equal (list item))
+      (expect (nshell.presentation:input-state-buffer (%fish-arrow-keys found :ctrl-r))
+              :to-equal "cat "))))
+
 (defun %fish-arrow-index (state)
   (nshell.presentation::completion-pager-index (nshell.presentation::input-state-completion-pager state)))
 

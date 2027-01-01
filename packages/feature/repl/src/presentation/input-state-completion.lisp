@@ -109,9 +109,15 @@
 (defun %completion-matches (kind query candidates)
   (if (string= query "")
       candidates
-      (remove-if-not (lambda (candidate)
-                       (%completion-candidate-matches-p kind query candidate))
-                     candidates)))
+      (let ((terms (ecase kind
+                     (:tab (remove "" (uiop:split-string query :separator '(#\Space))
+                                   :test #'string=))
+                     (:file-picker (list query)))))
+        (remove-if-not (lambda (candidate)
+                         (every (lambda (term)
+                                  (%completion-candidate-matches-p kind term candidate))
+                                terms))
+                       candidates))))
 
 (defun %completion-filter-result-for (pager candidates)
   "The filtering of CANDIDATES by PAGER's query, computed once while both stay."
@@ -342,9 +348,18 @@ to -1, no selection, and no selection leads to the end of the last column."
               (values edited (if (eq output :none) :redraw output))))))))))
 
 (defun reduce-completion-pager-input-state (state key-event)
-  (ecase (completion-pager-kind (input-state-completion-pager state))
-    (:tab (%reduce-fish-completion-pager state key-event))
-    (:file-picker (%reduce-file-picker-pager state key-event))))
+  (let ((pager (input-state-completion-pager state)))
+    (ecase (completion-pager-kind pager)
+      (:tab
+       (when (and (eq (input-state-mode state) :insert)
+                  (eq (completion-pager-phase pager) :list)
+                  (minusp (completion-pager-index pager))
+                  (null (completion-pager-moved-cursor pager))
+                  (member (nshell.domain.input:key-event-type key-event) '(:char :paste)))
+         (setf state (%reduce-fish-completion-pager
+                      state (nshell.domain.input:make-key-event :ctrl-s nil nil nil))))
+       (%reduce-fish-completion-pager state key-event))
+      (:file-picker (%reduce-file-picker-pager state key-event)))))
 
 (defun %reduce-file-picker-pager (state key-event)
   (let* ((pager (input-state-completion-pager state))

@@ -85,7 +85,7 @@ LITERAL-LENGTH characters and any non-blank characters glued to them."
             (loop for (key value) on token-filter by #'cddr
                   do (setf filter (%interactive-history-filter-with filter key value)))
             (push part search-parts))))
-    (values filter (%string-join (nreverse search-parts) " "))))
+    (values filter (nreverse search-parts))))
 
 (defun %interactive-history-entry-filter-p (history entry filter)
   (or (null filter)
@@ -98,56 +98,41 @@ LITERAL-LENGTH characters and any non-blank characters glued to them."
                                             &optional cwd)
   (let* ((head-length (interactive-history-query-head-length query literal-length))
          (head (subseq query 0 head-length)))
-    (multiple-value-bind (filter terms)
+    (multiple-value-bind (filter parts)
         (%interactive-history-filter-query (subseq query head-length) cwd)
-      (let* ((search-query (%interactive-history-join head terms))
+      (let* ((phrase (%interactive-history-join head (%string-join parts " ")))
              (text-p (or (plusp head-length)
-                         (%interactive-history-query-valid-p search-query))))
-        (when (or text-p filter)
-          (let ((prefix-matches
-                  (if text-p
-                      (history-kit:history-search history search-query
-                                                  :mode :line-prefix)
-                      nil))
-                (contains-matches
-                  (if text-p
-                      (history-kit:history-search history search-query
-                                                  :mode :contains)
-                      (history-kit:history-entries history)))
-                (seen (make-hash-table :test #'equal))
-                (unique-contains nil))
-            (setf prefix-matches
-                  (remove-if-not (lambda (entry)
-                                  (%interactive-history-entry-filter-p
-                                   history entry filter))
-                                prefix-matches)
-                  contains-matches
-                  (remove-if-not (lambda (entry)
-                                  (%interactive-history-entry-filter-p
-                                   history entry filter))
-                                contains-matches))
-            (dolist (entry prefix-matches)
-              (setf (gethash (history-kit:history-entry-text entry) seen) t))
-            (dolist (entry contains-matches)
-              (let ((text (history-kit:history-entry-text entry)))
-                (unless (gethash text seen)
-                  (setf (gethash text seen) t)
-                  (push entry unique-contains))))
-            (let ((fuzzy-matches
-                    (when (and text-p
-                               (null prefix-matches)
-                               (null contains-matches))
-                      (let ((case-sensitive (some #'upper-case-p search-query)))
-                        (loop for entry in (history-kit:history-entries history)
-                              for text = (history-kit:history-entry-text entry)
-                              when (and (not (gethash text seen))
-                                        (%interactive-history-entry-filter-p
-                                         history entry filter)
-                                        (%interactive-history-fuzzy-match-p
-                                         text search-query case-sensitive))
-                                do (setf (gethash text seen) t)
-                                and collect entry)))))
-              (append prefix-matches (nreverse unique-contains) fuzzy-matches))))))))
+                         (%interactive-history-query-valid-p phrase)))
+             (terms (if (plusp head-length) (list phrase) parts))
+             (case-sensitive (some #'upper-case-p phrase))
+             (test (if case-sensitive #'char= #'char-equal))
+             (seen (make-hash-table :test #'equal)))
+        (labels ((eligible-p (entry)
+                   (and (not (gethash (history-kit:history-entry-text entry) seen))
+                        (%interactive-history-entry-filter-p history entry filter)))
+                 (take-matches (entries &optional predicate)
+                   (loop for entry in entries
+                         for text = (history-kit:history-entry-text entry)
+                         when (and (or (null predicate) (funcall predicate text))
+                                   (eligible-p entry))
+                           do (setf (gethash text seen) t)
+                           and collect entry))
+                 (all-terms-p (text)
+                   (every (lambda (term) (search term text :test test)) terms))
+                 (flex-p (text)
+                   (every (lambda (term)
+                            (%interactive-history-fuzzy-match-p text term case-sensitive))
+                          terms)))
+          (cond
+            (text-p
+             (or (append (take-matches (history-kit:history-search history phrase
+                                                                  :mode :line-prefix))
+                         (take-matches (history-kit:history-search history phrase
+                                                                  :mode :contains))
+                         (when (cdr terms)
+                           (take-matches (history-kit:history-entries history) #'all-terms-p)))
+                 (take-matches (history-kit:history-entries history) #'flex-p)))
+            (filter (take-matches (history-kit:history-entries history)))))))))
 
 (defun %interactive-history-best-entry (matches)
   (or (find-if (lambda (entry)
@@ -226,9 +211,9 @@ TEST begins, or NIL."
   After recognized metadata tokens are removed, entries with any line starting
   with the remaining free-text query are placed in the prefix group only; a
   substring match does not duplicate them. Entries without a line-prefix match
-  but with a substring match follow. Only when no entry has either are entries
-  whose characters match the query in order (fuzzy) returned. Each group is
-  newest first. With only metadata filters, results are newest first.
+  but with a substring match follow, then entries containing all the terms
+  in any order. If none match, the characters of each term may have gaps.
+  Each group is newest first. With only metadata filters, results are newest first.
 
   Spaces, tabs, and newlines separate query terms. Double quotes group spaces
   inside a token and are removed before matching. They let metadata values
@@ -237,8 +222,7 @@ TEST begins, or NIL."
   quote extends the token to the end of the query.
   Recognized metadata tokens filter entries; unrecognized tokens remain free
   text. Every distinct filter and the free-text query must match. Repeated
-  fields use only their last token. Free-text terms are joined with spaces and
-  searched together as one query. Smart case uses only this free-text query:
+  fields use only their last token. A non-empty draft keeps the terms in order. Smart case uses only this free-text query:
   without uppercase letters, matching is case-insensitive; with an uppercase
   letter, it is case-sensitive. Metadata values do not affect that choice.
   With no free text, filters apply to all history entries.

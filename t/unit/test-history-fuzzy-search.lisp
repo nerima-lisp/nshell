@@ -6,6 +6,28 @@
     history query :cwd cwd)))
 
 (describe "history-fuzzy-search"
+  (it "matches terms in any order while retaining filters and smart case"
+    (let ((history (history-kit:make-history)))
+      (add-history-record history "git checkout main" :exit-code 1)
+      (add-history-record history "git log" :exit-code 1)
+      (add-history-record history "git switch Main" :exit-code 0)
+      (expect (fuzzy-search-texts history "main git")
+              :to-equal '("git switch Main" "git checkout main"))
+      (expect (fuzzy-search-texts history "main :fail git")
+              :to-equal '("git checkout main"))
+      (expect (fuzzy-search-texts history "Main git")
+              :to-equal '("git switch Main"))
+      (expect (fuzzy-search-texts history "mn gco")
+              :to-equal '("git checkout main"))))
+
+  (it "keeps literal phrases first and still finds reordered terms"
+    (let ((history (history-kit:make-history)))
+      (add-history-record history "git main")
+      (add-history-record history "echo git main")
+      (add-history-record history "main git")
+      (expect (fuzzy-search-texts history "git main")
+              :to-equal '("git main" "echo git main" "main git"))))
+
   (it "ranks prefix, then substring matches"
     (let ((history (history-kit:make-history)))
       (add-history-record history "grep -r gst src")

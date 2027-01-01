@@ -526,6 +526,10 @@ rename's arrow to its destination path."
          (let* ((words
                   (nshell.domain.completion:completion-context-argument-words context))
                 (index (%wrapper-command-index wrapper words)))
+           (when (and (%starts-with-p "-" (completion-context-argument-prefix context))
+                      (or (null index) (= index (1- (length words))))
+                      (not (member "--" (butlast words) :test #'string=)))
+             (return-from %unwrap-completion-context context))
            (if (or (null index) (>= index (length words)))
                (%make-completion-context
                 :command ""

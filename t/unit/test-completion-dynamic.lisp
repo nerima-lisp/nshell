@@ -499,6 +499,12 @@ expanded rather than listed literally."
         (let ((nshell.domain.completion::*tool-name-completion-enabled* nil))
           (expect (names "pass show ") :to-be-null))
         (expect (names "pass show work/mail > ") :to-equal '("unrelated")))))
+  (it "keeps a wrapper's flags until the inner command begins"
+    (with-seeded-completion-knowledge-base (kb)
+      (dolist (row '(("sudo -u" "-u") ("env -i" "-i") ("time -p" "-p")
+                     ("sudo git sw" "switch") ("env -i git status --sho" "--short")))
+        (expect (member (second row) (completion-texts-for kb (first row)) :test #'equal)
+                :to-be-truthy))))
   (it "completes nested commands without mixing in local paths"
     (with-seeded-completion-knowledge-base (kb)
       (let ((*completion-test-filesystem*
